@@ -1,0 +1,35 @@
+# SPDX-FileCopyrightText: 2026 holzcloud.ch
+# SPDX-License-Identifier: GPL-3.0-only
+# Rust
+/target/
+**/*.rs.bk
+
+# Node
+node_modules/
+dist/
+
+# Tauri
+/src-tauri/gen/
+
+# The wsh sidecar and the static Linux wsh builds that the release scripts put into the packages (build products)
+/app/src-tauri/binaries/
+
+# macOS
+.DS_Store
+
+# Local state
+.env
+*.local
+
+# Planning and the instructions for Claude live in the private repository holzcloud/holzWave-planning (symlinked here)
+.planning
+/CLAUDE.md
+
+# Local Claude Code settings and tooling stay on the machine
+.claude/
+
+# Microsoft Store identity values (from the owner's Partner Center; see packaging/msix/identity.example.json)
+/packaging/msix/identity.json
+
+# Playwright run state
+/app/test-results/

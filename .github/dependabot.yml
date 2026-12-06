@@ -1,0 +1,51 @@
+# SPDX-FileCopyrightText: 2026 holzcloud.ch
+# SPDX-License-Identifier: GPL-3.0-only
+# Version updates, one grouped pull request per ecosystem and week. Security updates are switched on in the repository
+# settings and are not delayed. A new release waits seven days before it is proposed (cooldown), so a compromised release
+# that is pulled within days never reaches a pull request. After merging a Cargo or npm update, run
+# `sh scripts/third-party-notices.sh` locally and commit the notices.
+#
+# Gradle is not listed: the Android build verifies every artifact against gradle/verification-metadata.xml, which
+# Dependabot does not update; Gradle updates are made by hand together with that file.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 3
+    groups:
+      cargo:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /app
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 3
+    groups:
+      npm:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: docker
+    directory: /packaging/docker
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7

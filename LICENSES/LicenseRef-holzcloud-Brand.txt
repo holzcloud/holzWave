@@ -1,0 +1,26 @@
+holzcloud Brand License
+
+Copyright (C) 2026 holzcloud.ch. All rights reserved.
+
+This license covers the files that name "LicenseRef-holzcloud-Brand": holzWave's logo,
+icons, banner, screenshots and design images, and its design specification
+(docs/design.md and docs/design/haarlinie-voll.html), with their sources (the "Brand
+Files"). The Brand Files are not licensed under the GNU General Public License, although
+they are distributed together with holzWave's source code and application.
+
+You may, without asking:
+
+1. keep and copy the Brand Files as part of an unmodified copy of this repository,
+   including a fork on a hosting service made to contribute changes back;
+2. pass on unmodified official releases of holzWave, which contain the Brand Files;
+3. build holzWave from this source code for your own use;
+4. show the Brand Files, unaltered, to refer to holzWave, for example in an article,
+   a review or a package listing, without suggesting that holzcloud.ch endorses you.
+
+Everything else needs the written permission of holzcloud.ch. In particular, you may not
+change the Brand Files, use them or anything confusingly similar for another product or
+service, or distribute a modified version of holzWave that contains them: replace them,
+the product name and the application identifier with your own first.
+
+Rights that the law grants you without a license are not affected. What other people own
+and what is visible in the screenshots is not covered by this license.

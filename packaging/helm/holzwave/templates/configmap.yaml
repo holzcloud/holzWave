@@ -1,0 +1,12 @@
+# SPDX-FileCopyrightText: 2026 holzcloud.ch
+# SPDX-License-Identifier: GPL-3.0-only
+
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "holzwave.fullname" . }}
+  labels:
+    {{- include "holzwave.labels" . | nindent 4 }}
+data:
+  server.json: |
+    {{- include "holzwave.config" . | nindent 4 }}

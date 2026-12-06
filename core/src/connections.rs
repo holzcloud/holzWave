@@ -1,0 +1,837 @@
+// SPDX-FileCopyrightText: 2026 holzcloud.ch
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The connection manager: the saved connections, their secrets, and which pane runs which connection.
+//!
+//! This is everything the app shell needs and nothing of Tauri. The shell holds one [`Connections`], answers the
+//! page's calls with its methods and, when it starts a pane, asks [`Connections::apply`] to turn the spec into an
+//! SSH, WSL or Docker pane.
+//!
+//! Which pane runs which connection is kept in `pane_connections.json` next to `layout.json`, so a restart opens the
+//! same panes on the same hosts. The file holds pane ids and connection ids only.
+
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use serde::{Deserialize, Serialize};
+
+use crate::conn::{ConnState, RemoteState, RemoteView};
+use crate::layout::{LoadStatus, PaneId};
+use crate::pane::PaneSpec;
+use crate::platform::Os;
+use crate::pool::{Connection, SessionPool};
+use crate::persist::{read_limited, write_atomic};
+use crate::profiles::{Auth, Kind, Profile, Profiles};
+use crate::secrets::SecretStore;
+use crate::ssh::{PromptAnswer, PromptRound, Prompter, SshAuth, SshTarget};
+use crate::sync::webdav::safe_segment;
+use crate::{Error, Result};
+
+pub const PANES_FILE: &str = "pane_connections.json";
+const MAX_PANES_BYTES: u64 = 256 * 1024;
+pub const KNOWN_HOSTS_FILE: &str = "known_hosts";
+
+/// What the page says about a connection's secret when it saves the connection.
+#[derive(Clone, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum SecretChange {
+    /// Leave what is stored as it is.
+    Keep,
+    /// Store this password or passphrase.
+    Set { value: String },
+    /// Remove what is stored.
+    Clear,
+}
+
+impl std::fmt::Debug for SecretChange {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            SecretChange::Keep => f.write_str("Keep"),
+            SecretChange::Set { .. } => f.write_str("Set(<secret>)"),
+            SecretChange::Clear => f.write_str("Clear"),
+        }
+    }
+}
+
+/// A connection as the page sees it: the profile and whether a secret is saved. The secret itself never leaves.
+#[derive(Clone, Debug, Serialize)]
+pub struct ProfileView {
+    #[serde(flatten)]
+    pub profile: Profile,
+    pub has_secret: bool,
+}
+
+/// The state of one pane's connection, for the pane header, the sidebar and the status line.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ConnView {
+    pub pane: PaneId,
+    pub profile: String,
+    pub name: String,
+    /// `connecting`, `connected`, `reconnecting`, `failed` or `closed`.
+    pub state: &'static str,
+    /// While reconnecting: attempt, attempts in all, seconds until the next one. Else 0.
+    pub attempt: u32,
+    pub of: u32,
+    pub secs: u64,
+    /// Only for a pane that shows a session of a holzWave server; left out of the answer for every other pane.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub remote: Option<RemoteConn>,
+}
+
+/// What a pane that shows a session of a server adds to its [`ConnView`]: who writes, which session, its grid, whether the
+/// server holds older lines, and what the pane is busy with. Nothing here is a secret and nothing is text the server wrote.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct RemoteConn {
+    /// This pane's own view of the right to write: `writing`, `watching` or `free`.
+    pub writer: &'static str,
+    /// The number of the session on the server.
+    pub session: u32,
+    /// The grid of the session in cells.
+    pub cols: u16,
+    pub rows: u16,
+    /// Whether the server holds lines older than the ones this pane has.
+    pub more: bool,
+    /// What the pane is busy with: `attaching`, `loading_older`, `resyncing`, `input_dropped`, or the empty text when it shows
+    /// the session.
+    pub phase: &'static str,
+    /// A key this pane typed was not sent, and it has not sent one since: the header says `Not sent`, beside the phase.
+    pub not_sent: bool,
+}
+
+impl RemoteConn {
+    /// The member for what the pane's link says now.
+    pub fn of(view: &RemoteView) -> Self {
+        let phase = match view.state {
+            RemoteState::None => "",
+            RemoteState::Attaching => "attaching",
+            RemoteState::LoadingOlder => "loading_older",
+            RemoteState::Resyncing => "resyncing",
+            RemoteState::InputDropped => "input_dropped",
+        };
+        Self { writer: view.writer.word(), session: view.session, cols: view.cols, rows: view.rows, more: view.more, phase, not_sent: view.not_sent }
+    }
+}
+
+/// The word and the numbers of a connection state, or `None` for a pane that has no connection.
+fn state_parts(state: &ConnState) -> Option<(&'static str, u32, u32, u64)> {
+    Some(match state {
+        ConnState::Local => return None,
+        ConnState::Connecting => ("connecting", 0, 0, 0),
+        ConnState::Connected => ("connected", 0, 0, 0),
+        ConnState::Reconnecting { attempt, of, in_secs } => ("reconnecting", *attempt, *of, *in_secs),
+        ConnState::Failed => ("failed", 0, 0, 0),
+        ConnState::Closed => ("closed", 0, 0, 0),
+    })
+}
+
+impl ConnView {
+    pub fn new(pane: PaneId, profile: &Profile, state: &ConnState) -> Option<Self> {
+        let (name, attempt, of, secs) = state_parts(state)?;
+        Some(Self { pane, profile: profile.id.clone(), name: profile.name.clone(), state: name, attempt, of, secs, remote: None })
+    }
+
+    /// The view of a pane that shows a session of a server: `host` is the name of the server (its host and nothing more),
+    /// the profile id is empty because a server is not a saved connection, and `remote` is what the pane's link says. A
+    /// link that reports no state of its own yet reads as `connecting`.
+    pub fn remote(pane: PaneId, host: &str, state: &ConnState, remote: RemoteConn) -> Self {
+        let (name, attempt, of, secs) = state_parts(state).unwrap_or(("connecting", 0, 0, 0));
+        Self { pane, profile: String::new(), name: host.to_owned(), state: name, attempt, of, secs, remote: Some(remote) }
+    }
+}
+
+/// Said when a WSL connection is assigned or started anywhere but on Windows: `wsl.exe` exists there only.
+pub const WSL_ONLY_ON_WINDOWS: &str = "WSL connections open on Windows only.";
+
+/// Said when a Docker connection is assigned or started on Android: it starts the `docker` program, which a phone does
+/// not have.
+pub const DOCKER_NOT_ON_ANDROID: &str = "Docker connections are not available on Android.";
+
+/// Said when a password or passphrase is saved for a connection that logs in through the ssh-agent.
+pub const AGENT_HAS_NO_SECRET: &str = "an agent login has no password or passphrase";
+
+/// Said when a password or code is saved for a connection whose login is answered by the person each time.
+pub const INTERACTIVE_HAS_NO_SECRET: &str = "an interactive login has no saved password or code";
+
+/// The prompter of one saved connection: it puts the connection's id into every round before it goes on to the program's
+/// prompter, so the dialog names the connection from the person's own list and never by what the server calls itself. A
+/// jump host's login has its own, with the jump host's id.
+struct ProfilePrompter {
+    profile: String,
+    inner: Arc<dyn Prompter>,
+}
+
+impl Prompter for ProfilePrompter {
+    fn ask(&self, mut round: PromptRound) -> PromptAnswer {
+        round.connection.clone_from(&self.profile);
+        self.inner.ask(round)
+    }
+}
+
+pub struct Connections {
+    dir: PathBuf,
+    /// The OS the connections open on: a WSL connection is refused unless it is Windows. A field so a test can say it.
+    os: Os,
+    home: Option<PathBuf>,
+    profiles: Mutex<Profiles>,
+    secrets: Arc<dyn SecretStore>,
+    panes: Mutex<HashMap<PaneId, String>>,
+    /// Counts the saves and deletes, so what was made from a connection (a file source) knows when it is out of date.
+    generation: AtomicU64,
+    /// The SSH connection of each saved profile, shared by the file browser, the monitor and the agent's commands.
+    pool: Arc<SessionPool>,
+    /// Who asks the person when a login of an interactive connection has questions. Set once by the program.
+    prompter: Mutex<Option<Arc<dyn Prompter>>>,
+}
+
+impl Connections {
+    /// Read `connections.json` and `pane_connections.json` from `dir`. `live_panes` are the panes of the layout: an
+    /// assignment of any other pane, or to a connection that no longer exists, is dropped.
+    pub fn load(dir: &Path, secrets: Arc<dyn SecretStore>, home: Option<PathBuf>, live_panes: &[PaneId]) -> (Self, LoadStatus) {
+        let (profiles, status) = Profiles::load(dir);
+        let mut panes: HashMap<PaneId, String> = match read_limited(&dir.join(PANES_FILE), MAX_PANES_BYTES) {
+            Ok(Some(bytes)) => serde_json::from_slice::<HashMap<String, String>>(&bytes)
+                .map(|map| map.into_iter().filter_map(|(k, v)| k.parse::<PaneId>().ok().map(|k| (k, v))).collect())
+                .unwrap_or_default(),
+            _ => HashMap::new(),
+        };
+        panes.retain(|pane, id| live_panes.contains(pane) && profiles.get(id).is_some());
+        let me = Self { dir: dir.to_path_buf(), os: Os::current(), home, profiles: Mutex::new(profiles), secrets, panes: Mutex::new(panes), generation: AtomicU64::new(0), pool: SessionPool::new(), prompter: Mutex::new(None) };
+        (me, status)
+    }
+
+    /// The same connections as if they ran on `os` (the seam the tests use; [`load`](Self::load) takes the real OS).
+    #[must_use]
+    pub fn for_os(mut self, os: Os) -> Self {
+        self.os = os;
+        self
+    }
+
+    /// The refusal of a connection that cannot open on this OS: a WSL profile off Windows and a Docker profile on
+    /// Android. The profile stays in the list and in the sync (one made on Windows must survive on a Mac); only opening
+    /// it is refused.
+    fn check_opens_here(&self, profile: &Profile) -> Result<()> {
+        if profile.kind == Kind::Wsl && self.os != Os::Windows {
+            return Err(Error::Unsupported(WSL_ONLY_ON_WINDOWS.into()));
+        }
+        if profile.kind == Kind::Docker && self.os == Os::Android {
+            return Err(Error::Unsupported(DOCKER_NOT_ON_ANDROID.into()));
+        }
+        Ok(())
+    }
+
+    /// Whether connection `id` can be opened on this OS, said before a tab is made for it.
+    pub fn ensure_opens_here(&self, id: &str) -> Result<()> {
+        match self.profiles().get(id) {
+            Some(profile) => self.check_opens_here(profile),
+            None => Err(Error::Unsupported(format!("no connection {id}"))),
+        }
+    }
+
+    fn profiles(&self) -> std::sync::MutexGuard<'_, Profiles> {
+        self.profiles.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn panes(&self) -> std::sync::MutexGuard<'_, HashMap<PaneId, String>> {
+        self.panes.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Who asks the person the questions of a keyboard-interactive login (a one-time code, a PAM prompt). Takes effect for the
+    /// targets made after it; the program sets it once, before any connection is used. With none set such a login fails
+    /// with a sentence instead of asking.
+    pub fn set_prompter(&self, prompter: Arc<dyn Prompter>) {
+        *self.prompter.lock().unwrap_or_else(PoisonError::into_inner) = Some(prompter);
+    }
+
+    /// Put a prompter that stamps its profile's id into every interactive login of `target` and of its jump chain. `id` is
+    /// the profile `target` was made from.
+    fn stamp_prompters(&self, profiles: &Profiles, id: &str, target: &mut SshTarget) {
+        let Some(inner) = self.prompter.lock().unwrap_or_else(PoisonError::into_inner).clone() else { return };
+        let (mut id, mut target) = (id, target);
+        loop {
+            if let SshAuth::Interactive { prompter } = &mut target.auth {
+                *prompter = Some(Arc::new(ProfilePrompter { profile: id.to_owned(), inner: inner.clone() }));
+            }
+            let Some(next) = profiles.get(id).and_then(|p| p.jump.as_deref()) else { return };
+            let Some(jump) = target.jump.as_deref_mut() else { return };
+            (id, target) = (next, jump);
+        }
+    }
+
+    /// What the connection `id` is called and where it goes, as the person saved it: the name and the host for the title
+    /// of a login dialog. Never from a server.
+    pub fn identity_of(&self, id: &str) -> Option<(String, String)> {
+        self.profiles().get(id).filter(|p| p.kind == Kind::Ssh).map(|p| (p.name.clone(), p.host.clone()))
+    }
+
+    fn view(&self, profile: &Profile) -> ProfileView {
+        // An agent or interactive login has no secret and the keychain is not asked.
+        if profile.kind == Kind::Ssh && matches!(profile.auth, Auth::Agent | Auth::Interactive) {
+            return ProfileView { profile: profile.clone(), has_secret: false };
+        }
+        // A keychain that cannot be read counts as no secret: the list must still show.
+        let has_secret = self.secrets.get(&profile.secret_account()).ok().flatten().is_some();
+        ProfileView { profile: profile.clone(), has_secret }
+    }
+
+    /// Whether a connection with this id exists.
+    pub fn contains(&self, id: &str) -> bool {
+        self.profiles().get(id).is_some()
+    }
+
+    /// Changes whenever a connection is saved or deleted.
+    pub fn generation(&self) -> u64 {
+        self.generation.load(Ordering::SeqCst)
+    }
+
+    /// The kind of connection `id`: the shell checks with it that a monitor of another computer names an SSH connection.
+    pub fn kind_of(&self, id: &str) -> Option<Kind> {
+        self.profiles().get(id).map(|p| p.kind)
+    }
+
+    /// The name of connection `id`.
+    pub fn label_of(&self, id: &str) -> Option<String> {
+        self.profiles().get(id).map(|p| p.name.clone())
+    }
+
+    /// The SSH target of connection `id`, with its login from the keychain and its jump hosts. For the file sources.
+    pub fn ssh_target(&self, id: &str) -> Result<crate::ssh::SshTarget> {
+        let profiles = self.profiles().clone();
+        let mut target = profiles.ssh_target(id, self.secrets.as_ref(), self.home.as_deref(), &self.dir.join(KNOWN_HOSTS_FILE))?;
+        self.stamp_prompters(&profiles, id, &mut target);
+        Ok(target)
+    }
+
+    /// The shared SSH connection of profile `id` for the current version of the connection list: the one login that the
+    /// file browser, the monitor and the agent's commands use. A save or delete makes the next call build a new one.
+    /// The keychain is read only when the pool has none for this version yet.
+    pub fn session(&self, id: &str) -> Result<Arc<Connection>> {
+        self.pool.connection(id, self.generation(), || {
+            let label = self.label_of(id).unwrap_or_else(|| id.to_owned());
+            Ok((label, self.ssh_target(id)?))
+        })
+    }
+
+    /// Every saved connection.
+    pub fn list(&self) -> Vec<ProfileView> {
+        let items = self.profiles().items.clone();
+        items.iter().map(|p| self.view(p)).collect()
+    }
+
+    /// Add or change a connection and its secret. An id that is empty is made from the name. Validated as a whole;
+    /// nothing is written when it does not validate. The keychain is written before the file, and rolled back when the
+    /// file cannot be written.
+    ///
+    /// An agent login has no secret: a password or passphrase for it is refused before anything is written, and the
+    /// keychain entry an earlier login of the connection left is removed once the file is saved (the keychain is not read).
+    pub fn save(&self, mut profile: Profile, secret: SecretChange) -> Result<ProfileView> {
+        let mut profiles = self.profiles();
+        if profile.id.trim().is_empty() {
+            profile.id = profiles.fresh_id(&profile.name);
+        }
+        let account = profile.secret_account();
+        // An agent or an interactive login has no secret to keep.
+        let agent = matches!(profile.auth, Auth::Agent | Auth::Interactive) && profile.kind == Kind::Ssh;
+        if agent && matches!(secret, SecretChange::Set { .. }) {
+            let why = if profile.auth == Auth::Agent { AGENT_HAS_NO_SECRET } else { INTERACTIVE_HAS_NO_SECRET };
+            return Err(Error::Unsupported(why.into()));
+        }
+        let mut next = profiles.clone();
+        next.upsert(profile.clone())?;
+        if agent {
+            next.save(&self.dir).map_err(Error::Io)?;
+            // Not an error when it cannot be removed: the entry is unused and the person can clear it from the keychain.
+            let _ = self.secrets.delete(&account);
+            *profiles = next;
+            drop(profiles);
+            self.generation.fetch_add(1, Ordering::SeqCst);
+            return Ok(ProfileView { profile, has_secret: false });
+        }
+        let previous_secret = self.secrets.get(&account).ok().flatten();
+        match &secret {
+            SecretChange::Keep => {}
+            SecretChange::Set { value } if !value.is_empty() => self.secrets.set(&account, value)?,
+            SecretChange::Set { .. } | SecretChange::Clear => self.secrets.delete(&account)?,
+        }
+        if let Err(e) = next.save(&self.dir) {
+            // Put the keychain back as it was.
+            let _ = match &previous_secret {
+                Some(old) => self.secrets.set(&account, old),
+                None => self.secrets.delete(&account),
+            };
+            return Err(Error::Io(e));
+        }
+        *profiles = next;
+        drop(profiles);
+        self.generation.fetch_add(1, Ordering::SeqCst);
+        Ok(self.view(&profile))
+    }
+
+    /// Remove a connection, its secret and the assignment of its panes (those panes keep running; they are local
+    /// shells again after a restart).
+    pub fn delete(&self, id: &str) -> Result<()> {
+        let mut profiles = self.profiles();
+        let mut next = profiles.clone();
+        if !next.remove(id) {
+            return Err(Error::Unsupported(format!("no connection {id}")));
+        }
+        next.save(&self.dir)?;
+        let account = format!("ssh:{id}");
+        let _ = self.secrets.delete(&account);
+        *profiles = next;
+        drop(profiles);
+        self.generation.fetch_add(1, Ordering::SeqCst);
+        self.panes().retain(|_, v| v != id);
+        self.save_panes();
+        Ok(())
+    }
+
+    /// Delete the keychain entries `ssh:<id>` of the connections that went (another computer deleted them). Only an id
+    /// that is a safe name of at most 64 bytes is used and only an account that starts with `ssh:` is touched; a missing
+    /// entry is fine and any other error is left for the next start to try again.
+    pub fn forget_secrets(&self, ids: &[String]) {
+        for id in ids {
+            if id.len() <= 64 && safe_segment(id) {
+                let _ = self.secrets.delete(&format!("ssh:{id}"));
+            }
+        }
+    }
+
+    /// Say that `pane` runs connection `id`. Takes effect when the pane is started.
+    pub fn assign(&self, pane: PaneId, id: &str) -> Result<()> {
+        self.ensure_opens_here(id)?;
+        self.panes().insert(pane, id.to_owned());
+        self.save_panes();
+        Ok(())
+    }
+
+    /// A pane is gone: its assignment goes with it.
+    pub fn forget(&self, pane: PaneId) {
+        if self.panes().remove(&pane).is_some() {
+            self.save_panes();
+        }
+    }
+
+    /// The connection `pane` runs, if it runs one.
+    pub fn profile_of(&self, pane: PaneId) -> Option<Profile> {
+        let id = self.panes().get(&pane).cloned()?;
+        self.profiles().get(&id).cloned()
+    }
+
+    /// Turn `spec` into the pane of connection `pane` is assigned to. A pane without one is left as it is. Fails when
+    /// the connection cannot be made up (a jump host that is missing, a keychain that cannot be read).
+    pub fn apply(&self, pane: PaneId, spec: &mut PaneSpec) -> Result<()> {
+        let Some(profile) = self.profile_of(pane) else { return Ok(()) };
+        let profiles = self.profiles().clone();
+        self.check_opens_here(&profile)?;
+        match profile.kind {
+            Kind::Ssh => {
+                let known = self.dir.join(KNOWN_HOSTS_FILE);
+                let mut target = profiles.ssh_target(&profile.id, self.secrets.as_ref(), self.home.as_deref(), &known)?;
+                self.stamp_prompters(&profiles, &profile.id, &mut target);
+                spec.ssh = Some(target);
+                // The pane's shell takes a channel of the profile's one login, shared with its files and commands.
+                spec.ssh_connection = Some(self.session(&profile.id)?);
+            }
+            Kind::Wsl | Kind::Docker => {
+                let command = profiles
+                    .local_command(&profile.id)
+                    .ok_or_else(|| Error::Unsupported(format!("{} has no command", profile.name)))?;
+                spec.program = command.program;
+                spec.args = command.args;
+            }
+        }
+        Ok(())
+    }
+
+    /// The connection views of the panes that have one, from their current states.
+    pub fn views(&self, states: impl IntoIterator<Item = (PaneId, ConnState)>) -> Vec<ConnView> {
+        let panes = self.panes().clone();
+        let profiles = self.profiles();
+        let mut out: Vec<ConnView> = states
+            .into_iter()
+            .filter_map(|(pane, state)| {
+                let profile = profiles.get(panes.get(&pane)?)?;
+                ConnView::new(pane, profile, &state)
+            })
+            .collect();
+        out.sort_by_key(|v| v.pane);
+        out
+    }
+
+    fn save_panes(&self) {
+        let map: HashMap<String, String> = self.panes().iter().map(|(k, v)| (k.to_string(), v.clone())).collect();
+        let text = serde_json::to_string_pretty(&map).unwrap_or_else(|_| "{}".into());
+        if let Err(e) = fs::create_dir_all(&self.dir).and_then(|()| write_atomic(&self.dir.join(PANES_FILE), text.as_bytes())) {
+            eprintln!("holzwave: cannot save {PANES_FILE}: {e}");
+        }
+    }
+}
+
+/// The home directory for `~/` in key paths, from the environment.
+pub fn home_dir() -> Option<PathBuf> {
+    std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::profiles::Auth;
+    use crate::secrets::MemoryStore;
+    use crate::ssh::SshAuth;
+
+    fn dir(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("holzwave-conns-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        d
+    }
+
+    fn profile(name: &str) -> Profile {
+        let mut p = Profile::new("", name, "host.example.org");
+        p.user = "holz".into();
+        p.auth = Auth::Password;
+        p
+    }
+
+    fn manager(d: &Path, live: &[PaneId]) -> (Connections, Arc<MemoryStore>) {
+        let secrets = Arc::new(MemoryStore::default());
+        let (c, _) = Connections::load(d, secrets.clone(), Some(PathBuf::from("/home/holz")), live);
+        (c, secrets)
+    }
+
+    #[test]
+    fn forget_secrets_deletes_exactly_the_named_accounts() {
+        let d = dir("forget");
+        let (c, secrets) = manager(&d, &[]);
+        for account in ["ssh:web", "ssh:db", "ai:key", "web", "ssh:a/b", "ssh:..", "ssh:x:y"] {
+            secrets.set(account, "s3cret").unwrap();
+        }
+        c.forget_secrets(&["web".to_owned(), "gone".to_owned()]);
+        assert_eq!(secrets.get("ssh:web").unwrap(), None, "the named account goes; a missing one is fine");
+        assert_eq!(secrets.get("ssh:db").unwrap().as_deref(), Some("s3cret"));
+        assert_eq!(secrets.get("ai:key").unwrap().as_deref(), Some("s3cret"), "an account that is not a connection is never touched");
+        assert_eq!(secrets.get("web").unwrap().as_deref(), Some("s3cret"));
+        // An id that is not a safe name is ignored, whatever account it would build.
+        let long = "a".repeat(65);
+        c.forget_secrets(&["a/b".into(), "..".into(), "x:y".into(), String::new(), long, "..".into()]);
+        for account in ["ssh:a/b", "ssh:..", "ssh:x:y"] {
+            assert_eq!(secrets.get(account).unwrap().as_deref(), Some("s3cret"), "{account}");
+        }
+        c.forget_secrets(&["db".into()]);
+        assert_eq!(secrets.get("ssh:db").unwrap(), None);
+    }
+
+    #[test]
+    fn a_saved_connection_gets_an_id_and_its_password_goes_to_the_keychain_only() {
+        let d = dir("save");
+        let (c, secrets) = manager(&d, &[]);
+        let view = c.save(profile("My Server"), SecretChange::Set { value: "hunter2".into() }).unwrap();
+        assert_eq!(view.profile.id, "my-server");
+        assert!(view.has_secret);
+        assert_eq!(secrets.get("ssh:my-server").unwrap().as_deref(), Some("hunter2"));
+        assert!(!fs::read_to_string(d.join("connections.json")).unwrap().contains("hunter2"));
+        // Keep leaves it, Clear removes it.
+        assert!(c.save(view.profile.clone(), SecretChange::Keep).unwrap().has_secret);
+        assert!(!c.save(view.profile, SecretChange::Clear).unwrap().has_secret);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn an_invalid_connection_changes_nothing() {
+        let d = dir("invalid");
+        let (c, secrets) = manager(&d, &[]);
+        let mut bad = profile("Bad");
+        bad.host = "has blank".into();
+        assert!(c.save(bad, SecretChange::Set { value: "pw".into() }).is_err());
+        assert!(c.list().is_empty());
+        assert_eq!(secrets.get("ssh:bad").unwrap(), None, "no secret is stored for a connection that was refused");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_pane_runs_its_connection_and_it_survives_a_restart() {
+        let d = dir("assign");
+        let (c, _) = manager(&d, &[1, 2]);
+        let id = c.save(profile("Talos"), SecretChange::Set { value: "pw".into() }).unwrap().profile.id;
+        c.assign(2, &id).unwrap();
+        assert!(c.assign(1, "missing").is_err());
+        let mut spec = PaneSpec::new("sh", 80, 24);
+        c.apply(1, &mut spec).unwrap();
+        assert!(spec.ssh.is_none(), "an unassigned pane stays local");
+        c.apply(2, &mut spec).unwrap();
+        let target = spec.ssh.clone().unwrap();
+        assert_eq!(target.host, "host.example.org");
+        assert!(matches!(target.auth, SshAuth::Password(ref p) if p == "pw"));
+        assert_eq!(target.known_hosts.as_deref(), Some(d.join("known_hosts").as_path()));
+
+        // A restart: the same panes, the same hosts; a pane that is not in the layout any more is dropped.
+        let secrets = Arc::new(MemoryStore::default());
+        let (again, _) = Connections::load(&d, secrets, None, &[2]);
+        assert_eq!(again.profile_of(2).unwrap().id, id);
+        let (fewer, _) = Connections::load(&d, Arc::new(MemoryStore::default()), None, &[1]);
+        assert!(fewer.profile_of(2).is_none());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn deleting_a_connection_removes_its_secret_and_its_panes() {
+        let d = dir("delete");
+        let (c, secrets) = manager(&d, &[5]);
+        let id = c.save(profile("Gone"), SecretChange::Set { value: "pw".into() }).unwrap().profile.id;
+        c.assign(5, &id).unwrap();
+        c.delete(&id).unwrap();
+        assert!(c.list().is_empty());
+        assert_eq!(secrets.get(&format!("ssh:{id}")).unwrap(), None);
+        assert!(c.profile_of(5).is_none());
+        assert!(c.delete(&id).is_err());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_views_follow_the_state_and_skip_local_panes() {
+        let d = dir("views");
+        let (c, _) = manager(&d, &[1, 2, 3]);
+        let id = c.save(profile("Talos"), SecretChange::Keep).unwrap().profile.id;
+        c.assign(2, &id).unwrap();
+        c.assign(3, &id).unwrap();
+        let views = c.views([
+            (1, ConnState::Local),
+            (2, ConnState::Reconnecting { attempt: 2, of: 5, in_secs: 3 }),
+            (3, ConnState::Failed),
+        ]);
+        assert_eq!(views.len(), 2);
+        assert_eq!((views[0].pane, views[0].state, views[0].attempt, views[0].of, views[0].secs), (2, "reconnecting", 2, 5, 3));
+        assert_eq!(views[1].state, "failed");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn apply_sets_the_connection_and_the_target() {
+        let d = dir("apply-conn");
+        let (c, _) = manager(&d, &[1, 2, 3]);
+        let id = c.save(profile("Talos"), SecretChange::Set { value: "pw".into() }).unwrap().profile.id;
+        c.assign(2, &id).unwrap();
+        c.assign(3, &id).unwrap();
+        let (mut local, mut one, mut two) = (PaneSpec::new("sh", 80, 24), PaneSpec::new("sh", 80, 24), PaneSpec::new("sh", 80, 24));
+        c.apply(1, &mut local).unwrap();
+        assert!(local.ssh.is_none() && local.ssh_connection.is_none(), "an unassigned pane stays local");
+        c.apply(2, &mut one).unwrap();
+        c.apply(3, &mut two).unwrap();
+        assert_eq!(one.ssh.as_ref().unwrap().host, "host.example.org", "the target is kept for every reader of `ssh`");
+        let (a, b) = (one.ssh_connection.clone().unwrap(), two.ssh_connection.clone().unwrap());
+        assert!(Arc::ptr_eq(&a, &b), "the panes of one profile share one connection");
+        assert!(Arc::ptr_eq(&a, &c.session(&id).unwrap()), "and it is the one the files and the commands use");
+        assert_eq!(a.target().host, "host.example.org");
+        let shown = format!("{one:?}");
+        assert!(!shown.contains("pw\""), "the Debug of a spec shows no password: {shown}");
+
+        // A Docker profile gives neither a target nor a connection.
+        let mut p = Profile::new("", "Web", "web-1");
+        p.kind = Kind::Docker;
+        let docker = c.save(p, SecretChange::Keep).unwrap().profile.id;
+        c.assign(1, &docker).unwrap();
+        let mut spec = PaneSpec::new("sh", 80, 24);
+        c.apply(1, &mut spec).unwrap();
+        assert!(spec.ssh.is_none() && spec.ssh_connection.is_none());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_docker_connection_changes_the_program_not_the_transport() {
+        let d = dir("docker");
+        let (c, _) = manager(&d, &[7]);
+        let mut p = Profile::new("", "Web", "web-1");
+        p.kind = Kind::Docker;
+        let id = c.save(p, SecretChange::Keep).unwrap().profile.id;
+        c.assign(7, &id).unwrap();
+        let mut spec = PaneSpec::new("zsh", 80, 24);
+        c.apply(7, &mut spec).unwrap();
+        assert!(spec.ssh.is_none());
+        assert_eq!(spec.program, "docker");
+        assert_eq!(spec.args, ["exec", "-it", "web-1", "sh"]);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_kind_of_a_connection_is_known_by_its_id() {
+        let d = dir("kind");
+        let (c, _) = manager(&d, &[]);
+        let ssh = c.save(profile("Talos"), SecretChange::Set { value: "pw".into() }).unwrap().profile.id;
+        let mut wsl = Profile::new("", "Box", "Ubuntu");
+        wsl.kind = Kind::Wsl;
+        let wsl = c.save(wsl, SecretChange::Keep).unwrap().profile.id;
+        assert_eq!(c.kind_of(&ssh), Some(Kind::Ssh));
+        assert_eq!(c.kind_of(&wsl), Some(Kind::Wsl));
+        assert_eq!(c.kind_of("nope"), None);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    fn wsl_profile() -> Profile {
+        let mut p = Profile::new("", "Box", "Ubuntu");
+        p.kind = Kind::Wsl;
+        p
+    }
+
+    #[test]
+    fn a_wsl_connection_is_refused_off_windows() {
+        for os in [Os::Macos, Os::Linux] {
+            let d = dir(&format!("wsl-{}", os.name()));
+            let (c, _) = manager(&d, &[3, 4]);
+            let c = c.for_os(os);
+            let id = c.save(wsl_profile(), SecretChange::Keep).unwrap().profile.id;
+            let err = c.assign(3, &id).unwrap_err().to_string();
+            assert!(err.contains(WSL_ONLY_ON_WINDOWS), "{os:?}: {err}");
+            assert!(c.profile_of(3).is_none());
+            assert!(!d.join(PANES_FILE).exists(), "nothing is written for a refused assignment");
+            // The profile itself stays in the list.
+            assert_eq!(c.list().len(), 1);
+
+            // An older file (a profile that was assigned on Windows) is read, and applying it is refused.
+            fs::write(d.join(PANES_FILE), format!("{{\"4\":\"{id}\"}}")).unwrap();
+            let (again, _) = Connections::load(&d, Arc::new(MemoryStore::default()), None, &[3, 4]);
+            let again = again.for_os(os);
+            let mut spec = PaneSpec::new("sh", 80, 24);
+            let err = again.apply(4, &mut spec).unwrap_err().to_string();
+            assert!(err.contains(WSL_ONLY_ON_WINDOWS), "{os:?}: {err}");
+            assert_eq!(spec.program, "sh", "the pane stays a local shell");
+            let _ = fs::remove_dir_all(&d);
+        }
+        let d = dir("wsl-windows");
+        let (c, _) = manager(&d, &[3]);
+        let c = c.for_os(Os::Windows);
+        let id = c.save(wsl_profile(), SecretChange::Keep).unwrap().profile.id;
+        c.assign(3, &id).unwrap();
+        let mut spec = PaneSpec::new("pwsh", 80, 24);
+        c.apply(3, &mut spec).unwrap();
+        assert_eq!(spec.program, "wsl.exe");
+        assert_eq!(spec.args, ["-d", "Ubuntu"]);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn android_opens_neither_wsl_nor_docker_and_still_opens_ssh() {
+        let d = dir("android-dropped");
+        let (c, _) = manager(&d, &[1, 2, 3]);
+        let c = c.for_os(Os::Android);
+        let wsl = c.save(wsl_profile(), SecretChange::Keep).unwrap().profile.id;
+        let mut docker = Profile::new("", "Web", "web-1");
+        docker.kind = Kind::Docker;
+        let docker = c.save(docker, SecretChange::Keep).unwrap().profile.id;
+        let ssh = c.save(profile("Talos"), SecretChange::Set { value: "pw".into() }).unwrap().profile.id;
+        let err = c.assign(1, &wsl).unwrap_err().to_string();
+        assert!(err.contains(WSL_ONLY_ON_WINDOWS), "{err}");
+        let err = c.assign(2, &docker).unwrap_err().to_string();
+        assert!(err.contains(DOCKER_NOT_ON_ANDROID), "{err}");
+        assert!(c.ensure_opens_here(&wsl).is_err() && c.ensure_opens_here(&docker).is_err());
+        assert!(c.ensure_opens_here(&ssh).is_ok());
+        // The profiles stay in the list and in the sync; only opening them is refused.
+        assert_eq!(c.list().len(), 3);
+        c.assign(3, &ssh).unwrap();
+        let mut spec = PaneSpec::new("sh", 80, 24);
+        c.apply(3, &mut spec).unwrap();
+        assert!(spec.ssh.is_some());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn docker_and_ssh_connections_are_not_gated() {
+        for os in [Os::Macos, Os::Linux, Os::Windows] {
+            let d = dir(&format!("ungated-{}", os.name()));
+            let (c, _) = manager(&d, &[1, 2]);
+            let c = c.for_os(os);
+            let ssh = c.save(profile("Talos"), SecretChange::Set { value: "pw".into() }).unwrap().profile.id;
+            let mut docker = Profile::new("", "Web", "web-1");
+            docker.kind = Kind::Docker;
+            let docker = c.save(docker, SecretChange::Keep).unwrap().profile.id;
+            c.assign(1, &ssh).unwrap();
+            c.assign(2, &docker).unwrap();
+            let mut spec = PaneSpec::new("sh", 80, 24);
+            c.apply(1, &mut spec).unwrap();
+            assert!(spec.ssh.is_some());
+            let mut spec = PaneSpec::new("sh", 80, 24);
+            c.apply(2, &mut spec).unwrap();
+            assert_eq!(spec.program, "docker");
+            let _ = fs::remove_dir_all(&d);
+        }
+    }
+
+    #[test]
+    fn a_secret_change_never_prints_the_secret() {
+        let change = SecretChange::Set { value: "hunter2".into() };
+        assert!(!format!("{change:?}").contains("hunter2"));
+    }
+
+    #[test]
+    fn the_view_of_a_saved_connection_has_no_remote_member_and_its_json_is_what_it_was() {
+        let profile = Profile::new("web-1", "Web", "web.example.org");
+        let view = ConnView::new(4, &profile, &ConnState::Connected).unwrap();
+        assert_eq!(view.remote, None);
+        assert_eq!(
+            serde_json::to_value(&view).unwrap(),
+            serde_json::json!({ "pane": 4, "profile": "web-1", "name": "Web", "state": "connected", "attempt": 0, "of": 0, "secs": 0 })
+        );
+        assert!(ConnView::new(4, &profile, &ConnState::Local).is_none(), "a local pane has no view");
+    }
+
+    #[test]
+    fn the_view_of_a_pane_of_a_server_session_names_the_host_and_says_who_writes() {
+        use crate::remote::proto::WriterView;
+        let seen = |writer, state| RemoteView { session: 7, writer, cols: 120, rows: 40, more: true, state, dropped_input: 3, not_sent: false };
+        let view =
+            ConnView::remote(9, "hw.example.test", &ConnState::Connected, RemoteConn::of(&seen(WriterView::Writing, RemoteState::None)));
+        assert_eq!(
+            serde_json::to_value(&view).unwrap(),
+            serde_json::json!({
+                "pane": 9, "profile": "", "name": "hw.example.test", "state": "connected", "attempt": 0, "of": 0, "secs": 0,
+                "remote": { "writer": "writing", "session": 7, "cols": 120, "rows": 40, "more": true, "phase": "", "not_sent": false }
+            })
+        );
+        // A key this pane could not send is a member of its own beside the phase, so the header can say it together with a state.
+        let mut typed = seen(WriterView::Watching, RemoteState::Attaching);
+        typed.not_sent = true;
+        let remote = RemoteConn::of(&typed);
+        assert!(remote.not_sent, "the member copies what the link says");
+        assert_eq!(remote.phase, "attaching");
+        let json = serde_json::to_value(ConnView::remote(9, "h", &ConnState::Connecting, remote)).unwrap();
+        assert_eq!(json["remote"]["not_sent"], serde_json::json!(true));
+        assert_eq!(json["remote"]["phase"], serde_json::json!("attaching"));
+        // Every word of the member, and the states of the connection it rides on.
+        let words: Vec<(&str, &str)> = [
+            (WriterView::Watching, RemoteState::Attaching),
+            (WriterView::Free, RemoteState::LoadingOlder),
+            (WriterView::Writing, RemoteState::Resyncing),
+            (WriterView::Writing, RemoteState::InputDropped),
+        ]
+        .into_iter()
+        .map(|(writer, state)| {
+            let remote = RemoteConn::of(&seen(writer, state));
+            (remote.writer, remote.phase)
+        })
+        .collect();
+        assert_eq!(
+            words,
+            [("watching", "attaching"), ("free", "loading_older"), ("writing", "resyncing"), ("writing", "input_dropped")]
+        );
+        let remote = RemoteConn::of(&seen(WriterView::Free, RemoteState::None));
+        let states: Vec<(&str, u32, u32, u64)> = [
+            ConnState::Local,
+            ConnState::Connecting,
+            ConnState::Reconnecting { attempt: 2, of: 5, in_secs: 3 },
+            ConnState::Failed,
+            ConnState::Closed,
+        ]
+        .iter()
+        .map(|state| {
+            let view = ConnView::remote(9, "h", state, remote.clone());
+            (view.state, view.attempt, view.of, view.secs)
+        })
+        .collect();
+        assert_eq!(
+            states,
+            [("connecting", 0, 0, 0), ("connecting", 0, 0, 0), ("reconnecting", 2, 5, 3), ("failed", 0, 0, 0), ("closed", 0, 0, 0)],
+            "a link that has said nothing yet reads as connecting, never as a local pane"
+        );
+    }
+}

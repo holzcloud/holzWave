@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Question, idea or feedback
+    url: https://github.com/holzcloud/holzWave/discussions
+    about: Ask and discuss in the forum. Issues are for bugs that can be reproduced.
+  - name: Security problem
+    url: https://github.com/holzcloud/holzWave/security/advisories/new
+    about: Report it privately, never in a public issue (see SECURITY.md).

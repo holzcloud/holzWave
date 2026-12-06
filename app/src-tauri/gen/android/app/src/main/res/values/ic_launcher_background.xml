@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SPDX-FileCopyrightText: 2019-2025 The Tauri Programme in the Commons Conservancy
+  SPDX-FileCopyrightText: 2026 holzcloud.ch
+  SPDX-License-Identifier: GPL-3.0-only AND (Apache-2.0 OR MIT)
+-->
+<resources>
+  <color name="ic_launcher_background">#FFFFFF</color>
+</resources>

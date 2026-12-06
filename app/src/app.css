@@ -1,0 +1,95 @@
+/*
+ * SPDX-FileCopyrightText: 2026 holzcloud.ch
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+
+/* The page stylesheet. It is a file so the policy needs no `unsafe-inline` for styles; later stylesheets are
+   added with `loadStyles(href)` from dom.ts instead of editing this file or index.html. */
+
+/* JetBrains Mono (OFL), bundled in fonts/ (see fonts/README.md). `block` keeps the grid from being measured or
+   drawn with a fallback face; scene.initScene waits for the faces before it measures. */
+@font-face {
+  font-family: "JetBrains Mono"; font-style: normal; font-weight: 400; font-display: block;
+  src: url("./fonts/JetBrainsMono-Regular.woff2") format("woff2");
+}
+@font-face {
+  font-family: "JetBrains Mono"; font-style: normal; font-weight: 700; font-display: block;
+  src: url("./fonts/JetBrainsMono-Bold.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Manrope"; font-style: normal; font-weight: 200 800; font-display: swap;
+  src: url("./fonts/Manrope-Variable-latin.woff2") format("woff2");
+}
+@font-face {
+  font-family: "JetBrains Mono"; font-style: italic; font-weight: 400; font-display: block;
+  src: url("./fonts/JetBrainsMono-Italic.woff2") format("woff2");
+}
+
+/* The design tokens (docs/design.md section 2), defined once, here. Every other stylesheet uses `var(--hw-*)`; a
+   theme later replaces the values on :root and nothing else. */
+:root {
+  color-scheme: dark;
+  /* The room the system bars take at each edge (docs/design.md section 6.6). The window is edge to edge on Android, so the page keeps
+     its own bars clear of the status bar and the navigation bar. The WebView reports the room as `env(safe-area-inset-*)`, but one may
+     report none (the WebView 91 of the Android 12 emulator image did; it is below the floor of the boot check in floor.ts, so the app no
+     longer runs on it), so the Android shell also writes the heights it measured into `--hw-sys-*` on the root element. The larger of
+     the two wins: where both report, they agree. Everywhere else both are zero. */
+  --hw-inset-top: max(env(safe-area-inset-top, 0px), var(--hw-sys-top, 0px));
+  --hw-inset-right: max(env(safe-area-inset-right, 0px), var(--hw-sys-right, 0px));
+  --hw-inset-bottom: max(env(safe-area-inset-bottom, 0px), var(--hw-sys-bottom, 0px));
+  --hw-inset-left: max(env(safe-area-inset-left, 0px), var(--hw-sys-left, 0px));
+  --hw-ground: #14091a;          /* window and terminal background */
+  --hw-ground-2: #1d0f26;        /* bars, headers */
+  --hw-pane: #1b0e20;            /* pane surface */
+  --hw-edge: #3a2144;            /* hairlines, dividers */
+  --hw-ink: #f6efe6;             /* primary text */
+  --hw-ink-2: rgb(246 239 230 / .7);
+  --hw-ink-3: #9c8ea0;           /* tertiary text, disabled */
+  --hw-rose: #ff8fb8;            /* focus, action, cursor: rationed */
+  --hw-rose-deep: #c23b72;       /* fills and large type only (3.84:1 on the ground) */
+  --hw-on-accent: #ffffff;       /* text on a rose-deep fill: 5.05:1; a theme sets it from its own fill */
+  --hw-rose-wash: rgb(255 143 184 / .14);
+  --hw-selection: rgb(255 143 184 / .35);
+  --hw-paper: #ffffff;           /* the page of a PDF: a document keeps its own white on every theme */
+  --hw-ok: #8cc271;
+  --hw-warn: #e8c15c;
+  --hw-danger: #ec8272;
+  --hw-info: #8fb8d8;
+  /* The height of a pane's header strip in CSS px; scene.ts sets it from the root font size on every fit. */
+  --hw-header: 24px;
+}
+
+/* The root font size is the UI scale: 12 px at 100 %. Every chrome size is in rem, so changing it scales the
+   chrome and the pane headers together. */
+html {
+  font: 12px/1 "JetBrains Mono", ui-monospace, Menlo, "Cascadia Mono", Consolas, "DejaVu Sans Mono", "Noto Sans Mono",
+    monospace;
+}
+html, body { margin: 0; height: 100%; background: var(--hw-ground); overflow: hidden; color: var(--hw-ink); }
+body { font: inherit; }
+button { font: inherit; color: inherit; }
+/* Labels: mono, 11 px at the base size, uppercase, tracked. */
+.label { font-size: calc(11rem / 12); text-transform: uppercase; letter-spacing: .1em; }
+#app { display: flex; flex-direction: column; height: 100%; }
+#main { flex: 1; display: flex; min-height: 0; }
+#stage { position: relative; flex: 1 1 0; min-width: 0; min-height: 0; }
+#term, #overlay { position: absolute; inset: 0; width: 100%; height: 100%; }
+#term { display: block; }
+#overlay { pointer-events: none; }
+.divider { position: absolute; pointer-events: auto; }
+.divider.row { cursor: col-resize; }
+.divider.column { cursor: row-resize; }
+.divider::after { content: ""; position: absolute; background: var(--hw-line, var(--hw-edge)); }
+.divider.row::after { left: 50%; top: 0; bottom: 0; width: 1px; }
+.divider.column::after { top: 50%; left: 0; right: 0; height: 1px; }
+.divider:hover::after { background: var(--hw-rose); }
+.sel { position: absolute; background: var(--hw-selection); }
+/* The textarea `execCommand("copy")` needs: focusable and selectable, but out of sight and out of the layout. */
+.clipboard-buffer { position: fixed; left: -9999px; top: 0; width: 1px; height: 1px; opacity: 0; }
+/* The terminal's input element: every key goes through it so input methods and dead keys work. One pixel, not
+   drawn, never hit by the pointer; the page moves it to the cursor cell while a composition is active. */
+.ime { position: absolute; left: 0; top: 0; width: 1px; height: 1px; margin: 0; padding: 0; border: 0; outline: none;
+       resize: none; overflow: hidden; background: transparent; color: transparent; caret-color: transparent;
+       opacity: 0; pointer-events: none;
+       font: 14px/18px "JetBrains Mono", ui-monospace, Menlo, "Cascadia Mono", Consolas, "DejaVu Sans Mono",
+         "Noto Sans Mono", monospace; }

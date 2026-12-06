@@ -1,0 +1,9 @@
+<!--
+  SPDX-FileCopyrightText: 2019-2025 The Tauri Programme in the Commons Conservancy
+  SPDX-FileCopyrightText: 2026 holzcloud.ch
+  SPDX-License-Identifier: GPL-3.0-only AND (Apache-2.0 OR MIT)
+-->
+<resources>
+    <string name="app_name">"holzWave"</string>
+    <string name="main_activity_title">"holzWave"</string>
+</resources>

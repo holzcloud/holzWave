@@ -1,0 +1,69 @@
+/*
+ * SPDX-FileCopyrightText: 2026 holzcloud.ch
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+
+/* The styles of the browser build's own page code (web.ts and its neighbours), loaded with `loadStyles("./web.css")` by the modules that
+   need them, never from index.html, so the desktop page does not read them. Every colour is a `--hw-*` token (the theme replaces the
+   values) and every size is in rem, so the UI scale moves it with the rest of the chrome; a pixel value appears only for the 28 px
+   desktop minimum of a target and the 2 px focus ring. Flat and hairline, no shadow, nothing moves. */
+
+/* ---- the group `Notifications` of the Settings dialog (webnotice.ts, docs/design.md section 6.30) -----------------------------------
+   One row in the manner of the Local network group (6.24): the name, the dim meta and the state, then one sentence and one button.
+   The state is words first; the state that needs attention is also underlined and marked "!". Rose is not used here. */
+.settings .set-notify-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0 .667rem; box-sizing: border-box;
+                            min-height: max(28px, calc(28rem / 12)); }
+.settings .set-notify-name { flex: none; color: var(--hw-ink); }
+.settings .set-notify-meta { min-width: 0; color: var(--hw-dim); }
+.settings .set-notify-state { min-width: 0; margin-left: auto; color: var(--hw-dim); text-align: right; overflow-wrap: anywhere; }
+.settings .set-notify-row[data-tone="ok"] .set-notify-state { color: var(--hw-ok); }
+.settings .set-notify-row[data-tone="warn"] .set-notify-state { color: var(--hw-warn); text-decoration: underline; }
+.settings .set-notify-row[data-tone="warn"] .set-notify-state::before { content: "! "; font-weight: 700; }
+.settings .set-notify-advice { flex: 1 0 100%; margin: .167rem 0 .333rem; color: var(--hw-dim); overflow-wrap: anywhere; }
+.settings .set-notify-advice:empty { display: none; }
+.settings .set-notify-buttons { display: flex; flex: 1 0 100%; flex-wrap: wrap; gap: .333rem .5rem; }
+.settings .set-notify-buttons button { display: inline-flex; flex: none; align-items: center; justify-content: center;
+                                       min-height: max(28px, calc(28rem / 12)); font-size: calc(11rem / 12); }
+.settings .set-notify-line { min-height: 1.4em; margin: .333rem 0 0; color: var(--hw-dim); overflow-wrap: anywhere; }
+
+/* ---- forced colours: system colours outline the row; the group keeps its border -------------------------------------------------- */
+
+@media (forced-colors: active) {
+  :root .settings .set-notify-row { outline: 2px solid CanvasText; outline-offset: -2px; }
+}
+
+/* ---- upload by drop (webfiles.ts, docs/design.md section 6.30) -------------------------------------------------------------------
+   While a file is dragged over a pane that runs a shell, the pane shows a hairline dashed edge in rose (rose marks the target of the
+   action) with a wash inside, and in the middle a small box with the label and, once the page has seen it, the folder in mono. The
+   edge is 2 px inside the pane so it does not meet the divider. The words and the dashes are the cues; nothing moves; the layer takes
+   no press. */
+.web-drop { position: fixed; z-index: 40; box-sizing: border-box; display: flex; align-items: center; justify-content: center;
+            pointer-events: none; color: var(--hw-ink); background: var(--hw-rose-wash); border: 1px dashed var(--hw-rose); }
+.web-drop-box { display: flex; flex-direction: column; align-items: center; gap: .25rem; box-sizing: border-box; max-width: 80%;
+                padding: .5rem 1.1rem; text-align: center; background: var(--hw-ground-2); border: 1px solid var(--hw-line);
+                border-radius: 6px; }
+.web-drop-label { font-weight: 700; }
+.web-drop-to { color: var(--hw-dim); overflow-wrap: anywhere; }
+.web-drop-folder { color: var(--hw-ink); }
+:root.contrast-high .web-drop { border-width: 2px; }
+
+@media (forced-colors: active) {
+  .web-drop { background: Canvas; border-color: Highlight; }
+  .web-drop-box { border-color: CanvasText; }
+}
+
+/* ---- the row menu of the file browser (webfiles.ts, docs/design.md section 6.30) -------------------------------------------------------
+   A floating layer with the hairline, the 8 px radius and the one shadow of the floating layers, and one entry: the words and the 2 px
+   focus ring are the cues. The entry is at least 28 px high. */
+.web-menu { position: fixed; z-index: 45; box-sizing: border-box; min-width: 10rem; padding: .25rem 0; text-align: left;
+            background: var(--hw-ground-2); border: 1px solid var(--hw-line); border-radius: 8px; box-shadow: 0 .833rem 2.667rem rgb(0 0 0 / .5); }
+.web-menu-item { box-sizing: border-box; display: block; width: 100%; min-height: max(28px, calc(28rem / 12)); padding: .333rem .833rem; margin: 0;
+                 font: inherit; letter-spacing: 0; text-transform: none; text-align: left; white-space: nowrap; color: var(--hw-ink);
+                 background: none; border: 0; border-radius: 0; cursor: pointer; }
+.web-menu-item:hover, .web-menu-item:focus-visible { background: var(--hw-rose-wash); }
+.web-menu-item:focus-visible { outline: 2px solid var(--hw-rose); outline-offset: -2px; }
+
+@media (forced-colors: active) {
+  .web-menu { border-color: CanvasText; }
+  .web-menu-item:focus-visible { outline-color: Highlight; }
+}

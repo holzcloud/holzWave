@@ -1,0 +1,332 @@
+/*
+ * SPDX-FileCopyrightText: 2026 holzcloud.ch
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+
+/* The window chrome: the bar above the stage, the status line below it and the pane headers (docs/design.md
+   section 5 and 6). Loaded with `loadStyles("./chrome.css")` at start-up. Every colour is a `--hw-*` token from
+   app.css, every size is in rem (12 px at UI scale 100 %), so the UI scale setting moves it all together. The one
+   exception is the room for the macOS traffic lights: the system draws those at a fixed size. */
+
+/* ---- derived tokens ----------------------------------------------------------------------------------------- */
+
+/* Hairlines and dim text are read through two derived tokens, so the look in force decides them in one place:
+   higher contrast (the root class `contrast-high` that a11y.ts sets from the OS and the setting) swaps them
+   without touching the theme's own values, which the theme writes inline on the root. The focus line is 1 px,
+   2 px in higher contrast. Every stylesheet reads --hw-line and --hw-dim, never --hw-edge or --hw-ink-3 for these. */
+:root { --hw-line: var(--hw-edge); --hw-dim: var(--hw-ink-3); --hw-focus-w: 1px; }
+:root.contrast-high { --hw-line: var(--hw-ink-3); --hw-dim: var(--hw-ink-2); --hw-focus-w: 2px; }
+
+/* ---- window bar -------------------------------------------------------------------------------------------- */
+
+/* Two rows (docs/design.md section 6.1): the title row (32 px) holds the workspace pills, the free space that drags
+   the window, and the host and clock; the tab row (28 px and its top hairline) holds the numbered tabs. The three
+   levels keep their own shapes: a workspace is a round pill with a diamond, a tab is square, a pane is a tile. */
+#bar {
+  --bar-pad: calc(8rem / 12); /* the side padding of the bar; exact, so the macOS room below adds up to 80 px */
+  box-sizing: border-box; display: grid; grid-template-columns: auto 1fr auto;
+  grid-template-rows: calc(32rem / 12) calc(29rem / 12); flex: none; height: calc(62rem / 12);
+  padding: 0 var(--bar-pad); background: var(--hw-ground-2); border-bottom: 1px solid var(--hw-line);
+  user-select: none; -webkit-user-select: none; cursor: default;
+}
+/* The overlay title bar exists only on macOS (`titleBarStyle` is a macOS-only option): it puts the traffic lights
+   over the page's top left corner, so the pills start after them. The room is 80 px from the window edge: the bar's
+   padding plus this margin. Windows and Linux need none: when the shell asks for the own frame the page's bar is the
+   window bar and those platforms draw their window buttons in the bar's fourth column (windowframe.css); with no facts
+   the bar is the strip under the system's title bar and has the base padding. Both are written from `--bar-pad`, not
+   from the rounded `.667rem` (8.004 px at the base size): WebKit snaps a `calc` margin to 1/64 px and not a padding,
+   so that pair summed to 79.988. */
+.os-macos #bar .bar-workspaces { margin-left: calc(80px - var(--bar-pad)); }
+
+.bar-group { display: flex; align-items: stretch; min-width: 0; }
+.bar-workspaces { grid-row: 1; grid-column: 1; align-items: center; }
+.bar-sep { display: none; }
+.bar-fill { grid-row: 1; grid-column: 2; min-width: .667rem; }
+.bar-info { grid-row: 1; grid-column: 3; display: flex; align-items: center; color: var(--hw-dim); white-space: nowrap; }
+.bar-info .host { max-width: 16rem; overflow: hidden; text-overflow: ellipsis; }
+.host:not(:empty) + .clock::before { content: "\00b7"; margin: 0 .5em; }
+.bar-tabs {
+  grid-row: 2; grid-column: 1 / -1; overflow: hidden; margin: 0 calc(-1 * var(--bar-pad)); padding: 0 var(--bar-pad);
+  background: var(--hw-pane); border-top: 1px solid var(--hw-line);
+}
+.tabs-fill { flex: 1 1 0; min-width: 0; }
+
+#bar button {
+  -webkit-appearance: none; appearance: none; box-sizing: border-box; display: block; flex: none;
+  min-width: calc(28rem / 12); max-width: 18rem; margin: 0; padding: 0 .833rem; border: 0; border-radius: 0;
+  background: none; color: var(--hw-dim); line-height: calc(28rem / 12); white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; text-align: center; cursor: pointer;
+}
+#bar button.plus { padding: 0 .667rem; }
+/* Tabs give way to the host label by shortening their titles; the pills and plus buttons keep their size. */
+#bar .tab { flex: 0 1 auto; min-width: 3rem; }
+#bar button:hover { background: var(--hw-rose-wash); color: var(--hw-ink); }
+#bar button:focus-visible { outline: 2px solid var(--hw-ink); outline-offset: -2px; }
+/* The shown tab: a wash, ink text and an underline in rose. The underline is also the cue that does not depend on
+   the colour. */
+#bar button.active {
+  background: var(--hw-rose-wash); color: var(--hw-ink);
+  text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: .417rem;
+  text-decoration-color: var(--hw-rose);
+}
+/* A pill or a tab and its × are two buttons in one item (a button must not hold a button), so the wash of hover and
+   of the shown one covers both. The × is always visible, dim like the rest of the idle bar, and drawn by the
+   stylesheet: the buttons that hold names keep no stray character in their text. */
+.bar-item { display: flex; align-items: stretch; flex: none; min-width: 0; }
+.bar-item.tab-item { flex: 0 1 auto; min-width: 4.9rem; overflow: hidden; }
+#bar .bar-item:hover, #bar .bar-item.active { background: var(--hw-rose-wash); }
+#bar .bar-item > :not(.close) { padding-right: .25rem; }
+#bar button.close { min-width: 0; padding: 0 .5rem 0 .25rem; color: var(--hw-dim); }
+#bar button.close::before { content: "\00d7"; }
+#bar button.close:hover { color: var(--hw-ink); }
+/* A tab's × sits clear of its name: .4 rem after the name and .5 rem before the ×, about .9 rem between the last letter
+   and the glyph (the pills keep the tighter .5 rem). The minimum widths below carry the extra .4 rem. */
+#bar .tab-item > :not(.close):not(.attn) { padding-right: .4rem; }
+#bar .tab-item > button.close { padding-left: .5rem; }
+
+/* Attention marks (docs/design.md section 6.23): between the name and the ×, one bold glyph of the bundled mono face
+   per kind that is present, side by side in the fixed order. Written with `span.attn` so they beat the padding rule
+   `#bar .bar-item > :not(.close)` above. The marks never shrink (the tab gives way by shortening its name), never
+   move and take no keyboard stop; a press on them is a press on the tab (chrome.ts). Four colours from the status
+   tokens, none rose: rose is the colour of the shown tab and would read as "shown". The shape is the second cue and
+   the words are in the title and the accessible name. Under forced colours the browser gives the glyphs the system
+   text colour. */
+#bar .bar-item > span.attn {
+  display: flex; flex: none; align-items: center; gap: .167rem; padding: 0 .25rem;
+  font-weight: 700; line-height: calc(28rem / 12); white-space: nowrap; cursor: pointer;
+}
+#bar .bar-item > span.attn:empty { display: none; }
+/* A tab gives way to the host label by shortening its name, down to the 4.5 rem of its minimum; with marks the minimum
+   grows by their width (a glyph is .6 rem, the gap .167 rem, the padding .25 rem on each side), so the marks and the × are
+   never clipped. All four kinds take 3.4 rem. */
+.bar-item.tab-item[data-marks="1"] { min-width: 6.1rem; }
+.bar-item.tab-item[data-marks="2"] { min-width: 6.9rem; }
+.bar-item.tab-item[data-marks="3"] { min-width: 7.7rem; }
+.bar-item.tab-item[data-marks="4"] { min-width: 8.4rem; }
+#bar .ws-item > span.attn { line-height: calc(20rem / 12); }
+#bar span.attn > .mk[data-kind="ask"] { color: var(--hw-info); }
+#bar span.attn > .mk[data-kind="bell"] { color: var(--hw-warn); }
+#bar span.attn > .mk[data-kind="failed"] { color: var(--hw-danger); }
+#bar span.attn > .mk[data-kind="done"] { color: var(--hw-ok); }
+
+/* The workspace pill: round, hairline, 22 px high. The diamond is drawn, so it is the same on every platform: filled
+   on the shown workspace, hollow on the others. The shown pill is also a solid fill, so it reads without colour. */
+#bar .bar-item.ws-item {
+  align-self: center; height: calc(22rem / 12); margin: 0 .167rem; overflow: hidden;
+  border: 1px solid var(--hw-line); border-radius: 999px;
+}
+#bar .ws-item button { line-height: calc(20rem / 12); }
+#bar .ws-item .ws-chip { padding: 0 .25rem 0 .75rem; font-weight: 700; }
+#bar button.ws-chip.active { background: none; text-decoration: none; color: var(--hw-on-accent); }
+#bar .bar-item.ws-item.active { background: var(--hw-rose-deep); border-color: var(--hw-rose-deep); color: var(--hw-on-accent); }
+#bar .ws-item.active button.close, #bar .ws-item.active button.close:hover { color: var(--hw-on-accent); }
+#bar .ws-chip::before {
+  content: ""; display: inline-block; box-sizing: border-box; width: .5rem; height: .5rem; margin-right: .5rem;
+  vertical-align: .08rem; border: 1px solid currentColor; transform: rotate(45deg);
+}
+#bar .ws-chip.active::before { background: currentColor; }
+
+/* ---- status line ------------------------------------------------------------------------------------------- */
+
+#status {
+  box-sizing: border-box; display: flex; align-items: stretch; flex: none; height: 2rem; min-width: 0; overflow: hidden;
+  background: var(--hw-ground-2); border-top: 1px solid var(--hw-line); color: var(--hw-dim);
+  user-select: none; -webkit-user-select: none; cursor: default;
+}
+#status .seg {
+  display: block; flex: none; padding: 0 .833rem; line-height: calc(23rem / 12); white-space: nowrap;
+  border-right: 1px solid var(--hw-line);
+}
+#status .seg:empty { display: none; }
+/* The target of the link under the pointer (docs/design.md 6.31): the label, then the scheme and host in the ink and the rest in the
+   quiet ink; the type is the mono of the chrome, not tracked, not upper case. */
+#status .seg.link { max-width: 50%; overflow: hidden; }
+#status .seg.link .lk-l { margin-right: .667rem; color: var(--hw-dim); }
+#status .seg.link .lk-h, #status .seg.link .lk-r { letter-spacing: normal; text-transform: none; }
+#status .seg.link .lk-h { color: var(--hw-ink); }
+#status .seg.link .lk-r { color: var(--hw-ink-2); }
+/* A notice: bold type is its cue, as for the mode. */
+#status .seg.notice { color: var(--hw-ink); font-weight: 700; }
+#status .seg.encoding { margin-left: auto; border-left: 1px solid var(--hw-line); }
+#status .seg:last-child { border-right: 0; }
+
+/* Motion: 160 ms for hover and focus. The class is the one place that decides it (a11y.ts: the OS request for
+   reduced motion unless the setting says otherwise), so the setting can beat the OS in either direction. */
+:root:not(.motion-reduce) #bar button {
+  transition: background-color 160ms cubic-bezier(.2, .7, .3, 1), color 160ms cubic-bezier(.2, .7, .3, 1);
+}
+
+/* ---- pane headers ------------------------------------------------------------------------------------------ */
+
+/* One strip per visible pane, in the overlay. Its height is the root font size times 20/12, set from scene.ts as
+   --hw-header, and the pane's grid starts right below it. The strip takes no pointer events. */
+.panehead {
+  position: absolute; box-sizing: border-box; display: flex; align-items: center; gap: .5rem;
+  height: var(--hw-header); padding: 0 .667rem; overflow: hidden;
+  background: var(--hw-ground-2); border-top: 1px solid transparent; border-bottom: 1px solid var(--hw-line); color: var(--hw-ink-2);
+  pointer-events: none; user-select: none; -webkit-user-select: none;
+}
+/* The focus line: the only rose in a header. */
+.panehead.focus-line { border-top-color: var(--hw-rose); border-top-width: var(--hw-focus-w); }
+
+/* The state dot: filled is the focused pane, hollow the others, hollow with a dash a pane that exited. */
+.ph-dot {
+  position: relative; box-sizing: border-box; flex: none; width: .5rem; height: .5rem; border-radius: 50%;
+  border: 1px solid var(--hw-dim);
+}
+.ph-dot[data-state="focused"] { background: var(--hw-ink); border-color: var(--hw-ink); }
+/* A pane whose connection is being made again is hollow with a dashed ring; one that failed is hollow with a dash like
+   an exited pane: the state is a shape, not a colour. */
+.ph-dot[data-state="wait"] { border-style: dotted; }
+.ph-dot[data-state="failed"]::after, .ph-dot[data-state="exited"]::after {
+  content: ""; position: absolute; left: -.25rem; right: -.25rem; top: calc(50% - .5px); height: 1px;
+  background: var(--hw-dim);
+}
+
+.ph-title {
+  flex: 0 1 auto; min-width: 0; max-width: 70%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  font-size: calc(11rem / 12); font-weight: 500; text-transform: uppercase; letter-spacing: .1em;
+}
+.panehead.focused .ph-title { color: var(--hw-ink); }
+
+/* The context is right-aligned and cut from the left, so the end of a path stays visible. The text sits in an
+   isolated left-to-right child of a right-to-left box: the box decides where the ellipsis goes, the child keeps
+   the characters in reading order. */
+.ph-ctx {
+  flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  direction: rtl; text-align: right; color: var(--hw-dim);
+}
+.ph-ctx > span { direction: ltr; unicode-bidi: isolate; }
+.panehead.exited .ph-ctx { color: var(--hw-ink-2); }
+/* A production selection of an integration block and a held terminal (`exited 1`) are warn, underlined and marked: the words are the
+   cue, the underline and the mark `!` the second, the colour the third. Here and not in integrate.css, which loads with the first
+   block or card, because a held terminal needs no block. */
+.panehead .ph-ctx[data-tone="warn"] { color: var(--hw-warn); text-decoration: underline; }
+.panehead .ph-ctx[data-tone="warn"] > span::before { content: "! "; font-weight: 700; }
+
+/* ---- forced colours ----------------------------------------------------------------------------------------- */
+
+/* The browser replaces the colours of the chrome with the user's palette; this block only keeps the cues that
+   would vanish (a divider is a background, the focus line and the dots are borders) and names system colours
+   for them. Nothing here is a hard-coded colour. The terminal's grid is canvas pixels and keeps the theme, and so
+   do the boxes drawn over it: forced to Canvas, a selection box would hide the text under it. */
+@media (forced-colors: active) {
+  :root .sel, :root .match, :root .hint, :root .copycursor, :root .linkhover, :root .cellbox { forced-color-adjust: none; }
+  :root .divider::after { background: CanvasText; }
+  :root .divider:hover::after { background: Highlight; }
+  :root #bar button.active { text-decoration-color: Highlight; }
+  :root #bar .ws-item.active { outline: 2px solid Highlight; outline-offset: -2px; }
+  :root .panehead.focus-line { border-top-color: Highlight; }
+  :root .ph-dot { border-color: CanvasText; }
+  :root .ph-dot[data-state="focused"] { background: CanvasText; }
+  :root .ph-dot[data-state="exited"]::after, :root .ph-dot[data-state="failed"]::after { background: CanvasText; }
+}
+
+/* The name editor: a text field over the label it renames. Square, hairline, mono like the rest of the chrome. */
+.rename-input {
+  position: fixed; z-index: 30; box-sizing: border-box; padding: 0 .5rem; margin: 0;
+  background: var(--hw-ground-2); color: var(--hw-ink); border: 1px solid var(--hw-ink); border-radius: 0;
+  font: inherit; outline: none;
+}
+.rename-input::placeholder { color: var(--hw-ink-2); }
+.ph-sub { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--hw-ink-2); margin-left: .667rem; }
+.ph-sub:empty { display: none; }
+.ph-title { pointer-events: auto; }
+/* The × at the right end of a header: as tall as the strip and flush with its edge, so it is easy to hit. The strip
+   takes no pointer events; this button, like the title, does. */
+.ph-close {
+  -webkit-appearance: none; appearance: none; box-sizing: border-box; flex: none; align-self: stretch;
+  margin: 0 -.667rem 0 0; padding: 0 .667rem; border: 0; border-radius: 0; background: none; color: var(--hw-dim);
+  font: inherit; line-height: 1; cursor: pointer; pointer-events: auto;
+}
+.ph-close::before { content: "\00d7"; }
+.ph-close:hover { background: var(--hw-rose-wash); color: var(--hw-ink); }
+.ph-close:focus-visible { outline: 2px solid var(--hw-ink); outline-offset: -2px; }
+:root:not(.motion-reduce) .ph-close {
+  transition: background-color 160ms cubic-bezier(.2, .7, .3, 1), color 160ms cubic-bezier(.2, .7, .3, 1);
+}
+
+/* Drag and drop: the box shows what the dragged pane would take; nothing else of the page changes. */
+.drop-outline {
+  position: fixed; z-index: 50; box-sizing: border-box; pointer-events: none;
+  border: 2px solid var(--hw-ink); outline: 1px solid var(--hw-ground-2); outline-offset: -3px;
+}
+:root.dragging, :root.dragging * { cursor: grabbing !important; user-select: none; -webkit-user-select: none; }
+
+/* ---- the context: status segments and the pane chip (integratecontext.ts, docs/design.md 6.11) -------------------- */
+
+/* A segment of the Kubernetes context or the Azure subscription is a button that looks like the other segments. A name is not a
+   label: it keeps its case and its spacing. The word PRODUCTION has an underline and the mark `!` besides the warn colour. */
+#status button.ctx-seg {
+  flex: none; font: inherit; letter-spacing: inherit; text-transform: uppercase; color: inherit; background: none; border: 0;
+  border-right: 1px solid var(--hw-line); border-radius: 0; cursor: pointer; padding: 0 .833rem; line-height: calc(23rem / 12);
+  white-space: nowrap;
+}
+#status button.ctx-seg:hover { background: var(--hw-rose-wash); color: var(--hw-ink); }
+#status button.ctx-seg:focus-visible { outline: 2px solid var(--hw-ink); outline-offset: -2px; }
+#status .ctx-text { text-transform: none; letter-spacing: normal; color: var(--hw-ink-2); }
+#status .ctx-prod, #status .ctx-stale { margin-left: .5rem; }
+#status .ctx-prod { color: var(--hw-warn); text-decoration: underline; font-weight: 700; }
+#status .ctx-prod::before { content: "! "; }
+#status .ctx-stale { color: var(--hw-dim); text-transform: lowercase; }
+#status button.ctx-seg[data-stale="true"] .ctx-text { color: var(--hw-dim); }
+
+/* The chip of a pane: the mark and the context holzWave set. It takes the pointer so that its title can be read. */
+.ph-chip {
+  flex: none; display: inline-flex; align-items: center; gap: .5rem; max-width: 60%; box-sizing: border-box; padding: 0 .5rem;
+  border: 1px solid var(--hw-line); border-radius: 62.5rem; color: var(--hw-ink-2); pointer-events: auto; overflow: hidden;
+  white-space: nowrap;
+}
+.ph-chip-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ph-chip-prod { flex: none; color: var(--hw-warn); text-decoration: underline; }
+.ph-chip-prod::before { content: "! "; font-weight: 700; }
+
+@media (forced-colors: active) {
+  :root #status button.ctx-seg:focus-visible { outline-color: Highlight; }
+  :root .ctx-prod, :root .ph-chip-prod { outline: 2px solid Highlight; outline-offset: 2px; }
+  :root .ph-chip { border-color: CanvasText; }
+}
+
+/* ---- the writer label of a pane that shows a session of a server (panehead.ts, docs/design.md 6.34) ------------------------------
+   A square `.label` chip with a shape and a word between the title and the context, never a round pill: `WRITING` a filled square in
+   ink, `WATCHING` a hollow square in the secondary ink, `FREE` a dashed square in a dashed border, dim. Rose is not used: it is neither
+   focus nor action. After it on `WATCHING` and `FREE` the hairline button `Take over`, drawn as tall as the strip allows and with a hit
+   box of at least 28 px on the desktop and 44 px with a coarse pointer: the reach above and below the strip is not drawn. The strip of
+   such a pane is clipped by a clip path instead of its overflow, so that reach stays operable while nothing is drawn outside the strip
+   and the chip and the button stay whole while the context is cut. Nothing moves. */
+.panehead.remote { overflow: visible; --ph-hit: max(28px, calc(28rem / 12));
+                   clip-path: inset(min(0px, calc((var(--hw-header) - var(--ph-hit)) / 2)) 0); }
+.ph-writer {
+  flex: none; display: inline-flex; align-items: center; gap: .417rem; box-sizing: border-box; height: calc(16rem / 12); padding: 0 .5rem;
+  border: 1px solid var(--hw-line); border-radius: .25rem; color: var(--hw-ink); white-space: nowrap; pointer-events: none;
+}
+.ph-writer[data-writer="watching"] { color: var(--hw-ink-2); }
+.ph-writer[data-writer="free"] { color: var(--hw-dim); border-style: dashed; }
+.ph-sq { box-sizing: border-box; flex: none; width: .583rem; height: .583rem; border: 1px solid currentColor; }
+.ph-sq[data-shape="filled"] { background: currentColor; }
+.ph-sq[data-shape="dashed"] { border-style: dashed; }
+.ph-take {
+  -webkit-appearance: none; appearance: none; position: relative; flex: none; box-sizing: border-box; height: min(100%, calc(20rem / 12));
+  margin: 0; padding: 0 .667rem; border: 1px solid var(--hw-line); border-radius: .25rem; background: none; color: var(--hw-ink);
+  font: inherit; font-size: calc(11rem / 12); line-height: 1; white-space: nowrap; cursor: pointer; pointer-events: auto;
+}
+/* The hit box: as tall as `--ph-hit`, centred on the drawn button. */
+.ph-take::before { content: ""; position: absolute; left: 0; right: 0; top: calc((100% - var(--ph-hit)) / 2); bottom: calc((100% - var(--ph-hit)) / 2); }
+.ph-take:hover { background: var(--hw-rose-wash); }
+.ph-take:focus-visible { outline: 2px solid var(--hw-ink); outline-offset: 0; }
+@media (pointer: coarse) {
+  .panehead.remote { --ph-hit: max(44px, calc(44rem / 12)); }
+}
+@media (forced-colors: active) {
+  :root .ph-writer { border-color: CanvasText; color: CanvasText; }
+  :root .ph-sq { border-color: CanvasText; }
+  :root .ph-sq[data-shape="filled"] { background: CanvasText; }
+  :root .ph-take { border-color: ButtonText; color: ButtonText; }
+  :root .ph-take:focus-visible { outline-color: Highlight; }
+}
+/* On a phone the label and `Take over` sit in the place the top strip keeps for a chip (docs/design.md 6.6, 6.34): `Take over` is a
+   44 px target and the name of the pane is cut first. */
+#phone-chip { --ph-hit: var(--phone-target, 44px); gap: .333rem; }
+#phone-chip .ph-writer { margin-left: .333rem; }
+#phone-chip .ph-take { flex: none; height: var(--phone-target, 44px); min-height: var(--phone-target, 44px); padding: 0 .667rem;
+                      border: 1px solid var(--hw-line); border-radius: .25rem; font-size: calc(11rem / 12); }

@@ -1,0 +1,11 @@
+<!--
+  SPDX-FileCopyrightText: 2019-2025 The Tauri Programme in the Commons Conservancy
+  SPDX-FileCopyrightText: 2026 holzcloud.ch
+  SPDX-License-Identifier: Apache-2.0 OR MIT
+-->
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- Base application theme. -->
+    <style name="Theme.holzwave_app" parent="Theme.Material3.DayNight.NoActionBar">
+        <!-- Customize your theme here. -->
+    </style>
+</resources>

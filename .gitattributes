@@ -1,0 +1,4 @@
+# SPDX-FileCopyrightText: 2026 holzcloud.ch
+# SPDX-License-Identifier: GPL-3.0-only
+# Vendored licence files are kept byte for byte: no line-ending conversion, so their SHA-256 stays what SOURCES.tsv records.
+packaging/notices/vendor/** -text

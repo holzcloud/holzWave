@@ -1,0 +1,78 @@
+# SPDX-FileCopyrightText: 2026 holzcloud.ch
+# SPDX-License-Identifier: GPL-3.0-only
+# Checks that run on every pull request, and only on a pull request (never on a push): REUSE (a copyright and licence for
+# every file), DCO (a Signed-off-by line on every commit), the licence gate of cargo-deny and the page's build and unit
+# tests. The token is read-only, no job gets a secret, and every action is pinned to a commit.
+#
+# Not in this workflow yet: the Rust tests (they build libghostty with Zig 0.17.1, see docs/building.md), the notices check
+# (`sh scripts/third-party-notices.sh --check`, needs cargo-about 0.9.3) and the browser tests. They run on the owner's Mac.
+# This workflow was written without being run on GitHub: the first pull request shows whether each job works.
+name: checks
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  reuse:
+    name: REUSE
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Every file names its copyright and licence
+        run: pipx run --spec 'reuse[charset-normalizer]==6.3.0' reuse lint
+
+  dco:
+    name: DCO sign-off
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Every commit of the pull request is signed off
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: sh scripts/check-dco.sh "$BASE" "$HEAD"
+
+  licences:
+    name: Licences of the dependencies
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: cargo deny check licenses
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          command: check
+          command-arguments: licenses
+
+  page:
+    name: Page build and unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Install the packages from the lock file, without install scripts
+        run: npm --prefix app ci --ignore-scripts
+      - name: Build (TypeScript) and run the unit tests
+        run: npm --prefix app test

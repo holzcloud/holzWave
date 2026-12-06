@@ -1,0 +1,161 @@
+/*
+ * SPDX-FileCopyrightText: 2026 holzcloud.ch
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+
+/*
+ * The approval card of the chat (approvalcard.ts, chat.ts, docs/design.md section 6.15): one strip entry for each call that
+ * waits for a decision, the rows of tool calls in the transcript and the count on the title-bar button. Every colour is a
+ * `--hw-*` token, every size is in rem so the UI scale moves it with the rest of the chrome (a pixel value only for 1 px
+ * hairlines, the 2 px bar and focus ring, the 16 px composer text, the 28 px and 44 px touch minimums and the 640 px
+ * breakpoint). Flat and hairline: nothing here moves, fades or floats, so the motion setting has nothing to remove.
+ * The rules of the buttons carry a parent class so they win over the `.block button` reset of blocks.css, and the hover
+ * rules carry the state so they win over its hover rule.
+ */
+
+/* ---- the card ---------------------------------------------------------------------------------------------------- */
+
+.chat-approval { box-sizing: border-box; padding: .5rem .833rem .667rem; border-top: 1px solid var(--hw-line);
+                 border-bottom: 1px solid var(--hw-line); border-left: 2px solid var(--hw-line); color: var(--hw-ink); }
+.chat-approval[data-mode="ask"] { border-left-color: var(--hw-warn); }
+.chat-approval[data-mode="cannot"] { border-left-color: var(--hw-danger); }
+.approval-head { display: flex; flex-wrap: wrap; align-items: center; gap: .167rem .667rem; margin-bottom: .333rem; }
+.approval-title { color: var(--hw-ink); }
+.approval-mark { display: none; }
+.chat-approval[data-mode="ask"] .approval-mark, .chat-approval[data-mode="cannot"] .approval-mark { display: inline; }
+.chat-approval[data-mode="ask"] .approval-title { color: var(--hw-warn); text-decoration: underline; }
+.chat-approval[data-mode="cannot"] .approval-title { color: var(--hw-danger); text-decoration: underline; }
+.approval-tool { color: var(--hw-ink); font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 1rem; }
+.approval-where { min-width: 0; margin-left: auto; color: var(--hw-dim); font-family: "JetBrains Mono", ui-monospace, monospace;
+                  font-size: calc(11rem / 12); overflow-wrap: anywhere; }
+.approval-remote { padding: 0 .5rem; border: 1px solid var(--hw-warn); border-radius: 62.5rem; color: var(--hw-warn);
+                   font-family: "JetBrains Mono", ui-monospace, monospace; font-size: calc(11rem / 12); text-decoration: underline; }
+
+.approval-effect, .approval-dest, .approval-verdict, .approval-foot, .approval-fault {
+  margin: 0 0 .333rem; font-family: "Manrope", system-ui, sans-serif; font-size: 1.083rem; line-height: 1.45; overflow-wrap: anywhere;
+}
+.approval-effect { color: var(--hw-dim); }
+.approval-dest { color: var(--hw-ink); }
+.approval-model, .approval-host, .approval-place { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 1rem; }
+.approval-place { padding: 0 .5rem; border: 1px solid var(--hw-line); border-radius: 62.5rem; color: var(--hw-dim); }
+.approval-place[data-leaves="true"] { border-color: var(--hw-warn); color: var(--hw-warn); text-decoration: underline; }
+.approval-verdict { color: var(--hw-ink); }
+.approval-foot { color: var(--hw-dim); font-size: calc(11rem / 12); }
+
+/* The fields of the request: one row each, in the core's order. The value is wrapped and the box scrolls; nothing is cut. */
+.approval-payload { box-sizing: border-box; max-height: 12rem; margin: 0 0 .333rem; overflow: auto; padding: .167rem .5rem;
+                    border: 1px solid var(--hw-line); border-radius: .333rem; color: var(--hw-ink);
+                    font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 1rem; line-height: 1.4; }
+.approval-payload:focus-visible { outline: 2px solid var(--hw-rose); outline-offset: 0; }
+/* A command card (section 6.17) is the one place where the box has no height limit and no scroll of its own: the card grows and the
+   strip scrolls, so the end of a long command is never hidden above the destination line, the banner, the hash and the buttons. */
+section.chat-approval[data-effect="exec"] .approval-payload { max-height: none; overflow: visible; }
+.approval-rows { margin: 0; padding: 0; list-style: none; }
+.approval-row { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; gap: .5rem; align-items: baseline;
+                padding: .167rem 0; border-top: 1px solid var(--hw-line); }
+.approval-row:first-child { border-top: 0; }
+.approval-name, .approval-bytes { color: var(--hw-dim); }
+.approval-value { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--hw-ink); }
+.approval-bytes { text-align: right; white-space: nowrap; }
+.approval-hash { margin: 0 0 .333rem; color: var(--hw-dim); font-family: "JetBrains Mono", ui-monospace, monospace;
+                 font-size: calc(11rem / 12); }
+
+/* The changes of a write (section 6.16): a hairline box in mono with no fill. A row has the old and the new line number, the sign
+   and the text; the sign is a character, so colour is never the only cue. The text wraps and is never cut, the box scrolls inside. */
+.approval-diff { box-sizing: border-box; max-height: 16rem; margin: 0 0 .333rem; overflow: auto; padding: .167rem .5rem;
+                 border: 1px solid var(--hw-line); border-radius: .333rem; color: var(--hw-ink);
+                 font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 1rem; line-height: 1.4; }
+.approval-diff:focus-visible { outline: 2px solid var(--hw-rose); outline-offset: 0; }
+.diff-head { display: flex; flex-wrap: wrap; gap: 0 .667rem; margin: 0 0 .167rem; padding: .167rem 0; border-bottom: 1px solid var(--hw-line); }
+.diff-kind { color: var(--hw-ink); }
+.diff-count { color: var(--hw-dim); }
+.diff-size { margin-left: auto; color: var(--hw-dim); white-space: nowrap; }
+.diff-rows { margin: 0; padding: 0; list-style: none; }
+.diff-row { display: grid; grid-template-columns: 4ch 4ch 1.5ch minmax(0, 1fr); gap: 0 .5rem; align-items: baseline; }
+.diff-old, .diff-new { color: var(--hw-dim); text-align: right; font-variant-numeric: tabular-nums; }
+.diff-sign { text-align: center; }
+.diff-text { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--hw-ink); }
+.diff-row[data-op="add"] .diff-sign { color: var(--hw-ok); }
+.diff-row[data-op="del"] .diff-sign { color: var(--hw-danger); }
+.diff-row[data-op="gap"] { margin: .167rem 0; border-top: 1px solid var(--hw-line); border-bottom: 1px solid var(--hw-line); }
+.diff-row[data-op="note"] { color: var(--hw-dim); }
+.diff-gap { grid-column: 1 / -1; color: var(--hw-dim); }
+.diff-note { grid-column: 4; color: var(--hw-dim); }
+
+/* Untrusted text in the turn: a 2 px warn bar, the mark and the label say so, and the sentence says what that text can do. */
+.approval-taint { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0 .5rem; margin: 0 0 .333rem; padding: .167rem .5rem;
+                  border: 1px solid var(--hw-line); border-left: 2px solid var(--hw-warn); }
+.approval-taint-mark, .approval-taint-title { color: var(--hw-warn); text-decoration: underline; }
+.approval-taint-mark { font-family: "JetBrains Mono", ui-monospace, monospace; font-weight: 700; text-decoration: none; }
+.approval-taint-text { grid-column: 1 / -1; margin: .167rem 0 0; color: var(--hw-ink); font-family: "Manrope", system-ui, sans-serif;
+                       font-size: 1.083rem; line-height: 1.45; overflow-wrap: anywhere; }
+
+/* The buttons: hairline, mono, uppercase; the one that allows is solid. */
+.approval-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin: .333rem 0; }
+.chat-approval button { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
+                        min-height: max(28px, calc(28rem / 12)); padding: 0 .833rem; border: 1px solid var(--hw-line);
+                        border-radius: .333rem; background: none; color: var(--hw-ink); cursor: pointer;
+                        font-family: "JetBrains Mono", ui-monospace, monospace; font-size: calc(11rem / 12); letter-spacing: .1em;
+                        text-transform: uppercase; }
+.chat-approval button:hover { border-color: var(--hw-rose); background: none; color: var(--hw-ink); }
+.chat-approval button:focus-visible { outline: 2px solid var(--hw-ink); outline-offset: 2px; }
+.chat-approval .approval-allow { border-color: var(--hw-rose-deep); background: var(--hw-rose-deep); color: var(--hw-on-accent); }
+.chat-approval .approval-allow:hover { border-color: var(--hw-rose-deep); background: var(--hw-rose-deep); color: var(--hw-on-accent); }
+.chat-approval button:disabled { border-color: var(--hw-line); background: none; color: var(--hw-dim); cursor: default; opacity: 1; }
+.chat-approval button:disabled:hover { border-color: var(--hw-line); background: none; color: var(--hw-dim); }
+
+/* A refusal that keeps the card: the core's own words above the buttons, in the danger colour and underlined. */
+.approval-fault[data-kind="error"] { color: var(--hw-danger); text-decoration: underline; }
+.approval-more { margin: 0; padding: .333rem .833rem; border-top: 1px solid var(--hw-line); color: var(--hw-dim);
+                 font-family: "JetBrains Mono", ui-monospace, monospace; font-size: calc(11rem / 12); }
+
+/* The number of waiting calls on the title-bar button: the warn colour, and the number itself is the cue. */
+.ai-btn .ai-count { color: var(--hw-warn); }
+
+/* ---- the rows of tool calls in the transcript ----------------------------------------------------------------------- */
+
+.chat-tools { margin: .333rem 0 0; }
+.chat-tool { display: flex; flex-wrap: wrap; align-items: baseline; gap: .167rem .5rem; padding: .167rem 0; border-top: 1px solid var(--hw-line);
+             font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 1rem; line-height: 1.4; white-space: normal; }
+.tool-mark { flex: none; width: 1rem; color: var(--hw-dim); }
+.tool-words { flex: none; color: var(--hw-ink); }
+.tool-summary { flex: 1 1 8rem; min-width: 0; color: var(--hw-dim); overflow-wrap: anywhere; }
+.tool-state { flex: none; margin-left: auto; color: var(--hw-dim); }
+.chat-tool[data-state="error"] .tool-mark, .chat-tool[data-state="error"] .tool-state { color: var(--hw-danger); }
+.chat-tool[data-state="error"] .tool-state { text-decoration: underline; }
+.chat-tool[data-state="waiting"] .tool-state { color: var(--hw-warn); }
+.chat-tool .tool-toggle, .chat-tool .tool-undo { display: inline-flex; align-items: center; box-sizing: border-box; min-height: max(28px, calc(28rem / 12));
+                          padding: 0 .667rem; border: 1px solid var(--hw-line); border-radius: .333rem; background: none; color: var(--hw-ink);
+                          cursor: pointer; font-family: "JetBrains Mono", ui-monospace, monospace; font-size: calc(11rem / 12); letter-spacing: normal;
+                          text-transform: none; }
+.chat-tool .tool-toggle { margin-left: 1.5rem; }
+.chat-tool .tool-undo { margin-left: .5rem; }
+.chat-tool .tool-toggle:hover, .chat-tool .tool-undo:hover { border-color: var(--hw-rose); background: none; color: var(--hw-ink); }
+.chat-tool .tool-toggle:focus-visible, .chat-tool .tool-undo:focus-visible { outline: 2px solid var(--hw-ink); outline-offset: 2px; }
+.chat-tool .tool-undo:disabled { border-color: var(--hw-line); color: var(--hw-dim); cursor: default; }
+.tool-undone { color: var(--hw-ink); }
+/* A refusal of Undo: the core's own sentence under the row, in the error tone and underlined, so colour is never the only cue. */
+.tool-fault[data-kind="error"] { flex: 0 0 calc(100% - 1.5rem); margin: .167rem 0 0 1.5rem; color: var(--hw-danger); text-decoration: underline;
+                                 font-family: "Manrope", system-ui, sans-serif; font-size: 1.083rem; line-height: 1.45; overflow-wrap: anywhere; }
+.tool-untrusted { flex: 0 0 calc(100% - 1.5rem); margin: .167rem 0 0 1.5rem; color: var(--hw-dim); }
+.tool-result { flex: 0 0 calc(100% - 1.5rem); box-sizing: border-box; max-height: 14rem; margin: 0 0 0 1.5rem; overflow: auto; padding: .333rem .5rem;
+               border: 1px solid var(--hw-line); border-radius: .333rem; color: var(--hw-ink); font-family: "JetBrains Mono", ui-monospace, monospace;
+               font-size: 1rem; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* ---- narrow screens: 640 px and narrower ------------------------------------------------------------------------- */
+
+/* The card is part of the screen: every target is at least 44 px, and the payload box scrolls inside the card. The strip that
+   holds the cards keeps the bound of the consent sheet (at most 60 % of the height, scrolling), which is the strip's own rule. */
+@media (max-width: 640px) {
+  .chat-approval button, .chat-tool .tool-toggle, .chat-tool .tool-undo { min-height: max(44px, calc(44rem / 12)); min-width: max(44px, calc(44rem / 12)); }
+  .approval-actions { gap: .667rem; }
+}
+
+/* ---- forced colours: system colours outline the card, the payload and diff boxes, the remote chip, the place chip, the banner and Undo ------ */
+
+@media (forced-colors: active) {
+  :root .chat-approval { outline: 2px solid CanvasText; outline-offset: -2px; }
+  :root .approval-remote, :root .approval-place, :root .approval-taint { outline: 2px solid Highlight; outline-offset: -2px; }
+  :root .approval-diff, :root .approval-payload { outline: 2px solid CanvasText; outline-offset: -2px; }
+  :root .tool-undo { outline: 2px solid Highlight; outline-offset: -2px; }
+}

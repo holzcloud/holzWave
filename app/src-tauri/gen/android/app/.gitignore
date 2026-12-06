@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: 2019-2025 The Tauri Programme in the Commons Conservancy
+# SPDX-FileCopyrightText: 2026 holzcloud.ch
+# SPDX-License-Identifier: GPL-3.0-only AND (Apache-2.0 OR MIT)
+
+/src/main/**/generated
+/src/main/jniLibs/**/*.so
+/src/main/assets/tauri.conf.json
+/tauri.build.gradle.kts
+/proguard-tauri.pro
+/tauri.properties

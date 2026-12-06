@@ -1,0 +1,26 @@
+<!doctype html>
+<!--
+  SPDX-FileCopyrightText: 2026 holzcloud.ch
+  SPDX-License-Identifier: GPL-3.0-only
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>holzWave</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <div id="app">
+    <div id="bar" role="group" aria-label="Window bar" data-tauri-drag-region></div>
+    <div id="main">
+      <div id="stage">
+        <canvas id="term" tabindex="0"></canvas>
+        <div id="overlay"></div>
+      </div>
+      <aside id="sidebar" aria-label="Sidebar" hidden></aside>
+    </div>
+  </div>
+  <script src="/floor.js"></script>
+</body>
+</html>

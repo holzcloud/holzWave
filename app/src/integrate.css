@@ -1,0 +1,255 @@
+/*
+ * SPDX-FileCopyrightText: 2026 holzcloud.ch
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+
+/* The integration block (integrate.ts, docs/design.md section 6.25): a bar with the selection chips, a table, a list of
+   values or a text, and a status line that says what the block is doing. Every colour is a `--hw-*` token and every size
+   is in rem, so the UI scale moves it with the rest of the chrome (a pixel value only for 1 px hairlines, the 2 px focus
+   ring and the 28 px and 44 px touch minimums). Flat and hairline: no gradient, no blur, no shadow. Mono for everything:
+   all of it is something a machine wrote. Rose marks the selected row and the focus, never a status; a status is a word, a
+   mark and an underline besides its colour. The rules of the buttons carry the block's class so they win over the
+   `.block button` reset of blocks.css. */
+
+.block-integration { min-height: 0; }
+.block-integration [hidden] { display: none; }
+
+/* ---- the bar ------------------------------------------------------------------------------------------------------ */
+
+.ig-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; box-sizing: border-box;
+          min-height: calc(36rem / 12); padding: .333rem .833rem; border-bottom: 1px solid var(--hw-line); color: var(--hw-ink-2); }
+.block-integration button.ig-chip { display: inline-flex; align-items: center; box-sizing: border-box; max-width: 100%;
+                                    min-height: max(28px, calc(28rem / 12)); padding: 0 .667rem; border: 1px solid var(--hw-line);
+                                    border-radius: 62.5rem; background: none; color: var(--hw-ink); font-size: 1rem;
+                                    letter-spacing: normal; text-transform: none; overflow: hidden; text-overflow: ellipsis;
+                                    white-space: nowrap; cursor: pointer; }
+.block-integration button.ig-chip:hover { background: var(--hw-rose-wash); color: var(--hw-ink); }
+.block-integration button.ig-chip[aria-expanded="true"] { background: var(--hw-rose-wash); border-color: var(--hw-rose); }
+.block-integration button.ig-chip:focus-visible { outline: 2px solid var(--hw-ink); outline-offset: 2px; }
+/* Production is a word with the mark and an underline: the colour is the third cue. */
+.ig-prod { color: var(--hw-warn); text-decoration: underline; white-space: nowrap; }
+.ig-prod::before { content: "! "; font-weight: 700; }
+.block-integration button.ig-refresh { display: inline-flex; align-items: center; box-sizing: border-box; margin-left: auto;
+                                       min-height: max(28px, calc(28rem / 12)); padding: 0 .667rem; border-radius: .5rem; }
+.block-integration button.ig-refresh:focus-visible { outline: 2px solid var(--hw-ink); outline-offset: 2px; }
+
+/* ---- the list under a chip ----------------------------------------------------------------------------------------- */
+
+.ig-list { flex: none; max-height: 60%; overflow-y: auto; border-bottom: 1px solid var(--hw-line); background: var(--hw-ground-2); }
+.block-integration button.ig-opt { display: flex; align-items: center; gap: .667rem; box-sizing: border-box; width: 100%;
+                                   min-height: max(28px, calc(28rem / 12)); padding: 0 .833rem; border: 0;
+                                   border-left: 2px solid transparent; border-radius: 0; background: none; color: var(--hw-ink);
+                                   font-size: 1rem; letter-spacing: normal; text-align: left; text-transform: none; white-space: nowrap;
+                                   cursor: pointer; }
+.block-integration button.ig-opt:hover { background: var(--hw-rose-wash); color: var(--hw-ink); }
+.block-integration button.ig-opt[aria-selected="true"] { background: var(--hw-rose-wash); border-left-color: var(--hw-rose); }
+.block-integration button.ig-opt:focus-visible { outline: 2px solid var(--hw-ink); outline-offset: -2px; }
+.ig-mark { flex: none; width: 1rem; }
+/* The last entry of a list, `Make default…`: set apart by a hairline, without a mark; it asks for the card of 6.26 first. */
+.block-integration button.ig-opt.ig-opt-default { border-top: 1px solid var(--hw-line); }
+.ig-opt-label { flex: none; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ig-opt-detail { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--hw-dim); }
+.ig-list-msg { margin: 0; padding: .333rem .833rem; color: var(--hw-dim); overflow-wrap: anywhere; }
+.ig-list-msg[data-tone="warn"] { color: var(--hw-warn); text-decoration: underline; }
+.ig-list-msg[data-tone="warn"]::before { content: "! "; font-weight: 700; }
+
+/* ---- the body ------------------------------------------------------------------------------------------------------- */
+
+.ig-body { flex: 1 1 0; min-height: 0; overflow: auto; }
+.ig-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.ig-th { position: sticky; top: 0; padding: .25rem .667rem; border-bottom: 1px solid var(--hw-line); background: var(--hw-pane);
+         color: var(--hw-dim); font-weight: 500; text-align: left; white-space: nowrap; }
+.ig-cell { box-sizing: border-box; height: max(28px, calc(20rem / 12)); max-width: 32rem; padding: .167rem .667rem;
+           border-bottom: 1px solid var(--hw-line); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ig-row { cursor: default; }
+.ig-row:hover { background: var(--hw-rose-wash); }
+.ig-row[aria-selected="true"] { background: var(--hw-rose-wash); }
+.ig-row[aria-selected="true"] > .ig-cell:first-child { box-shadow: inset 2px 0 var(--hw-rose); }
+.ig-row[data-tone="dim"] { color: var(--hw-dim); }
+.ig-row[data-tone="warn"] { color: var(--hw-warn); }
+.ig-row[data-tone="danger"] { color: var(--hw-danger); }
+.ig-row[data-tone="danger"] > .ig-cell:first-child { text-decoration: underline; }
+.ig-cell[data-mark]::before { content: attr(data-mark) " "; font-weight: 700; text-decoration: none; display: inline-block; }
+.ig-acts { width: 1%; text-align: right; overflow: visible; }
+.block-integration button.ig-act { display: inline-flex; align-items: center; box-sizing: border-box; min-height: max(28px, calc(20rem / 12));
+                                   margin-left: .333rem; padding: 0 .5rem; border: 1px solid var(--hw-line); border-radius: .5rem;
+                                   background: none; color: var(--hw-ink-2); cursor: pointer; }
+.block-integration button.ig-act:hover { background: var(--hw-rose-wash); color: var(--hw-ink); }
+.block-integration button.ig-act:focus-visible { outline: 2px solid var(--hw-ink); outline-offset: 2px; }
+.ig-kvacts { padding: .333rem .833rem; }
+/* The rows kept from the last good answer while a later read failed: dim, and the status line says why. */
+.ig-body[data-stale="true"] .ig-row, .ig-body[data-stale="true"] .ig-kvrow, .ig-body[data-stale="true"] .ig-text { color: var(--hw-dim); }
+.ig-body[data-stale="true"] .ig-row > .ig-cell { color: var(--hw-dim); }
+
+.ig-kv { padding: .333rem 0; }
+.ig-kvrow { display: grid; grid-template-columns: minmax(6rem, 14rem) minmax(0, 1fr); column-gap: .833rem; padding: .167rem .833rem;
+            min-height: max(28px, calc(20rem / 12)); align-items: baseline; border-bottom: 1px solid var(--hw-line); }
+.ig-k { color: var(--hw-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ig-v { min-width: 0; overflow-wrap: anywhere; }
+.ig-kvrow[data-tone="dim"] .ig-v { color: var(--hw-dim); }
+.ig-kvrow[data-tone="warn"] .ig-v { color: var(--hw-warn); }
+.ig-kvrow[data-tone="danger"] .ig-v { color: var(--hw-danger); text-decoration: underline; }
+.ig-kvrow[data-mark] .ig-v::before { content: "! "; font-weight: 700; text-decoration: none; display: inline-block; }
+.ig-text { margin: 0; padding: .667rem .833rem; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+.ig-text:focus-visible { outline: 2px solid var(--hw-ink); outline-offset: -2px; }
+
+/* A line under the rows: the core's note, the note that the list was cut, the sentence of an empty list. */
+.ig-note { margin: 0; padding: .333rem .833rem; color: var(--hw-dim); overflow-wrap: anywhere; }
+.ig-note[data-kind="cut"] { color: var(--hw-warn); text-decoration: underline; }
+.ig-note[data-kind="cut"]::before { content: "! "; font-weight: 700; }
+
+/* ---- a tool that cannot be used ------------------------------------------------------------------------------------- */
+
+.ig-missing { padding: .667rem .833rem; }
+.ig-places-title { margin: 0 0 .167rem; color: var(--hw-dim); }
+.ig-places { margin: 0 0 .667rem; padding-left: 1.25rem; color: var(--hw-ink-2); overflow-wrap: anywhere; }
+.ig-pathrow { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.ig-pathlabel { color: var(--hw-dim); }
+.ig-path { flex: 1 1 14rem; min-width: 0; box-sizing: border-box; min-height: max(28px, calc(28rem / 12)); padding: .25rem .5rem;
+           background: var(--hw-ground); color: var(--hw-ink); border: 1px solid var(--hw-line); border-radius: .333rem; font: inherit; }
+.ig-path:focus-visible { outline: 2px solid var(--hw-rose); outline-offset: 0; }
+.block-integration button.ig-pathbtn { display: inline-flex; align-items: center; box-sizing: border-box;
+                                       min-height: max(28px, calc(28rem / 12)); padding: 0 .667rem; }
+.block-integration button.ig-pathbtn:focus-visible { outline: 2px solid var(--hw-ink); outline-offset: 2px; }
+
+/* ---- the status line ------------------------------------------------------------------------------------------------ */
+
+.ig-status { flex: none; min-height: 1.5rem; box-sizing: border-box; padding: .167rem .833rem; border-top: 1px solid var(--hw-line);
+             color: var(--hw-dim); font-size: calc(11rem / 12); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A warn line has the words, an underline and the mark `!` besides its colour, and it wraps. */
+.ig-status[data-tone="warn"] { color: var(--hw-warn); text-decoration: underline; white-space: normal; overflow-wrap: anywhere; }
+.ig-status[data-tone="warn"]::before { content: "! "; font-weight: 700; }
+
+
+/* Motion: 160 ms for hover and focus, unless the setting or the system asks for none. */
+:root:not(.motion-reduce) .block-integration button.ig-chip, :root:not(.motion-reduce) .block-integration button.ig-opt,
+:root:not(.motion-reduce) .block-integration button.ig-act {
+  transition: background-color 160ms cubic-bezier(.2, .7, .3, 1), border-color 160ms cubic-bezier(.2, .7, .3, 1), color 160ms cubic-bezier(.2, .7, .3, 1);
+}
+
+@media (forced-colors: active) {
+  :root .ig-row[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  :root .ig-status[data-tone="warn"], :root .ig-prod, :root .ig-list-msg[data-tone="warn"] { outline: 2px solid Highlight; outline-offset: 2px; }
+}
+
+/* ---- narrow screens: 640 px and narrower ------------------------------------------------------------------------------ */
+
+@media (max-width: 640px) {
+  .block-integration button.ig-chip, .block-integration button.ig-refresh, .block-integration button.ig-opt,
+  .block-integration button.ig-act, .block-integration button.ig-pathbtn, .ig-path {
+    min-height: max(44px, calc(44rem / 12));
+  }
+  .ig-cell { height: max(44px, calc(28rem / 12)); }
+  .ig-path { font-size: max(16px, 1rem); }
+}
+
+/* ---- the card of an action that asks first (integrateconfirm.ts, docs/design.md section 6.26) ------------------------- */
+
+/* A floating layer at the top right of the window with no backdrop and no keyboard of its own. It is a dialog of dialogs.css
+   (`.dlg`), which gives it the look and the one shadow of the floating layers; this sheet sets no shadow. A 2 px bar runs along
+   its left edge: warn while a decision is needed, danger when it is armed or can only be denied, a hairline after. The rules of
+   the buttons carry the card's class so they win over the `.dlg button` reset. */
+.dlg.ic { position: fixed; z-index: 15; top: calc(62rem / 12 + .667rem); right: 1rem; box-sizing: border-box;
+          width: min(24rem, calc(100vw - 2rem)); max-height: calc(100vh - 7rem); padding: .833rem; overflow-y: auto;
+          border-left: 2px solid var(--hw-warn); }
+.dlg.ic[data-mode="armed"], .dlg.ic[data-mode="cannot"] { border-left-color: var(--hw-danger); }
+.dlg.ic[data-mode="sending"], .dlg.ic[data-mode="done"], .dlg.ic[data-mode="ended"] { border-left-color: var(--hw-line); }
+.ic [hidden] { display: none; }
+
+.ic-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .167rem .667rem; margin-bottom: .333rem; }
+.ic-who, .ic-count { color: var(--hw-dim); }
+.ic-who::before { content: "! "; color: var(--hw-warn); font-weight: 700; }
+.ic[data-mode="armed"] .ic-who::before, .ic[data-mode="cannot"] .ic-who::before { color: var(--hw-danger); }
+.ic[data-mode="sending"] .ic-who::before, .ic[data-mode="done"] .ic-who::before, .ic[data-mode="ended"] .ic-who::before { content: ""; }
+.ic-title { margin: 0 0 .333rem; font-size: 1.083rem; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
+.ic-effect { margin: 0 0 .5rem; color: var(--hw-ink-2); font-family: "Manrope", system-ui, sans-serif; font-size: 1.083rem; line-height: 1.4; overflow-wrap: anywhere; }
+
+/* The target rows and the argument list: the name dim, the value in ink, wrapped and never cut. The box scrolls inside. */
+.ic-target { margin: 0 0 .5rem; }
+.ic-row { display: grid; grid-template-columns: minmax(3rem, 6rem) minmax(0, 1fr); column-gap: .667rem; padding: .083rem 0;
+          font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 1rem; line-height: 1.4; }
+.ic-name { color: var(--hw-dim); overflow-wrap: anywhere; }
+.ic-value { min-width: 0; color: var(--hw-ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ic-args { box-sizing: border-box; max-height: 20rem; margin: 0 0 .5rem; padding: .167rem .5rem; overflow: auto;
+           border: 1px solid var(--hw-line); border-radius: .333rem; }
+.ic-args:focus-visible { outline: 2px solid var(--hw-rose); outline-offset: 0; }
+
+/* The guard: the context named in words, in the warn colour, underlined and marked; the colour is the third cue. */
+.ic-guard { margin: 0 0 .5rem; color: var(--hw-warn); font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 1rem; line-height: 1.4;
+            text-decoration: underline; overflow-wrap: anywhere; }
+.ic-guard::before { content: "!"; margin-right: .6ch; font-weight: 700; text-decoration: none; display: inline-block; }
+.ic-hash { margin: 0 0 .5rem; color: var(--hw-dim); font-family: "JetBrains Mono", ui-monospace, monospace; font-size: calc(11rem / 12); }
+
+/* The sentence of the mode and the core's refusal. */
+.ic-line, .ic-fault, .ic-foot { margin: 0 0 .5rem; font-family: "Manrope", system-ui, sans-serif; font-size: 1rem; line-height: 1.4; overflow-wrap: anywhere; }
+.ic-line { color: var(--hw-ink); }
+.ic[data-mode="armed"] .ic-line, .ic[data-mode="changed"] .ic-line, .ic[data-mode="cannot"] .ic-line { color: var(--hw-warn); text-decoration: underline; }
+.ic[data-mode="armed"] .ic-line::before, .ic[data-mode="changed"] .ic-line::before, .ic[data-mode="cannot"] .ic-line::before { content: "!"; margin-right: .6ch; font-weight: 700; display: inline-block; }
+.ic-fault { color: var(--hw-danger); text-decoration: underline; }
+.ic-fault::before { content: "!"; margin-right: .6ch; font-weight: 700; display: inline-block; }
+.ic-foot { color: var(--hw-dim); font-size: calc(11rem / 12); }
+
+/* The buttons: `Deny` at the left, `Allow once` solid at the right, armed in the danger colour with its words. */
+.ic-actions { display: flex; flex-direction: row-reverse; justify-content: space-between; gap: .5rem; margin: 0 0 .5rem; }
+.dlg.ic button { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-height: max(28px, calc(28rem / 12));
+                 padding: 0 .833rem; border: 1px solid var(--hw-line); border-radius: .333rem; background: none; color: var(--hw-ink); cursor: pointer;
+                 font-family: "JetBrains Mono", ui-monospace, monospace; font-size: calc(11rem / 12); letter-spacing: .1em; text-transform: uppercase;
+                 text-align: center; }
+.dlg.ic button:hover { border-color: var(--hw-rose); background: none; color: var(--hw-ink); }
+.dlg.ic button:focus-visible { outline: 2px solid var(--hw-ink); outline-offset: 2px; }
+.dlg.ic .ic-yes { border-color: var(--hw-rose-deep); background: var(--hw-rose-deep); color: var(--hw-on-accent); }
+.dlg.ic .ic-yes:hover { border-color: var(--hw-rose-deep); background: var(--hw-rose-deep); color: var(--hw-on-accent); }
+.dlg.ic .ic-yes[data-armed="true"] { border-color: var(--hw-danger); background: var(--hw-danger); color: var(--hw-ground); }
+.dlg.ic button:disabled { border-color: var(--hw-line); background: none; color: var(--hw-dim); cursor: default; opacity: 1; }
+
+:root.contrast-high .dlg.ic, :root.contrast-high .ic-args { border-color: var(--hw-ink-3); }
+:root.contrast-high .dlg.ic { border-left-color: var(--hw-warn); }
+:root.contrast-high .dlg.ic[data-mode="armed"], :root.contrast-high .dlg.ic[data-mode="cannot"] { border-left-color: var(--hw-danger); }
+
+@media (forced-colors: active) {
+  :root .dlg.ic { outline: 2px solid CanvasText; outline-offset: -2px; }
+  :root .ic-guard { outline: 2px solid Highlight; outline-offset: 2px; }
+  :root .dlg.ic button:focus-visible, :root .ic-args:focus-visible { outline: 2px solid Highlight; }
+}
+
+/* A phone: the card is a bottom sheet over the full width; every target is at least 44 px and the text is at least 16 px. */
+@media (max-width: 640px) {
+  .dlg.ic { top: auto; right: 0; bottom: 0; left: 0; width: auto; max-height: 70vh; border-radius: .5rem .5rem 0 0; }
+  .ic-effect, .ic-title, .ic-row, .ic-guard, .ic-line, .ic-fault { font-size: 1.334rem; }
+  .dlg.ic button { min-height: max(44px, calc(44rem / 12)); min-width: max(44px, calc(44rem / 12)); }
+  .ic-actions { gap: .667rem; }
+}
+
+/* ---- the profiles dialog (integrateprofiles.ts, docs/design.md 6.27) ---------------------------------------------------- */
+
+/* It is the box and the groups of the providers dialog (aisettings.css); these rules are what that dialog does not have. Colours are
+   tokens, sizes are rem, a pixel value is a hairline, the focus ring or a minimum target. Flat: the one shadow is the box's own. */
+.ai-settings .ip-notes { color: var(--hw-dim); }
+.ai-settings .ip-notes:empty { display: none; }
+.ai-settings .ip-tool { flex: none; }
+.ai-settings .ip-sel { flex: 1 1 auto; text-align: right; }
+.ai-settings .ip-prod { flex: none; color: var(--hw-warn); text-decoration: underline; }
+.ai-settings .ip-prod::before { content: "!"; margin-right: .6ch; font-weight: 700; display: inline-block; }
+.ai-settings .ip-status[data-kind="warn"] { color: var(--hw-warn); }
+
+/* The rows of the secret and the plain variables. A secret row is the name and its word on one line, the field and the buttons on
+   the next; the word (`saved`, `not set`) is the cue and the colour the second. */
+.ai-settings .ip-secret, .ai-settings .ip-env-row { margin: 0 0 .667rem; }
+.ai-settings .ip-secret-head { display: flex; align-items: baseline; justify-content: space-between; gap: .667rem; min-width: 0; }
+.ai-settings .ip-vname { min-width: 0; color: var(--hw-ink); font-family: "JetBrains Mono", ui-monospace, monospace; overflow-wrap: anywhere; }
+.ai-settings .ip-state { flex: none; color: var(--hw-dim); }
+.ai-settings .ip-state[data-state="saved"] { color: var(--hw-ok); }
+.ai-settings .ip-secret-edit, .ai-settings .ip-env-line { display: flex; align-items: center; gap: .5rem; min-width: 0; margin-top: .25rem; }
+.ai-settings .ip-secret-edit input, .ai-settings .ip-env-value { flex: 1 1 auto; }
+.ai-settings .ip-env-name { flex: 0 1 12rem; }
+.ai-settings .ip-secret-edit button, .ai-settings .ip-env-line button { flex: none; }
+.ai-settings .ip-secret-hint { margin: .167rem 0 0; }
+.ai-settings .ip-row-error { grid-column: auto; margin: .167rem 0 0; }
+.ai-settings .ip-row-error::before { content: "!"; margin-right: .6ch; font-weight: 700; display: inline-block; }
+.ai-settings .ip-add-row .aiset-keyrow { grid-column: 2; }
+.ai-settings .ip-sync { margin: 0 0 .667rem; }
+.ai-settings .ip-add-row { margin-top: .333rem; }
+.ai-settings button:disabled { opacity: .5; cursor: default; }
+.ai-settings button.ip-delete[data-armed="true"] { border-color: var(--hw-danger); color: var(--hw-ink); text-decoration: underline; }
+.ai-settings button.aiset-close[data-armed="true"] { border-color: var(--hw-danger); color: var(--hw-ink); text-decoration: underline; }
+.ai-settings .ip-form .ip-fields:empty { display: none; }

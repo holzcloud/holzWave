@@ -1,0 +1,292 @@
+<!--
+  SPDX-FileCopyrightText: 2026 holzcloud.ch
+  SPDX-License-Identifier: GPL-3.0-only
+-->
+<div align="center">
+
+<img src="assets/brand/banner.png" alt="holzWave, a terminal emulator for every screen" width="100%">
+
+<br>
+
+[![Status](https://img.shields.io/badge/status-0.0.1--beta3%20in%20development-FF8FB8?style=for-the-badge)](#status)
+[![License](https://img.shields.io/github/license/holzcloud/holzwave?style=for-the-badge&color=4B5563)](LICENSE)
+[![Rust](https://img.shields.io/badge/core-Rust-8D3F63?style=for-the-badge&logo=rust&logoColor=white)](docs/architecture.md)
+
+</div>
+
+**holzWave** is an open-source terminal emulator written from scratch in Rust, built on Tauri 3 and
+[libghostty](https://github.com/ghostty-org/ghostty). It aims to run on macOS, Windows, Linux, Android and in a browser with one
+look: tiled panes, tabs and workspaces, a WebGL2 renderer, SSH that reconnects, settings that sync through your own
+Nextcloud or your own holzWave server, and an AI chat that sees your terminal only after you share that pane. On a Mac with Apple Intelligence the AI runs
+**completely offline**, on the device, with no account and no key. Website: [holzcloud.ch/holzwave](https://holzcloud.ch/holzwave).
+
+> [!WARNING]
+> **Beta preview.** holzWave is at `0.0.1-beta3`: a preview build. The Windows installer and the macOS app are unsigned (no Authenticode, no
+> Developer ID, no notarisation). The Linux packages can carry a minisign signature, but none of the releases made so far carries one
+> ([what is signed and what is not](docs/signing.md)).
+> The author has run it on macOS (Apple Silicon) and Windows. The Linux x86_64 packages of `0.0.1-beta3` were built on a GitHub
+> runner, its first Linux arm64 packages in an arm64 container on the Mac; none of them was started on a Linux desktop or on ARM
+> hardware by the author (earlier alphas and betas were run on Linux). The window in the images below is the
+> design for the release; the table [What works today](#what-works-today) says what is built and what is tested.
+> The own window bar of Windows and Linux has never been seen on a real Windows or Linux window.
+>
+> **Where to get it.** Two ways are available today: the downloads on the releases page and the Homebrew tap, both below.
+> Every other channel (Flathub, the Microsoft Store, Obtainium, F-Droid) is not available: the state of each, with one
+> word, is on the [distribution page](docs/distribution.md), together with the builds that were never run (Linux desktops,
+> Linux aarch64, Windows ARM64, the Flatpak and the Microsoft Store package on any machine, Android).
+
+## Install (macOS, Apple Silicon)
+
+Two Homebrew channels from the casks in this repository:
+
+- **Preview** (`holzwave@preview`): the newest alpha, beta or plain release.
+- **Stable** (`holzwave`): the newest plain release, from `0.0.1` on. There is none yet.
+
+```sh
+brew tap holzcloud/holzwave https://github.com/holzcloud/holzWave
+brew trust --cask holzcloud/holzwave/holzwave@preview
+brew install --cask holzcloud/holzwave/holzwave@preview
+```
+
+`brew trust` is needed once per cask. Or take the DMG from the [releases](https://github.com/holzcloud/holzWave/releases)
+(right-click, Open, once). The cask removes the quarantine attribute so the unsigned app opens.
+
+## Install (Windows and Linux)
+
+Every [release](https://github.com/holzcloud/holzWave/releases) carries the packages, each with a `.sha256` file:
+
+- **Windows (x64):** `holzWave_<version>_x64-setup.exe`, per user, unsigned (SmartScreen: More info, Run anyway).
+- **Linux (x86_64):** `.deb`, `.rpm` and `.AppImage`; they need glibc 2.39 or newer and WebKitGTK 4.1 (Ubuntu 24.04+,
+  Debian 13+, Fedora 40+).
+- **Check a Linux package:** a release that carries `.minisig` files can be checked with
+  `minisign -Vm <file> -p holzwave.pub` and `sha256sum -c SHA256SUMS --ignore-missing`, or with `sh scripts/verify-release.sh <directory>`;
+  the steps and the public key are in [docs/signing.md](docs/signing.md). No release has been signed with the real key yet, and nobody has
+  checked a signature on a real distribution; the scripts were tested with stand-ins and once with a throwaway key in a container.
+
+The Windows installer is built on a Mac as a GNU-ABI cross build (not the MSVC build); the author ran earlier ones, not the one of
+`0.0.1-beta3`. The Linux x86_64 packages of `0.0.1-beta2` and `0.0.1-beta3` were built on a GitHub runner (Ubuntu 24.04, amd64, in the repository's build container; a manual workflow) because Zig 0.17
+crashes in the Mac's emulated container; they were not started on a Linux desktop. Reports of what breaks are the point of the preview.
+
+## Install (server, Docker or Kubernetes)
+
+The web build runs holzWave in a browser from one container: people sign in, and each person's terminals run as a user of their
+own on the server. There is no published image; you build it from this repository and run it with Docker Compose or with the
+Helm chart in `packaging/helm/holzwave`. The steps, the three TLS modes, single sign-on, backup and the sentences the server
+prints when it refuses to start are in the [Server guide](docs/server.md). Built and tested against a test identity provider, virtual authenticators, the container tests and a Pebble certificate authority on the author's machines; not yet run against a real cluster, a real identity provider, hardware authenticators or real networks. A restart ends every pane and every remote session. The server can also be the target of the apps' sync and
+keep terminal sessions for them; both are off until an administrator turns them on.
+
+> [!IMPORTANT]
+> holzWave is inspired by [Wave Terminal](https://github.com/wavetermdev/waveterm), whose idea of the shell as one block
+> among others is the UX reference. holzWave started as a fork and is now a separate project that **contains none of
+> Wave's code**. It is independent and not affiliated with or endorsed by the Wave project. If you want a finished
+> terminal of that kind today, use Wave and consider [sponsoring it](https://github.com/sponsors/wavetermdev).
+
+## Design
+
+| Workspaces, tabs and tiled panes | Phone: one pane per screen |
+|---|---|
+| ![holzWave window with workspaces, tabs, tiled panes and a sidebar](docs/design/6-desktop.png) | <img src="docs/design/7-phone.png" width="360" alt="holzWave on a phone: pane, workspace sheet and key row"> |
+
+| Command palette | Shortcuts | Previews |
+|---|---|---|
+| ![Command palette](docs/design/palette.png) | ![Key binding editor](docs/design/shortcuts.png) | ![File browser with image, PDF and video panes](docs/design/previews.png) |
+
+| Phone key row | Phone selection | Tablet |
+|---|---|---|
+| ![Key row on a phone: idle, armed and locked](docs/design/phone-keys.png) | ![Selection handles and the Copy and Paste menu](docs/design/phone-select.png) | ![The tablet layout](docs/design/tablet.png) |
+
+The Android pictures are the design, rendered from the design page, not screenshots of a phone: Android was run on emulators only.
+
+| macOS | Windows | Linux |
+|---|---|---|
+| ![holzWave on macOS](docs/design/platforms/macos.png) | ![holzWave on Windows](docs/design/platforms/windows.png) | ![holzWave on Linux](docs/design/platforms/linux.png) |
+
+The own window frame of Windows and Linux (the page's bar is the window bar, with the window buttons of the system; the Windows 11 snap layouts are not built) is built and tested against a mock window and by compile checks, and it was never seen on a real Windows or Linux window, so its drag, resize edges and buttons and its behaviour under Wayland are unverified (under Wayland, if the window cannot be moved or resized, set `Frame` to `System` in Settings): these two pictures are drawings of the design, not screenshots.
+
+| The window buttons: three styles, both sides and the states | The Settings group Window frame |
+|---|---|
+| ![Drawing of the design: the title bar with flat buttons on Windows, round buttons on GNOME with one close button or three, round buttons on the left, flat buttons on other Linux desktops, and the states rest, hover, close under the pointer, keyboard focus and maximised](docs/design/window-frame.png) | ![Drawing of the design: the group Window frame of the Settings dialog on Windows with the row Frame, and on Linux with the rows Frame and Buttons and the note that a change applies after the next start](docs/design/window-frame-settings.png) |
+
+<table>
+<tr><th>AI chat in a pane</th><th>Sharing a pane</th><th>Approving a tool call</th></tr>
+<tr>
+<td><img src="docs/design/ai-chat-pane.png" alt="AI chat in a pane beside the shell"></td>
+<td><img src="docs/design/ai-consent-ask.png" alt="The card that asks before a pane is shared with the model"></td>
+<td><img src="docs/design/ai-approval.png" alt="The approval card of a tool call with its fields and hash"></td>
+</tr>
+<tr><th><code>wsh ai</code> request</th><th>Chats in the sidebar</th><th>Changing a file</th></tr>
+<tr>
+<td><img src="docs/design/ai-wsh.png" alt="A wsh ai request waiting for an answer in the window"></td>
+<td><img src="docs/design/ai-sidebar-list.png" alt="The list of stored chats in the sidebar column"></td>
+<td><img src="docs/design/ai-write.png" alt="The diff card of a file change with its Undo button"></td>
+</tr>
+</table>
+
+<table>
+<tr><th>A Kubernetes pods block</th><th>Block states</th><th>The Context section</th></tr>
+<tr>
+<td><img src="docs/design/integration-block.png" alt="A Kubernetes pods block beside its shell, marked as production"></td>
+<td><img src="docs/design/integration-states.png" alt="The block in four states: reading, the tool not found with a path field, an error with the last rows dimmed, and a table that was cut"></td>
+<td><img src="docs/design/integration-context.png" alt="The Context section of the sidebar with one row for each of the four tools"></td>
+</tr>
+<tr><th>Confirming an action</th><th>Card states</th><th>Integration profiles</th></tr>
+<tr>
+<td><img src="docs/design/integration-confirm.png" alt="The card for deleting a pod in a production context, armed for the second press"></td>
+<td><img src="docs/design/integration-confirm-states.png" alt="Four cards: a change of the tool's own configuration, an exec session, an allowed card running, and one that is no longer waiting"></td>
+<td><img src="docs/design/integration-profiles.png" alt="The dialog of integration profiles with a production profile chosen"></td>
+</tr>
+</table>
+
+| The browser build: sign in | First administrator | Invitation |
+|---|---|---|
+| ![The sign-in page of the server: the passkey button, a single sign-on button, and the password form](docs/design/web-signin.png) | ![The first-administrator page: the setup token, a name, a display name and the sign-in method](docs/design/web-first-admin.png) | ![The invitation page: the key of the authenticator app in groups of four and the recovery code step](docs/design/web-invite.png) |
+
+| Unlock the saved passwords | Account | People |
+|---|---|---|
+| ![The unlock dialog with the passphrase and the recovery code, each with Not now and Unlock](docs/design/web-unlock.png) | ![The account dialog with the layer that asks to confirm it is you](docs/design/web-account.png) | ![The people dialog: a table of accounts with their state, a row menu and the invitation link](docs/design/web-people.png) |
+
+| The window in a browser | The web as a platform |
+|---|---|
+| ![The window as a browser shows it: no window buttons, status line marks, the upload target and the Download row menu](docs/design/web-window.png) | ![The holzWave window inside a browser tab](docs/design/platforms/web.png) |
+
+Drawings of the design for the server as a sync target and for terminal sessions that live on the server. Both are built and tested against the real server on the author's Mac (the table below); nothing of it was run on a real phone or against a real server over a real network, and these pictures are drawings, not screenshots.
+
+| The server row and its sessions | The writer label and the states of a remote pane | The sessions on a phone |
+|---|---|---|
+| ![Drawing of the design: the Connections view with the server above the saved connections, its two sessions with Attach and End, and behind it a remote pane whose header says WRITING](docs/design/server-sessions.png) | ![Drawing of the design: the writer label WRITING, WATCHING and FREE as a square and a word with Take over, the eight states of a remote pane, with Not sent shown for a watcher and for a pane whose write right was gone when its connection came back, and the server row in its states](docs/design/server-pane-states.png) | ![Drawing of the design: the phone's sheet with the row Connections…, the sessions sheet of the Connections view, and a remote pane that watches, with the label WATCHING and Take over](docs/design/server-sessions-phone.png) |
+
+| Signing in to a server | Devices and the two switches | The target of the sync |
+|---|---|---|
+| ![Drawing of the design: the two steps of the sign-in in the app, the page Authorize device of the browser and the states of the sign-in, a certificate that is not accepted and a browser that could not be opened among them](docs/design/device-authorize.png) | ![Drawing of the design: the list of devices of a person and of an administrator, and the group Device access with the switches Sync target and Remote sessions](docs/design/device-lists.png) | ![Drawing of the design: the sync popover with the choice WebDAV or holzWave server, set up and connected](docs/design/sync-transport.png) |
+
+| Links at rest and under the pointer | The question before a link opens | Pictures in a pane |
+|---|---|---|
+| ![Terminal text with two dotted links at rest, one solid under the pointer with its address in the status line and a notice beside it that says why a click could not open it, one in rose under the open gesture, one underlined by the program, and an address with a scheme that is not allowed left as plain text](docs/design/links.png) | ![The dialog Open this link? that shows the text of a link and the address it goes to, with Cancel focused and Open](docs/design/link-ask.png) | ![A pane with pictures below the cell backgrounds, between the backgrounds and the text and above the text, pictures drawn by placeholder characters, a cursor and a selection over a picture, and pictures clipped at the pane edges](docs/design/images.png) |
+
+The same window is drawn on every platform; only the OS window buttons and the keyboard shortcuts differ. All views and
+the design rules are in [docs/design.md](docs/design.md).
+
+## What works today
+
+Built and tested by the author on macOS and Windows, and on Linux up to `0.0.1-beta1` (the `0.0.1-beta2` Linux packages were not started):
+
+| Feature | Status |
+|---|---|
+| Local shell in a pane, resize, wide Unicode | built |
+| Tiled panes with draggable dividers, tabs, workspaces | built |
+| Scrollback, selection, copy, paste | built |
+| Layout saved and restored | built |
+| WebGL2 renderer with Canvas 2D fallback | built |
+| SSH (reconnect, jump host, keychain), WSL and Docker panes, connection manager | built, tested against a test server, not yet against real hosts |
+| File browser, previews (Markdown, text, image, video, audio, PDF) and code editor, local and over SFTP | built, tested against a test server, not yet against real hosts |
+| Encrypted Nextcloud/WebDAV sync (XChaCha20-Poly1305, Argon2id) | built, tested against a test server, not yet against a real Nextcloud |
+| The same encrypted sync through your own holzWave server, one target at a time; apps that sign in to the server as a device through your browser, and the lists to revoke a device | built, off on every server until an administrator turns it on, tested against the real server in one process on the author's Mac; never run on a real phone or a real desktop against a real server over a real network, with a real passkey or single sign-on approving a device, with two real people, or on Android ([Server guide](docs/server.md), [sync](docs/sync.md)) |
+| **Remote sessions:** shells that your holzWave server keeps running, shown in a pane of the desktop app, the Android app or the browser window, with one writer at a time and `Take over` | built, off on every server until an administrator turns it on, tested against the real server in one process and in real browsers against the real server on the author's Mac; never run on a real phone or a real desktop against a real server over a real network, with a real passkey or single sign-on approving a device, behind a real reverse proxy for the device socket, with two real people, on Android (the hand-back from the system browser, the secret vault, Doze and the end of a background app), or across a server restart under a real workload. The one exception was a test run on the author's Mac, all in local containers, that put the server behind Caddy with Keycloak single sign-on and restarted it; the faults it found are fixed, and that run was not repeated after the fixes. A server restart ends every remote session, and so does the server's idle limit (a day by default) with nobody connected; the 64 panes and 8 sockets of a person are shared with the browser window, and in the browser all tabs share a session's pane and its right to write ([Server guide](docs/server.md#remote-sessions)) |
+| `wsh` CLI (`view`, `edit`, `setmeta title`, `ai`, the history hooks) over a private local socket | built; the macOS, Windows and Linux packages made by the release scripts carry it beside the app (not the Flatpak) |
+| `wsh` on a Linux host over SSH (`view`, `edit`, `setmeta title` and `ping`; never the AI or the history) | built, tested against a test server and a real OpenSSH on loopback, not yet on a real Linux host. It needs three things: tick `Use wsh on this host` for the saved connection, choose `Install wsh on this host` in its pane (it uploads the bundled build to `~/.holzwave/bin`), and a server that allows Unix socket forwarding |
+| Sidebar with hosts, history search and widgets (described by a JSON Schema), a `^R` binding for the history | built, tested against test servers |
+| System monitor of this computer and of Linux hosts over SSH | built, tested against a test server, not yet against real hosts |
+| AI chat in a pane, the sidebar, the palette and `wsh ai`: Anthropic, OpenAI, Gemini, local servers and gateways; you share a pane before its text leaves, and every tool action asks first | built, tested against test servers, not yet against real providers; the Android build includes the cloud providers and sends once the secret store is unlocked, and no provider was tried from a phone |
+| **Fully offline AI on a Mac:** the Apple on-device model (macOS 26 or later with Apple Intelligence) answers on the Mac itself, with no account, no key and nothing leaving the computer | built |
+| Kubernetes, Talos, Azure CLI and GAM7 as blocks (your own `kubectl`, `talosctl`, `az` and GAM7 on this computer), a Context section with a status for each, a card with the exact command and a second press on a production context, a profiles dialog, palette entries | built, tested against fake tools and recorded fixtures, not yet against real clusters or accounts or on Windows and Linux hardware; the Flatpak build does not run them and the mobile apps do not have them |
+| **The web build:** holzWave in a browser from one container, with sign-in by passkey, password and authenticator code or single sign-on, one user of its own for every person, and the Compose and Helm files | built, tested against a test identity provider, virtual authenticators, the container tests and a Pebble certificate authority, not yet against a real cluster, a real identity provider, hardware authenticators or real networks; Linux container only, one replica, a restart ends every pane ([Server guide](docs/server.md)) |
+| Pictures (the Kitty graphics protocol, all three levels) and hyperlinks (OSC 8) in a pane: a link the page treats as one is dotted at rest and shows its address in the status line, a link it refuses has no dots, a click it refuses is answered in words, and a link whose text names another place asks first; only the schemes on your list open, and the page keeps its picture memory within your setting for each pane and four times it for all panes | built, tested against the terminal engine, a real server in WebKit and Chromium and a page with a mock core; not tried with a real program that sends pictures or links, not by an automated test of the desktop window, not with a real SSH pane or a real opener of Linux or Windows, and not on Windows |
+| A recorded performance baseline and a guard (`sh scripts/perf-check.sh`) for the core, the server and the page in two browsers | built, recorded on the author's Mac and in a Linux container, judged by the recorded numbers and no fixed target; Windows is not measured and the desktop window's key to glass is not measured |
+| Android | built, and run on arm64 emulators only (Android 12, the newest image and an image with 16 KB memory pages), never on a phone or a tablet. It needs Android System WebView 125 or later and shows only a notice on an older one; the Android 12 emulator image has WebView 91, which is below the floor: the app ran there before the floor was set, its Connections view threw there, and with the floor it is meant to show only the notice on that image, which was not run on an emulator or a phone. What it has: a local shell, SSH, sync and the secret store behind the Android Keystore and the screen lock, a touch page with a key row, selection and pinch, a tablet layout, one-file hand-over through the system's document dialog and a foreground service that keeps sessions running; the cloud AI providers are part of the Android build, and the build is arm64 only. Android may end local shells in the background (SSH is not affected), the local shell is the system shell with no extra programs, files move one at a time, and the shell can read the secret store's file, which holds ciphertext only. While the store is protected, only the app switcher card hides the terminal whenever the app is not in front, on Android 13 and later; screenshots are not blocked, and on Android 12 nothing hides the card. Two defects found on an emulator are fixed and were checked on emulators only. On Android 17 a connection to a device on the local network (a private address) asks for the system's local-network permission when it is first made, and a refusal is a plain sentence, not a time-out; that was run on an Android 17 emulator only, not against a real network. What no emulator can show is untested; the build is in [docs/build-android.md](docs/build-android.md). iOS is not planned (no Apple developer account) |
+
+Android has no package and no channel yet. It will not be registered with Google's developer verification (a paid account), so from the 2027 rollout an unregistered app installs only through Android's advanced flow or ADB; the distribution page has the details ([docs/distribution.md](docs/distribution.md)).
+
+## Built with AI help
+
+holzWave is built with the help of an AI coding assistant: Claude, made by Anthropic, working inside a planning and review
+workflow under the direction of the owner. The code (Rust, TypeScript and the shell and PowerShell scripts), the tests, the
+documentation and the packaging files were written with that help. The numbers come from the repository's own history: on
+2026-11-06 it held 1,053 commits since 2026-10-10, and 1,051 of them carry a `Co-Authored-By: Claude` trailer. The two that
+do not are a merge commit and a work-in-progress commit. The commits are made under the owner's own identity.
+
+The owner reads the results, runs the tests, tries the app on the machines named above and decides what ships. AI-written
+work can hold mistakes that the tests do not find, which is why every page here says what was not run.
+
+The Flathub manifest, its metainfo text and the submission are written and made by the owner by hand, as Flathub's policy
+asks. The files under `packaging/flatpak/` are references for the owner to read, not a submission.
+
+## Build from source
+
+macOS on Apple Silicon, Windows and Linux are the verified platforms; the steps below are for macOS, the others are in
+[docs/build-windows.md](docs/build-windows.md) and [docs/build-linux.md](docs/build-linux.md). You need Rust, Node and **Zig 0.17.1 exactly**, because
+the pinned `libghostty-vt` (Ghostty's `build.zig.zon` says `minimum_zig_version = "0.17.0"`) is built with that Zig. On a Mac the Swift toolchain (Xcode or the Command Line Tools) is also needed
+for the bridge of the on-device model, and the model itself needs the Xcode 26 SDK; with an older SDK the app builds without
+it.
+
+```sh
+brew install rustup zig@0.17 node
+export PATH="/opt/homebrew/opt/zig@0.17/bin:$PATH"
+git clone https://github.com/holzcloud/holzwave && cd holzwave
+npm --prefix app ci && npm --prefix app run build
+cargo run -p holzwave-app
+```
+
+More in [docs/building.md](docs/building.md).
+
+## Status
+
+Versions go `0.0.1-alpha3`, `0.0.1-beta1`, `0.0.1-beta2`, `0.0.1-beta3` (now), `0.0.1`. `0.0.1-beta2` added the native
+integrations, the web build and libghostty on Ghostty 1.4 (Zig 0.17) with a fix for the scrollback limit. `0.0.1-beta3`
+adds the Android app (run on emulators only), the server as a sync target with remote sessions, pictures and hyperlinks
+in the terminal, and the app's own window frame.
+
+Built: the desktop app (the Windows and Linux versions were run by the author up to `0.0.1-beta1`), SSH, WSL, Docker and
+the connection manager, the file browser, previews and the editor, the encrypted sync and the `wsh` CLI, the system
+monitor, the history search and the sidebar with widgets, the AI chat and the on-device model, the native integrations
+(Kubernetes, Talos, Azure CLI, GAM7), the web build, the server as a sync target with remote sessions, pictures and
+hyperlinks in the terminal, a recorded performance baseline with a guard, the signing of the Linux packages by minisign,
+and the Android app. Most of it is tested against test servers, fake tools, recorded fixtures, containers and emulators.
+
+What has not been run:
+
+- The own window bar of Windows and Linux has never been seen on a real Windows or Linux window, and the Windows 11 snap
+  layouts are not built.
+- Android was run on arm64 emulators only, never on a phone or a tablet.
+- The `0.0.1-beta3` Linux packages were not started on a Linux desktop. The Linux desktops (GNOME, KDE Plasma, Xfce,
+  Cinnamon, MATE, Sway, Hyprland, i3), Linux aarch64 on real hardware, Windows ARM64, the Flatpak and the Microsoft Store
+  package were never run.
+- The AI chat waits for real provider accounts, and the on-device model for other Macs.
+- The native integrations were not run against real clusters and accounts, or on Windows and Linux hardware.
+- The web build was not yet run against a real cluster, a real identity provider, hardware authenticators or real networks.
+- The server sync and the remote sessions were never run on a real phone or desktop over a real network.
+- Pictures and hyperlinks in the terminal were not tried with a real program that sends pictures or links, and no release
+  has been signed yet (Windows and macOS stay unsigned).
+
+## Documentation
+
+[Architecture](docs/architecture.md) · [Design](docs/design.md) · [Building](docs/building.md) ·
+[Sync format](docs/sync.md) · [Configuration files](docs/config.md) · [Server guide](docs/server.md) ·
+[Distribution channels](docs/distribution.md) · [Privacy statement](PRIVACY.md) ·
+[Profile schema](docs/integrations.schema.json) · [View schema](docs/integration-view.schema.json)
+
+Questions and bug reports go to [GitHub Issues](https://github.com/holzcloud/holzWave/issues).
+
+## License and credits
+
+holzWave is licensed under `GPL-3.0-only`, see [LICENSE](LICENSE). Every file names its copyright and licence
+([REUSE](https://reuse.software)): in its header or in [REUSE.toml](REUSE.toml), with the texts in `LICENSES/`. Files that
+come from other projects keep their licence.
+
+The names holzWave and holzcloud, the logo, icons, banner, screenshots, design images and the design specification are
+not under the GPL: see [the brand licence](LICENSES/LicenseRef-holzcloud-Brand.txt) and [TRADEMARKS.md](TRADEMARKS.md).
+
+[THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) lists the licences and copyright notices of everything holzWave
+ships: the Rust crates, the Ghostty engine and the Zig code compiled into it, SQLite, the page's libraries and fonts and
+the Android libraries. Every package carries it next to LICENSE (how and where: [docs/building.md](docs/building.md),
+Third-party licences). No package has been built to check this yet; the section says what is still untested.
+
+- [Wave Terminal](https://github.com/wavetermdev/waveterm) for the idea and the interaction model. Please consider
+  [sponsoring Wave](https://github.com/sponsors/wavetermdev).
+- [Ghostty](https://github.com/ghostty-org/ghostty) for `libghostty-vt`, and
+  [libghostty-rs](https://github.com/Uzaaft/libghostty-rs) for the Rust bindings.
+- [Plus Jakarta Sans](https://fonts.google.com/specimen/Plus+Jakarta+Sans), [Manrope](https://fonts.google.com/specimen/Manrope)
+  and [JetBrains Mono](https://www.jetbrains.com/lp/mono/) (SIL Open Font License 1.1).
+
+Part of the [holzcloud](https://holzcloud.ch) family: [holzBar](https://github.com/holzcloud/holzBar) ·
+[holzkube-manager](https://github.com/holzcloud/holzkube-manager) ·
+[holzcloud-cms](https://github.com/holzcloud/holzcloud-cms).

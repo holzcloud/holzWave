@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: 2026 holzcloud.ch
+# SPDX-License-Identifier: GPL-3.0-only
+
+[Desktop Entry]
+Type=Application
+Name=holzWave
+Comment=Terminal emulator
+Exec=holzwave-app
+Icon=ch.holzcloud.holzwave
+Terminal=false
+Categories=System;TerminalEmulator;
+Keywords=terminal;shell;console;
+StartupWMClass=ch.holzcloud.holzwave

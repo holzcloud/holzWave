@@ -1,0 +1,233 @@
+# SPDX-FileCopyrightText: 2026 holzcloud.ch
+# SPDX-License-Identifier: GPL-3.0-only
+#
+# Copyright and licence of the files that cannot carry a comment header (images, JSON, fixtures, lock files, licence
+# texts), in the format of https://reuse.software. Every other file names its own in an SPDX header. The last annotation
+# that matches a file wins. Check with `reuse lint`.
+version = 1
+
+# holzWave's own files.
+[[annotations]]
+path = [
+    "**/*.json",
+    "**/*.txt",
+    "**/*.csv",
+    "**/*.lock",
+    ".github/ISSUE_TEMPLATE/*",
+    ".github/PULL_REQUEST*",
+    "app/src-tauri/gen/android/gradle/verification-metadata.xml",
+    "packaging/notices/vendor/SOURCES.tsv",
+]
+SPDX-FileCopyrightText = "2026 holzcloud.ch"
+SPDX-License-Identifier = "GPL-3.0-only"
+
+# Test fixtures are read byte for byte.
+[[annotations]]
+path = [
+    "**/fixtures/**",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 holzcloud.ch"
+SPDX-License-Identifier = "GPL-3.0-only"
+
+# Notices: they quote the licence texts of other authors, which keep their own terms.
+[[annotations]]
+path = [
+    "THIRD-PARTY-NOTICES.txt",
+    "packaging/notices/about.hbs",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 holzcloud.ch"
+SPDX-License-Identifier = "GPL-3.0-only"
+
+# Contributor Covenant 3.0, with holzcloud's contact filled in.
+[[annotations]]
+path = [
+    "CODE_OF_CONDUCT.md",
+]
+precedence = "override"
+SPDX-FileCopyrightText = ["Organization for Ethical Source", "2026 holzcloud.ch"]
+SPDX-License-Identifier = "CC-BY-SA-4.0"
+
+# Gradle wrapper.
+[[annotations]]
+path = [
+    "app/src-tauri/gen/android/gradle/wrapper/gradle-wrapper.jar",
+]
+SPDX-FileCopyrightText = "2015 the original authors"
+SPDX-License-Identifier = "Apache-2.0"
+
+# JetBrains Mono.
+[[annotations]]
+path = [
+    "app/src/fonts/JetBrainsMono-*.woff2",
+    "app/src/fonts/OFL.txt",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "2020 The JetBrains Mono Project Authors"
+SPDX-License-Identifier = "OFL-1.1"
+
+# Manrope.
+[[annotations]]
+path = [
+    "app/src/fonts/Manrope-*.woff2",
+    "app/src/fonts/OFL-Manrope.txt",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "2018 The Manrope Project Authors"
+SPDX-License-Identifier = "OFL-1.1"
+
+# Vendored licence file.
+[[annotations]]
+path = [
+    "packaging/notices/vendor/OpenByteDev-dlopen2-*/*",
+]
+precedence = "override"
+SPDX-FileCopyrightText = ["2017 Szymon Wieloch", "2019 Ahmed Masud", "2022 OpenByte"]
+SPDX-License-Identifier = "MIT"
+
+# Vendored licence file.
+[[annotations]]
+path = [
+    "packaging/notices/vendor/Spxg-sqlite-wasm-rs-*/*",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "2024 Spxg"
+SPDX-License-Identifier = "MIT"
+
+# Vendored licence file.
+[[annotations]]
+path = [
+    "packaging/notices/vendor/dropbox-rust-alloc-no-stdlib-*/*",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "2016 Dropbox, Inc."
+SPDX-License-Identifier = "BSD-3-Clause"
+
+# Vendored licence file.
+[[annotations]]
+path = [
+    "packaging/notices/vendor/jni-rs-jni-rs-*/*",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "2016 Prevoty, Inc. and jni-rs contributors"
+SPDX-License-Identifier = "MIT"
+
+# Vendored licence file.
+[[annotations]]
+path = [
+    "packaging/notices/vendor/jni-rs-jni-sys-*/*",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "2015 The rust-jni-sys Developers"
+SPDX-License-Identifier = "MIT"
+
+# Vendored licence file.
+[[annotations]]
+path = [
+    "packaging/notices/vendor/kanidm-webauthn-rs-*/*",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "The webauthn-rs authors"
+SPDX-License-Identifier = "MPL-2.0"
+
+# Vendored licence file.
+[[annotations]]
+path = [
+    "packaging/notices/vendor/kobzol-rust-delegate-*/*",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "2018 The Rust Delegate Crate Developers"
+SPDX-License-Identifier = "MIT"
+
+# Vendored licence file.
+[[annotations]]
+path = [
+    "packaging/notices/vendor/rust-mobile-ndk-*/*",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "The rust-mobile/ndk authors"
+SPDX-License-Identifier = "MIT"
+
+# Vendored licence file.
+[[annotations]]
+path = [
+    "packaging/notices/vendor/rust-windowing-android-ndk-rs-*/*",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "The android-ndk-rs authors"
+SPDX-License-Identifier = "MIT"
+
+# Vendored licence file.
+[[annotations]]
+path = [
+    "packaging/notices/vendor/rusticata-asn1-rs-*/*",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "2017 Pierre Chifflier"
+SPDX-License-Identifier = "MIT"
+
+# Vendored licence file.
+[[annotations]]
+path = [
+    "packaging/notices/vendor/rustls-rustls-platform-verifier-*/*",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "2022 1Password"
+SPDX-License-Identifier = "MIT"
+
+# Vendored licence file.
+[[annotations]]
+path = [
+    "packaging/notices/vendor/rustwasm-gloo-*/*",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "2019 Rust and WebAssembly Working Group"
+SPDX-License-Identifier = "MIT"
+
+# Vendored licence file.
+[[annotations]]
+path = [
+    "packaging/notices/vendor/warp-tech-russh-*/*",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "The russh authors"
+SPDX-License-Identifier = "Apache-2.0"
+
+# Vendored licence file.
+[[annotations]]
+path = [
+    "packaging/notices/vendor/wravery-webview2-rs-*/*",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "2021 Bill Avery"
+SPDX-License-Identifier = "MIT"
+
+# holzWave's brand files: not under the GPL.
+[[annotations]]
+path = [
+    "assets/brand/banner.png",
+    "app/src-tauri/icons/**",
+    "app/src-tauri/gen/android/app/src/main/res/mipmap-*/*.png",
+    "docs/design/**/*.png",
+]
+SPDX-FileCopyrightText = "2026 holzcloud.ch"
+SPDX-License-Identifier = "LicenseRef-holzcloud-Brand"
+
+# The page's icons must begin with the <svg> element.
+[[annotations]]
+path = ["app/src/favicon.svg", "app/src/favicon-attention.svg"]
+SPDX-FileCopyrightText = "2026 holzcloud.ch"
+SPDX-License-Identifier = "LicenseRef-holzcloud-Brand"
+
+# The desktop template must begin with its group header.
+[[annotations]]
+path = ["app/src-tauri/linux/holzwave.desktop"]
+SPDX-FileCopyrightText = "2026 holzcloud.ch"
+SPDX-License-Identifier = "GPL-3.0-only"
+
+# Pages whose first lines are checked by position.
+[[annotations]]
+path = ["docs/flatpak.md", "docs/flathub-submission.md"]
+SPDX-FileCopyrightText = "2026 holzcloud.ch"
+SPDX-License-Identifier = "GPL-3.0-only"

@@ -1,0 +1,174 @@
+/*
+ * SPDX-FileCopyrightText: 2026 holzcloud.ch
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+
+/* The AI chat (chat.ts, docs/design.md section 6.12): the title-bar button, and the chat pane with its bar, picker,
+   transcript, status line and composer. Every colour is a `--hw-*` token, every size is in rem so the UI scale moves it
+   with the rest of the chrome (a pixel value only for 1 px hairlines, the 2 px focus ring and the 28 px and 44 px touch
+   minimums). Flat and hairline, as the rest of the chrome. Chat text is Manrope 13 px like the preview body; labels and
+   everything a machine wrote are mono. The rules of the buttons are written with a parent class so they win over the
+   `.block button` reset of blocks.css, and their hover rules carry the state so they win over its hover rule. */
+
+/* ---- the title-bar button -------------------------------------------------------------------------------------- */
+
+.ai-btn { margin-left: .667rem; padding: .167rem .5rem; background: none; border: 1px solid transparent; border-radius: .333rem;
+          color: var(--hw-dim); cursor: pointer; white-space: nowrap; }
+.ai-btn:hover { border-color: var(--hw-line); color: var(--hw-ink); }
+.ai-btn[aria-pressed="true"] { color: var(--hw-ink); background: var(--hw-rose-wash); border-color: var(--hw-rose); }
+.ai-btn:focus-visible { outline: 2px solid var(--hw-ink); outline-offset: 2px; }
+
+/* ---- the phone's button: the waiting count at the right end of the top strip (docs/design.md 6.6) ------------------- */
+
+/* The strip's right end (phone.ts), after the place of the status chip; empty, it takes no room. The button is a 44 px target in the
+   label style, rose as the picture draws it (an action), the number in the warn tone from approval.css; the 2 px focus ring and the
+   44 px minimum come from the strip's own button rule (phone.css). Shown only while a call waits. */
+#phone-end { display: flex; align-items: center; flex: none; }
+#phone-top button.phone-ai { flex: none; margin: 0; padding: 0 .667rem; border: 1px solid transparent; border-radius: 0;
+                             color: var(--hw-rose); font-size: calc(11rem / 12); letter-spacing: .1em; text-transform: uppercase;
+                             white-space: nowrap; }
+#phone-top button.phone-ai[hidden] { display: none; }
+/* While the button is in the strip, the writer label of a remote pane (6.34) shows its shape without its word, so the lock chip, the
+   label with Take over and the button fit a phone 360 px wide. The word stays in the label for assistive technology. */
+#phone-top:has(button.phone-ai:not([hidden])) #phone-chip .ph-writer-word {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+
+/* ---- the pane: a column of bar, picker, transcript, status line and composer ------------------------------------- */
+
+.block-chat { min-height: 0; }
+
+/* The bar: where the next request goes, the place word once a turn told it, and the tokens of the last turn. */
+.chat-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; box-sizing: border-box;
+            min-height: calc(36rem / 12); padding: .333rem .833rem; border-bottom: 1px solid var(--hw-line); color: var(--hw-ink-2); }
+.chat-bar .chat-chip { display: inline-flex; align-items: center; box-sizing: border-box; max-width: 100%;
+                       min-height: max(28px, calc(28rem / 12)); padding: 0 .667rem; border: 1px solid var(--hw-line);
+                       border-radius: 62.5rem; background: none; color: var(--hw-ink); font-size: 1rem; letter-spacing: normal;
+                       text-transform: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-bar button.chat-chip { cursor: pointer; }
+.chat-bar button.chat-chip:hover { background: var(--hw-rose-wash); color: var(--hw-ink); }
+.chat-bar button.chat-chip[aria-expanded="true"] { background: var(--hw-rose-wash); border-color: var(--hw-rose); }
+.chat-bar .chat-chip:focus-visible { outline: 2px solid var(--hw-ink); outline-offset: 2px; }
+.chat-bar .chat-chip[hidden], .chat-where[hidden] { display: none; }
+.chat-where { padding: 0 .5rem; border: 1px solid var(--hw-line); border-radius: 62.5rem; color: var(--hw-dim); font-size: calc(11rem / 12); }
+.chat-where[data-leaves="true"] { border-color: var(--hw-warn); color: var(--hw-warn); }
+.chat-usage { margin-left: auto; color: var(--hw-dim); font-size: calc(11rem / 12); }
+/* The way to the providers dialog: a pill like the chip, last in the bar. */
+.chat-bar .chat-setup { display: inline-flex; align-items: center; box-sizing: border-box; max-width: 100%;
+                        min-height: max(28px, calc(28rem / 12)); padding: 0 .667rem; border: 1px solid var(--hw-line);
+                        border-radius: 62.5rem; background: none; color: var(--hw-ink); cursor: pointer; font-size: 1rem;
+                        letter-spacing: normal; text-transform: none; white-space: nowrap; }
+.chat-bar .chat-setup:hover { background: var(--hw-rose-wash); color: var(--hw-ink); }
+.chat-bar .chat-setup:focus-visible { outline: 2px solid var(--hw-ink); outline-offset: 2px; }
+
+/* The picker: a radio group under the bar. The chosen row has the wash and a 2 px bar, and `●` against `○`. */
+.chat-picker { flex: none; max-height: 60%; overflow-y: auto; border-bottom: 1px solid var(--hw-line); background: var(--hw-ground-2); }
+.chat-picker .chat-choice { display: flex; align-items: center; gap: .667rem; box-sizing: border-box; width: 100%;
+                            min-height: max(28px, calc(28rem / 12)); padding: 0 .833rem; border: 0; border-left: 2px solid transparent;
+                            border-radius: 0; background: none; color: var(--hw-ink); cursor: pointer; font-size: 1rem;
+                            letter-spacing: normal; text-align: left; text-transform: none; white-space: nowrap; }
+.chat-picker .chat-choice:hover { background: var(--hw-rose-wash); color: var(--hw-ink); }
+.chat-picker .chat-choice[aria-checked="true"] { background: var(--hw-rose-wash); border-left-color: var(--hw-rose); }
+.chat-picker .chat-choice:focus-visible { outline: 2px solid var(--hw-ink); outline-offset: -2px; }
+.chat-choice .chat-mark { flex: none; width: 1rem; color: var(--hw-ink); }
+.chat-choice-name { flex: none; }
+.chat-choice-model, .chat-choice-host { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--hw-dim); }
+
+/* The transcript: a text field of the page, it scrolls and can be focused. */
+.chat-log { flex: 1 1 0; min-height: 0; overflow-y: auto; padding: .667rem .833rem; font-family: "Manrope", system-ui, sans-serif;
+            font-size: 1.083rem; line-height: 1.55; color: var(--hw-ink); }
+.chat-log:focus-visible { outline: 2px solid var(--hw-ink); outline-offset: -2px; }
+.chat-msg { margin: 0 0 .833rem; }
+.chat-msg[data-role="user"] { padding-left: .667rem; border-left: 2px solid var(--hw-line); }
+.chat-who { margin-bottom: .167rem; color: var(--hw-dim); font-family: "JetBrains Mono", ui-monospace, monospace; }
+/* A message that did not complete says so after the role, in the warn colour and underlined: the word is the cue. A reply
+   that is streaming says what it does, in the dim colour. */
+.chat-stat { color: var(--hw-warn); text-decoration: underline; }
+.chat-partial .chat-stat { color: var(--hw-dim); text-decoration: none; }
+.chat-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* A finished reply is Markdown: the core's HTML copied through the page's allow-list. Only elements of that list occur. */
+.chat-text.chat-md { white-space: normal; }
+.chat-md > :first-child { margin-top: 0; }
+.chat-md > :last-child { margin-bottom: 0; }
+.chat-md p, .chat-md ul, .chat-md ol, .chat-md blockquote, .chat-md pre, .chat-md table { margin: 0 0 .75em; }
+.chat-md h1, .chat-md h2, .chat-md h3, .chat-md h4, .chat-md h5, .chat-md h6 { margin: 1em 0 .4em; font-size: 1.1em; line-height: 1.3; font-weight: 700; }
+.chat-md ul, .chat-md ol { padding-left: 1.5em; }
+.chat-md li > p { margin: 0; }
+.chat-md blockquote { padding-left: .9em; border-left: 2px solid var(--hw-line); color: var(--hw-ink-2); }
+.chat-md code { padding: .05em .3em; background: var(--hw-ground-2); border-radius: .25rem; font-family: "JetBrains Mono", ui-monospace, monospace; font-size: .9em; }
+.chat-md pre { padding: .75em .9em; overflow-x: auto; background: var(--hw-ground); border: 1px solid var(--hw-line); border-radius: .333rem; white-space: pre; }
+.chat-md pre code { padding: 0; background: none; font-size: .95em; }
+.chat-md table { border-collapse: collapse; }
+.chat-md th, .chat-md td { padding: .3em .7em; border: 1px solid var(--hw-line); text-align: left; }
+.chat-md hr { margin: 1em 0; border: 0; border-top: 1px solid var(--hw-line); }
+.chat-md a.chat-link { color: var(--hw-ink); text-decoration: underline; text-decoration-color: var(--hw-rose); cursor: pointer; }
+.chat-md input[type="checkbox"] { margin-right: .4em; accent-color: var(--hw-rose); }
+
+/* The end row of a turn that failed or was cut: a mark, the class in words, the core's one line. */
+.chat-end { display: flex; flex-wrap: wrap; align-items: baseline; gap: .167rem .5rem; margin: 0 0 .833rem; padding: .333rem .667rem;
+            border: 1px solid var(--hw-line); border-radius: .333rem; font-family: "JetBrains Mono", ui-monospace, monospace;
+            font-size: 1rem; line-height: 1.4; }
+.chat-end .chat-mark { color: var(--hw-warn); font-weight: 700; }
+.chat-end .chat-end-label { color: var(--hw-warn); text-decoration: underline; }
+.chat-end[data-kind="error"] .chat-mark, .chat-end[data-kind="error"] .chat-end-label { color: var(--hw-danger); }
+.chat-end-text { min-width: 0; overflow-wrap: anywhere; color: var(--hw-ink-2); }
+
+/* The status line: one line, dim; a refusal is in the danger colour (and says what was refused in words). */
+.chat-status { flex: none; min-height: 1.5rem; box-sizing: border-box; padding: .167rem .833rem; border-top: 1px solid var(--hw-line);
+               color: var(--hw-dim); font-size: calc(11rem / 12); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-status[data-kind="error"] { color: var(--hw-danger); }
+
+/* The composer: the field, then the count, the keys and the button. */
+.chat-composer { flex: none; display: flex; flex-direction: column; gap: .333rem; box-sizing: border-box; padding: .5rem .833rem;
+                 border-top: 1px solid var(--hw-line); }
+.chat-input { box-sizing: border-box; width: 100%; min-height: max(28px, calc(28rem / 12)); max-height: calc(8 * 1.4 * 1.083rem + .5rem + 2px);
+              resize: none; overflow-y: auto; padding: .25rem .5rem; font-family: "Manrope", system-ui, sans-serif; font-size: 1.083rem;
+              line-height: 1.4; color: var(--hw-ink); background: var(--hw-ground); border: 1px solid var(--hw-line); border-radius: .333rem; }
+.chat-input:focus-visible { outline: 2px solid var(--hw-rose); outline-offset: 0; }
+.chat-foot { display: flex; align-items: center; gap: .833rem; color: var(--hw-dim); font-size: calc(11rem / 12); }
+.chat-count { flex: none; }
+.chat-count[data-over="true"] { color: var(--hw-warn); text-decoration: underline; }
+.chat-hint { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-composer .chat-send { display: inline-flex; align-items: center; justify-content: center; flex: none; box-sizing: border-box;
+                            min-height: max(28px, calc(28rem / 12)); padding: 0 .833rem; border: 1px solid var(--hw-rose-deep);
+                            border-radius: .333rem; background: var(--hw-rose-deep); color: var(--hw-on-accent); cursor: pointer;
+                            font-size: calc(11rem / 12); letter-spacing: .1em; text-transform: uppercase; }
+.chat-composer .chat-send:hover { background: var(--hw-rose-deep); color: var(--hw-on-accent); }
+.chat-composer .chat-send[data-mode="stop"] { border-color: var(--hw-line); background: none; color: var(--hw-ink); }
+.chat-composer .chat-send[data-mode="stop"]:hover { border-color: var(--hw-rose); background: none; color: var(--hw-ink); }
+.chat-composer .chat-send:disabled { opacity: .5; cursor: default; }
+.chat-composer .chat-send:focus-visible { outline: 2px solid var(--hw-ink); outline-offset: 2px; }
+
+/* Motion: 160 ms for hover and focus, unless the setting or the system asks for none. */
+:root:not(.motion-reduce) .chat-bar .chat-chip, :root:not(.motion-reduce) .chat-picker .chat-choice,
+:root:not(.motion-reduce) .chat-composer .chat-send, :root:not(.motion-reduce) .ai-btn,
+:root:not(.motion-reduce) .chat-bar .chat-setup {
+  transition: background-color 160ms cubic-bezier(.2, .7, .3, 1), border-color 160ms cubic-bezier(.2, .7, .3, 1), color 160ms cubic-bezier(.2, .7, .3, 1);
+}
+
+/* ---- narrow screens: 640 px and narrower --------------------------------------------------------------------------- */
+
+/* The pane is the screen: every target is at least 44 px, the composer text at least 16 px (a smaller one makes a phone
+   zoom into the field), and the picker is a sheet from the bottom edge with a 24 px radius on top (2 rem at the base
+   size). The sheet is the one floating layer of the chat and the only element of it with a shadow. */
+/* The breakpoint is the sidebar's own. */ @media (max-width: 640px) {
+  .chat-bar .chat-chip, .chat-bar .chat-setup, .chat-picker .chat-choice, .chat-composer .chat-send, .chat-input {
+    min-height: max(44px, calc(44rem / 12));
+  }
+  .chat-composer .chat-send { min-width: max(44px, calc(44rem / 12)); }
+  .chat-input { font-size: max(16px, 1.083rem); }
+  .chat-picker { position: fixed; left: 0; right: 0; bottom: 0; z-index: 8; box-sizing: border-box; max-height: 60vh; overflow-y: auto;
+                 background: var(--hw-pane); border: 0; border-top: 1px solid var(--hw-line); border-radius: 2rem 2rem 0 0;
+                 box-shadow: 0 -1rem 3rem rgb(0 0 0 / .5); }
+}
+
+/* ---- forced colours: system colours outline the chip, the chosen row and the pressed button ------------------------- */
+
+@media (forced-colors: active) {
+  :root .chat-bar .chat-chip, :root .chat-bar .chat-setup { outline: 2px solid Highlight; outline-offset: -2px; }
+  :root .chat-picker .chat-choice[aria-checked="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  :root .ai-btn[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  /* The phone's button keeps a frame of its own; its words and the number are text and stay. */
+  :root #phone-top button.phone-ai { border-color: ButtonText; }
+}

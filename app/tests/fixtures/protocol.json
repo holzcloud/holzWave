@@ -1,0 +1,3097 @@
+{
+  "answers": {
+    "ai": {
+      "ask_fault": {
+        "code": "ask",
+        "reason": "seal_mismatch",
+        "text": "this request changed since it was shown; look at it again"
+      },
+      "ask_pending": [
+        {
+          "ask": "0123456789abcdef0123456789abcdef",
+          "host": "api.anthropic.com",
+          "input": {
+            "bytes": 6254,
+            "findings": [
+              {
+                "count": 1,
+                "rule": "anthropic_key"
+              }
+            ],
+            "lines": 142,
+            "sent_bytes": 5939
+          },
+          "locality": "cloud",
+          "model": "claude-sonnet",
+          "pane": 3,
+          "profile": "claude",
+          "prompt": "why does this fail",
+          "prompt_findings": [],
+          "seal": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        }
+      ],
+      "context_state": {
+        "host": "127.0.0.1:11434",
+        "kinds": [
+          "selection",
+          "screen",
+          "last_command"
+        ],
+        "locality": "loopback",
+        "model": "llama3",
+        "persist": false,
+        "profile": "local",
+        "required": true,
+        "shared": false
+      },
+      "conversations": {
+        "chats": [
+          {
+            "created": 1800000000,
+            "id": "chat-1",
+            "model": "claude-sonnet",
+            "profile": "claude",
+            "title": "What is a pty?",
+            "updated": 1800000060
+          }
+        ],
+        "notes": [
+          "chat-2: the file cannot be used"
+        ]
+      },
+      "fault": [
+        {
+          "code": "key",
+          "reason": "no_such_slot",
+          "text": "the key was refused: this kind of provider has no such key"
+        },
+        {
+          "code": "no_such_pane",
+          "reason": null,
+          "text": "that pane is not open"
+        }
+      ],
+      "offer": {
+        "bytes": 412,
+        "empty": [
+          "selection"
+        ],
+        "host": "127.0.0.1:11434",
+        "items": [
+          {
+            "bytes": 412,
+            "findings": [
+              {
+                "count": 1,
+                "rule": "anthropic_key"
+              }
+            ],
+            "id": 1,
+            "kind": "screen",
+            "label": "Screen of pane 3"
+          }
+        ],
+        "locality": "loopback",
+        "model": "llama3",
+        "offer": "0123456789abcdef0123456789abcdef",
+        "persist": false,
+        "profile": "local",
+        "ttl_seconds": 300
+      },
+      "profiles": {
+        "notes": [],
+        "profiles": [
+          {
+            "allow_lan_http": false,
+            "base_url": "https://api.anthropic.com",
+            "disclosure": null,
+            "gateway_key": null,
+            "host": "api.anthropic.com",
+            "id": "claude",
+            "key": "present",
+            "model": "claude-sonnet",
+            "name": "Claude",
+            "preset": "anthropic",
+            "wire": "anthropic"
+          }
+        ]
+      },
+      "profiles_on_device": {
+        "notes": [],
+        "on_device": {
+          "advice": "enable_apple_intelligence",
+          "id": "apple",
+          "model": "system",
+          "state": "apple_intelligence_not_enabled"
+        },
+        "profiles": []
+      },
+      "removal": {
+        "key_deleted": true,
+        "removed": true
+      },
+      "ticket": {
+        "conversation": "chat-1",
+        "turn": 5
+      }
+    },
+    "copy_mode": [
+      {
+        "active": true,
+        "selecting": false,
+        "yanked": null
+      },
+      {
+        "active": false,
+        "selecting": false,
+        "yanked": "text"
+      }
+    ],
+    "host_shell": [
+      {
+        "applies": false,
+        "state": "unavailable"
+      },
+      {
+        "applies": true,
+        "state": "off"
+      },
+      {
+        "applies": true,
+        "state": "on"
+      },
+      {
+        "applies": true,
+        "state": "unavailable"
+      }
+    ],
+    "integration": {
+      "card": {
+        "argv": [
+          "delete",
+          "pod",
+          "--wait=false",
+          "--request-timeout=10s",
+          "--",
+          "api-0"
+        ],
+        "effect": "write",
+        "expires_in_secs": 120,
+        "fields": [
+          [
+            "tool",
+            "kube"
+          ],
+          [
+            "verb",
+            "delete_pod"
+          ],
+          [
+            "effect",
+            "write"
+          ],
+          [
+            "program",
+            "kubectl"
+          ],
+          [
+            "arg 1",
+            "delete"
+          ],
+          [
+            "arg 2",
+            "pod"
+          ],
+          [
+            "arg 3",
+            "--wait=false"
+          ],
+          [
+            "arg 4",
+            "--request-timeout=10s"
+          ],
+          [
+            "arg 5",
+            "--"
+          ],
+          [
+            "arg 6",
+            "api-0"
+          ],
+          [
+            "context",
+            "prod"
+          ],
+          [
+            "namespace",
+            "payments"
+          ],
+          [
+            "pod",
+            "api-0"
+          ],
+          [
+            "guard",
+            "production"
+          ],
+          [
+            "production_name",
+            "Production"
+          ]
+        ],
+        "guard": {
+          "production": "Production"
+        },
+        "hash": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "program": "kubectl",
+        "target": [
+          [
+            "context",
+            "prod"
+          ],
+          [
+            "namespace",
+            "payments"
+          ],
+          [
+            "pod",
+            "api-0"
+          ]
+        ],
+        "ticket": "0123456789abcdef0123456789abcdef",
+        "tool": "kube",
+        "verb": "delete_pod"
+      },
+      "confirm": [
+        {
+          "kind": "ran",
+          "note": "pod \"api-0\" deleted",
+          "pane": null,
+          "view": null
+        },
+        {
+          "kind": "launched",
+          "note": "Exec in pod api-0 (Production)",
+          "pane": 3,
+          "view": {
+            "dividers": [
+              {
+                "area": {
+                  "h": 1.0,
+                  "w": 1.0,
+                  "x": 0.0,
+                  "y": 0.0
+                },
+                "axis": "Row",
+                "ratio": 0.5,
+                "split": 4
+              }
+            ],
+            "focus": 5,
+            "pane_names": [],
+            "panes": [
+              [
+                3,
+                {
+                  "h": 1.0,
+                  "w": 0.5,
+                  "x": 0.0,
+                  "y": 0.0
+                }
+              ],
+              [
+                5,
+                {
+                  "h": 1.0,
+                  "w": 0.5,
+                  "x": 0.5,
+                  "y": 0.0
+                }
+              ]
+            ],
+            "rev": 1,
+            "tabs": [
+              {
+                "active": true,
+                "focus": 5,
+                "pane_ids": [
+                  3,
+                  5
+                ],
+                "panes": 2,
+                "title": "shell"
+              },
+              {
+                "active": false,
+                "focus": 7,
+                "pane_ids": [
+                  7
+                ],
+                "panes": 1,
+                "title": "shell"
+              },
+              {
+                "active": false,
+                "focus": 9,
+                "pane_ids": [
+                  9
+                ],
+                "panes": 1,
+                "title": "shell"
+              }
+            ],
+            "windows": 1,
+            "workspaces": [
+              {
+                "active": true,
+                "name": "main",
+                "pane_ids": [
+                  3,
+                  5,
+                  7,
+                  9
+                ],
+                "panes": 4
+              },
+              {
+                "active": false,
+                "name": "notes",
+                "pane_ids": [
+                  12
+                ],
+                "panes": 1
+              }
+            ]
+          }
+        }
+      ],
+      "context": {
+        "panes": [
+          {
+            "context": "dev",
+            "held": true,
+            "namespace": "default",
+            "pane": 3,
+            "production": "Production",
+            "status": 1,
+            "tool": "kube",
+            "view": "pods"
+          }
+        ],
+        "rows": [
+          {
+            "context": "dev",
+            "namespace": "default",
+            "node": null,
+            "production": null,
+            "section": null,
+            "stale": false,
+            "state": "found",
+            "subscription": null,
+            "tool": "kube"
+          },
+          {
+            "context": null,
+            "namespace": null,
+            "node": null,
+            "production": null,
+            "section": null,
+            "stale": true,
+            "state": "signed_out",
+            "subscription": null,
+            "tool": "azure"
+          }
+        ]
+      },
+      "fault": {
+        "code": "refused",
+        "reason": "tool",
+        "text": "The tool is not known."
+      },
+      "launch": {
+        "pane": 3,
+        "view": {
+          "dividers": [
+            {
+              "area": {
+                "h": 1.0,
+                "w": 1.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "axis": "Row",
+              "ratio": 0.5,
+              "split": 4
+            }
+          ],
+          "focus": 5,
+          "pane_names": [],
+          "panes": [
+            [
+              3,
+              {
+                "h": 1.0,
+                "w": 0.5,
+                "x": 0.0,
+                "y": 0.0
+              }
+            ],
+            [
+              5,
+              {
+                "h": 1.0,
+                "w": 0.5,
+                "x": 0.5,
+                "y": 0.0
+              }
+            ]
+          ],
+          "rev": 1,
+          "tabs": [
+            {
+              "active": true,
+              "focus": 5,
+              "pane_ids": [
+                3,
+                5
+              ],
+              "panes": 2,
+              "title": "shell"
+            },
+            {
+              "active": false,
+              "focus": 7,
+              "pane_ids": [
+                7
+              ],
+              "panes": 1,
+              "title": "shell"
+            },
+            {
+              "active": false,
+              "focus": 9,
+              "pane_ids": [
+                9
+              ],
+              "panes": 1,
+              "title": "shell"
+            }
+          ],
+          "windows": 1,
+          "workspaces": [
+            {
+              "active": true,
+              "name": "main",
+              "pane_ids": [
+                3,
+                5,
+                7,
+                9
+              ],
+              "panes": 4
+            },
+            {
+              "active": false,
+              "name": "notes",
+              "pane_ids": [
+                12
+              ],
+              "panes": 1
+            }
+          ]
+        }
+      },
+      "nothing": null,
+      "profile_fault": {
+        "code": "profile",
+        "reason": "invalid",
+        "text": "Profile prod: context is not valid."
+      },
+      "profiles": {
+        "notes": [
+          "integrations.json was not used: it has a member or a value that is not allowed (line 3, column 9)"
+        ],
+        "profiles": [
+          {
+            "context": "prod-cluster",
+            "env": {
+              "AWS_PROFILE": "prod"
+            },
+            "id": "prod",
+            "isolated": false,
+            "name": "Production",
+            "namespace": null,
+            "node": null,
+            "production": true,
+            "secret_env": [
+              {
+                "has_value": true,
+                "name": "AWS_SECRET_ACCESS_KEY"
+              },
+              {
+                "has_value": false,
+                "name": "AWS_SESSION_TOKEN"
+              }
+            ],
+            "section": null,
+            "subscription": null,
+            "tool": "kube"
+          },
+          {
+            "context": null,
+            "env": {},
+            "id": "work",
+            "isolated": true,
+            "name": "Work",
+            "namespace": null,
+            "node": null,
+            "production": false,
+            "secret_env": [],
+            "section": null,
+            "subscription": "00000000-0000-0000-0000-000000000000",
+            "tool": "azure"
+          }
+        ]
+      },
+      "run": {
+        "fetched": 1800000000,
+        "selection": {
+          "production": "Production",
+          "selection": {
+            "context": "dev",
+            "namespace": "default",
+            "node": null,
+            "profile": null,
+            "section": null,
+            "subscription": null
+          }
+        },
+        "view": {
+          "columns": [
+            {
+              "id": "current",
+              "label": "CURRENT"
+            },
+            {
+              "id": "name",
+              "label": "NAME"
+            },
+            {
+              "id": "cluster",
+              "label": "CLUSTER"
+            },
+            {
+              "id": "user",
+              "label": "USER"
+            },
+            {
+              "id": "namespace",
+              "label": "NAMESPACE"
+            }
+          ],
+          "fetched": 1800000000,
+          "kind": "table",
+          "note": null,
+          "rows": [
+            {
+              "actions": [
+                {
+                  "args": {
+                    "context": "arn:aws:eks:eu-central-1:000000000000:cluster/demo"
+                  },
+                  "effect": "local",
+                  "label": "Use context",
+                  "verb": "use_context"
+                }
+              ],
+              "cells": [
+                "",
+                "arn:aws:eks:eu-central-1:000000000000:cluster/demo",
+                "arn:aws:eks:eu-central-1:000000000000:cluster/demo",
+                "exec-user",
+                ""
+              ],
+              "key": "arn:aws:eks:eu-central-1:000000000000:cluster/demo",
+              "tone": "normal"
+            },
+            {
+              "actions": [
+                {
+                  "args": {
+                    "context": "dev"
+                  },
+                  "effect": "local",
+                  "label": "Use context",
+                  "verb": "use_context"
+                }
+              ],
+              "cells": [
+                "*",
+                "dev",
+                "dev-cluster",
+                "token-user",
+                ""
+              ],
+              "key": "dev",
+              "tone": "normal"
+            },
+            {
+              "actions": [
+                {
+                  "args": {
+                    "context": "kind-test"
+                  },
+                  "effect": "local",
+                  "label": "Use context",
+                  "verb": "use_context"
+                }
+              ],
+              "cells": [
+                "",
+                "kind-test",
+                "kind-test",
+                "token-user",
+                "test"
+              ],
+              "key": "kind-test",
+              "tone": "normal"
+            }
+          ],
+          "title": "Contexts",
+          "truncated": null
+        }
+      },
+      "tools": [
+        {
+          "binary": null,
+          "id": "kube",
+          "label": "Kubernetes",
+          "path": "/opt/homebrew/bin/kubectl",
+          "place": "path",
+          "reason": null,
+          "searched": [],
+          "selects": [
+            "context",
+            "namespace"
+          ],
+          "state": "found",
+          "verbs": [
+            {
+              "args": [],
+              "effect": "read",
+              "exit_is_state": false,
+              "id": "contexts",
+              "label": "Contexts",
+              "output": "view",
+              "refresh_secs": null
+            },
+            {
+              "args": [],
+              "effect": "read",
+              "exit_is_state": false,
+              "id": "namespaces",
+              "label": "Namespaces",
+              "output": "view",
+              "refresh_secs": null
+            },
+            {
+              "args": [],
+              "effect": "read",
+              "exit_is_state": false,
+              "id": "pods",
+              "label": "Pods",
+              "output": "view",
+              "refresh_secs": 10
+            },
+            {
+              "args": [
+                {
+                  "kind": "context",
+                  "name": "context",
+                  "required": true
+                }
+              ],
+              "effect": "local",
+              "exit_is_state": false,
+              "id": "use_context",
+              "label": "Use context",
+              "output": "done",
+              "refresh_secs": null
+            },
+            {
+              "args": [
+                {
+                  "kind": "namespace",
+                  "name": "namespace",
+                  "required": true
+                }
+              ],
+              "effect": "local",
+              "exit_is_state": false,
+              "id": "set_namespace",
+              "label": "Set namespace",
+              "output": "done",
+              "refresh_secs": null
+            },
+            {
+              "args": [
+                {
+                  "kind": "pod",
+                  "name": "pod",
+                  "required": true
+                }
+              ],
+              "effect": "write",
+              "exit_is_state": false,
+              "id": "delete_pod",
+              "label": "Delete pod",
+              "output": "done",
+              "refresh_secs": null
+            },
+            {
+              "args": [
+                {
+                  "kind": "pod",
+                  "name": "pod",
+                  "required": true
+                },
+                {
+                  "kind": "container",
+                  "name": "container",
+                  "required": false
+                }
+              ],
+              "effect": "exec",
+              "exit_is_state": false,
+              "id": "exec",
+              "label": "Exec",
+              "output": "terminal",
+              "refresh_secs": null
+            },
+            {
+              "args": [
+                {
+                  "kind": "pod",
+                  "name": "pod",
+                  "required": true
+                },
+                {
+                  "kind": "container",
+                  "name": "container",
+                  "required": false
+                },
+                {
+                  "kind": "lines",
+                  "name": "lines",
+                  "required": false
+                }
+              ],
+              "effect": "read",
+              "exit_is_state": false,
+              "id": "logs",
+              "label": "Logs",
+              "output": "terminal",
+              "refresh_secs": null
+            },
+            {
+              "args": [],
+              "effect": "read",
+              "exit_is_state": false,
+              "id": "shell",
+              "label": "Shell",
+              "output": "terminal",
+              "refresh_secs": null
+            }
+          ],
+          "version": "1.36.1"
+        },
+        {
+          "binary": null,
+          "id": "talos",
+          "label": "Talos",
+          "path": null,
+          "place": null,
+          "reason": null,
+          "searched": [
+            "/usr/local/bin",
+            "/opt/homebrew/bin"
+          ],
+          "selects": [
+            "context",
+            "node"
+          ],
+          "state": "not_found",
+          "verbs": [
+            {
+              "args": [],
+              "effect": "read",
+              "exit_is_state": false,
+              "id": "contexts",
+              "label": "Contexts",
+              "output": "view",
+              "refresh_secs": null
+            },
+            {
+              "args": [],
+              "effect": "read",
+              "exit_is_state": false,
+              "id": "nodes",
+              "label": "Nodes",
+              "output": "view",
+              "refresh_secs": null
+            },
+            {
+              "args": [
+                {
+                  "kind": "node",
+                  "name": "node",
+                  "required": false
+                }
+              ],
+              "effect": "read",
+              "exit_is_state": false,
+              "id": "services",
+              "label": "Services",
+              "output": "view",
+              "refresh_secs": null
+            },
+            {
+              "args": [],
+              "effect": "read",
+              "exit_is_state": false,
+              "id": "info",
+              "label": "Info",
+              "output": "view",
+              "refresh_secs": null
+            },
+            {
+              "args": [
+                {
+                  "kind": "node",
+                  "name": "node",
+                  "required": false
+                }
+              ],
+              "effect": "read",
+              "exit_is_state": false,
+              "id": "machine_status",
+              "label": "Machine status",
+              "output": "view",
+              "refresh_secs": null
+            },
+            {
+              "args": [
+                {
+                  "kind": "context",
+                  "name": "context",
+                  "required": true
+                }
+              ],
+              "effect": "local",
+              "exit_is_state": false,
+              "id": "use_context",
+              "label": "Use context",
+              "output": "done",
+              "refresh_secs": null
+            },
+            {
+              "args": [
+                {
+                  "kind": "node",
+                  "name": "node",
+                  "required": false
+                }
+              ],
+              "effect": "read",
+              "exit_is_state": false,
+              "id": "dmesg",
+              "label": "Kernel log",
+              "output": "terminal",
+              "refresh_secs": null
+            },
+            {
+              "args": [
+                {
+                  "kind": "node",
+                  "name": "node",
+                  "required": false
+                }
+              ],
+              "effect": "exec",
+              "exit_is_state": false,
+              "id": "dashboard",
+              "label": "Dashboard",
+              "output": "terminal",
+              "refresh_secs": null
+            }
+          ],
+          "version": null
+        }
+      ]
+    },
+    "local_network": [
+      {
+        "notice_due": true,
+        "state": "not_asked",
+        "supported": true
+      },
+      {
+        "notice_due": false,
+        "state": "allowed",
+        "supported": true
+      },
+      {
+        "notice_due": false,
+        "state": "denied",
+        "supported": true
+      },
+      {
+        "notice_due": false,
+        "state": "unknown",
+        "supported": true
+      },
+      {
+        "notice_due": false,
+        "state": "unknown",
+        "supported": false
+      }
+    ],
+    "monitor": [
+      {
+        "cores": 4,
+        "cpu": 37.5,
+        "mem_total": 16777216000,
+        "mem_used": 7561216000,
+        "net_rx": 2100000,
+        "net_tx": 500000,
+        "procs": [
+          {
+            "cpu": 200.0,
+            "mem": 204800000,
+            "name": "node server",
+            "pid": 842
+          }
+        ],
+        "state": "live",
+        "uptime": 5402
+      },
+      {
+        "state": "unsupported",
+        "system": "Darwin"
+      }
+    ],
+    "pane_connections": [
+      {
+        "attempt": 2,
+        "name": "Web",
+        "of": 5,
+        "pane": 4,
+        "profile": "web-1",
+        "secs": 3,
+        "state": "reconnecting"
+      },
+      {
+        "attempt": 0,
+        "name": "sync.example.test",
+        "of": 0,
+        "pane": 9,
+        "profile": "",
+        "remote": {
+          "cols": 120,
+          "more": true,
+          "not_sent": false,
+          "phase": "",
+          "rows": 40,
+          "session": 7,
+          "writer": "writing"
+        },
+        "secs": 0,
+        "state": "connected"
+      },
+      {
+        "attempt": 0,
+        "name": "sync.example.test",
+        "of": 0,
+        "pane": 10,
+        "profile": "",
+        "remote": {
+          "cols": 120,
+          "more": true,
+          "not_sent": false,
+          "phase": "loading_older",
+          "rows": 40,
+          "session": 7,
+          "writer": "watching"
+        },
+        "secs": 0,
+        "state": "connected"
+      },
+      {
+        "attempt": 0,
+        "name": "sync.example.test",
+        "of": 0,
+        "pane": 11,
+        "profile": "",
+        "remote": {
+          "cols": 120,
+          "more": true,
+          "not_sent": false,
+          "phase": "attaching",
+          "rows": 40,
+          "session": 7,
+          "writer": "free"
+        },
+        "secs": 0,
+        "state": "connecting"
+      },
+      {
+        "attempt": 1,
+        "name": "sync.example.test",
+        "of": 5,
+        "pane": 12,
+        "profile": "",
+        "remote": {
+          "cols": 120,
+          "more": true,
+          "not_sent": false,
+          "phase": "resyncing",
+          "rows": 40,
+          "session": 7,
+          "writer": "free"
+        },
+        "secs": 3,
+        "state": "reconnecting"
+      },
+      {
+        "attempt": 0,
+        "name": "sync.example.test",
+        "of": 0,
+        "pane": 13,
+        "profile": "",
+        "remote": {
+          "cols": 120,
+          "more": true,
+          "not_sent": true,
+          "phase": "",
+          "rows": 40,
+          "session": 7,
+          "writer": "free"
+        },
+        "secs": 0,
+        "state": "failed"
+      },
+      {
+        "attempt": 0,
+        "name": "sync.example.test",
+        "of": 0,
+        "pane": 14,
+        "profile": "",
+        "remote": {
+          "cols": 120,
+          "more": true,
+          "not_sent": false,
+          "phase": "input_dropped",
+          "rows": 40,
+          "session": 7,
+          "writer": "writing"
+        },
+        "secs": 0,
+        "state": "connected"
+      }
+    ],
+    "release_outside": [
+      {
+        "label": "window-12",
+        "outcome": "torn_off"
+      },
+      {
+        "outcome": "handed",
+        "to": "main"
+      },
+      {
+        "outcome": "cancelled"
+      }
+    ],
+    "search": [
+      {
+        "current": 1,
+        "total": 3
+      },
+      {
+        "current": null,
+        "total": 0
+      }
+    ],
+    "server": [
+      {
+        "error": null,
+        "locked": false,
+        "name": "holzWave on Linux",
+        "remote_on": false,
+        "state": "signed_out",
+        "sync_on": false,
+        "url": ""
+      },
+      {
+        "error": null,
+        "locked": false,
+        "name": "Laptop",
+        "remote_on": false,
+        "state": "signing_in",
+        "sync_on": false,
+        "url": "https://sync.example.test"
+      },
+      {
+        "error": null,
+        "locked": false,
+        "name": "Laptop",
+        "remote_on": true,
+        "state": "signed_in",
+        "sync_on": true,
+        "url": "https://sync.example.test"
+      },
+      {
+        "error": "The server cannot be reached.",
+        "locked": true,
+        "name": "Laptop",
+        "remote_on": false,
+        "state": "unreachable",
+        "sync_on": false,
+        "url": "https://sync.example.test"
+      }
+    ],
+    "sessions": [
+      {
+        "attached": 2,
+        "cols": 120,
+        "cwd": "/home/alice/notes",
+        "held": true,
+        "id": 3,
+        "rows": 40,
+        "started": 1762771200,
+        "title": "vim notes.md"
+      },
+      {
+        "attached": 0,
+        "cols": 80,
+        "cwd": "",
+        "held": false,
+        "id": 9,
+        "rows": 24,
+        "started": 1762774800,
+        "title": ""
+      }
+    ],
+    "sign_in": [
+      {
+        "code": "BCDF-GHJK",
+        "expires_in": 600,
+        "interval": 5,
+        "url": "https://sync.example.test/#device=BCDF-GHJK"
+      }
+    ],
+    "sign_in_poll": [
+      {
+        "interval": 5,
+        "state": "pending"
+      },
+      {
+        "interval": 5,
+        "state": "approved"
+      },
+      {
+        "interval": 5,
+        "state": "denied"
+      },
+      {
+        "interval": 5,
+        "state": "expired"
+      },
+      {
+        "interval": 5,
+        "state": "too_many"
+      },
+      {
+        "interval": 5,
+        "state": "off"
+      },
+      {
+        "interval": 10,
+        "state": "unreachable"
+      }
+    ],
+    "window_frame": [
+      {
+        "applies": false,
+        "buttons": "auto",
+        "frame": "auto",
+        "pending": false
+      },
+      {
+        "applies": true,
+        "buttons": "auto",
+        "frame": "auto",
+        "pending": false
+      },
+      {
+        "applies": true,
+        "buttons": "round",
+        "frame": "system",
+        "pending": true
+      },
+      {
+        "applies": true,
+        "buttons": "flat",
+        "frame": "own",
+        "pending": false
+      }
+    ]
+  },
+  "app_info": {
+    "hostname": "holz-mac.local",
+    "os": "macos",
+    "version": "0.0.1-beta3"
+  },
+  "commands": {
+    "ai_ask_answer": [
+      "ask",
+      "verdict",
+      "seal"
+    ],
+    "ai_ask_pending": [],
+    "ai_cancel": [
+      "conversation"
+    ],
+    "ai_context_preview": [
+      "conversation",
+      "pane",
+      "profile",
+      "model",
+      "kinds"
+    ],
+    "ai_context_share": [
+      "conversation",
+      "pane",
+      "profile",
+      "model",
+      "shared"
+    ],
+    "ai_context_state": [
+      "conversation",
+      "pane",
+      "profile",
+      "model"
+    ],
+    "ai_conversation_delete": [
+      "conversation"
+    ],
+    "ai_conversation_list": [],
+    "ai_conversation_new": [],
+    "ai_decide": [
+      "conversation",
+      "call_id",
+      "decision",
+      "hash"
+    ],
+    "ai_has_key": [
+      "profile",
+      "slot"
+    ],
+    "ai_key_clear": [
+      "profile",
+      "slot"
+    ],
+    "ai_key_set": [
+      "profile",
+      "slot",
+      "api_key"
+    ],
+    "ai_profile_remove": [
+      "profile"
+    ],
+    "ai_profile_save": [
+      "input"
+    ],
+    "ai_profiles": [],
+    "ai_send": [
+      "conversation",
+      "text",
+      "pane",
+      "profile",
+      "model",
+      "offer",
+      "picked"
+    ],
+    "ai_turn_snapshot": [
+      "conversation"
+    ],
+    "ai_undo": [
+      "conversation",
+      "call_id"
+    ],
+    "app_info": [],
+    "attach_pane": [
+      "pane",
+      "target",
+      "edge",
+      "workspace"
+    ],
+    "attach_tab": [
+      "pane",
+      "workspace"
+    ],
+    "block_open": [
+      "kind",
+      "source",
+      "path",
+      "placement"
+    ],
+    "block_update": [
+      "pane",
+      "path"
+    ],
+    "clipboard_text": [],
+    "close_pane": [
+      "pane"
+    ],
+    "close_tab": [
+      "index"
+    ],
+    "close_workspace": [
+      "index"
+    ],
+    "connect": [
+      "id"
+    ],
+    "connection_delete": [
+      "id"
+    ],
+    "connection_save": [
+      "profile",
+      "secret"
+    ],
+    "connections_list": [],
+    "copy_mode": [
+      "pane",
+      "op"
+    ],
+    "copy_selection": [
+      "pane"
+    ],
+    "cycle_focus": [
+      "step"
+    ],
+    "drag_end": [],
+    "drag_over": [
+      "pane",
+      "kind"
+    ],
+    "file_grant": [
+      "source",
+      "path"
+    ],
+    "file_grant_why": [
+      "source",
+      "path"
+    ],
+    "file_open": [
+      "source",
+      "path"
+    ],
+    "file_range": [
+      "token",
+      "offset",
+      "len"
+    ],
+    "file_revoke": [
+      "token"
+    ],
+    "file_save": [
+      "source",
+      "path",
+      "text",
+      "expected_modified",
+      "expected_digest"
+    ],
+    "file_stat": [
+      "source",
+      "path"
+    ],
+    "files_list": [
+      "source",
+      "path"
+    ],
+    "focus_pane": [
+      "pane"
+    ],
+    "get_layout": [],
+    "get_settings": [],
+    "handover_in": [],
+    "handover_out": [
+      "path"
+    ],
+    "history_clear": [],
+    "history_delete": [
+      "cmd"
+    ],
+    "history_search": [
+      "query",
+      "limit"
+    ],
+    "host_shell_set": [
+      "enabled"
+    ],
+    "host_shell_status": [],
+    "image_data": [
+      "pane",
+      "image",
+      "generation",
+      "offset"
+    ],
+    "integration_binary_clear": [
+      "tool"
+    ],
+    "integration_binary_set": [
+      "tool",
+      "path"
+    ],
+    "integration_cancel": [
+      "ticket"
+    ],
+    "integration_confirm": [
+      "ticket",
+      "hash"
+    ],
+    "integration_context": [
+      "pane",
+      "refresh"
+    ],
+    "integration_launch": [
+      "tool",
+      "verb",
+      "pane",
+      "args",
+      "placement"
+    ],
+    "integration_prepare": [
+      "tool",
+      "verb",
+      "pane",
+      "args"
+    ],
+    "integration_profile_remove": [
+      "id"
+    ],
+    "integration_profile_save": [
+      "profile"
+    ],
+    "integration_profiles": [],
+    "integration_run": [
+      "tool",
+      "verb",
+      "pane",
+      "args"
+    ],
+    "integration_secret_clear": [
+      "profile",
+      "name"
+    ],
+    "integration_secret_set": [
+      "profile",
+      "name",
+      "value"
+    ],
+    "integration_select": [
+      "tool",
+      "pane",
+      "selection"
+    ],
+    "integration_tools": [],
+    "key": [
+      "pane",
+      "code",
+      "key",
+      "mods",
+      "repeat",
+      "release",
+      "composing"
+    ],
+    "local_network_answer": [
+      "allow"
+    ],
+    "local_network_open_settings": [],
+    "local_network_status": [],
+    "login_prompt_answer": [
+      "id",
+      "answers"
+    ],
+    "login_prompt_cancel": [
+      "id"
+    ],
+    "markdown_render": [
+      "text"
+    ],
+    "monitor_sample": [
+      "pane"
+    ],
+    "mouse": [
+      "pane",
+      "action",
+      "button",
+      "x",
+      "y",
+      "mods"
+    ],
+    "move_pane": [
+      "pane",
+      "target",
+      "edge"
+    ],
+    "move_pane_to_workspace": [
+      "pane",
+      "workspace"
+    ],
+    "move_tab": [
+      "from",
+      "to"
+    ],
+    "move_tab_to_workspace": [
+      "tab",
+      "workspace"
+    ],
+    "new_tab": [],
+    "new_workspace": [
+      "name"
+    ],
+    "open_url": [
+      "url",
+      "pane"
+    ],
+    "os_text_scale": [],
+    "pane_blocks": [],
+    "pane_connections": [],
+    "pane_load_older": [
+      "pane"
+    ],
+    "pane_takeover": [
+      "pane"
+    ],
+    "paste": [
+      "pane",
+      "text",
+      "allow_unsafe"
+    ],
+    "paste_cue": [
+      "pane"
+    ],
+    "release_outside": [
+      "pane",
+      "kind"
+    ],
+    "reload_settings": [],
+    "rename_pane": [
+      "pane",
+      "name"
+    ],
+    "rename_tab": [
+      "index",
+      "name"
+    ],
+    "rename_workspace": [
+      "index",
+      "name"
+    ],
+    "request_full": [
+      "pane"
+    ],
+    "reset_setting": [
+      "key"
+    ],
+    "resize": [
+      "pane",
+      "cols",
+      "rows",
+      "cell_w",
+      "cell_h"
+    ],
+    "reveal_path": [
+      "path",
+      "base"
+    ],
+    "scroll": [
+      "pane",
+      "rows"
+    ],
+    "scroll_to_bottom": [
+      "pane"
+    ],
+    "search": [
+      "pane",
+      "op"
+    ],
+    "select": [
+      "pane",
+      "op"
+    ],
+    "select_tab": [
+      "index"
+    ],
+    "select_workspace": [
+      "index"
+    ],
+    "selection_text": [
+      "pane"
+    ],
+    "send_edit": [
+      "pane",
+      "action"
+    ],
+    "server_refresh": [],
+    "server_session_end": [
+      "session"
+    ],
+    "server_session_new": [],
+    "server_session_open": [
+      "session"
+    ],
+    "server_sessions": [],
+    "server_sign_in_cancel": [],
+    "server_sign_in_poll": [],
+    "server_sign_in_start": [
+      "address"
+    ],
+    "server_sign_out": [],
+    "server_status": [],
+    "set_image_animation": [
+      "enabled"
+    ],
+    "set_ratio": [
+      "split",
+      "ratio"
+    ],
+    "set_setting": [
+      "key",
+      "value"
+    ],
+    "split": [
+      "column"
+    ],
+    "start_pane": [
+      "pane",
+      "cols",
+      "rows",
+      "cell_w",
+      "cell_h"
+    ],
+    "sync_now": [],
+    "sync_off": [],
+    "sync_save": [
+      "endpoint",
+      "user",
+      "password",
+      "passphrase"
+    ],
+    "sync_status": [],
+    "sync_use_server": [
+      "passphrase"
+    ],
+    "tear_off_pane": [
+      "pane",
+      "at_cursor"
+    ],
+    "tear_off_tab": [
+      "pane",
+      "at_cursor"
+    ],
+    "text": [
+      "pane",
+      "text"
+    ],
+    "vault_hidden": [
+      "hidden"
+    ],
+    "vault_lock": [],
+    "vault_protect": [
+      "on"
+    ],
+    "vault_reset": [],
+    "vault_status": [],
+    "vault_unlock": [],
+    "wheel": [
+      "pane",
+      "rows",
+      "x",
+      "y",
+      "mods"
+    ],
+    "widget_note_save": [
+      "id",
+      "text"
+    ],
+    "widgets_list": [],
+    "window_frame_set": [
+      "frame",
+      "buttons"
+    ],
+    "window_frame_status": [],
+    "window_ready": [],
+    "wsh_install": [
+      "pane"
+    ]
+  },
+  "events": {
+    "ai": {
+      "conversation": "chat-1",
+      "kind": "delta",
+      "seq": 2,
+      "text": "Hel",
+      "turn": 5
+    },
+    "ai-ask": {
+      "kind": "waiting",
+      "view": {
+        "ask": "0123456789abcdef0123456789abcdef",
+        "host": "api.anthropic.com",
+        "input": {
+          "bytes": 6254,
+          "findings": [
+            {
+              "count": 1,
+              "rule": "anthropic_key"
+            }
+          ],
+          "lines": 142,
+          "sent_bytes": 5939
+        },
+        "locality": "cloud",
+        "model": "claude-sonnet",
+        "pane": 3,
+        "profile": "claude",
+        "prompt": "why does this fail",
+        "prompt_findings": [],
+        "seal": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+      }
+    },
+    "bell": {
+      "pane": 3
+    },
+    "command-end": [
+      {
+        "code": 3,
+        "pane": 3
+      },
+      {
+        "code": null,
+        "pane": 3
+      }
+    ],
+    "cwd": {
+      "cwd": "/Users/holz/Projects/holzWave",
+      "pane": 3
+    },
+    "drag-end": null,
+    "drag-hover": [
+      {
+        "kind": "pane",
+        "pane": 3,
+        "x": 412.5,
+        "y": 96.0
+      },
+      {
+        "kind": "tab",
+        "pane": 4,
+        "x": 40.0,
+        "y": 12.0
+      }
+    ],
+    "history-open": {
+      "pane": 3
+    },
+    "incoming-drop": [
+      {
+        "kind": "pane",
+        "pane": 3,
+        "x": 412.5,
+        "y": 96.0
+      },
+      {
+        "kind": "tab",
+        "pane": 4,
+        "x": 40.0,
+        "y": 12.0
+      }
+    ],
+    "integration": [
+      {
+        "code": null,
+        "kind": "context",
+        "pane": 3,
+        "seq": 7,
+        "tool": "kube"
+      },
+      {
+        "code": 1,
+        "kind": "held",
+        "pane": 3,
+        "seq": 8,
+        "tool": "kube"
+      },
+      {
+        "code": null,
+        "kind": "tools",
+        "pane": null,
+        "seq": 9,
+        "tool": null
+      },
+      {
+        "code": null,
+        "kind": "profiles",
+        "pane": null,
+        "seq": 10,
+        "tool": null
+      }
+    ],
+    "login-prompt": {
+      "connection": "Talos",
+      "host": "talos.example",
+      "id": "0123456789abcdef0123456789abcdef",
+      "instructions": "Enter your password and the code of your token.",
+      "name": "Two-factor login",
+      "prompts": [
+        {
+          "echo": false,
+          "text": "Password:"
+        },
+        {
+          "echo": true,
+          "text": "Code:"
+        }
+      ]
+    },
+    "login-prompt-end": [
+      {
+        "id": "0123456789abcdef0123456789abcdef",
+        "outcome": "answered"
+      },
+      {
+        "id": "0123456789abcdef0123456789abcdef",
+        "outcome": "cancelled"
+      },
+      {
+        "id": "0123456789abcdef0123456789abcdef",
+        "outcome": "timed_out"
+      }
+    ],
+    "names": [
+      "frame",
+      "layout",
+      "title",
+      "cwd",
+      "pane-exit",
+      "settings",
+      "incoming-drop",
+      "drag-hover",
+      "drag-end",
+      "ai",
+      "ai-ask",
+      "history-open",
+      "login-prompt",
+      "login-prompt-end",
+      "bell",
+      "command-end",
+      "integration"
+    ],
+    "pane-exit": [
+      {
+        "code": 0,
+        "pane": 3
+      },
+      {
+        "code": null,
+        "pane": 3
+      }
+    ],
+    "settings": {
+      "keybindings": [
+        {
+          "action": "pane.split_right",
+          "chord": "Cmd+D",
+          "is_default": true,
+          "title": "Split pane right"
+        },
+        {
+          "action": "pane.split_down",
+          "chord": "Cmd+Shift+D",
+          "is_default": true,
+          "title": "Split pane down"
+        },
+        {
+          "action": "pane.close",
+          "chord": "Cmd+W",
+          "is_default": true,
+          "title": "Close pane"
+        },
+        {
+          "action": "pane.focus_next",
+          "chord": "Cmd+]",
+          "is_default": true,
+          "title": "Focus next pane"
+        },
+        {
+          "action": "pane.focus_prev",
+          "chord": "Cmd+[",
+          "is_default": true,
+          "title": "Focus previous pane"
+        },
+        {
+          "action": "tab.new",
+          "chord": "Cmd+T",
+          "is_default": true,
+          "title": "New tab"
+        },
+        {
+          "action": "tab.select_1",
+          "chord": "Cmd+1",
+          "is_default": true,
+          "title": "Select tab 1"
+        },
+        {
+          "action": "tab.select_2",
+          "chord": "Cmd+2",
+          "is_default": true,
+          "title": "Select tab 2"
+        },
+        {
+          "action": "tab.select_3",
+          "chord": "Cmd+3",
+          "is_default": true,
+          "title": "Select tab 3"
+        },
+        {
+          "action": "tab.select_4",
+          "chord": "Cmd+4",
+          "is_default": true,
+          "title": "Select tab 4"
+        },
+        {
+          "action": "tab.select_5",
+          "chord": "Cmd+5",
+          "is_default": true,
+          "title": "Select tab 5"
+        },
+        {
+          "action": "tab.select_6",
+          "chord": "Cmd+6",
+          "is_default": true,
+          "title": "Select tab 6"
+        },
+        {
+          "action": "tab.select_7",
+          "chord": "Cmd+7",
+          "is_default": true,
+          "title": "Select tab 7"
+        },
+        {
+          "action": "tab.select_8",
+          "chord": "Cmd+8",
+          "is_default": true,
+          "title": "Select tab 8"
+        },
+        {
+          "action": "tab.select_9",
+          "chord": "Cmd+9",
+          "is_default": true,
+          "title": "Select tab 9"
+        },
+        {
+          "action": "workspace.new",
+          "chord": "Cmd+Shift+N",
+          "is_default": true,
+          "title": "New workspace"
+        },
+        {
+          "action": "workspace.select_1",
+          "chord": "Cmd+Alt+1",
+          "is_default": true,
+          "title": "Select workspace 1"
+        },
+        {
+          "action": "workspace.select_2",
+          "chord": "Cmd+Alt+2",
+          "is_default": true,
+          "title": "Select workspace 2"
+        },
+        {
+          "action": "workspace.select_3",
+          "chord": "Cmd+Alt+3",
+          "is_default": true,
+          "title": "Select workspace 3"
+        },
+        {
+          "action": "workspace.select_4",
+          "chord": "Cmd+Alt+4",
+          "is_default": true,
+          "title": "Select workspace 4"
+        },
+        {
+          "action": "workspace.select_5",
+          "chord": "Cmd+Alt+5",
+          "is_default": true,
+          "title": "Select workspace 5"
+        },
+        {
+          "action": "workspace.select_6",
+          "chord": "Cmd+Alt+6",
+          "is_default": true,
+          "title": "Select workspace 6"
+        },
+        {
+          "action": "workspace.select_7",
+          "chord": "Cmd+Alt+7",
+          "is_default": true,
+          "title": "Select workspace 7"
+        },
+        {
+          "action": "workspace.select_8",
+          "chord": "Cmd+Alt+8",
+          "is_default": true,
+          "title": "Select workspace 8"
+        },
+        {
+          "action": "workspace.select_9",
+          "chord": "Cmd+Alt+9",
+          "is_default": true,
+          "title": "Select workspace 9"
+        },
+        {
+          "action": "palette.open",
+          "chord": "Cmd+K",
+          "is_default": true,
+          "title": "Open command palette"
+        },
+        {
+          "action": "search.open",
+          "chord": "Cmd+F",
+          "is_default": true,
+          "title": "Search in scrollback"
+        },
+        {
+          "action": "copy_mode.enter",
+          "chord": "Cmd+Shift+X",
+          "is_default": true,
+          "title": "Enter copy mode"
+        },
+        {
+          "action": "hints.open",
+          "chord": "Cmd+Shift+Space",
+          "is_default": true,
+          "title": "Show hints"
+        },
+        {
+          "action": "history.open",
+          "chord": "Cmd+Shift+H",
+          "is_default": true,
+          "title": "Search the history"
+        },
+        {
+          "action": "sidebar.toggle",
+          "chord": "Cmd+B",
+          "is_default": true,
+          "title": "Show or hide the sidebar"
+        },
+        {
+          "action": "ai.open",
+          "chord": "Cmd+Shift+A",
+          "is_default": true,
+          "title": "Open the AI chat"
+        },
+        {
+          "action": "ai.explain_error",
+          "chord": "Cmd+Shift+Y",
+          "is_default": true,
+          "title": "Explain error"
+        },
+        {
+          "action": "ai.command_from_description",
+          "chord": "Cmd+Shift+G",
+          "is_default": true,
+          "title": "Command from description"
+        },
+        {
+          "action": "font.increase",
+          "chord": "Cmd+=",
+          "is_default": true,
+          "title": "Increase font size"
+        },
+        {
+          "action": "font.decrease",
+          "chord": "Cmd+-",
+          "is_default": true,
+          "title": "Decrease font size"
+        },
+        {
+          "action": "font.reset",
+          "chord": "Cmd+0",
+          "is_default": true,
+          "title": "Reset font size"
+        },
+        {
+          "action": "settings.open",
+          "chord": "Cmd+,",
+          "is_default": true,
+          "title": "Open settings"
+        },
+        {
+          "action": "tab.rename",
+          "chord": null,
+          "is_default": true,
+          "title": "Rename tab"
+        },
+        {
+          "action": "pane.rename",
+          "chord": null,
+          "is_default": true,
+          "title": "Rename pane"
+        },
+        {
+          "action": "workspace.rename",
+          "chord": null,
+          "is_default": true,
+          "title": "Rename workspace"
+        },
+        {
+          "action": "pane.swap_next",
+          "chord": null,
+          "is_default": true,
+          "title": "Swap with next pane"
+        },
+        {
+          "action": "pane.move_next_tab",
+          "chord": null,
+          "is_default": true,
+          "title": "Move pane to next tab"
+        },
+        {
+          "action": "pane.move_prev_tab",
+          "chord": null,
+          "is_default": true,
+          "title": "Move pane to previous tab"
+        },
+        {
+          "action": "pane.move_to_new_window",
+          "chord": null,
+          "is_default": true,
+          "title": "Move pane to new window"
+        },
+        {
+          "action": "tab.move_to_new_window",
+          "chord": null,
+          "is_default": true,
+          "title": "Move tab to new window"
+        },
+        {
+          "action": "tab.close",
+          "chord": null,
+          "is_default": true,
+          "title": "Close tab"
+        },
+        {
+          "action": "workspace.close",
+          "chord": null,
+          "is_default": true,
+          "title": "Close workspace"
+        },
+        {
+          "action": "ai.new_chat",
+          "chord": null,
+          "is_default": true,
+          "title": "New AI chat"
+        },
+        {
+          "action": "integration.context",
+          "chord": null,
+          "is_default": true,
+          "title": "Show the Context section"
+        },
+        {
+          "action": "integration.profiles",
+          "chord": null,
+          "is_default": true,
+          "title": "Integration profiles…"
+        },
+        {
+          "action": "region.focus_next",
+          "chord": "F6",
+          "is_default": true,
+          "title": "Focus next region"
+        },
+        {
+          "action": "region.focus_prev",
+          "chord": "Shift+F6",
+          "is_default": true,
+          "title": "Focus previous region"
+        },
+        {
+          "action": "bar.focus",
+          "chord": null,
+          "is_default": true,
+          "title": "Focus the bar"
+        },
+        {
+          "action": "edit.word_back",
+          "chord": "Alt+Left",
+          "is_default": true,
+          "title": "Move one word back"
+        },
+        {
+          "action": "edit.word_forward",
+          "chord": "Alt+Right",
+          "is_default": true,
+          "title": "Move one word forward"
+        },
+        {
+          "action": "edit.line_start",
+          "chord": "Cmd+Left",
+          "is_default": true,
+          "title": "Move to the start of the line"
+        },
+        {
+          "action": "edit.line_end",
+          "chord": "Cmd+Right",
+          "is_default": true,
+          "title": "Move to the end of the line"
+        },
+        {
+          "action": "edit.delete_word_back",
+          "chord": "Alt+Backspace",
+          "is_default": true,
+          "title": "Delete the word before the cursor"
+        },
+        {
+          "action": "edit.delete_to_line_start",
+          "chord": "Cmd+Backspace",
+          "is_default": true,
+          "title": "Delete to the start of the line"
+        }
+      ],
+      "settings": {
+        "ai_local_context": "ask",
+        "ai_local_only": false,
+        "ai_persist_context": false,
+        "confirm_multiline_paste": true,
+        "contrast": "system",
+        "copy_on_select": true,
+        "cursor_blink": "system",
+        "cursor_trail": false,
+        "font_size": 14,
+        "image_memory_mib": 64,
+        "keybindings": {},
+        "link_schemes": [
+          "http",
+          "https",
+          "mailto",
+          "file"
+        ],
+        "motion": "system",
+        "option_as_alt": false,
+        "scrollback_lines": 10000,
+        "shell": "",
+        "smooth_scroll": false,
+        "theme": "aubergine",
+        "ui_scale": 100,
+        "version": 1
+      },
+      "theme": {
+        "chrome": {
+          "danger": "#EC8272",
+          "edge": "#3A2144",
+          "ground": "#14091A",
+          "ground_2": "#1D0F26",
+          "info": "#8FB8D8",
+          "ink": "#F6EFE6",
+          "ink_2": "#B2AAA9",
+          "ink_3": "#9C8EA0",
+          "ok": "#8CC271",
+          "pane": "#1B0E20",
+          "rose": "#FF8FB8",
+          "rose_deep": "#C23B72",
+          "warn": "#E8C15C"
+        },
+        "kind": "dark",
+        "name": "aubergine",
+        "terminal": {
+          "ansi": [
+            "#1B0E20",
+            "#EC8272",
+            "#8CC271",
+            "#E8C15C",
+            "#6F9BD0",
+            "#FF8FB8",
+            "#7FD1C7",
+            "#D9C9D6",
+            "#7C6A86",
+            "#FFA396",
+            "#AEDD93",
+            "#F5D883",
+            "#93B8E6",
+            "#FFB3D1",
+            "#A4E6DD",
+            "#F6EFE6"
+          ],
+          "background": "#14091A",
+          "cursor": "#FF8FB8",
+          "foreground": "#F6EFE6",
+          "selection": "#FF8FB8",
+          "selection_alpha": 0.3499999940395355
+        },
+        "version": 1
+      },
+      "themes": [
+        {
+          "builtin": true,
+          "kind": "dark",
+          "name": "aubergine"
+        },
+        {
+          "builtin": true,
+          "kind": "dark",
+          "name": "Schiefer"
+        },
+        {
+          "builtin": true,
+          "kind": "light",
+          "name": "Papier"
+        }
+      ],
+      "warnings": [
+        "settings.json: font_size 9999 is outside 8..=40; 40 is used"
+      ]
+    },
+    "title": {
+      "pane": 3,
+      "title": "vim README.md"
+    }
+  },
+  "mouse": {
+    "actions": [
+      "press",
+      "release",
+      "motion"
+    ],
+    "buttons": [
+      "left",
+      "middle",
+      "right",
+      "none"
+    ]
+  },
+  "ops": {
+    "ai_decision": [
+      "allow",
+      "deny"
+    ],
+    "ai_profile_input": [
+      {
+        "acknowledge_gateway": false,
+        "allow_lan_http": false,
+        "base_url": "",
+        "id": null,
+        "model": "",
+        "name": "Claude",
+        "preset": "anthropic",
+        "wire": null
+      },
+      {
+        "acknowledge_gateway": true,
+        "allow_lan_http": true,
+        "base_url": "http://127.0.0.1:11434",
+        "id": "local",
+        "model": "llama3",
+        "name": "Local",
+        "preset": "ollama",
+        "wire": "openai_chat"
+      }
+    ],
+    "ai_undo": {
+      "created": "The assistant created this file. Undo cannot remove it.",
+      "denied": "That file is in a protected place. Nothing was restored.",
+      "file_changed": "The file changed after the assistant saved it. Nothing was restored.",
+      "unknown_change": "That change can no longer be undone here.",
+      "unreadable": "The file could not be read or saved. Nothing was restored."
+    },
+    "context_kind": [
+      "selection",
+      "screen",
+      "last_command",
+      "file",
+      "preview"
+    ],
+    "copy_mode": [
+      {
+        "kind": "enter"
+      },
+      {
+        "kind": "exit"
+      },
+      {
+        "kind": "toggle"
+      },
+      {
+        "kind": "yank"
+      },
+      {
+        "kind": "move",
+        "motion": "left"
+      },
+      {
+        "kind": "move",
+        "motion": "right"
+      },
+      {
+        "kind": "move",
+        "motion": "up"
+      },
+      {
+        "kind": "move",
+        "motion": "down"
+      },
+      {
+        "kind": "move",
+        "motion": "line_start"
+      },
+      {
+        "kind": "move",
+        "motion": "line_end"
+      },
+      {
+        "kind": "move",
+        "motion": "top"
+      },
+      {
+        "kind": "move",
+        "motion": "bottom"
+      },
+      {
+        "kind": "move",
+        "motion": "page_up"
+      },
+      {
+        "kind": "move",
+        "motion": "page_down"
+      },
+      {
+        "kind": "move",
+        "motion": "word_forward"
+      },
+      {
+        "kind": "move",
+        "motion": "word_back"
+      }
+    ],
+    "drop_kind": [
+      "pane",
+      "tab"
+    ],
+    "key_slot": [
+      "provider",
+      "gateway"
+    ],
+    "search": [
+      {
+        "kind": "set",
+        "needle": "find"
+      },
+      {
+        "kind": "next"
+      },
+      {
+        "kind": "prev"
+      },
+      {
+        "kind": "clear"
+      }
+    ],
+    "select": [
+      {
+        "kind": "begin",
+        "mode": "cell",
+        "x": 3,
+        "y": 4
+      },
+      {
+        "kind": "begin",
+        "mode": "word",
+        "x": 3,
+        "y": 4
+      },
+      {
+        "kind": "begin",
+        "mode": "line",
+        "x": 3,
+        "y": 4
+      },
+      {
+        "kind": "extend",
+        "x": 10,
+        "y": 4
+      },
+      {
+        "kind": "all"
+      },
+      {
+        "kind": "clear"
+      }
+    ]
+  },
+  "paste": [
+    "written",
+    "empty",
+    "rejected"
+  ],
+  "settings_view": {
+    "keybindings": [
+      {
+        "action": "pane.split_right",
+        "chord": "Cmd+D",
+        "is_default": true,
+        "title": "Split pane right"
+      },
+      {
+        "action": "pane.split_down",
+        "chord": "Cmd+Shift+D",
+        "is_default": true,
+        "title": "Split pane down"
+      },
+      {
+        "action": "pane.close",
+        "chord": "Cmd+W",
+        "is_default": true,
+        "title": "Close pane"
+      },
+      {
+        "action": "pane.focus_next",
+        "chord": "Cmd+]",
+        "is_default": true,
+        "title": "Focus next pane"
+      },
+      {
+        "action": "pane.focus_prev",
+        "chord": "Cmd+[",
+        "is_default": true,
+        "title": "Focus previous pane"
+      },
+      {
+        "action": "tab.new",
+        "chord": "Cmd+T",
+        "is_default": true,
+        "title": "New tab"
+      },
+      {
+        "action": "tab.select_1",
+        "chord": "Cmd+1",
+        "is_default": true,
+        "title": "Select tab 1"
+      },
+      {
+        "action": "tab.select_2",
+        "chord": "Cmd+2",
+        "is_default": true,
+        "title": "Select tab 2"
+      },
+      {
+        "action": "tab.select_3",
+        "chord": "Cmd+3",
+        "is_default": true,
+        "title": "Select tab 3"
+      },
+      {
+        "action": "tab.select_4",
+        "chord": "Cmd+4",
+        "is_default": true,
+        "title": "Select tab 4"
+      },
+      {
+        "action": "tab.select_5",
+        "chord": "Cmd+5",
+        "is_default": true,
+        "title": "Select tab 5"
+      },
+      {
+        "action": "tab.select_6",
+        "chord": "Cmd+6",
+        "is_default": true,
+        "title": "Select tab 6"
+      },
+      {
+        "action": "tab.select_7",
+        "chord": "Cmd+7",
+        "is_default": true,
+        "title": "Select tab 7"
+      },
+      {
+        "action": "tab.select_8",
+        "chord": "Cmd+8",
+        "is_default": true,
+        "title": "Select tab 8"
+      },
+      {
+        "action": "tab.select_9",
+        "chord": "Cmd+9",
+        "is_default": true,
+        "title": "Select tab 9"
+      },
+      {
+        "action": "workspace.new",
+        "chord": "Cmd+Shift+N",
+        "is_default": true,
+        "title": "New workspace"
+      },
+      {
+        "action": "workspace.select_1",
+        "chord": "Cmd+Alt+1",
+        "is_default": true,
+        "title": "Select workspace 1"
+      },
+      {
+        "action": "workspace.select_2",
+        "chord": "Cmd+Alt+2",
+        "is_default": true,
+        "title": "Select workspace 2"
+      },
+      {
+        "action": "workspace.select_3",
+        "chord": "Cmd+Alt+3",
+        "is_default": true,
+        "title": "Select workspace 3"
+      },
+      {
+        "action": "workspace.select_4",
+        "chord": "Cmd+Alt+4",
+        "is_default": true,
+        "title": "Select workspace 4"
+      },
+      {
+        "action": "workspace.select_5",
+        "chord": "Cmd+Alt+5",
+        "is_default": true,
+        "title": "Select workspace 5"
+      },
+      {
+        "action": "workspace.select_6",
+        "chord": "Cmd+Alt+6",
+        "is_default": true,
+        "title": "Select workspace 6"
+      },
+      {
+        "action": "workspace.select_7",
+        "chord": "Cmd+Alt+7",
+        "is_default": true,
+        "title": "Select workspace 7"
+      },
+      {
+        "action": "workspace.select_8",
+        "chord": "Cmd+Alt+8",
+        "is_default": true,
+        "title": "Select workspace 8"
+      },
+      {
+        "action": "workspace.select_9",
+        "chord": "Cmd+Alt+9",
+        "is_default": true,
+        "title": "Select workspace 9"
+      },
+      {
+        "action": "palette.open",
+        "chord": "Cmd+K",
+        "is_default": true,
+        "title": "Open command palette"
+      },
+      {
+        "action": "search.open",
+        "chord": "Cmd+F",
+        "is_default": true,
+        "title": "Search in scrollback"
+      },
+      {
+        "action": "copy_mode.enter",
+        "chord": "Cmd+Shift+X",
+        "is_default": true,
+        "title": "Enter copy mode"
+      },
+      {
+        "action": "hints.open",
+        "chord": "Cmd+Shift+Space",
+        "is_default": true,
+        "title": "Show hints"
+      },
+      {
+        "action": "history.open",
+        "chord": "Cmd+Shift+H",
+        "is_default": true,
+        "title": "Search the history"
+      },
+      {
+        "action": "sidebar.toggle",
+        "chord": "Cmd+B",
+        "is_default": true,
+        "title": "Show or hide the sidebar"
+      },
+      {
+        "action": "ai.open",
+        "chord": "Cmd+Shift+A",
+        "is_default": true,
+        "title": "Open the AI chat"
+      },
+      {
+        "action": "ai.explain_error",
+        "chord": "Cmd+Shift+Y",
+        "is_default": true,
+        "title": "Explain error"
+      },
+      {
+        "action": "ai.command_from_description",
+        "chord": "Cmd+Shift+G",
+        "is_default": true,
+        "title": "Command from description"
+      },
+      {
+        "action": "font.increase",
+        "chord": "Cmd+=",
+        "is_default": true,
+        "title": "Increase font size"
+      },
+      {
+        "action": "font.decrease",
+        "chord": "Cmd+-",
+        "is_default": true,
+        "title": "Decrease font size"
+      },
+      {
+        "action": "font.reset",
+        "chord": "Cmd+0",
+        "is_default": true,
+        "title": "Reset font size"
+      },
+      {
+        "action": "settings.open",
+        "chord": "Cmd+,",
+        "is_default": true,
+        "title": "Open settings"
+      },
+      {
+        "action": "tab.rename",
+        "chord": null,
+        "is_default": true,
+        "title": "Rename tab"
+      },
+      {
+        "action": "pane.rename",
+        "chord": null,
+        "is_default": true,
+        "title": "Rename pane"
+      },
+      {
+        "action": "workspace.rename",
+        "chord": null,
+        "is_default": true,
+        "title": "Rename workspace"
+      },
+      {
+        "action": "pane.swap_next",
+        "chord": null,
+        "is_default": true,
+        "title": "Swap with next pane"
+      },
+      {
+        "action": "pane.move_next_tab",
+        "chord": null,
+        "is_default": true,
+        "title": "Move pane to next tab"
+      },
+      {
+        "action": "pane.move_prev_tab",
+        "chord": null,
+        "is_default": true,
+        "title": "Move pane to previous tab"
+      },
+      {
+        "action": "pane.move_to_new_window",
+        "chord": null,
+        "is_default": true,
+        "title": "Move pane to new window"
+      },
+      {
+        "action": "tab.move_to_new_window",
+        "chord": null,
+        "is_default": true,
+        "title": "Move tab to new window"
+      },
+      {
+        "action": "tab.close",
+        "chord": null,
+        "is_default": true,
+        "title": "Close tab"
+      },
+      {
+        "action": "workspace.close",
+        "chord": null,
+        "is_default": true,
+        "title": "Close workspace"
+      },
+      {
+        "action": "ai.new_chat",
+        "chord": null,
+        "is_default": true,
+        "title": "New AI chat"
+      },
+      {
+        "action": "integration.context",
+        "chord": null,
+        "is_default": true,
+        "title": "Show the Context section"
+      },
+      {
+        "action": "integration.profiles",
+        "chord": null,
+        "is_default": true,
+        "title": "Integration profiles…"
+      },
+      {
+        "action": "region.focus_next",
+        "chord": "F6",
+        "is_default": true,
+        "title": "Focus next region"
+      },
+      {
+        "action": "region.focus_prev",
+        "chord": "Shift+F6",
+        "is_default": true,
+        "title": "Focus previous region"
+      },
+      {
+        "action": "bar.focus",
+        "chord": null,
+        "is_default": true,
+        "title": "Focus the bar"
+      },
+      {
+        "action": "edit.word_back",
+        "chord": "Alt+Left",
+        "is_default": true,
+        "title": "Move one word back"
+      },
+      {
+        "action": "edit.word_forward",
+        "chord": "Alt+Right",
+        "is_default": true,
+        "title": "Move one word forward"
+      },
+      {
+        "action": "edit.line_start",
+        "chord": "Cmd+Left",
+        "is_default": true,
+        "title": "Move to the start of the line"
+      },
+      {
+        "action": "edit.line_end",
+        "chord": "Cmd+Right",
+        "is_default": true,
+        "title": "Move to the end of the line"
+      },
+      {
+        "action": "edit.delete_word_back",
+        "chord": "Alt+Backspace",
+        "is_default": true,
+        "title": "Delete the word before the cursor"
+      },
+      {
+        "action": "edit.delete_to_line_start",
+        "chord": "Cmd+Backspace",
+        "is_default": true,
+        "title": "Delete to the start of the line"
+      }
+    ],
+    "settings": {
+      "ai_local_context": "ask",
+      "ai_local_only": false,
+      "ai_persist_context": false,
+      "confirm_multiline_paste": true,
+      "contrast": "system",
+      "copy_on_select": true,
+      "cursor_blink": "system",
+      "cursor_trail": false,
+      "font_size": 14,
+      "image_memory_mib": 64,
+      "keybindings": {},
+      "link_schemes": [
+        "http",
+        "https",
+        "mailto",
+        "file"
+      ],
+      "motion": "system",
+      "option_as_alt": false,
+      "scrollback_lines": 10000,
+      "shell": "",
+      "smooth_scroll": false,
+      "theme": "aubergine",
+      "ui_scale": 100,
+      "version": 1
+    },
+    "theme": {
+      "chrome": {
+        "danger": "#EC8272",
+        "edge": "#3A2144",
+        "ground": "#14091A",
+        "ground_2": "#1D0F26",
+        "info": "#8FB8D8",
+        "ink": "#F6EFE6",
+        "ink_2": "#B2AAA9",
+        "ink_3": "#9C8EA0",
+        "ok": "#8CC271",
+        "pane": "#1B0E20",
+        "rose": "#FF8FB8",
+        "rose_deep": "#C23B72",
+        "warn": "#E8C15C"
+      },
+      "kind": "dark",
+      "name": "aubergine",
+      "terminal": {
+        "ansi": [
+          "#1B0E20",
+          "#EC8272",
+          "#8CC271",
+          "#E8C15C",
+          "#6F9BD0",
+          "#FF8FB8",
+          "#7FD1C7",
+          "#D9C9D6",
+          "#7C6A86",
+          "#FFA396",
+          "#AEDD93",
+          "#F5D883",
+          "#93B8E6",
+          "#FFB3D1",
+          "#A4E6DD",
+          "#F6EFE6"
+        ],
+        "background": "#14091A",
+        "cursor": "#FF8FB8",
+        "foreground": "#F6EFE6",
+        "selection": "#FF8FB8",
+        "selection_alpha": 0.3499999940395355
+      },
+      "version": 1
+    },
+    "themes": [
+      {
+        "builtin": true,
+        "kind": "dark",
+        "name": "aubergine"
+      },
+      {
+        "builtin": true,
+        "kind": "dark",
+        "name": "Schiefer"
+      },
+      {
+        "builtin": true,
+        "kind": "light",
+        "name": "Papier"
+      }
+    ],
+    "warnings": [
+      "settings.json: font_size 9999 is outside 8..=40; 40 is used"
+    ]
+  },
+  "view": {
+    "dividers": [
+      {
+        "area": {
+          "h": 1.0,
+          "w": 1.0,
+          "x": 0.0,
+          "y": 0.0
+        },
+        "axis": "Row",
+        "ratio": 0.5,
+        "split": 4
+      }
+    ],
+    "focus": 5,
+    "pane_names": [],
+    "panes": [
+      [
+        3,
+        {
+          "h": 1.0,
+          "w": 0.5,
+          "x": 0.0,
+          "y": 0.0
+        }
+      ],
+      [
+        5,
+        {
+          "h": 1.0,
+          "w": 0.5,
+          "x": 0.5,
+          "y": 0.0
+        }
+      ]
+    ],
+    "rev": 1,
+    "tabs": [
+      {
+        "active": true,
+        "focus": 5,
+        "pane_ids": [
+          3,
+          5
+        ],
+        "panes": 2,
+        "title": "shell"
+      },
+      {
+        "active": false,
+        "focus": 7,
+        "pane_ids": [
+          7
+        ],
+        "panes": 1,
+        "title": "shell"
+      },
+      {
+        "active": false,
+        "focus": 9,
+        "pane_ids": [
+          9
+        ],
+        "panes": 1,
+        "title": "shell"
+      }
+    ],
+    "windows": 1,
+    "workspaces": [
+      {
+        "active": true,
+        "name": "main",
+        "pane_ids": [
+          3,
+          5,
+          7,
+          9
+        ],
+        "panes": 4
+      },
+      {
+        "active": false,
+        "name": "notes",
+        "pane_ids": [
+          12
+        ],
+        "panes": 1
+      }
+    ]
+  }
+}

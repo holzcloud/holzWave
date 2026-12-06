@@ -1,0 +1,40 @@
+# SPDX-FileCopyrightText: 2026 holzcloud.ch
+# SPDX-License-Identifier: GPL-3.0-only
+# Licence gate for holzWave: `cargo deny check licenses`.
+# The allow list is the same as the `accepted` list of packaging/notices/about.toml, and
+# app/src-tauri/tests/notices.rs pins both, so a new licence is one decision in three places.
+
+[graph]
+# Check the same graph the notices cover: every feature of every workspace member.
+all-features = true
+
+[licenses]
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-1-Clause",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "0BSD",
+    "MIT-0",
+    "Unlicense",
+    "CC0-1.0",
+    "BSL-1.0",
+    "Unicode-3.0",
+    "CDLA-Permissive-2.0",
+    # MPL-2.0 crates (webauthn-rs, cssparser, selectors, nucleo-matcher, option-ext,
+    # dtoa-short, crypto-glue) were checked to carry no Exhibit B.
+    "MPL-2.0",
+]
+# Dev dependencies are in the notices too.
+include-dev = true
+
+# GPL-3.0-only is holzWave's own licence and reaches the own crates through the private
+# rule (publish = false), so a third-party GPL crate stays a deliberate decision.
+# LGPL-2.1-or-later is not listed: the crates that name it offer it only as an OR
+# alternative to MIT or Apache-2.0.
+[licenses.private]
+ignore = true

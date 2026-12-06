@@ -1,0 +1,645 @@
+# SPDX-FileCopyrightText: 2026 holzcloud.ch
+# SPDX-License-Identifier: GPL-3.0-only
+# cargo-about configuration for THIRD-PARTY-NOTICES.txt (see scripts/third-party-notices.sh).
+# `accepted` is the same list as the allow list of deny.toml; app/src-tauri/tests/notices.rs
+# pins both. For a crate under an OR expression the first accepted licence wins, so MIT
+# comes first (the shortest obligations) and MPL-2.0 last.
+accepted = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-3-Clause",
+    "BSD-2-Clause",
+    "BSD-1-Clause",
+    "ISC",
+    "Zlib",
+    "0BSD",
+    "MIT-0",
+    "Unlicense",
+    "CC0-1.0",
+    "BSL-1.0",
+    "Unicode-3.0",
+    "CDLA-Permissive-2.0",
+    "MPL-2.0",
+]
+
+# Built-in workaround of cargo-about 0.9.3 for crates of Cargo.lock: chrono puts the MIT and the
+# Apache-2.0 text into one file. (The other workarounds name crates that need a licence the
+# accepted list does not hold, or that package their texts correctly in the locked versions.)
+workarounds = ["chrono"]
+
+# holzWave's own crates (publish = false) are GPL-3.0-only and not third-party software.
+private = { ignore = true }
+
+# Clarifications. cargo-about reads only uppercase LICENSE*/COPYING* files and only above a
+# confidence of 0.8, so these crates would get the canonical SPDX text without the copyright
+# line although their package carries the real file. Each entry names the file and the sha256
+# of the file as read; if a crate update changes the file the hash no longer matches and the
+# entry stops applying (the notices test then shows the crate as changed).
+
+[async-stream.clarify]
+license = "MIT"
+[[async-stream.clarify.files]]
+path = "LICENSE"
+checksum = "157d381f6304eba77459fc10dfb5b1b22fc0d04e384a32865f32d8e67a34c0eb"
+
+[async-stream-impl.clarify]
+license = "MIT"
+[[async-stream-impl.clarify.files]]
+path = "LICENSE"
+checksum = "157d381f6304eba77459fc10dfb5b1b22fc0d04e384a32865f32d8e67a34c0eb"
+
+[curve25519-dalek.clarify]
+license = "BSD-3-Clause"
+[[curve25519-dalek.clarify.files]]
+path = "LICENSE"
+checksum = "cca0bd3c4fcdba74145ef9d49c62337e2c9fbf9368288f11d0547f1b0273219f"
+
+[windows.clarify]
+license = "MIT OR Apache-2.0"
+[[windows.clarify.files]]
+path = "license-mit"
+license = "MIT"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+[[windows.clarify.files]]
+path = "license-apache-2.0"
+license = "Apache-2.0"
+checksum = "c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b"
+
+[windows-collections.clarify]
+license = "MIT OR Apache-2.0"
+[[windows-collections.clarify.files]]
+path = "license-mit"
+license = "MIT"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+[[windows-collections.clarify.files]]
+path = "license-apache-2.0"
+license = "Apache-2.0"
+checksum = "c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b"
+
+[windows-core.clarify]
+license = "MIT OR Apache-2.0"
+[[windows-core.clarify.files]]
+path = "license-mit"
+license = "MIT"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+[[windows-core.clarify.files]]
+path = "license-apache-2.0"
+license = "Apache-2.0"
+checksum = "c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b"
+
+[windows-future.clarify]
+license = "MIT OR Apache-2.0"
+[[windows-future.clarify.files]]
+path = "license-mit"
+license = "MIT"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+[[windows-future.clarify.files]]
+path = "license-apache-2.0"
+license = "Apache-2.0"
+checksum = "c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b"
+
+[windows-implement.clarify]
+license = "MIT OR Apache-2.0"
+[[windows-implement.clarify.files]]
+path = "license-mit"
+license = "MIT"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+[[windows-implement.clarify.files]]
+path = "license-apache-2.0"
+license = "Apache-2.0"
+checksum = "c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b"
+
+[windows-interface.clarify]
+license = "MIT OR Apache-2.0"
+[[windows-interface.clarify.files]]
+path = "license-mit"
+license = "MIT"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+[[windows-interface.clarify.files]]
+path = "license-apache-2.0"
+license = "Apache-2.0"
+checksum = "c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b"
+
+[windows-link.clarify]
+license = "MIT OR Apache-2.0"
+[[windows-link.clarify.files]]
+path = "license-mit"
+license = "MIT"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+[[windows-link.clarify.files]]
+path = "license-apache-2.0"
+license = "Apache-2.0"
+checksum = "c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b"
+
+[windows-numerics.clarify]
+license = "MIT OR Apache-2.0"
+[[windows-numerics.clarify.files]]
+path = "license-mit"
+license = "MIT"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+[[windows-numerics.clarify.files]]
+path = "license-apache-2.0"
+license = "Apache-2.0"
+checksum = "c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b"
+
+[windows-registry.clarify]
+license = "MIT OR Apache-2.0"
+[[windows-registry.clarify.files]]
+path = "license-mit"
+license = "MIT"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+[[windows-registry.clarify.files]]
+path = "license-apache-2.0"
+license = "Apache-2.0"
+checksum = "c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b"
+
+[windows-result.clarify]
+license = "MIT OR Apache-2.0"
+[[windows-result.clarify.files]]
+path = "license-mit"
+license = "MIT"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+[[windows-result.clarify.files]]
+path = "license-apache-2.0"
+license = "Apache-2.0"
+checksum = "c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b"
+
+[windows-strings.clarify]
+license = "MIT OR Apache-2.0"
+[[windows-strings.clarify.files]]
+path = "license-mit"
+license = "MIT"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+[[windows-strings.clarify.files]]
+path = "license-apache-2.0"
+license = "Apache-2.0"
+checksum = "c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b"
+
+[windows-sys.clarify]
+license = "MIT OR Apache-2.0"
+[[windows-sys.clarify.files]]
+path = "license-mit"
+license = "MIT"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+[[windows-sys.clarify.files]]
+path = "license-apache-2.0"
+license = "Apache-2.0"
+checksum = "c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b"
+
+[windows-targets.clarify]
+license = "MIT OR Apache-2.0"
+[[windows-targets.clarify.files]]
+path = "license-mit"
+license = "MIT"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+[[windows-targets.clarify.files]]
+path = "license-apache-2.0"
+license = "Apache-2.0"
+checksum = "c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b"
+
+[windows-threading.clarify]
+license = "MIT OR Apache-2.0"
+[[windows-threading.clarify.files]]
+path = "license-mit"
+license = "MIT"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+[[windows-threading.clarify.files]]
+path = "license-apache-2.0"
+license = "Apache-2.0"
+checksum = "c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b"
+
+[windows-version.clarify]
+license = "MIT OR Apache-2.0"
+[[windows-version.clarify.files]]
+path = "license-mit"
+license = "MIT"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+[[windows-version.clarify.files]]
+path = "license-apache-2.0"
+license = "Apache-2.0"
+checksum = "c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b"
+
+[windows_aarch64_gnullvm.clarify]
+license = "MIT OR Apache-2.0"
+[[windows_aarch64_gnullvm.clarify.files]]
+path = "license-mit"
+license = "MIT"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+[[windows_aarch64_gnullvm.clarify.files]]
+path = "license-apache-2.0"
+license = "Apache-2.0"
+checksum = "c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b"
+
+[windows_aarch64_msvc.clarify]
+license = "MIT OR Apache-2.0"
+[[windows_aarch64_msvc.clarify.files]]
+path = "license-mit"
+license = "MIT"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+[[windows_aarch64_msvc.clarify.files]]
+path = "license-apache-2.0"
+license = "Apache-2.0"
+checksum = "c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b"
+
+[windows_i686_gnu.clarify]
+license = "MIT OR Apache-2.0"
+[[windows_i686_gnu.clarify.files]]
+path = "license-mit"
+license = "MIT"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+[[windows_i686_gnu.clarify.files]]
+path = "license-apache-2.0"
+license = "Apache-2.0"
+checksum = "c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b"
+
+[windows_i686_gnullvm.clarify]
+license = "MIT OR Apache-2.0"
+[[windows_i686_gnullvm.clarify.files]]
+path = "license-mit"
+license = "MIT"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+[[windows_i686_gnullvm.clarify.files]]
+path = "license-apache-2.0"
+license = "Apache-2.0"
+checksum = "c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b"
+
+[windows_i686_msvc.clarify]
+license = "MIT OR Apache-2.0"
+[[windows_i686_msvc.clarify.files]]
+path = "license-mit"
+license = "MIT"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+[[windows_i686_msvc.clarify.files]]
+path = "license-apache-2.0"
+license = "Apache-2.0"
+checksum = "c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b"
+
+[windows_x86_64_gnu.clarify]
+license = "MIT OR Apache-2.0"
+[[windows_x86_64_gnu.clarify.files]]
+path = "license-mit"
+license = "MIT"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+[[windows_x86_64_gnu.clarify.files]]
+path = "license-apache-2.0"
+license = "Apache-2.0"
+checksum = "c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b"
+
+[windows_x86_64_gnullvm.clarify]
+license = "MIT OR Apache-2.0"
+[[windows_x86_64_gnullvm.clarify.files]]
+path = "license-mit"
+license = "MIT"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+[[windows_x86_64_gnullvm.clarify.files]]
+path = "license-apache-2.0"
+license = "Apache-2.0"
+checksum = "c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b"
+
+[windows_x86_64_msvc.clarify]
+license = "MIT OR Apache-2.0"
+[[windows_x86_64_msvc.clarify.files]]
+path = "license-mit"
+license = "MIT"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+[[windows_x86_64_msvc.clarify.files]]
+path = "license-apache-2.0"
+license = "Apache-2.0"
+checksum = "c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b"
+
+# Licence files that the package of a crate does not carry. The file was fetched from the crate's repository at the
+# commit the package was published from (the .cargo_vcs_info.json of the package) and is kept byte for byte below
+# packaging/notices/vendor/, with the commit, the git object id and the SHA-256 in SOURCES.tsv there.
+# scripts/third-party-notices.sh replaces @VENDOR@ with the absolute path of that folder, because cargo-about reads a
+# clarification file relative to the crate unless the path is absolute. A clarification is keyed by the crate name, so
+# app/src-tauri/tests/notices.rs refuses an entry when the build graph holds another version of the crate.
+
+[alloc-stdlib.clarify]
+license = "BSD-3-Clause"
+[[alloc-stdlib.clarify.files]]
+path = "@VENDOR@/dropbox-rust-alloc-no-stdlib-0a81fd6928ea3b33c8cd484aa4575d50ffb98012/LICENSE"
+checksum = "c0c56f26d9c051cac4d200c34c84e7ae9aaa853e01a982a1df08b09931e518ae"
+
+# Licence files that the package of a crate or Cargo's git checkout already carries but that cargo-about does not read
+# (it takes only files it recognises with enough confidence, and the licence the crate's expression names first).
+# Each entry names the file (relative to the crate) and its sha256; when a crate update changes the file, the checksum
+# stops matching and the notices test shows the crate with the standard text. For a crate under an OR expression the
+# comment says which option holzWave takes: the one that the package's file gives in full, preferring a file with a
+# copyright line.
+
+# The package has LICENSE (Dropbox copyright, BSD-3-Clause only). holzWave takes the BSD-3-Clause option of BSD-3-Clause/MIT.
+[brotli-decompressor.clarify]
+license = "BSD-3-Clause"
+[[brotli-decompressor.clarify.files]]
+path = "LICENSE"
+checksum = "c0c56f26d9c051cac4d200c34c84e7ae9aaa853e01a982a1df08b09931e518ae"
+
+# The package has LICENSE: a copyright line, the Apache-2.0 text and the MIT text. holzWave takes the Apache-2.0 option of Apache-2.0 OR MIT.
+[cargo_toml.clarify]
+license = "Apache-2.0"
+[[cargo_toml.clarify.files]]
+path = "LICENSE"
+checksum = "ee874098519e956c23a3c5c7e20581f8e9b1d70aa05eb178f983be9775090a2f"
+
+# The package has the three texts of CC0-1.0 OR MIT-0 OR Apache-2.0; none of them has a copyright line, so all three
+# are listed. cargo-about gives the text of the first accepted option, Apache-2.0.
+[constant_time_eq.clarify]
+license = "CC0-1.0 OR MIT-0 OR Apache-2.0"
+[[constant_time_eq.clarify.files]]
+path = "LICENSE-CC0"
+license = "CC0-1.0"
+checksum = "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499"
+[[constant_time_eq.clarify.files]]
+path = "LICENSE-MIT0"
+license = "MIT-0"
+checksum = "9a3aeb3f63659c4c6302d315e1d98784d1e8559858a47ff9562e091bb922d28d"
+[[constant_time_eq.clarify.files]]
+path = "LICENSE-APACHE"
+license = "Apache-2.0"
+checksum = "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+
+# The package has LICENSE (Apache-2.0) and LICENSE-LIBM-MIT (the MIT text with the libm and musl copyrights) for Apache-2.0 AND MIT.
+[dpi.clarify]
+license = "Apache-2.0 AND MIT"
+[[dpi.clarify.files]]
+path = "LICENSE"
+license = "Apache-2.0"
+checksum = "6dc0e068dcf3a5bc8e054205b85b7720e1d49265bbc64bf515d2cf79197df69a"
+[[dpi.clarify.files]]
+path = "LICENSE-LIBM-MIT"
+license = "MIT"
+checksum = "9eff396a99bafd208e7126602420d6864f6066c08b84485a5b032320a9c01997"
+
+# The package has LICENSE, the CC0-1.0 text only. holzWave takes the CC0-1.0 option of CC0-1.0 OR MIT-0 OR Apache-2.0.
+[dunce.clarify]
+license = "CC0-1.0"
+[[dunce.clarify.files]]
+path = "LICENSE"
+checksum = "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499"
+
+# The package has LICENSE-0BSD.txt (with a copyright line) and LICENSE-APACHE.txt (no copyright line). holzWave takes the 0BSD option of 0BSD OR Apache-2.0.
+[interprocess.clarify]
+license = "0BSD"
+[[interprocess.clarify.files]]
+path = "LICENSE-0BSD.txt"
+checksum = "8fab50bdd851f4e8282c3d1a2c8e3490d7b664e4b90cc44dd15d37be8c8d473a"
+
+# The package has LICENSE.txt: the MIT text, the Apache-2.0 text and the musl copyrights.
+[libm.clarify]
+license = "MIT"
+[[libm.clarify.files]]
+path = "LICENSE.txt"
+checksum = "3823dda7cf046602f4b4e77ec8e227863dc4736037cc85bb33d9f19febe16bb7"
+
+# The package has LICENSE.md: the MIT text with a copyright line; its Apache-2.0 part is only a notice. holzWave takes the MIT option of Apache-2.0 OR MIT.
+[md5.clarify]
+license = "MIT"
+[[md5.clarify.files]]
+path = "LICENSE.md"
+checksum = "2096783a9b939ae2a3a4789d9696740cec1a72ac04ccf8a7972d436fd0e7b240"
+
+# The package has LICENSE: the est31 copyright line, the MIT text and the Apache-2.0 text. holzWave takes the MIT option of MIT OR Apache-2.0.
+[rcgen.clarify]
+license = "MIT"
+[[rcgen.clarify.files]]
+path = "LICENSE"
+checksum = "debe6fed7ac143217c7f533759c54b14f18cd01d5fe195c51d83c2ae2d136cb4"
+
+# The package has LICENSE-APACHE and LICENSE-BOOST; neither has a copyright line, so both are listed. cargo-about gives
+# the text of the first accepted option, Apache-2.0.
+[ryu.clarify]
+license = "Apache-2.0 OR BSL-1.0"
+[[ryu.clarify.files]]
+path = "LICENSE-APACHE"
+license = "Apache-2.0"
+checksum = "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+[[ryu.clarify.files]]
+path = "LICENSE-BOOST"
+license = "BSL-1.0"
+checksum = "c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566"
+
+# The package has LICENSE-BSD (full text with a copyright line); its LICENSE-APACHE is only a copyright line and a notice. holzWave takes the BSD-2-Clause option of BSD-2-Clause OR Apache-2.0.
+[serial2.clarify]
+license = "BSD-2-Clause"
+[[serial2.clarify.files]]
+path = "LICENSE-BSD"
+checksum = "8db3a8bca21e298fa56df51250b723d4253755966a5c7a92f8027cdd3aaf5972"
+
+# The package has LICENSE, the Apache-2.0 text.
+[sync_wrapper.clarify]
+license = "Apache-2.0"
+[[sync_wrapper.clarify.files]]
+path = "LICENSE"
+checksum = "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594"
+
+# Both versions of the package have AUTHORS: the licence notices (the MIT text in full) and the copyright lines, then the
+# list of authors, which differs between the versions. Only the part from the first notice to the last copyright line
+# is used (the same bytes in 5.3.0 and 6.0.0, so one entry serves both). holzWave takes the MIT option of
+# MIT OR Apache-2.0 OR LGPL-2.1-or-later.
+[r-efi.clarify]
+license = "MIT"
+[[r-efi.clarify.files]]
+path = "AUTHORS"
+start = "LICENSE:"
+end = "Copyright (C) 2022-2023 David Rheinsberg"
+checksum = "c28af14b3ce4c329bce72f39b666d703ecb6b6081ccda612bba5e7135131c3e7"
+
+# Cargo's git checkout of libghostty-rs at the revision Cargo.lock pins has LICENSE (MIT, with a copyright line) at its
+# root; cargo-about reads it from the local checkout, offline.
+[libghostty-vt.clarify]
+license = "MIT OR Apache-2.0"
+[[libghostty-vt.clarify.git]]
+path = "LICENSE"
+license = "MIT"
+checksum = "64afe9aa17b5a1bf58375ea0e1bcfef3503b2ef85c1cfae7e00c3f7555f29137"
+
+[libghostty-vt-sys.clarify]
+license = "MIT OR Apache-2.0"
+[[libghostty-vt-sys.clarify.git]]
+path = "LICENSE"
+license = "MIT"
+checksum = "64afe9aa17b5a1bf58375ea0e1bcfef3503b2ef85c1cfae7e00c3f7555f29137"
+
+# Licence files that the package of a crate does not carry and that were therefore read from the crate's repository at
+# the commit its package was published from. Each is kept below packaging/notices/vendor/ (provenance in SOURCES.tsv).
+# Where a crate gives a choice (an OR expression), holzWave takes the MIT option when the repository's MIT file has a
+# copyright line or when no file of the other option has one; the comment says so.
+
+# github.com/rusticata/asn1-rs at a20e5f7319c8 (asn1-rs-impl 0.2.0).
+# asn1-rs-impl: holzWave takes the MIT option of MIT OR Apache-2.0.
+[asn1-rs-impl.clarify]
+license = "MIT"
+[[asn1-rs-impl.clarify.files]]
+path = "@VENDOR@/rusticata-asn1-rs-a20e5f7319c896737ad0f2557037817b91ad854f/LICENSE-MIT"
+checksum = "a5c61b93b6ee1d104af9920cf020ff3c7efe818e31fe562c72261847a728f513"
+
+# github.com/kobzol/rust-delegate at b129d4cbf4cc (delegate 0.13.5).
+# delegate: holzWave takes the MIT option of MIT OR Apache-2.0.
+[delegate.clarify]
+license = "MIT"
+[[delegate.clarify.files]]
+path = "@VENDOR@/kobzol-rust-delegate-b129d4cbf4cc499eff7743365dcb0fe5d8d2e820/LICENSE-MIT"
+checksum = "be7ee8aa49dc586023669a0c600a0536fce6a9f61264a53a67cdd842564ed899"
+
+# github.com/OpenByteDev/dlopen2 at cc80e4a0a90d (dlopen2 0.8.2, dlopen2_derive 0.4.3).
+[dlopen2.clarify]
+license = "MIT"
+[[dlopen2.clarify.files]]
+path = "@VENDOR@/OpenByteDev-dlopen2-cc80e4a0a90d499b677fdf7743699b4b3a43a989/LICENSE"
+checksum = "39fa265207450e77c62e90c5594a06c085b655d8374c7ced4bf7894b6bd95dd2"
+
+[dlopen2_derive.clarify]
+license = "MIT"
+[[dlopen2_derive.clarify.files]]
+path = "@VENDOR@/OpenByteDev-dlopen2-cc80e4a0a90d499b677fdf7743699b4b3a43a989/LICENSE"
+checksum = "39fa265207450e77c62e90c5594a06c085b655d8374c7ced4bf7894b6bd95dd2"
+
+# github.com/rustwasm/gloo at c8feeb18bf5d (gloo-timers 0.4.0).
+# gloo-timers: holzWave takes the MIT option of MIT OR Apache-2.0.
+[gloo-timers.clarify]
+license = "MIT"
+[[gloo-timers.clarify.files]]
+path = "@VENDOR@/rustwasm-gloo-c8feeb18bf5dde6b7aed80c749e1aef89b34fb52/LICENSE-MIT"
+checksum = "5a6f5443ea473f130adbdcf84254761d1292bc79759b5253915d4b5e7afbef66"
+
+# github.com/jni-rs/jni-rs at 5ae9458a4ec4 (jni 0.21.1, jni 0.22.4).
+# jni: holzWave takes the MIT option of MIT OR Apache-2.0.
+[jni.clarify]
+license = "MIT"
+[[jni.clarify.files]]
+path = "@VENDOR@/jni-rs-jni-rs-5ae9458a4ec44c5318f37ddc7569c1d4ae8a69e7/LICENSE-MIT"
+checksum = "fea1d5bf3dd71605ce5d7d2ff695c1837e914c77195e523a86b5391716477960"
+
+# github.com/jni-rs/jni-rs at 33045a124105 (jni-macros 0.22.4).
+# jni-macros: holzWave takes the MIT option of MIT OR Apache-2.0.
+[jni-macros.clarify]
+license = "MIT"
+[[jni-macros.clarify.files]]
+path = "@VENDOR@/jni-rs-jni-rs-33045a124105c939d1e2cbdcb5a39e5d868ffa03/LICENSE-MIT"
+checksum = "fea1d5bf3dd71605ce5d7d2ff695c1837e914c77195e523a86b5391716477960"
+
+# github.com/jni-rs/jni-sys at 64d77b7a5f11 (jni-sys-macros 0.4.1).
+# jni-sys-macros: holzWave takes the MIT option of MIT OR Apache-2.0.
+[jni-sys-macros.clarify]
+license = "MIT"
+[[jni-sys-macros.clarify.files]]
+path = "@VENDOR@/jni-rs-jni-sys-64d77b7a5f119d7b55b4e2c169a4668067ff59e6/LICENSE-MIT"
+checksum = "1d85bd754b04ceec93e98e890edd1fa3c6a22e81bcb32135806beeccefa51cd1"
+
+# github.com/rust-mobile/ndk at 49bbbba16c58 (ndk 0.9.0, ndk-sys 0.6.0+11769913).
+# ndk: holzWave takes the MIT option of MIT OR Apache-2.0.
+[ndk.clarify]
+license = "MIT"
+[[ndk.clarify.files]]
+path = "@VENDOR@/rust-mobile-ndk-49bbbba16c58ff63cb8a0ad0eca5a9fb7ecaec25/LICENSE-MIT"
+checksum = "508a77d2e7b51d98adeed32648ad124b7b30241a8e70b2e72c99f92d8e5874d1"
+
+# ndk-sys: holzWave takes the MIT option of MIT OR Apache-2.0.
+[ndk-sys.clarify]
+license = "MIT"
+[[ndk-sys.clarify.files]]
+path = "@VENDOR@/rust-mobile-ndk-49bbbba16c58ff63cb8a0ad0eca5a9fb7ecaec25/LICENSE-MIT"
+checksum = "508a77d2e7b51d98adeed32648ad124b7b30241a8e70b2e72c99f92d8e5874d1"
+
+# github.com/rust-windowing/android-ndk-rs at 10f2ba388fca (ndk-context 0.1.1).
+# ndk-context: holzWave takes the MIT option of MIT OR Apache-2.0.
+[ndk-context.clarify]
+license = "MIT"
+[[ndk-context.clarify.files]]
+path = "@VENDOR@/rust-windowing-android-ndk-rs-10f2ba388fca20f7349996ebae26ccda7a6fda5c/LICENSE-MIT"
+checksum = "508a77d2e7b51d98adeed32648ad124b7b30241a8e70b2e72c99f92d8e5874d1"
+
+# github.com/warp-tech/russh at c0fe3b1d32c8 (pageant 0.2.4).
+[pageant.clarify]
+license = "Apache-2.0"
+[[pageant.clarify.files]]
+path = "@VENDOR@/warp-tech-russh-c0fe3b1d32c8f6b6f4218dd4761cf03b55a4dced/LICENSE.txt"
+checksum = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+
+# github.com/Spxg/sqlite-wasm-rs at 3d8318430bac (rsqlite-vfs 0.2.0).
+[rsqlite-vfs.clarify]
+license = "MIT"
+[[rsqlite-vfs.clarify.files]]
+path = "@VENDOR@/Spxg-sqlite-wasm-rs-3d8318430bacd7d6a1aafdf5b5e54fb0fee8d451/LICENSE"
+checksum = "e1c1975c3474cce31722836f101a40ffaf1cc784e4d2f38ce3e77b9712934e78"
+
+# github.com/warp-tech/russh at 4977b1afba88 (russh 0.65.4).
+[russh.clarify]
+license = "Apache-2.0"
+[[russh.clarify.files]]
+path = "@VENDOR@/warp-tech-russh-4977b1afba8802137ac93f3e2c8bf916c35f437c/LICENSE.txt"
+checksum = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+
+# github.com/warp-tech/russh at 907c732562c5 (russh-cryptovec 0.62.0).
+[russh-cryptovec.clarify]
+license = "Apache-2.0"
+[[russh-cryptovec.clarify.files]]
+path = "@VENDOR@/warp-tech-russh-907c732562c5732aad6c140dba958eafddc41ba0/LICENSE.txt"
+checksum = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+
+# github.com/warp-tech/russh at 3d09c20c52a5 (russh-util 0.52.0).
+[russh-util.clarify]
+license = "Apache-2.0"
+[[russh-util.clarify.files]]
+path = "@VENDOR@/warp-tech-russh-3d09c20c52a542ffa327723d3a44cb1edd9b0ca4/LICENSE-2.0.txt"
+checksum = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+
+# github.com/rustls/rustls-platform-verifier at 252e25161a91 (rustls-platform-verifier-android 0.2.0).
+# rustls-platform-verifier-android: holzWave takes the MIT option of MIT OR Apache-2.0.
+[rustls-platform-verifier-android.clarify]
+license = "MIT"
+[[rustls-platform-verifier-android.clarify.files]]
+path = "@VENDOR@/rustls-rustls-platform-verifier-252e25161a91af476cbea620e29d277592d27ec7/LICENSE-MIT"
+checksum = "1c7cf76689c837a68ed8d704994e52a0f2940c087958f860d17f3186afbdcc0c"
+
+# github.com/kanidm/webauthn-rs at ed367d0316a9 (webauthn-attestation-ca 0.6.2, webauthn-authenticator-rs 0.6.2, webauthn-rs 0.6.2, webauthn-rs-core 0.6.2, webauthn-rs-proto 0.6.2).
+[webauthn-attestation-ca.clarify]
+license = "MPL-2.0"
+[[webauthn-attestation-ca.clarify.files]]
+path = "@VENDOR@/kanidm-webauthn-rs-ed367d0316a946c86dd402404a9abbafbcc2165d/LICENSE.md"
+checksum = "32ee9dbf6196874fc9d406c54a888a6c4cbb9aa4a7f35b46befeaff43a78fe85"
+
+[webauthn-authenticator-rs.clarify]
+license = "MPL-2.0"
+[[webauthn-authenticator-rs.clarify.files]]
+path = "@VENDOR@/kanidm-webauthn-rs-ed367d0316a946c86dd402404a9abbafbcc2165d/LICENSE.md"
+checksum = "32ee9dbf6196874fc9d406c54a888a6c4cbb9aa4a7f35b46befeaff43a78fe85"
+
+[webauthn-rs.clarify]
+license = "MPL-2.0"
+[[webauthn-rs.clarify.files]]
+path = "@VENDOR@/kanidm-webauthn-rs-ed367d0316a946c86dd402404a9abbafbcc2165d/LICENSE.md"
+checksum = "32ee9dbf6196874fc9d406c54a888a6c4cbb9aa4a7f35b46befeaff43a78fe85"
+
+[webauthn-rs-core.clarify]
+license = "MPL-2.0"
+[[webauthn-rs-core.clarify.files]]
+path = "@VENDOR@/kanidm-webauthn-rs-ed367d0316a946c86dd402404a9abbafbcc2165d/LICENSE.md"
+checksum = "32ee9dbf6196874fc9d406c54a888a6c4cbb9aa4a7f35b46befeaff43a78fe85"
+
+[webauthn-rs-proto.clarify]
+license = "MPL-2.0"
+[[webauthn-rs-proto.clarify.files]]
+path = "@VENDOR@/kanidm-webauthn-rs-ed367d0316a946c86dd402404a9abbafbcc2165d/LICENSE.md"
+checksum = "32ee9dbf6196874fc9d406c54a888a6c4cbb9aa4a7f35b46befeaff43a78fe85"
+
+# github.com/wravery/webview2-rs at edc2caf88617 (webview2-com 0.39.1, webview2-com-sys 0.39.1).
+[webview2-com.clarify]
+license = "MIT"
+[[webview2-com.clarify.files]]
+path = "@VENDOR@/wravery-webview2-rs-edc2caf886175ccaebe86078c9cfe1ae2a187328/LICENSE"
+checksum = "0dcf41516e608bbcb6cdc5229feb7b86fe4a643b85e7df251133c93408fdac73"
+
+[webview2-com-sys.clarify]
+license = "MIT"
+[[webview2-com-sys.clarify.files]]
+path = "@VENDOR@/wravery-webview2-rs-edc2caf886175ccaebe86078c9cfe1ae2a187328/LICENSE"
+checksum = "0dcf41516e608bbcb6cdc5229feb7b86fe4a643b85e7df251133c93408fdac73"
+
+# github.com/wravery/webview2-rs at dffa41a8a46d (webview2-com-macros 0.8.1).
+[webview2-com-macros.clarify]
+license = "MIT"
+[[webview2-com-macros.clarify.files]]
+path = "@VENDOR@/wravery-webview2-rs-dffa41a8a46d3f5565eefbff2de57d38d399f158/LICENSE"
+checksum = "0dcf41516e608bbcb6cdc5229feb7b86fe4a643b85e7df251133c93408fdac73"

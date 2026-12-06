@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SPDX-FileCopyrightText: 2019-2025 The Tauri Programme in the Commons Conservancy
+  SPDX-FileCopyrightText: 2026 holzcloud.ch
+  SPDX-License-Identifier: GPL-3.0-only AND (Apache-2.0 OR MIT)
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <!-- The permissions below are the list in app/src-tauri/android-permissions.txt; a feature that needs one adds it there
+         and here in the same commit. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- The three below are for the foreground service that keeps shells and SSH connections alive while the app is in the
+         background (HolzwaveService). FOREGROUND_SERVICE and FOREGROUND_SERVICE_SPECIAL_USE let it run with the type
+         specialUse; POST_NOTIFICATIONS lets its notification show (asked once, on Android 13 and later). There is no wake
+         lock, no boot receiver and no request to leave the battery optimisation. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- The system prompt that opens the secret store: the screen lock or a strong biometric, through the framework
+         BiometricPrompt. The app never sees a fingerprint or a face; the system answers yes or no. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- Android 17 lets an app that targets it reach a device on the local network (a private address such as a NAS, a home server
+         or another computer on the same Wi-Fi) only with this runtime permission; without it a connection times out. It is asked at
+         the moment the first such connection is made (the system's own dialog), never at the start of the app, and a refusal is a
+         plain sentence in the pane, the sync or the chat. Below Android 17 it does not exist and nothing asks. -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+
+    <!-- No backup of any kind: the app keeps its vault file and its history in its private folder, and a cloud backup or a
+         device-to-device transfer must not copy them. allowBackup=false and the extraction rules say the same twice. The
+         template's AndroidTV lines (the leanback feature and launcher category) and its file provider, which shared the
+         whole external storage and the cache and which nothing used, are removed: a terminal is not a TV app, and an
+         unused component is attack surface. This manifest sets no cleartext rule of its own (the debug source set does, src/debug). -->
+    <!-- The Kotlin component of the platform certificate verifier brings its own manifest, which names a network security config
+         that allows plain HTTP to the hosts of the certificate authorities' revocation lists and refuses it to every other host.
+         The app keeps it (nothing here removes or replaces it): Android's revocation check fails hard for a server certificate
+         that has no OCSP address, as every Let's Encrypt certificate since 2025, unless the authority's revocation list can be
+         fetched, and without that list every such server would be refused. A revocation list is signed by its authority, so plain
+         HTTP cannot forge one. Cleartext to anything else is refused. -->
+    <application
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:theme="@style/Theme.holzwave_app">
+        <activity
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
+            android:launchMode="singleTask"
+            android:label="@string/main_activity_title"
+            android:name=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- The foreground service that holds the process while shells or SSH connections run. Not exported: nothing but the
+             app itself starts it or sends it `Stop all`. The type is specialUse because no other type describes a terminal;
+             the property below is the public statement of what it is for, shown by the stores and by Obtainium. It starts
+             only while the app is visible, never from a boot or any other receiver. -->
+        <service
+            android:name=".HolzwaveService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps terminal shells and SSH connections running while the app is in the background" />
+        </service>
+
+        <!-- AndroidX's profile installer brings a receiver that is exported (guarded by the DUMP permission, which only the
+             shell holds) for benchmarking tools. The app has one exported component, the launcher activity, so the receiver
+             is taken out of the merged manifest. The installer still installs the baseline profile at start. -->
+        <receiver
+            android:name="androidx.profileinstaller.ProfileInstallReceiver"
+            android:exported="false"
+            tools:node="remove" />
+    </application>
+</manifest>
