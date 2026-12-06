@@ -33,6 +33,9 @@ jobs:
 
   dco:
     name: DCO sign-off
+    # Dependabot's commits carry no Signed-off-by and cannot; the owner's squash merge does (the repository requires a
+    # sign-off for commits made in the web interface).
+    if: github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
