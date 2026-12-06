@@ -35,7 +35,7 @@ COPY app/src ./src
 RUN npm run build
 
 # ---- the Rust build ---------------------------------------------------------------------------------------------
-FROM debian:trixie-20261027@sha256:2dc419c6d7fe3dad0a2f9fd469c34cc90b0f9ba642d8fde837fe3d7d34a0e7f1 AS build
+FROM debian:trixie-20261123@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2 AS build
 ARG TARGETARCH
 ARG ZIG_VERSION=0.17.1
 ARG RUSTUP_VERSION=1.29.2
@@ -99,7 +99,7 @@ RUN --mount=type=cache,id=holzwave-cargo-registry,target=/opt/cargo/registry,sha
     strip --strip-unneeded /out/holzwave-server /out/holzwave-spawn-helper
 
 # ---- the runtime ------------------------------------------------------------------------------------------------
-FROM debian:trixie-20261027-slim@sha256:f6b08b09a05725f9431502d3b5714f5c4576e82c1a84fa1debe0c24a7e0c3ec4 AS runtime
+FROM debian:trixie-20261123-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS runtime
 ARG EXTRA_PACKAGES=""
 ARG VERSION=0.0.1-beta3
 ARG REVISION=unknown
