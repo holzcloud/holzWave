@@ -41,9 +41,9 @@ fn var(name: &str) -> String {
 
 /// The server of the script, with `auth`. Strict: the host key must be in the known hosts file already.
 fn target(auth: SshAuth) -> SshTarget {
-    let mut target = SshTarget::new(var("HOLZWAVE_TEST_SSH_HOST"), var("HOLZWAVE_TEST_SSH_USER"), auth);
+    let known_hosts = PathBuf::from(var("HOLZWAVE_TEST_SSH_KNOWN_HOSTS"));
+    let mut target = SshTarget::new(var("HOLZWAVE_TEST_SSH_HOST"), var("HOLZWAVE_TEST_SSH_USER"), auth, known_hosts);
     target.port = var("HOLZWAVE_TEST_SSH_PORT").parse().expect("HOLZWAVE_TEST_SSH_PORT is a port number");
-    target.known_hosts = Some(PathBuf::from(var("HOLZWAVE_TEST_SSH_KNOWN_HOSTS")));
     target.host_key = HostKeyPolicy::Strict;
     target
 }

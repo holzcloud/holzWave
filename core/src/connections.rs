@@ -604,7 +604,7 @@ mod tests {
         let target = spec.ssh.clone().unwrap();
         assert_eq!(target.host, "host.example.org");
         assert!(matches!(target.auth, SshAuth::Password(ref p) if p == "pw"));
-        assert_eq!(target.known_hosts.as_deref(), Some(d.join("known_hosts").as_path()));
+        assert_eq!(target.known_hosts, d.join("known_hosts"));
 
         // A restart: the same panes, the same hosts; a pane that is not in the layout any more is dropped.
         let secrets = Arc::new(MemoryStore::default());

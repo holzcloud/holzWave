@@ -2208,6 +2208,8 @@ mod tests {
     struct Running {
         addr: SocketAddr,
         key: PrivateKey,
+        /// The folder of the known hosts file that holds `key`.
+        hosts: Scratch,
         resizes: Arc<Mutex<Vec<(u32, u32)>>>,
         connections: Arc<AtomicUsize>,
         inputs: Arc<Mutex<Vec<u8>>>,
@@ -2240,13 +2242,31 @@ mod tests {
                 let _ = fake.run_on_socket(config, &socket).await;
             });
         });
-        Running { addr: rx.recv().unwrap(), key, resizes, connections, inputs }
+        let addr = rx.recv().unwrap();
+        let hosts = pin_server(addr, &key);
+        Running { addr, key, hosts, resizes, connections, inputs }
     }
 
-    fn target(addr: SocketAddr) -> SshTarget {
-        let mut t = SshTarget::new("127.0.0.1", "holz", SshAuth::Password("pw".into()));
+    /// A known hosts file that holds `key` for the server at `addr`, in a folder of its own.
+    fn pin_server(addr: SocketAddr, key: &PrivateKey) -> Scratch {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let dir = scratch_dir(&format!("hosts-{}", NEXT.fetch_add(1, Ordering::Relaxed)));
+        learn_host_key("127.0.0.1", addr.port(), key.public_key(), &dir.path().join("known_hosts")).unwrap();
+        dir
+    }
+
+    /// A password target for the server at `addr`, checked against `known_hosts` with the default policy.
+    fn target(addr: SocketAddr, known_hosts: &Path) -> SshTarget {
+        let mut t = SshTarget::new("127.0.0.1", "holz", SshAuth::Password("pw".into()), known_hosts);
         t.port = addr.port();
         t.reconnect = Reconnect { attempts: 3, delay: Duration::from_millis(100) };
+        t
+    }
+
+    /// [`target`] for `server` with its key pinned: nothing else is accepted.
+    fn pinned(server: &Running) -> SshTarget {
+        let mut t = target(server.addr, &server.hosts.path().join("known_hosts"));
+        t.host_key = HostKeyPolicy::Strict;
         t
     }
 
@@ -2284,11 +2304,12 @@ mod tests {
     #[test]
     fn a_login_asks_a_person_when_it_or_a_jump_host_is_interactive() {
         let asks = || SshAuth::Interactive { prompter: None };
-        let plain = SshTarget::new("a.example", "holz", SshAuth::Password("pw".into()));
+        let unused = "/nonexistent/known_hosts";
+        let plain = SshTarget::new("a.example", "holz", SshAuth::Password("pw".into()), unused);
         assert!(!plain.asks_a_person());
-        assert!(SshTarget::new("b.example", "holz", asks()).asks_a_person());
-        let mut middle = SshTarget::new("m.example", "holz", asks());
-        middle.jump = Some(Box::new(SshTarget::new("j.example", "holz", SshAuth::Password("pw".into()))));
+        assert!(SshTarget::new("b.example", "holz", asks(), unused).asks_a_person());
+        let mut middle = SshTarget::new("m.example", "holz", asks(), unused);
+        middle.jump = Some(Box::new(SshTarget::new("j.example", "holz", SshAuth::Password("pw".into()), unused)));
         let mut outer = plain.clone();
         outer.jump = Some(Box::new(middle));
         assert!(outer.asks_a_person(), "a jump host that asks counts");
@@ -2341,7 +2362,7 @@ mod tests {
     fn no_answer_in_time_ends_the_login() {
         let key = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap();
         let config = Arc::new(server::Config {
-            keys: vec![key],
+            keys: vec![key.clone()],
             auth_rejection_time: Duration::from_millis(0),
             auth_rejection_time_initial: Some(Duration::from_millis(0)),
             ..Default::default()
@@ -2357,9 +2378,12 @@ mod tests {
         });
         let addr = rx.recv().unwrap();
         let prompter: Arc<dyn Prompter> = Arc::new(Asleep);
+        let hosts = pin_server(addr, &key);
         let target = {
-            let mut t = SshTarget::new("127.0.0.1", "holz", SshAuth::Interactive { prompter: Some(prompter) });
+            let auth = SshAuth::Interactive { prompter: Some(prompter) };
+            let mut t = SshTarget::new("127.0.0.1", "holz", auth, hosts.path().join("known_hosts"));
             t.port = addr.port();
+            t.host_key = HostKeyPolicy::Strict;
             t
         };
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
@@ -2416,7 +2440,7 @@ mod tests {
     #[test]
     fn a_login_gives_a_shell_that_echoes_and_ends_with_its_code() {
         let server = serve(false);
-        let mut link = SshLink::connect(target(server.addr), 100, 30).unwrap();
+        let mut link = SshLink::connect(pinned(&server), 100, 30).unwrap();
         let mut out = Out::new(link.take_reader().unwrap());
         let mut writer = link.take_writer().unwrap();
         out.until("welcome 0", 10);
@@ -2438,7 +2462,7 @@ mod tests {
     #[test]
     fn what_is_typed_reaches_the_shell() {
         let server = serve(false);
-        let mut link = SshLink::connect(target(server.addr), 80, 24).unwrap();
+        let mut link = SshLink::connect(pinned(&server), 80, 24).unwrap();
         let mut out = Out::new(link.take_reader().unwrap());
         let mut writer = link.take_writer().unwrap();
         out.until("welcome 0", 10);
@@ -2450,7 +2474,7 @@ mod tests {
     #[test]
     fn a_wrong_password_keeps_the_pane_open_with_the_reason_and_enter_tries_again() {
         let server = serve(false);
-        let mut t = target(server.addr);
+        let mut t = pinned(&server);
         t.auth = SshAuth::Password("wrong".into());
         let mut link = SshLink::connect(t, 80, 24).unwrap();
         let mut out = Out::new(link.take_reader().unwrap());
@@ -2481,7 +2505,7 @@ mod tests {
     #[test]
     fn a_lost_connection_is_made_again_and_the_typing_in_between_is_kept() {
         let server = serve(true);
-        let mut link = SshLink::connect(target(server.addr), 80, 24).unwrap();
+        let mut link = SshLink::connect(pinned(&server), 80, 24).unwrap();
         let mut out = Out::new(link.take_reader().unwrap());
         let mut writer = link.take_writer().unwrap();
         out.until("welcome 0", 10);
@@ -2499,7 +2523,8 @@ mod tests {
     fn a_pane_gives_up_after_its_attempts_and_waits_for_enter() {
         // Nothing listens on this port: bind and drop to find a free one.
         let port = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap().port();
-        let mut t = SshTarget::new("127.0.0.1", "holz", SshAuth::Password("pw".into()));
+        // No key is ever checked, so the file is never read.
+        let mut t = SshTarget::new("127.0.0.1", "holz", SshAuth::Password("pw".into()), "/nonexistent/known_hosts");
         t.port = port;
         t.reconnect = Reconnect { attempts: 2, delay: Duration::from_millis(50) };
         let mut link = SshLink::connect(t, 80, 24).unwrap();
@@ -2522,8 +2547,7 @@ mod tests {
 
         let strict = {
             let server = serve(false);
-            let mut t = target(server.addr);
-            t.known_hosts = Some(known.clone());
+            let mut t = target(server.addr, &known);
             t.host_key = HostKeyPolicy::Strict;
             t
         };
@@ -2532,8 +2556,7 @@ mod tests {
         out.until("is not known", 10);
 
         let first = serve(false);
-        let mut t = target(first.addr);
-        t.known_hosts = Some(known.clone());
+        let t = target(first.addr, &known);
         let mut link = SshLink::connect(t, 80, 24).unwrap();
         let mut out = Out::new(link.take_reader().unwrap());
         out.until("welcome 0", 10);
@@ -2546,8 +2569,7 @@ mod tests {
         let rewritten = learned.replace(&format!("[127.0.0.1]:{}", first.addr.port()), &format!("[127.0.0.1]:{}", second.addr.port()));
         let rewritten = if rewritten == learned { learned.replace("127.0.0.1", &format!("[127.0.0.1]:{}", second.addr.port())) } else { rewritten };
         std::fs::write(&known, rewritten).unwrap();
-        let mut t = target(second.addr);
-        t.known_hosts = Some(known.clone());
+        let t = target(second.addr, &known);
         let mut link = SshLink::connect(t, 80, 24).unwrap();
         let mut out = Out::new(link.take_reader().unwrap());
         out.until("CHANGED", 10);
@@ -2769,7 +2791,7 @@ mod tests {
         use sha2::{Digest, Sha256};
         const TOTAL: usize = 64 * 1024 * 1024;
         let server = serve_with(false, TOTAL);
-        let mut link = SshLink::connect(target(server.addr), 80, 24).unwrap();
+        let mut link = SshLink::connect(pinned(&server), 80, 24).unwrap();
         let (reader, _writer) = start_flood(&mut link);
         // The pane does not read for a while.
         thread::sleep(Duration::from_secs(2));
@@ -2794,7 +2816,7 @@ mod tests {
     #[test]
     fn typing_and_a_new_size_reach_the_server_while_the_pane_is_held() {
         let server = serve_with(false, 64 * 1024 * 1024);
-        let mut link = SshLink::connect(target(server.addr), 80, 24).unwrap();
+        let mut link = SshLink::connect(pinned(&server), 80, 24).unwrap();
         let (_reader, mut writer) = start_flood(&mut link);
         wait_for("the pause", 10, || link.backlog_bytes() >= HIGH_WATER);
         // Long enough for the server to fill the channel behind the pause.
@@ -2810,7 +2832,7 @@ mod tests {
     }
 
     fn stalling_link(server: &Running, stall: Duration) -> SshLink {
-        let target = target(server.addr);
+        let target = pinned(server);
         let connection = Connection::standalone(target.host.clone(), target).unwrap();
         SshLink::attach_stalling(connection, 80, 24, None, stall).unwrap()
     }
@@ -3180,8 +3202,7 @@ mod tests {
     /// and the server's key already learned (as if the user's own pane had connected before).
     fn exec_target(server: &ExecServer, dir: &std::path::Path) -> SshTarget {
         let known = dir.join("known_hosts");
-        let mut t = target(server.addr);
-        t.known_hosts = Some(known.clone());
+        let mut t = target(server.addr, &known);
         t.host_key = HostKeyPolicy::AcceptNew;
         learn_host_key("127.0.0.1", server.addr.port(), server.key.public_key(), &known).unwrap();
         t
@@ -3191,8 +3212,7 @@ mod tests {
     fn exec_target_untrusted(server: &ExecServer, dir: &std::path::Path) -> SshTarget {
         let known = dir.join("known_hosts");
         std::fs::write(&known, "").unwrap();
-        let mut t = target(server.addr);
-        t.known_hosts = Some(known);
+        let mut t = target(server.addr, &known);
         t.host_key = HostKeyPolicy::AcceptNew;
         t
     }
@@ -3254,7 +3274,7 @@ mod tests {
         let dir = scratch_dir("learn");
         let target = exec_target_untrusted(&server, dir.path());
         assert_eq!(target.host_key, HostKeyPolicy::AcceptNew, "the policy the caller gave would have learned the key");
-        let known = target.known_hosts.clone().unwrap();
+        let known = target.known_hosts.clone();
         let exec = SshExec::new("Test host", target).unwrap();
         let error = exec.exec("say hello", &ExecLimits::default(), &ExecCancel::new()).unwrap_err().to_string();
         assert!(error.contains("is not known"), "{error}");
@@ -3270,8 +3290,7 @@ mod tests {
         let known = dir.path().join("known_hosts");
         // The first server's key is known under the second server's name.
         learn_host_key("127.0.0.1", second.addr.port(), first.key.public_key(), &known).unwrap();
-        let mut t = target(second.addr);
-        t.known_hosts = Some(known);
+        let mut t = target(second.addr, &known);
         t.host_key = HostKeyPolicy::AcceptNew;
         let exec = SshExec::new("Test host", t).unwrap();
         let error = exec.exec("say hello", &ExecLimits::default(), &ExecCancel::new()).unwrap_err().to_string();
@@ -3284,16 +3303,13 @@ mod tests {
     #[test]
     fn exec_pins_every_host_of_a_jump_chain() {
         let known = std::path::PathBuf::from("/nonexistent/known_hosts");
-        let mut inner = SshTarget::new("inner.example", "holz", SshAuth::Password("pw".into()));
-        inner.known_hosts = Some(known.clone());
-        let mut middle = SshTarget::new("middle.example", "holz", SshAuth::Password("pw".into()));
-        middle.known_hosts = Some(known.clone());
+        let inner = SshTarget::new("inner.example", "holz", SshAuth::Password("pw".into()), &known);
+        let mut middle = SshTarget::new("middle.example", "holz", SshAuth::Password("pw".into()), &known);
         middle.jump = Some(Box::new(inner));
-        let mut outer = SshTarget::new("outer.example", "holz", SshAuth::Password("pw".into()));
-        outer.known_hosts = Some(known);
+        let mut outer = SshTarget::new("outer.example", "holz", SshAuth::Password("pw".into()), &known);
         outer.jump = Some(Box::new(middle));
 
-        let pinned = require_pinned_hosts(&outer).unwrap();
+        let pinned = pin_hosts(&outer);
         assert_eq!(pinned.host_key, HostKeyPolicy::Strict);
         let middle = pinned.jump.as_deref().unwrap();
         assert_eq!(middle.host_key, HostKeyPolicy::Strict);
@@ -3643,11 +3659,11 @@ mod tests {
             var("HOLZWAVE_TEST_SSH_HOST"),
             var("HOLZWAVE_TEST_SSH_USER"),
             SshAuth::Key { path: var("HOLZWAVE_TEST_SSH_KEY").into(), passphrase: None },
+            var("HOLZWAVE_TEST_SSH_KNOWN_HOSTS"),
         );
         if let Ok(port) = std::env::var("HOLZWAVE_TEST_SSH_PORT") {
             t.port = port.parse().expect("HOLZWAVE_TEST_SSH_PORT is a port number");
         }
-        t.known_hosts = Some(var("HOLZWAVE_TEST_SSH_KNOWN_HOSTS").into());
         t.host_key = HostKeyPolicy::Strict;
         let exec = SshExec::new("Real host", t).unwrap();
 

@@ -65,8 +65,7 @@ fn an_ssh_login_to_a_private_address_is_refused_with_a_sentence_and_dials_nothin
     std::fs::create_dir_all(&dir).unwrap();
     let known = dir.join("known_hosts");
     std::fs::write(&known, "").unwrap();
-    let mut target = SshTarget::new("192.168.77.5", "holz", SshAuth::Password("pw".into()));
-    target.known_hosts = Some(known);
+    let target = SshTarget::new("192.168.77.5", "holz", SshAuth::Password("pw".into()), known);
     let exec = SshExec::new("private", target).expect("a pinned target");
     let before = asked();
     let started = std::time::Instant::now();
@@ -81,14 +80,12 @@ fn an_ssh_login_to_a_private_address_is_refused_with_a_sentence_and_dials_nothin
 #[test]
 fn an_ssh_login_to_loopback_is_never_asked_about() {
     let _serial = serial();
-    let mut target = SshTarget::new("127.0.0.1", "holz", SshAuth::Password("pw".into()));
     let dir = std::env::temp_dir().join(format!("hw-reach-lo-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let known = dir.join("known_hosts");
     std::fs::write(&known, "").unwrap();
-    target.known_hosts = Some(known);
     // Port 1 on the loopback address refuses at once; the error is the connection's own, and the gate was not asked.
-    let mut target = target;
+    let mut target = SshTarget::new("127.0.0.1", "holz", SshAuth::Password("pw".into()), known);
     target.port = 1;
     let exec = SshExec::new("loopback", target).expect("a pinned target");
     let before = asked();

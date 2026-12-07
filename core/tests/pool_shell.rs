@@ -509,7 +509,7 @@ fn the_pane_attach_and_the_standalone_connect_both_work() {
     // `connect` makes a connection of its own and ends its login when the pane closes; `attach` leaves the login.
     let w = World::plain("standalone");
     let mut target = w.server.target(holzwave_core::ssh::SshAuth::Password("pw".into()));
-    target.known_hosts = Some(w.known());
+    target.known_hosts = w.known();
     let mut link = SshLink::connect(target, 80, 24).unwrap();
     let mut out = Out::new(link.take_reader().unwrap());
     out.until("welcome 0", 10);

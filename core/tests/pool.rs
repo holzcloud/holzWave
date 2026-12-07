@@ -23,7 +23,7 @@ use holzwave_core::monitor::{Reading, RemoteMonitors};
 use holzwave_core::pool::{COOLDOWN_FATAL, COOLDOWN_LOST, Connection, IDLE, MAX_CONNECTIONS, Open, SessionPool};
 use holzwave_core::profiles::{Auth, Kind, Profile};
 use holzwave_core::secrets::MemoryStore;
-use holzwave_core::ssh::{ExecCancel, ExecLimits, HostKeyPolicy, SshAuth, SshExec, SshTarget, learn_host_key};
+use holzwave_core::ssh::{ExecCancel, ExecLimits, SshAuth, SshExec, SshTarget, learn_host_key};
 
 /// A scratch directory that is removed when the test ends, also when it fails.
 struct Scratch(PathBuf);
@@ -265,7 +265,7 @@ fn the_file_browser_the_monitor_and_the_agent_share_one_login() {
 fn at_most_sixteen_connections_are_kept() {
     let pool = SessionPool::new();
     let make = |id: &str, generation: u64| {
-        pool.connection(id, generation, || Ok((id.to_owned(), SshTarget::new("127.0.0.1", "holz", SshAuth::Password("pw".into())))))
+        pool.connection(id, generation, || Ok((id.to_owned(), unconnected())))
     };
     // Seventeen ids, none in use: the least recently used is evicted for the newest and the pool stays at the bound.
     let mut kept = Vec::new();
@@ -285,7 +285,7 @@ fn at_most_sixteen_connections_are_kept() {
         })
         .collect();
     let refused = pool
-        .connection("one-more", 1, || Ok(("x".into(), SshTarget::new("127.0.0.1", "holz", SshAuth::Password("pw".into())))))
+        .connection("one-more", 1, || Ok(("x".into(), unconnected())))
         .unwrap_err()
         .to_string();
     assert!(refused.contains("too many connections are open"), "{refused}");
@@ -293,12 +293,17 @@ fn at_most_sixteen_connections_are_kept() {
     // Letting one go makes room again.
     let mut leased = leased;
     leased.pop();
-    pool.connection("one-more", 1, || Ok(("x".into(), SshTarget::new("127.0.0.1", "holz", SshAuth::Password("pw".into()))))).unwrap();
+    pool.connection("one-more", 1, || Ok(("x".into(), unconnected()))).unwrap();
     assert_eq!(pool.len(), MAX_CONNECTIONS);
 }
 
+/// A target the bound of the pool is tried with: it never connects, so its known hosts file is never read.
+fn unconnected() -> SshTarget {
+    SshTarget::new("127.0.0.1", "holz", SshAuth::Password("pw".into()), "/nonexistent/known_hosts")
+}
+
 fn make_in(pool: &SessionPool, id: &str) -> Arc<Connection> {
-    pool.connection(id, 1, || Ok((id.to_owned(), SshTarget::new("127.0.0.1", "holz", SshAuth::Password("pw".into()))))).unwrap()
+    pool.connection(id, 1, || Ok((id.to_owned(), unconnected()))).unwrap()
 }
 
 // ---- the life of a session ---------------------------------------------------------------------------------------
@@ -406,9 +411,8 @@ fn a_lost_connection_waits_less() {
     let dir = Scratch::new("lost");
     let known = dir.path().join("known_hosts");
     std::fs::write(&known, "").unwrap();
-    let mut target = SshTarget::new("127.0.0.1", "holz", SshAuth::Password("pw".into()));
+    let mut target = SshTarget::new("127.0.0.1", "holz", SshAuth::Password("pw".into()), known);
     target.port = port;
-    target.known_hosts = Some(known);
     let conn = Connection::standalone("Nowhere", target).unwrap();
     let t0 = Instant::now();
     let error = pollster(conn.session_at(Open::Pinned, t0)).unwrap_err();
@@ -536,35 +540,8 @@ fn a_changed_host_key_is_refused_for_both_openers_and_loudly() {
     assert_eq!(server.seen.refused_logins.load(Ordering::SeqCst), 0);
 }
 
-#[test]
-fn a_target_that_cannot_be_pinned_is_refused_when_the_runner_is_made() {
-    let server = ssh_server::start(Options::password());
-    let dir = Scratch::new("unpinnable");
-    let known = dir.path().join("known_hosts");
-    server.trust(&known);
-
-    // No known hosts file at all.
-    let bare = server.target(SshAuth::Password("pw".into()));
-    let conn = Connection::standalone("Bare", bare.clone()).unwrap();
-    let error = SshExec::on(conn).err().unwrap().to_string();
-    assert!(error.contains("has no known_hosts file"), "{error}");
-
-    // A file, but the host is set to accept any key.
-    let mut any = server.exec_target(SshAuth::Password("pw".into()), &known);
-    any.host_key = HostKeyPolicy::AcceptAny;
-    let error = SshExec::on(Connection::standalone("Any", any.clone()).unwrap()).err().unwrap().to_string();
-    assert!(error.contains("accept any host key"), "{error}");
-
-    // A jump host that cannot be pinned makes the whole target unpinnable.
-    let mut behind = server.exec_target(SshAuth::Password("pw".into()), &known);
-    behind.jump = Some(Box::new(bare));
-    let error = SshExec::on(Connection::standalone("Behind", behind).unwrap()).err().unwrap().to_string();
-    assert!(error.contains("has no known_hosts file"), "{error}");
-
-    // The standalone constructor says the same, and nothing ever connected.
-    assert!(SshExec::new("New", any).is_err());
-    assert_eq!(server.seen.connections.load(Ordering::SeqCst), 0);
-}
+// There is no test of a runner refusing a target without a known hosts file or one that accepts any key: the type of a
+// target rules both out.
 
 #[test]
 fn a_command_runner_opening_first_does_not_widen_what_a_pane_may_do_later() {

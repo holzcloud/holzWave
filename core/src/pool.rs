@@ -998,8 +998,9 @@ mod tests {
     use super::*;
     use crate::ssh::SshAuth;
 
+    /// A target that no test of this module connects, so its known hosts file is never read.
     fn target(host: &str) -> SshTarget {
-        SshTarget::new(host, "holz", SshAuth::Password("pw".into()))
+        SshTarget::new(host, "holz", SshAuth::Password("pw".into()), "/nonexistent/known_hosts")
     }
 
     fn pooled(pool: &SessionPool, id: &str, generation: u64) -> Result<Arc<Connection>> {
@@ -1009,7 +1010,7 @@ mod tests {
     #[test]
     fn a_login_that_a_person_answers_gets_the_time_of_the_questions_on_top() {
         let plain = target("alpha.example");
-        let asks = SshTarget::new("beta.example", "holz", SshAuth::Interactive { prompter: None });
+        let asks = SshTarget::new("beta.example", "holz", SshAuth::Interactive { prompter: None }, "/nonexistent/known_hosts");
         let connection = Connection::standalone("x", plain.clone()).unwrap();
         let extra = PROMPT_WAIT * PROMPT_ROUNDS as u32;
         assert_eq!(connection.login_bound(&plain), OPEN_TIMEOUT, "no person types into a password or key login");
