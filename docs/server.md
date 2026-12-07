@@ -240,6 +240,11 @@ Wrong passwords and wrong one-time codes are limited like this:
   code attempt every 10 seconds, so guessing that is spread over many addresses stays slow. While such guessing goes on, the
   owner of the name competes with it for those attempts and may have to try more than once.
 
+Known limits of this rule, calculated and not measured. With many addresses guessing one name (about 18 or more), they can take
+nearly every attempt, and the owner of the name then gets in with a password only by chance; a passkey or single sign-on still
+works. Someone who already knows the password and guesses one-time codes from many addresses has a chance of about 2.6 % per day
+to hit one. A larger `limits.password_account_spacing` lowers that chance and makes the wait longer.
+
 A refused sign-in says how long to wait and costs the server no password hashing. An unknown name behaves like a known one, and
 passkeys and single sign-on are not throttled. An administrator can lift the locks of a name; the list of people shows a name as
 locked out while it is locked for at least one address.
