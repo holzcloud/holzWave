@@ -940,6 +940,11 @@ All of it runs locally; GitHub builds only on request.
   holds pictures up to the default cap, is about 69 MiB on the Mac and 66 MiB in the container, beyond an empty pane. A single
   picture of 64 MiB costs several times its size while it arrives (289 MiB measured at the default cap), which this figure does not show.
 
+  The two `server.memory_pane_*` rows in both tables are about a third too low. They were recorded while the server
+  measurement made only 33 of its 50 panes and still divided by 50. It makes 50 panes now and measures about 0.42 MiB for an
+  empty pane and 6.8 MiB for a full scrollback on the Mac; the tables and the baseline files have not been recorded again, and
+  the container has not measured the corrected run.
+
   Apple M1 Max, 10 cores, macOS (`perf/before-darwin-arm64.json` and `perf/baseline-darwin-arm64.json`):
 
   | Metric | Unit | Before | After | After / before |

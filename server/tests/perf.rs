@@ -396,13 +396,21 @@ async fn until_every_pane_has_drawn(line: &mut Line, wanted: &mut Vec<u64>, with
     }
 }
 
-/// The panes of a memory run, made with the calls a browser makes: the first pane of the layout, then splits of the focused
-/// one. Returns when each of them has drawn its prompt and the socket has gone quiet.
+/// The panes of a memory run, made with the calls a browser makes: the first pane of the layout, then splits. Returns when
+/// each of them has drawn its prompt and the socket has gone quiet.
+///
+/// The panes are split level by level (1, 2, 4, 8 and so on), never the newest one again and again: the layout limits how
+/// deep splits nest, and a split over the limit answers with the unchanged layout. The same pane would then be counted many
+/// times and typed into once for each time, and a shell that is typed into while it runs a command can lose input.
 async fn many_panes(line: &mut Line) -> Vec<u64> {
     let mut panes = vec![start_focused_pane(line).await];
     let mut drawing: Vec<u64> = panes.clone();
-    for _ in 1..PANES {
+    for n in 1..PANES {
+        // The `n`th split takes the pane that is as far from the start as `n` is from the largest power of two in it.
+        let parent = panes[n - (1 << n.ilog2())];
+        line.ok("focus_pane", &json!({"pane": parent})).await;
         let pane = split_and_start(line).await;
+        assert!(!panes.contains(&pane), "the split of pane {parent} made no new pane, there are {} of {PANES}", panes.len());
         panes.push(pane);
         drawing.push(pane);
         // The answers keep the frames that came meanwhile; a prompt among them counts, then they go (they are not measured).
@@ -574,35 +582,20 @@ fn perf_server_memory() {
     let mut empty = Vec::new();
     let mut full = Vec::new();
     for run in 0..MEMORY_RUNS {
-        // A run that does not finish is run again, at most twice. The reason is printed and not hidden: with the machine busy, a
-        // pane of the 50 has been seen to get a typed command with its middle missing (an endless `yes`), which no frame can say.
-        let mut attempt = 1;
-        let figures = loop {
-            let out = Command::new(&exe)
-                .args(["perf_server_memory_child", "--exact", "--ignored", "--nocapture", "--test-threads=1"])
-                .env(MEMORY_CHILD, "1")
-                .output()
-                .expect("the child process");
-            let text = String::from_utf8_lossy(&out.stdout).into_owned();
-            let figures: Option<Vec<f64>> = out.status.success().then(|| {
-                text.lines()
-                    .find_map(|l| l.strip_prefix("RAWMEM "))
-                    .expect("the child printed no RAWMEM line")
-                    .split_whitespace()
-                    .map(|n| n.parse::<f64>().expect("a number") / 1024.0)
-                    .collect()
-            });
-            match figures {
-                Some(figures) => break figures,
-                None if attempt < 3 => {
-                    let both = format!("{text}{}", String::from_utf8_lossy(&out.stderr));
-                    let why = both.lines().skip_while(|l| !l.contains("panicked at")).nth(1).unwrap_or("no reason printed").to_owned();
-                    eprintln!("perf: memory run {} attempt {attempt} did not finish, run again: {why}", run + 1);
-                    attempt += 1;
-                }
-                None => panic!("the memory child failed three times: {}{}", text, String::from_utf8_lossy(&out.stderr)),
-            }
-        };
+        let out = Command::new(&exe)
+            .args(["perf_server_memory_child", "--exact", "--ignored", "--nocapture", "--test-threads=1"])
+            .env(MEMORY_CHILD, "1")
+            .output()
+            .expect("the child process");
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success(), "memory run {} failed: {text}{}", run + 1, String::from_utf8_lossy(&out.stderr));
+        let figures: Vec<f64> = text
+            .lines()
+            .find_map(|l| l.strip_prefix("RAWMEM "))
+            .expect("the child printed no RAWMEM line")
+            .split_whitespace()
+            .map(|n| n.parse::<f64>().expect("a number") / 1024.0)
+            .collect();
         assert_eq!(figures.len(), 2, "RAWMEM has two figures");
         empty.push(figures[0]);
         full.push(figures[1]);
