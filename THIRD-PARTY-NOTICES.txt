@@ -3983,7 +3983,7 @@ Apache License 2.0 (Apache-2.0)
 
 Used by:
     crate: flagset 0.4.7 https://github.com/enarx/flagset
-    crate: pageant 0.2.4 https://github.com/warp-tech/russh
+    crate: pageant 0.2.5 https://github.com/warp-tech/russh
     crate: russh-cryptovec 0.62.0 https://github.com/warp-tech/russh
     crate: russh-util 0.52.0 https://github.com/warp-tech/russh
     crate: russh 0.65.4 https://github.com/warp-tech/russh
