@@ -178,6 +178,10 @@ pub struct Connections {
     profiles: Mutex<Profiles>,
     secrets: Arc<dyn SecretStore>,
     panes: Mutex<HashMap<PaneId, String>>,
+    /// Numbers the snapshots of `panes`, taken under its lock: a later one has a larger number.
+    snapshots: AtomicU64,
+    /// The number of the newest snapshot that is on disk. Held while the file is written.
+    save_gate: Mutex<u64>,
     /// Counts the saves and deletes, so what was made from a connection (a file source) knows when it is out of date.
     generation: AtomicU64,
     /// The SSH connection of each saved profile, shared by the file browser, the monitor and the agent's commands.
@@ -198,7 +202,7 @@ impl Connections {
             _ => HashMap::new(),
         };
         panes.retain(|pane, id| live_panes.contains(pane) && profiles.get(id).is_some());
-        let me = Self { dir: dir.to_path_buf(), os: Os::current(), home, profiles: Mutex::new(profiles), secrets, panes: Mutex::new(panes), generation: AtomicU64::new(0), pool: SessionPool::new(), prompter: Mutex::new(None) };
+        let me = Self { dir: dir.to_path_buf(), os: Os::current(), home, profiles: Mutex::new(profiles), secrets, panes: Mutex::new(panes), snapshots: AtomicU64::new(0), save_gate: Mutex::new(0), generation: AtomicU64::new(0), pool: SessionPool::new(), prompter: Mutex::new(None) };
         (me, status)
     }
 
@@ -461,11 +465,22 @@ impl Connections {
         out
     }
 
+    /// Write the assignments as they are now. Panes close on threads of their own, so saves run at the same time: a
+    /// snapshot that is older than the one on disk is dropped, and the file never goes back.
     fn save_panes(&self) {
-        let map: HashMap<String, String> = self.panes().iter().map(|(k, v)| (k.to_string(), v.clone())).collect();
+        let (map, snapshot) = {
+            let panes = self.panes();
+            let map: HashMap<String, String> = panes.iter().map(|(k, v)| (k.to_string(), v.clone())).collect();
+            (map, self.snapshots.fetch_add(1, Ordering::Relaxed) + 1)
+        };
+        let mut written = self.save_gate.lock().unwrap_or_else(PoisonError::into_inner);
+        if snapshot <= *written {
+            return;
+        }
         let text = serde_json::to_string_pretty(&map).unwrap_or_else(|_| "{}".into());
-        if let Err(e) = fs::create_dir_all(&self.dir).and_then(|()| write_atomic(&self.dir.join(PANES_FILE), text.as_bytes())) {
-            eprintln!("holzwave: cannot save {PANES_FILE}: {e}");
+        match fs::create_dir_all(&self.dir).and_then(|()| write_atomic(&self.dir.join(PANES_FILE), text.as_bytes())) {
+            Ok(()) => *written = snapshot,
+            Err(e) => eprintln!("holzwave: cannot save {PANES_FILE}: {e}"),
         }
     }
 }
