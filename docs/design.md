@@ -192,7 +192,8 @@ AI chat, AI chat states, AI sidebar, attention marks, drag) and a platform switc
 |---|---|
 | `The text is larger than 16 MiB, so nothing was pasted.` | a paste over 16 MiB |
 | `The pane is busy. The text is pasted when it is free.` | the pane did not take the paste within its wait; the text still arrives |
-| `The pane is closed, so nothing was pasted.` | the pane closed before it took the paste |
+| `The pane is closed, so nothing was pasted.` | the pane closed before it took the paste, or its program has ended |
+| `The text could not be pasted.` | a paste failed without a sentence of its own |
 | `wsh cannot reach holzWave: its control socket did not open. Restart holzWave to try again.` | once, when a window becomes ready, if the app could not open the socket that `wsh` talks to |
 
 ### 6.1 The window: three levels

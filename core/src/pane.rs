@@ -100,6 +100,19 @@ pub const MAX_TEXT_BYTES: usize = 1 << 20;
 /// The most bytes of one paste ([`PaneHandle::paste`]) the actor accepts.
 pub const MAX_PASTE_BYTES: usize = 16 << 20;
 
+/// What a paste that does not happen says to the person, word for word as `docs/design.md` has it
+/// ([`Error::Refused`]). The first names [`MAX_PASTE_BYTES`].
+pub const PASTE_TOO_LARGE: &str = "The text is larger than 16 MiB, so nothing was pasted.";
+/// The engine thread did not answer in time. The paste is in its queue, ahead of anything typed later.
+pub const PASTE_BUSY: &str = "The pane is busy. The text is pasted when it is free.";
+/// The pane is closed, or its program ended and nothing reads what would be pasted.
+pub const PASTE_CLOSED: &str = "The pane is closed, so nothing was pasted.";
+
+/// The text of the [`Error::Pty`] of a request the engine thread did not answer within [`REPLY_TIMEOUT`].
+const PANE_BUSY: &str = "pane busy";
+/// The text of the [`Error::Pty`] of a pane that takes no more messages.
+const PANE_CLOSED: &str = "the pane is closed";
+
 /// How long a call that waits for the engine thread's answer waits at most.
 const REPLY_TIMEOUT: Duration = Duration::from_secs(2);
 
@@ -851,7 +864,7 @@ impl PaneHandle {
         if self.shared.queue.push_control(control) {
             Ok(())
         } else {
-            Err(Error::Pty("the pane is closed".into()))
+            Err(Error::Pty(PANE_CLOSED.into()))
         }
     }
 
@@ -910,23 +923,28 @@ impl PaneHandle {
         self.send(make(tx))?;
         match rx.recv_timeout(REPLY_TIMEOUT) {
             Ok(answer) => answer,
-            Err(RecvTimeoutError::Timeout) => Err(Error::Pty("pane busy".into())),
+            Err(RecvTimeoutError::Timeout) => Err(Error::Pty(PANE_BUSY.into())),
             // The pane ended with the request still queued.
-            Err(RecvTimeoutError::Disconnected) => Err(Error::Pty("the pane is closed".into())),
+            Err(RecvTimeoutError::Disconnected) => Err(Error::Pty(PANE_CLOSED.into())),
         }
     }
 
     /// Paste clipboard text the way the program asked for it (bracketed when it enabled mode 2004).
     ///
-    /// Waits for the engine thread's answer for up to two seconds and gives `Error::Pty("pane busy")` after that,
-    /// so it must not be called on the Tauri main thread. [`PasteOutcome::Rejected`] means the text could inject
-    /// commands and nothing was written; the caller asks the user and repeats the call with `allow_unsafe`. Text
-    /// over [`MAX_PASTE_BYTES`] is refused here.
+    /// Waits for the engine thread's answer for up to two seconds, so it must not be called on the Tauri main thread.
+    /// [`PasteOutcome::Rejected`] means the text could inject commands and nothing was written; the caller asks the
+    /// user and repeats the call with `allow_unsafe`. A paste that does not happen is [`Error::Refused`] with
+    /// [`PASTE_TOO_LARGE`] (text over [`MAX_PASTE_BYTES`], refused here), [`PASTE_BUSY`] (no answer in time; the
+    /// paste stays queued) or [`PASTE_CLOSED`].
     pub fn paste(&self, text: String, allow_unsafe: bool) -> Result<PasteOutcome> {
         if text.len() > MAX_PASTE_BYTES {
-            return Err(Error::Pty(format!("paste too large (more than {MAX_PASTE_BYTES} bytes)")));
+            return Err(Error::Refused(PASTE_TOO_LARGE.into()));
         }
-        self.request(|reply| Control::Paste { text, allow_unsafe, reply })
+        self.request(|reply| Control::Paste { text, allow_unsafe, reply }).map_err(|error| match error {
+            Error::Pty(why) if why == PANE_BUSY => Error::Refused(PASTE_BUSY.into()),
+            Error::Pty(why) if why == PANE_CLOSED => Error::Refused(PASTE_CLOSED.into()),
+            other => other,
+        })
     }
 
     /// Tell the program that something that is not text was pasted: an empty bracketed paste when it turned on
@@ -1489,7 +1507,7 @@ impl<E: TerminalEngine, S: FnMut(PaneEvent)> Actor<E, S> {
                 self.writer.pending.fetch_sub(bytes.len(), Ordering::Relaxed);
             }
             Control::Paste { reply, .. } => {
-                let _ = reply.send(Err(Error::Pty("the program has ended".into())));
+                let _ = reply.send(Err(Error::Refused(PASTE_CLOSED.into())));
             }
             // A wheel scrolls the screen locally or does nothing; bytes for the program are dropped.
             Control::Wheel(event) => {
@@ -3181,5 +3199,76 @@ mod tap_queue_tests {
         thread::sleep(Duration::from_millis(50));
         assert!(tap.push(b"wake"));
         assert_eq!(reader.join().unwrap(), Some(TapMsg::Bytes(b"wake".to_vec())));
+    }
+}
+
+/// What a paste that does not happen says. The words are the page's, so they are pinned here as text.
+#[cfg(all(test, unix, feature = "ghostty"))]
+mod paste_refusal_tests {
+    use super::*;
+
+    const CLOSED: &str = "The pane is closed, so nothing was pasted.";
+
+    fn start(script: &str, linger: Option<Duration>, on_event: impl FnMut(PaneEvent) + Send + 'static) -> PaneHandle {
+        let mut spec = PaneSpec::new("/bin/sh", 80, 24).args(["-c", script]);
+        spec.linger = linger;
+        PaneHandle::spawn_ghostty(1, spec, on_event).expect("the pane starts")
+    }
+
+    fn refusal(pane: &PaneHandle, text: String) -> String {
+        pane.paste(text, false).expect_err("the paste is refused").to_string()
+    }
+
+    fn end(pane: &PaneHandle) {
+        pane.close();
+        assert!(pane.join(Duration::from_secs(5)));
+    }
+
+    #[test]
+    fn a_paste_over_the_limit_says_how_large_a_paste_may_be() {
+        let pane = start("sleep 30", None, |_| {});
+        assert_eq!(MAX_PASTE_BYTES, 16 * 1024 * 1024, "the sentence names this number");
+        let said = refusal(&pane, "x".repeat(MAX_PASTE_BYTES + 1));
+        assert_eq!(said, "The text is larger than 16 MiB, so nothing was pasted.");
+        end(&pane);
+    }
+
+    #[test]
+    fn a_paste_into_a_closed_pane_says_so() {
+        let pane = start("sleep 30", None, |_| {});
+        end(&pane);
+        assert_eq!(refusal(&pane, "x".into()), CLOSED);
+    }
+
+    #[test]
+    fn a_paste_into_a_pane_whose_program_ended_says_that_nothing_was_pasted() {
+        let held = Arc::new(AtomicBool::new(false));
+        let seen = held.clone();
+        let pane = start("exit 1", Some(Duration::from_secs(30)), move |event| {
+            if matches!(event, PaneEvent::Held { .. }) {
+                seen.store(true, Ordering::Relaxed);
+            }
+        });
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !held.load(Ordering::Relaxed) && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert!(held.load(Ordering::Relaxed), "the pane was never held");
+        assert_eq!(refusal(&pane, "x".into()), CLOSED);
+        end(&pane);
+    }
+
+    #[test]
+    fn a_paste_a_busy_pane_does_not_answer_in_time_says_that_it_still_arrives() {
+        // The sink runs on the engine thread, so a slow one keeps the thread from the paste.
+        let mut once = true;
+        let pane = start("sleep 30", None, move |event| {
+            if matches!(event, PaneEvent::Frame(_)) && std::mem::take(&mut once) {
+                thread::sleep(REPLY_TIMEOUT + Duration::from_secs(1));
+            }
+        });
+        thread::sleep(Duration::from_millis(200));
+        assert_eq!(refusal(&pane, "x".into()), "The pane is busy. The text is pasted when it is free.");
+        end(&pane);
     }
 }

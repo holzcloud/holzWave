@@ -33,6 +33,7 @@ import {
   tap,
 } from "./keyrowstate.js";
 import { offerKey, pushKeyHandler } from "./keystack.js";
+import { refusalSentence } from "./links.js";
 import { confirmPaste, isConfirmingPaste, pasteDecision } from "./paste-confirm.js";
 import { inBar, walkBar } from "./regions.js";
 import { state } from "./state.js";
@@ -106,6 +107,38 @@ function createInput(): HTMLTextAreaElement {
   return box;
 }
 
+// ---- the order of input while a paste is on its way ----------------------------------------------
+//
+// The host runs a paste beside the keys, so a key sent while a paste call is still open could reach the program first and an
+// Enter would run the line without the pasted text. What is typed or pasted for that pane in the meantime waits here.
+
+/** One thing that waits behind a paste: an input call, or a further paste with the promise its caller waits on. */
+type Held = { send: () => void } | { text: string; done: () => void };
+
+/** By pane with a paste call on its way: what came for it since, in order. A pane without a paste has no entry. */
+const pasteQueue = new Map<number, Held[]>();
+
+/** The most events that wait for one pane. Past it the oldest typed one is dropped. */
+const MAX_HELD = 1024;
+
+/** Add `next` to the events that wait. `false` when there is no room, which is a queue of pastes alone. */
+function hold(waiting: Held[], next: Held): boolean {
+  if (waiting.length >= MAX_HELD) {
+    const oldest = waiting.findIndex((h) => "send" in h);
+    if (oldest < 0) return false;
+    waiting.splice(oldest, 1);
+  }
+  waiting.push(next);
+  return true;
+}
+
+/** Make an input call for `pane` now, or after the paste that is on its way into it. */
+function inOrder(pane: number, send: () => void): void {
+  const waiting = pasteQueue.get(pane);
+  if (waiting) hold(waiting, { send });
+  else send();
+}
+
 // ---- composition and committed text --------------------------------------------------------------
 
 /** An input method composition is active: its keys are the textarea's and its text is not final. */
@@ -127,7 +160,7 @@ const DUPLICATE_MS = 100;
 function sendText(text: string): void {
   const pane = state.view?.focus;
   if (pane === undefined || text === "") return;
-  void call("text", { pane, text }).catch(() => {});
+  inOrder(pane, () => void call("text", { pane, text }).catch(() => {}));
 }
 
 /** Put the textarea at the cursor cell of the focused pane so the system's candidate window opens there. */
@@ -197,10 +230,11 @@ const pressed = new Set<string>();
 
 /**
  * Send one key event for `pane`: the one path of the keyboard, the key row and a soft keyboard's keys, so the core sees one kind of
- * key event. A command that fails is the core's to report, not an error here.
+ * key event. A command that fails is the core's to report, not an error here. While a paste into the pane is on its way the
+ * event waits for it.
  */
 export function sendKeyPayload(pane: number, p: KeyPayload): void {
-  void call("key", {
+  const args = {
     pane,
     code: p.code,
     key: p.key,
@@ -208,7 +242,8 @@ export function sendKeyPayload(pane: number, p: KeyPayload): void {
     repeat: p.repeat,
     release: p.release,
     composing: p.composing,
-  }).catch(() => {});
+  };
+  inOrder(pane, () => void call("key", args).catch(() => {}));
 }
 
 /** Send one key event of the keyboard; `extra` is the modifier bits of a sticky key that the event itself does not carry. */
@@ -461,11 +496,15 @@ export function setPasteConfirm(enabled: boolean): void {
   pasteConfirm = enabled;
 }
 
+/** What is said when a paste failed and the host gave no sentence for it. */
+const PASTE_FAILED = "The text could not be pasted.";
+
 /**
  * Paste into `pane` through the core, which decides what is unsafe: bracketed when the program asked, `rejected`
- * for multi-line text it did not ask for. The page only asks the person and, on a yes, sends the text again.
+ * for multi-line text it did not ask for. The page only asks the person and, on a yes, sends the text again. A paste
+ * the host refused is said in the status line in the host's words.
  */
-async function pasteInto(pane: number, text: string): Promise<void> {
+async function sendPaste(pane: number, text: string): Promise<void> {
   try {
     const outcome = await call<unknown>("paste", { pane, text, allow_unsafe: false });
     const step = pasteDecision(outcome, text, pasteConfirm);
@@ -480,9 +519,44 @@ async function pasteInto(pane: number, text: string): Promise<void> {
       if (!yes) return;
     }
     await call("paste", { pane, text, allow_unsafe: true });
-  } catch {
-    // The core reports what it refused (a paste over its size limit, a pane that is gone); the page does not fail.
+  } catch (reason) {
+    showNotice(refusalSentence(reason, PASTE_FAILED));
   }
+}
+
+/** Paste into `pane`, behind a paste that is already on its way into it; the input that follows waits for this one. */
+function pasteInto(pane: number, text: string): Promise<void> {
+  const waiting = pasteQueue.get(pane);
+  if (waiting) {
+    return new Promise((done) => {
+      if (!hold(waiting, { text, done })) done();
+    });
+  }
+  pasteQueue.set(pane, []);
+  return runPaste(pane, text);
+}
+
+/** One paste of a pane that has its queue; what waited goes out when the call settled, whatever its answer. */
+async function runPaste(pane: number, text: string): Promise<void> {
+  try {
+    await sendPaste(pane, text);
+  } finally {
+    release(pane);
+  }
+}
+
+/** Send what waited for `pane`, in order, up to the next paste, which the rest then waits for. */
+function release(pane: number): void {
+  const waiting = pasteQueue.get(pane);
+  if (!waiting) return;
+  for (let next = waiting.shift(); next; next = waiting.shift()) {
+    if ("text" in next) {
+      void runPaste(pane, next.text).then(next.done);
+      return;
+    }
+    next.send();
+  }
+  pasteQueue.delete(pane);
 }
 
 /** Paste `text` into `pane` through the one paste path: the core decides, the person is asked where it says so. */
@@ -677,7 +751,7 @@ function registerEditActions(): void {
       title: EDIT_TITLES.get(id) ?? id,
       run: () => {
         const pane = state.view?.focus;
-        if (pane !== undefined) void call("send_edit", { pane, action: step });
+        if (pane !== undefined) inOrder(pane, () => void call("send_edit", { pane, action: step }).catch(() => {}));
       },
     });
   }

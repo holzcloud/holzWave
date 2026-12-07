@@ -12,6 +12,8 @@ pub enum Error {
     Io(std::io::Error),
     /// The engine does not implement this capability.
     Unsupported(String),
+    /// A refusal worded for the person: the page shows the sentence as it is, so its text has no prefix.
+    Refused(String),
 }
 
 impl fmt::Display for Error {
@@ -21,6 +23,7 @@ impl fmt::Display for Error {
             Error::Pty(m) => write!(f, "pty: {m}"),
             Error::Io(e) => e.fmt(f),
             Error::Unsupported(m) => write!(f, "unsupported: {m}"),
+            Error::Refused(sentence) => f.write_str(sentence),
         }
     }
 }

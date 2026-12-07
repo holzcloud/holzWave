@@ -6,6 +6,7 @@
 
 use holzwave_core::engine::{DomKey, Mods};
 use holzwave_core::layout::PaneId;
+use holzwave_core::pane::PASTE_CLOSED;
 use holzwave_core::wire::SearchMsg;
 
 use super::wire::{
@@ -53,9 +54,15 @@ pub fn text(core: &AppCore, pane: PaneId, text: String) -> Result<(), String> {
     core.text(pane, text)
 }
 
-/// Paste clipboard text. Waits for the engine's answer.
+/// What [`AppCore`] answers for a pane id it does not know.
+const NO_SUCH_PANE: &str = "no such pane";
+
+/// Paste clipboard text. Waits for the engine's answer. A paste that does not happen fails with a sentence for the
+/// person, which the page shows as it is; a pane that is gone is a closed pane to them.
 pub fn paste(core: &AppCore, pane: PaneId, text: String, allow_unsafe: bool) -> Result<PasteOutcomeMsg, String> {
-    core.paste(pane, text, allow_unsafe).map(PasteOutcomeMsg::from)
+    core.paste(pane, text, allow_unsafe).map(PasteOutcomeMsg::from).map_err(|error| {
+        if error == NO_SUCH_PANE { PASTE_CLOSED.to_owned() } else { error }
+    })
 }
 
 /// Tell the program of a pane that something that is not text was pasted (an image on the clipboard): an empty bracketed
@@ -152,4 +159,46 @@ pub fn wheel(core: &AppCore, pane: PaneId, rows: i32, x: f64, y: f64, mods: u32)
 /// person, so the page copies with the browser's clipboard (from `selection_text`) and this command copies nothing.
 pub fn copy_selection_web(_core: &AppCore, _pane: PaneId) -> Result<bool, String> {
     Ok(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use holzwave_core::ai::profiles::KeyVault;
+
+    use super::*;
+    use crate::ai_host::AiParts;
+    use crate::state::{Out, ShellSpec, Sink, Target};
+    use crate::windows::{CursorSpot, Place};
+
+    /// A sink for a core that never starts a pane.
+    struct Quiet;
+
+    impl Sink for Quiet {
+        fn send(&self, _target: Target, _out: Out) {}
+
+        fn close_window(&self, _label: &str) {}
+
+        fn open_window(&self, _label: &str, _place: &Place) -> Result<(), String> {
+            Ok(())
+        }
+
+        fn cursor_spot(&self, _source: &str) -> CursorSpot {
+            CursorSpot::Unknown
+        }
+    }
+
+    #[test]
+    fn a_paste_into_a_pane_that_is_gone_says_that_the_pane_is_closed() {
+        let dir = std::env::temp_dir().join(format!("holzwave-paste-{}", std::process::id()));
+        let ai = AiParts { vault: KeyVault::unavailable(), clock: None, protected: Vec::new() };
+        let core = AppCore::new_with_ai(dir.clone(), Arc::new(Quiet), ShellSpec::new("/bin/cat", &[]), ai);
+        // The core's own text for an unknown pane, which the command words for the person: a rename fails here.
+        assert_eq!(core.paste(31_337, "x".into(), false).err().as_deref(), Some("no such pane"));
+        let said = paste(&core, 31_337, "x".into(), false).err();
+        assert_eq!(said.as_deref(), Some("The pane is closed, so nothing was pasted."));
+        core.shutdown();
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }
