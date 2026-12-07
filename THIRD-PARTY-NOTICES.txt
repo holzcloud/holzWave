@@ -3704,12 +3704,12 @@ an image contains, at https://snapshot.debian.org/ (the version of each package 
 RUST CRATES
 ================================================================================
 
-MIT License (MIT): 672
+MIT License (MIT): 658
 ISC License (ISC): 23
 Unicode License v3 (Unicode-3.0): 20
 Apache License 2.0 (Apache-2.0): 16
 Mozilla Public License 2.0 (MPL-2.0): 14
-BSD 3-Clause "New" or "Revised" License (BSD-3-Clause): 10
+BSD 3-Clause "New" or "Revised" License (BSD-3-Clause): 8
 BSD Zero Clause License (0BSD): 3
 Community Data License Agreement Permissive 2.0 (CDLA-Permissive-2.0): 2
 BSD 2-Clause "Simplified" License (BSD-2-Clause): 1
@@ -3732,7 +3732,7 @@ does not change any crate.
 BSD Zero Clause License (0BSD)
 
 Used by:
-    crate: interprocess 2.4.5 https://github.com/kotauskas/interprocess
+    crate: interprocess 2.4.10 https://github.com/kotauskas/interprocess
 
 BSD Zero Clause License
 
@@ -6102,80 +6102,6 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 BSD 3-Clause "New" or "Revised" License (BSD-3-Clause)
 
 Used by:
-    crate: curve25519-dalek 4.1.3 https://github.com/dalek-cryptography/curve25519-dalek/tree/main/curve25519-dalek
-
-Copyright (c) 2016-2021 isis agora lovecruft. All rights reserved.
-Copyright (c) 2016-2021 Henry de Valence. All rights reserved.
-
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions are
-met:
-
-1. Redistributions of source code must retain the above copyright
-notice, this list of conditions and the following disclaimer.
-
-2. Redistributions in binary form must reproduce the above copyright
-notice, this list of conditions and the following disclaimer in the
-documentation and/or other materials provided with the distribution.
-
-3. Neither the name of the copyright holder nor the names of its
-contributors may be used to endorse or promote products derived from
-this software without specific prior written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS
-IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
-TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
-PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
-HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
-SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED
-TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
-PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
-LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
-NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
-SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE. 
-
-========================================================================
-
-Portions of curve25519-dalek were originally derived from Adam Langley's
-Go ed25519 implementation, found at <https://github.com/agl/ed25519/>,
-under the following licence:
-
-========================================================================
-
-Copyright (c) 2012 The Go Authors. All rights reserved.
-
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions are
-met:
-
-   * Redistributions of source code must retain the above copyright
-notice, this list of conditions and the following disclaimer.
-   * Redistributions in binary form must reproduce the above
-copyright notice, this list of conditions and the following disclaimer
-in the documentation and/or other materials provided with the
-distribution.
-   * Neither the name of Google Inc. nor the names of its
-contributors may be used to endorse or promote products derived from
-this software without specific prior written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS
-IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
-TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
-PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER
-OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
-EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
-PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
-PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
-LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
-NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
-SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-
-
---------------------------------------------------------------------------------
-BSD 3-Clause "New" or "Revised" License (BSD-3-Clause)
-
-Used by:
-    crate: ed25519-dalek 2.2.0 https://github.com/dalek-cryptography/curve25519-dalek/tree/main/ed25519-dalek
     crate: ed25519-dalek 3.0.0 https://github.com/dalek-cryptography/curve25519-dalek/tree/main/ed25519-dalek
 
 Copyright (c) 2017-2019 isis agora lovecruft. All rights reserved.
@@ -7871,40 +7797,6 @@ DEALINGS IN THE SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: base16ct 0.2.0 https://github.com/RustCrypto/formats/tree/master/base16ct
-
-Copyright (c) 2014 Steve "Sc00bz" Thomas (steve at tobtu dot com)
-Copyright (c) 2022 The RustCrypto Project Developers
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-
-
---------------------------------------------------------------------------------
-MIT License (MIT)
-
-Used by:
     crate: base16ct 1.0.0 https://github.com/RustCrypto/formats
 
 Copyright (c) 2014 Steve "Sc00bz" Thomas (steve at tobtu dot com)
@@ -7942,7 +7834,7 @@ Used by:
     crate: bitflags 1.3.2 https://github.com/bitflags/bitflags
     crate: bitflags 2.13.2 https://github.com/bitflags/bitflags
     crate: glob 0.3.4 https://github.com/rust-lang/glob
-    crate: log 0.4.34 https://github.com/rust-lang/log
+    crate: log 0.4.35 https://github.com/rust-lang/log
     crate: num-bigint-dig 0.8.6 https://github.com/dignifiedquire/num-bigint
     crate: num-bigint 0.4.8 https://github.com/rust-num/num-bigint
     crate: num-bigint 0.5.1 https://github.com/rust-num/num-bigint
@@ -7953,9 +7845,9 @@ Used by:
     crate: num-rational 0.4.2 https://github.com/rust-num/num-rational
     crate: num-traits 0.2.19 https://github.com/rust-num/num-traits
     crate: num 0.4.3 https://github.com/rust-num/num
-    crate: regex-automata 0.4.18 https://github.com/rust-lang/regex
-    crate: regex-syntax 0.8.11 https://github.com/rust-lang/regex
-    crate: regex 1.13.1 https://github.com/rust-lang/regex
+    crate: regex-automata 0.4.19 https://github.com/rust-lang/regex
+    crate: regex-syntax 0.8.12 https://github.com/rust-lang/regex
+    crate: regex 1.13.2 https://github.com/rust-lang/regex
     crate: serde_plain 1.0.2 https://github.com/mitsuhiko/serde-plain
 
 Copyright (c) 2014 The Rust Project Developers
@@ -8177,7 +8069,7 @@ DEALINGS IN THE SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: hyper 1.12.0 https://github.com/hyperium/hyper
+    crate: hyper 1.13.0 https://github.com/hyperium/hyper
 
 Copyright (c) 2014-2026 Sean McArthur
 
@@ -8233,7 +8125,7 @@ MIT License (MIT)
 
 Used by:
     crate: either 1.19.0 https://github.com/rayon-rs/either
-    crate: itertools 0.10.5 https://github.com/rust-itertools/itertools
+    crate: itertools 0.14.0 https://github.com/rust-itertools/itertools
     crate: maplit 1.0.2 https://github.com/bluss/maplit
     crate: serde_with 3.24.0 https://github.com/jonasbb/serde_with/
     crate: serde_with_macros 3.24.0 https://github.com/jonasbb/serde_with/
@@ -8645,7 +8537,6 @@ SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: hkdf 0.12.4 https://github.com/RustCrypto/KDFs/
     crate: hkdf 0.13.0 https://github.com/RustCrypto/KDFs/
 
 Copyright (c) 2015-2018 Vlad Filippov
@@ -10388,40 +10279,6 @@ SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: ecdsa 0.16.9 https://github.com/RustCrypto/signatures/tree/master/ecdsa
-    crate: rfc6979 0.4.0 https://github.com/RustCrypto/signatures/tree/master/rfc6979
-
-Copyright (c) 2018-2022 RustCrypto Developers
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-
-
---------------------------------------------------------------------------------
-MIT License (MIT)
-
-Used by:
     crate: cbc 0.2.1 https://github.com/RustCrypto/block-modes
     crate: ctr 0.10.1 https://github.com/RustCrypto/block-modes
 
@@ -10457,7 +10314,6 @@ DEALINGS IN THE SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: ed25519 2.2.3 https://github.com/RustCrypto/signatures/tree/master/ed25519
     crate: signature 2.2.0 https://github.com/RustCrypto/traits/tree/master/signature
 
 Copyright (c) 2018-2023 RustCrypto Developers
@@ -10760,7 +10616,7 @@ MIT License (MIT)
 
 Used by:
     crate: keccak 0.2.2 https://github.com/RustCrypto/sponges
-    crate: zeroize 1.9.1 https://github.com/RustCrypto/utils
+    crate: zeroize 1.9.2 https://github.com/RustCrypto/utils
 
 Copyright (c) 2018-2026 The RustCrypto Project Developers
 
@@ -11684,43 +11540,9 @@ DEALINGS IN THE SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: p384 0.13.1 https://github.com/RustCrypto/elliptic-curves/tree/master/p384
     crate: p384 0.14.0 https://github.com/RustCrypto/elliptic-curves
 
 Copyright (c) 2020-2021 RustCrypto Developers
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-
-
---------------------------------------------------------------------------------
-MIT License (MIT)
-
-Used by:
-    crate: elliptic-curve 0.13.8 https://github.com/RustCrypto/traits/tree/master/elliptic-curve
-
-Copyright (c) 2020-2022 RustCrypto Developers
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -11784,8 +11606,6 @@ DEALINGS IN THE SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: p256 0.13.2 https://github.com/RustCrypto/elliptic-curves/tree/master/p256
-    crate: primeorder 0.13.6 https://github.com/RustCrypto/elliptic-curves/tree/master/primeorder
     crate: primeorder 0.14.0 https://github.com/RustCrypto/elliptic-curves
 
 Copyright (c) 2020-2023 RustCrypto Developers
@@ -12030,7 +11850,6 @@ DEALINGS IN THE SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: crypto-bigint 0.5.5 https://github.com/RustCrypto/crypto-bigint
     crate: pem-rfc7468 0.7.0 https://github.com/RustCrypto/formats/tree/master/pem-rfc7468
 
 Copyright (c) 2021 The RustCrypto Project Developers
@@ -12067,39 +11886,6 @@ Used by:
     crate: aes-kw 0.3.1 https://github.com/RustCrypto/key-wraps
 
 Copyright (c) 2021-2022 RustCrypto Developers
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-
-
---------------------------------------------------------------------------------
-MIT License (MIT)
-
-Used by:
-    crate: sec1 0.7.3 https://github.com/RustCrypto/formats/tree/master/sec1
-
-Copyright (c) 2021-2022 The RustCrypto Project Developers
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -12342,7 +12128,7 @@ DEALINGS IN THE SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: rustls-pki-types 1.15.1 https://github.com/rustls/pki-types
+    crate: rustls-pki-types 1.16.0 https://github.com/rustls/pki-types
 
 Copyright (c) 2023 Dirkjan Ochtman <dirkjan@ochtman.nl>
 
@@ -13074,7 +12860,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 MIT License (MIT)
 
 Used by:
-    crate: rand 0.10.3 https://github.com/rust-random/rand
+    crate: rand 0.10.4 https://github.com/rust-random/rand
     crate: rand 0.8.8 https://github.com/rust-random/rand
     crate: rand 0.9.5 https://github.com/rust-random/rand
     crate: rand_chacha 0.10.0 https://github.com/rust-random/rand
@@ -13143,7 +12929,7 @@ SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: ureq-proto 0.6.4 https://github.com/algesten/ureq-proto
+    crate: ureq-proto 0.7.2 https://github.com/algesten/ureq-proto
 
 Copyright 2022 Martin Algesten
 
@@ -13519,7 +13305,7 @@ SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: openidconnect 4.0.1 https://github.com/ramosbugs/openidconnect-rs
+    crate: openidconnect 4.1.0 https://github.com/ramosbugs/openidconnect-rs
 
 MIT License
 
@@ -13770,7 +13556,7 @@ SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: ureq 3.4.2 https://github.com/algesten/ureq
+    crate: ureq 3.5.2 https://github.com/algesten/ureq
 
 MIT License
 
@@ -14822,7 +14608,6 @@ Used by:
     crate: event-listener 5.4.2 https://github.com/smol-rs/event-listener
     crate: fastrand 2.5.0 https://github.com/smol-rs/fastrand
     crate: futures-lite 2.6.1 https://github.com/smol-rs/futures-lite
-    crate: group 0.13.0 https://github.com/zkcrypto/group
     crate: group 0.14.0 https://github.com/zkcrypto/group
     crate: hermit-abi 0.5.3 https://github.com/hermit-os/hermit-rs
     crate: int-enum 1.2.0 https://github.com/Juici/int-enum-rs
@@ -14854,7 +14639,7 @@ Used by:
     crate: serde_core 1.0.229 https://github.com/serde-rs/serde
     crate: serde_derive 1.0.229 https://github.com/serde-rs/serde
     crate: serde_derive_internals 0.30.0 https://github.com/serde-rs/serde
-    crate: serde_json 1.0.151 https://github.com/serde-rs/json
+    crate: serde_json 1.0.154 https://github.com/serde-rs/json
     crate: serde_path_to_error 0.1.20 https://github.com/dtolnay/path-to-error
     crate: serde_repr 0.1.21 https://github.com/dtolnay/serde-repr
     crate: servo_arc 0.4.3 https://github.com/servo/stylo
@@ -15664,7 +15449,6 @@ SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: fiat-crypto 0.2.9 https://github.com/mit-plv/fiat-crypto
     crate: fiat-crypto 0.3.0 https://github.com/mit-plv/fiat-crypto
 
 The MIT License (MIT)
@@ -15875,7 +15659,6 @@ SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: ff 0.13.1 https://github.com/zkcrypto/ff
     crate: ff 0.14.0 https://github.com/zkcrypto/ff
 
 The MIT License (MIT)
@@ -15934,9 +15717,9 @@ SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: rust-embed-impl 8.13.0 https://pyrossh.dev/repos/rust-embed
-    crate: rust-embed-utils 8.13.0 https://pyrossh.dev/repos/rust-embed
-    crate: rust-embed 8.13.0 https://pyrossh.dev/repos/rust-embed
+    crate: rust-embed-impl 8.14.0 https://pyrossh.dev/repos/rust-embed
+    crate: rust-embed-utils 8.14.0 https://pyrossh.dev/repos/rust-embed
+    crate: rust-embed 8.14.0 https://pyrossh.dev/repos/rust-embed
 
 The MIT License (MIT)
 
