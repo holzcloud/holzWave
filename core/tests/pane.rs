@@ -769,7 +769,7 @@ fn a_paste_over_sixteen_mebibytes_is_refused_at_the_handle() {
     let result = pane.paste("a".repeat((16 << 20) + 1), true);
 
     let error = result.expect_err("too large a paste must be an error and not reach the engine");
-    assert!(error.to_string().contains("too large"), "{error}");
+    assert_eq!(error.to_string(), holzwave_core::pane::PASTE_TOO_LARGE);
     pane.close();
     assert!(pane.join(Duration::from_secs(3)));
 }
