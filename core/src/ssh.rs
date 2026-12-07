@@ -27,7 +27,9 @@
 //! the sink, so a slow or hostile peer cannot hold up the other channels of the login.
 //!
 //! Secrets (a key's passphrase, a password) are given by the caller in [`SshAuth`] and are never written to disk or
-//! to the screen here. Host keys are checked against a `known_hosts` file ([`HostKeyPolicy`]).
+//! to the screen here. Host keys are checked against a `known_hosts` file ([`HostKeyPolicy`]). A key the file does not
+//! know is shown to the person ([`Prompter::confirm_host_key`]) and remembered only after their yes; a changed key, and a
+//! file that cannot be read or written, end the login.
 //!
 //! A third way to log in is the user's ssh-agent ([`SshAuth::Agent`]): the agent signs the server's challenge, so the
 //! private key never enters this program and agent forwarding is never offered to the host. It is an explicit choice
@@ -52,7 +54,7 @@ use std::time::Duration;
 use russh::client::{self, Handle};
 use russh::keys::agent::AgentIdentity;
 use russh::keys::agent::client::{AgentClient, AgentStream};
-use russh::keys::{PrivateKeyWithHashAlg, PublicKey, PublicKeyOrCertificate, known_hosts, load_secret_key};
+use russh::keys::{HashAlg, PrivateKeyWithHashAlg, PublicKey, PublicKeyOrCertificate, known_hosts, load_secret_key};
 use russh::{Channel, ChannelMsg, ChannelOpenFailure, ChannelReadHalf, ChannelWriteHalf, Sig};
 use tokio::sync::{Notify, mpsc as tmpsc, watch};
 
@@ -210,10 +212,47 @@ impl std::fmt::Debug for PromptAnswer {
     }
 }
 
+/// What a pane or a file browser says when the person did not trust a new host key, or when there is nobody to ask.
+pub const HOST_KEY_NOT_TRUSTED: &str = "The host key was not trusted, so no connection was made.";
+
+/// A host key seen for the first time, for the person. `connection` is the id of the saved connection, stamped by the
+/// program that owns the profiles; `host` and `port` are what the person saved. The type and the fingerprint are
+/// computed here from the presented key: nothing in a round is a text the server wrote.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HostKeyRound {
+    pub connection: String,
+    pub host: String,
+    pub port: u16,
+    /// The key type as OpenSSH names it, such as `ssh-ed25519`.
+    pub key_type: String,
+    /// `SHA256:` and the base64 digest, as `ssh-keygen -lf` prints it.
+    pub fingerprint: String,
+}
+
+/// What the person decided about a new host key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HostKeyAnswer {
+    /// Remember the key and connect.
+    Trust,
+    /// Do not connect: the person said no, gave no answer, or could not be asked.
+    Refuse,
+}
+
 /// Who asks the person. Called from a blocking task and never from a runtime worker, so it may block until the person
 /// answers (the caller stops waiting after [`PROMPT_WAIT`]).
 pub trait Prompter: Send + Sync {
     fn ask(&self, round: PromptRound) -> PromptAnswer;
+
+    /// Whether to trust a host key seen for the first time. A prompter that cannot ask refuses.
+    fn confirm_host_key(&self, _round: HostKeyRound) -> HostKeyAnswer {
+        HostKeyAnswer::Refuse
+    }
+}
+
+impl std::fmt::Debug for dyn Prompter {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Prompter")
+    }
 }
 
 /// Text the server wrote, made safe to show: control characters become spaces, the characters that change the direction or
@@ -286,9 +325,10 @@ fn clean_line(text: &str, max_chars: usize) -> String {
 /// known one is refused under each of them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum HostKeyPolicy {
-    /// Learn it and go on (trust on first use).
+    /// Show it to the person through [`SshTarget::host_key_prompter`] and remember it only when they trust it. With
+    /// nobody to ask it is refused.
     #[default]
-    AcceptNew,
+    Ask,
     /// Refuse an unknown key.
     Strict,
 }
@@ -323,6 +363,9 @@ pub struct SshTarget {
     /// The file that holds the known host keys. Every connection checks the server's key against it.
     pub known_hosts: PathBuf,
     pub host_key: HostKeyPolicy,
+    /// Who is asked about a new key of this host under [`HostKeyPolicy::Ask`], whatever the login method. A profile's
+    /// target has none until [`crate::connections::Connections::set_prompter`] put one in.
+    pub host_key_prompter: Option<Arc<dyn Prompter>>,
     /// The `TERM` the remote shell is told.
     pub term: String,
 }
@@ -353,6 +396,7 @@ impl SshTarget {
             reconnect: Reconnect::default(),
             known_hosts: known_hosts.into(),
             host_key: HostKeyPolicy::default(),
+            host_key_prompter: None,
             term: "xterm-256color".into(),
         }
     }
@@ -856,7 +900,11 @@ async fn run(
             Outcome::Exit(code) => return code,
             Outcome::Closed => return 0,
             Outcome::Fatal(why) => {
-                let text = format!("Connection to {} failed: {why}.", target.host);
+                // The sentence about a key that was not trusted stands on its own.
+                let text = match why.as_str() {
+                    HOST_KEY_NOT_TRUSTED => why,
+                    _ => format!("Connection to {} failed: {why}.", target.host),
+                };
                 if !wait_for_enter(&text, &mut cmd, &out, &state, &mut size, &mut buffered).await {
                     return 255;
                 }
@@ -927,12 +975,81 @@ fn keep(buffered: &mut Vec<u8>, bytes: &[u8]) {
     buffered.extend_from_slice(&bytes[..bytes.len().min(room)]);
 }
 
+/// The host whose new key a login is asking the person about, while it is asking. The time bounds of a login stand still
+/// meanwhile (see [`within`]) and a background opener does not wait behind the question.
+pub(crate) type HostKeyAsking = watch::Sender<Option<String>>;
+
+/// Marks the question as open until it is dropped.
+struct Asking<'a>(&'a HostKeyAsking);
+
+impl<'a> Asking<'a> {
+    fn about(asking: &'a HostKeyAsking, host: &str) -> Self {
+        asking.send_replace(Some(host.to_owned()));
+        Self(asking)
+    }
+}
+
+impl Drop for Asking<'_> {
+    fn drop(&mut self) {
+        self.0.send_replace(None);
+    }
+}
+
+/// Run `future` for at most `limit`, not counting the time in which a person is asked about a host key (the question has a
+/// bound of its own). `None` when the time ran out.
+pub(crate) async fn within<F: std::future::Future>(limit: Duration, asking: &HostKeyAsking, future: F) -> Option<F::Output> {
+    let mut seen = asking.subscribe();
+    let mut left = limit;
+    tokio::pin!(future);
+    loop {
+        let paused = seen.borrow_and_update().is_some();
+        let since = tokio::time::Instant::now();
+        tokio::select! {
+            output = &mut future => return Some(output),
+            Ok(()) = seen.changed() => {
+                if !paused {
+                    left = left.saturating_sub(since.elapsed());
+                }
+            }
+            () = tokio::time::sleep(left), if !paused => return None,
+        }
+    }
+}
+
+/// What a login says when it may not ask and the key is not in the file.
+pub(crate) fn host_key_unknown(host: &str) -> String {
+    format!("the host key of {host} is not known")
+}
+
+/// Whether the known hosts file at `path` vouches for `key`: `Ok(false)` when it says nothing about this host, and the
+/// reason of a refusal when the key changed or the file cannot be read. A file that does not exist yet says nothing; one
+/// that exists and cannot be opened must not pass for an empty one, which is what the library's own check makes of it.
+fn known_key(host: &str, port: u16, key: &PublicKey, path: &Path) -> std::result::Result<bool, String> {
+    let unreadable = |e: &dyn std::fmt::Display| format!("the known hosts file could not be read: {e}");
+    if let Err(e) = std::fs::File::open(path)
+        && e.kind() != io::ErrorKind::NotFound
+    {
+        return Err(unreadable(&e));
+    }
+    match known_hosts::check_known_hosts_path(host, port, key, path) {
+        Ok(known) => Ok(known),
+        Err(russh::keys::Error::KeyChanged { line }) => Err(format!(
+            "the host key of {host} CHANGED (line {line} of the known hosts file). Someone may be intercepting the connection"
+        )),
+        Err(e) => Err(unreadable(&e)),
+    }
+}
+
 /// The host key check of one connection.
 pub(crate) struct Client {
     host: String,
     port: u16,
     known_hosts: PathBuf,
     policy: HostKeyPolicy,
+    /// Who is asked about a new key, and how long they have.
+    prompter: Option<Arc<dyn Prompter>>,
+    wait: Duration,
+    asking: Arc<HostKeyAsking>,
     /// Why the key was refused, for the message.
     refused: Arc<Mutex<Option<String>>>,
     /// The forwarded sockets of this login: what a channel the server opens may be bridged to.
@@ -967,23 +1084,56 @@ impl client::Handler for Client {
         let PublicKeyOrCertificate::PublicKey { key, .. } = key else {
             return refuse("the server offered a certificate, which is not supported".into());
         };
-        let path = &self.known_hosts;
-        match known_hosts::check_known_hosts_path(&self.host, self.port, key, path) {
+        match known_key(&self.host, self.port, key, &self.known_hosts) {
             Ok(true) => Ok(true),
             Ok(false) => match self.policy {
-                HostKeyPolicy::Strict => refuse(format!("the host key of {} is not known", self.host)),
-                HostKeyPolicy::AcceptNew => {
-                    // Trust on first use: remember it.
-                    let _ = known_hosts::learn_known_hosts_path(&self.host, self.port, key, path);
-                    Ok(true)
-                }
+                HostKeyPolicy::Strict => refuse(host_key_unknown(&self.host)),
+                HostKeyPolicy::Ask => match self.ask_and_learn(key).await {
+                    Ok(()) => Ok(true),
+                    Err(why) => refuse(why),
+                },
             },
-            Err(russh::keys::Error::KeyChanged { line }) => refuse(format!(
-                "the host key of {} CHANGED (line {line} of the known hosts file). Someone may be intercepting the connection",
-                self.host
-            )),
-            Err(e) => refuse(format!("the known hosts file could not be read: {e}")),
+            Err(why) => refuse(why),
         }
+    }
+}
+
+impl Client {
+    /// Ask the person about a key the file does not know, and remember it when they trust it. `Err` is the reason there is
+    /// no connection: nothing is written without a yes, and no login follows a key that could not be written.
+    async fn ask_and_learn(&self, key: &PublicKey) -> std::result::Result<(), String> {
+        let not_trusted = || HOST_KEY_NOT_TRUSTED.to_owned();
+        let Some(prompter) = self.prompter.clone() else { return Err(not_trusted()) };
+        let round = HostKeyRound {
+            // The program that owns the profiles stamps the connection's id (see `Connections::set_prompter`).
+            connection: String::new(),
+            host: self.host.clone(),
+            port: self.port,
+            key_type: key.algorithm().as_str().to_owned(),
+            fingerprint: key.fingerprint(HashAlg::Sha256).to_string(),
+        };
+        let answer = {
+            let _open = Asking::about(&self.asking, &self.host);
+            // A blocking task: the prompter waits for a person. On a timeout the task is let go of and ends by itself.
+            let asked = tokio::task::spawn_blocking(move || prompter.confirm_host_key(round));
+            tokio::time::timeout(self.wait, asked).await
+        };
+        if !matches!(answer, Ok(Ok(HostKeyAnswer::Trust))) {
+            return Err(not_trusted());
+        }
+        // The file may have changed while the person decided: another key for this host is a change, not a second key.
+        if known_key(&self.host, self.port, key, &self.known_hosts)? {
+            return Ok(());
+        }
+        let not_saved = |why: &dyn std::fmt::Display| {
+            format!("the host key of {} could not be saved, so no connection was made: {why}", self.host)
+        };
+        known_hosts::learn_known_hosts_path(&self.host, self.port, key, &self.known_hosts).map_err(|e| not_saved(&e))?;
+        // The library drops the error of its last write, so the key is read back.
+        if !known_key(&self.host, self.port, key, &self.known_hosts)? {
+            return Err(not_saved(&"the file did not keep it"));
+        }
+        Ok(())
     }
 }
 
@@ -992,18 +1142,14 @@ fn is_fatal(error: &russh::Error) -> bool {
     matches!(error, russh::Error::UnknownKey | russh::Error::NotAuthenticated | russh::Error::KeyChanged { .. })
 }
 
-/// Open a session to `target`, going through its jump host if it has one, and log in. The pane's connection loop uses it
-/// directly; everything else gets its session from a [`crate::pool::Connection`], which calls it.
-pub(crate) async fn open(target: &SshTarget, forwards: &Arc<Forwards>) -> std::result::Result<Handle<Client>, Outcome> {
-    open_waiting(target, forwards, PROMPT_WAIT).await
-}
-
-/// [`open`] with the time a person has for each round of questions as an argument, so that a test can shorten it; the
-/// program passes [`PROMPT_WAIT`] (through [`open`]) and nothing else.
-async fn open_waiting(
+/// Open a session to `target`, going through its jump host if it has one, and log in. Everything gets its session from a
+/// [`crate::pool::Connection`], which calls it. `wait` is how long a person has for each round of questions and for a new
+/// host key; the program passes [`PROMPT_WAIT`] and a test shortens it. `asking` says while a host key is asked about.
+pub(crate) async fn open_waiting(
     target: &SshTarget,
     forwards: &Arc<Forwards>,
     wait: Duration,
+    asking: &Arc<HostKeyAsking>,
 ) -> std::result::Result<Handle<Client>, Outcome> {
     let config = Arc::new(client::Config {
         keepalive_interval: Some(Duration::from_secs(15)),
@@ -1017,6 +1163,9 @@ async fn open_waiting(
         port: t.port,
         known_hosts: t.known_hosts.clone(),
         policy: t.host_key,
+        prompter: t.host_key_prompter.clone(),
+        wait,
+        asking: asking.clone(),
         refused: refused.clone(),
         forwards: forwards.clone(),
     };
@@ -1025,7 +1174,7 @@ async fn open_waiting(
 
     let mut session = if let Some(jump) = &target.jump {
         // Only the target's own login serves forwards; a jump host's registry stays empty, so it rejects every one.
-        let via = Box::pin(open_waiting(jump, &Arc::new(Forwards::default()), wait)).await?;
+        let via = Box::pin(open_waiting(jump, &Arc::new(Forwards::default()), wait, asking)).await?;
         let channel = via
             .channel_open_direct_tcpip(target.host.clone(), target.port as u32, "127.0.0.1", 0)
             .await
@@ -1036,9 +1185,9 @@ async fn open_waiting(
         // refusal is the plain sentence instead of a timeout. Nowhere else is a gate installed, and this returns at once.
         crate::reach::ensure(&target.host, target.port).await.map_err(Outcome::Fatal)?;
         let connect = client::connect(config, (target.host.as_str(), target.port), handler(target));
-        match tokio::time::timeout(CONNECT_TIMEOUT, connect).await {
-            Ok(result) => result,
-            Err(_) => return Err(Outcome::Lost("the connection timed out".into())),
+        match within(CONNECT_TIMEOUT, asking, connect).await {
+            Some(result) => result,
+            None => return Err(Outcome::Lost("the connection timed out".into())),
         }
     }
     .map_err(|e| match why_refused() {
@@ -1861,14 +2010,15 @@ impl Tail {
 /// A copy of `target` in which this host and every jump host checks host keys strictly, for the pool's
 /// [`crate::pool::Open::Pinned`] opener.
 ///
-/// Why: [`Client::check_server_key`] learns an unknown key under [`HostKeyPolicy::AcceptNew`]. For a shell the user types
-/// into that is trust on first use; an action an agent takes must never be the first contact with a host. A host can
-/// therefore be used by exec only after the user's own pane or file browser learned its key.
+/// Why: under [`HostKeyPolicy::Ask`] the person is asked about an unknown key. A pane or a file browser is their own act;
+/// an action an agent takes must never be the first contact with a host, and nothing in the background raises a question.
+/// A host can therefore be used by exec only after the user's own pane or file browser learned its key.
 pub(crate) fn pin_hosts(target: &SshTarget) -> SshTarget {
     let mut pinned = target.clone();
     let mut next = Some(&mut pinned);
     while let Some(hop) = next {
         hop.host_key = HostKeyPolicy::Strict;
+        hop.host_key_prompter = None;
         next = hop.jump.as_deref_mut();
     }
     pinned
@@ -2388,7 +2538,8 @@ mod tests {
         };
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         let started = Instant::now();
-        let result = rt.block_on(open_waiting(&target, &Arc::new(Forwards::default()), Duration::from_millis(200)));
+        let asking = Arc::new(HostKeyAsking::new(None));
+        let result = rt.block_on(open_waiting(&target, &Arc::new(Forwards::default()), Duration::from_millis(200), &asking));
         match result {
             Err(Outcome::Fatal(why)) => assert_eq!(why, PROMPT_TIMED_OUT),
             Err(Outcome::Lost(why)) => panic!("unexpected: {why}"),
@@ -2538,6 +2689,41 @@ mod tests {
         assert_eq!(boxed.close().unwrap(), 255);
     }
 
+    /// A person who trusts every new key.
+    struct Trusting;
+
+    impl Prompter for Trusting {
+        fn ask(&self, _round: PromptRound) -> PromptAnswer {
+            PromptAnswer::Cancelled
+        }
+
+        fn confirm_host_key(&self, _round: HostKeyRound) -> HostKeyAnswer {
+            HostKeyAnswer::Trust
+        }
+    }
+
+    #[test]
+    fn the_time_of_a_question_does_not_count_against_a_bound() {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        rt.block_on(async {
+            let asking = HostKeyAsking::new(None);
+            let ms = Duration::from_millis;
+            // 400 ms of work under a bound of 300 ms, 250 ms of them spent waiting for the person.
+            let work = async {
+                tokio::time::sleep(ms(50)).await;
+                {
+                    let _open = Asking::about(&asking, "host.example");
+                    tokio::time::sleep(ms(250)).await;
+                }
+                tokio::time::sleep(ms(100)).await;
+                1
+            };
+            assert_eq!(within(ms(300), &asking, work).await, Some(1));
+            // Without a question the bound holds.
+            assert_eq!(within(ms(50), &asking, tokio::time::sleep(ms(400))).await, None);
+        });
+    }
+
     #[test]
     fn host_keys_are_learned_once_and_a_change_is_refused() {
         let dir = std::env::temp_dir().join(format!("holzwave-ssh-{}", std::process::id()));
@@ -2556,7 +2742,8 @@ mod tests {
         out.until("is not known", 10);
 
         let first = serve(false);
-        let t = target(first.addr, &known);
+        let mut t = target(first.addr, &known);
+        t.host_key_prompter = Some(Arc::new(Trusting));
         let mut link = SshLink::connect(t, 80, 24).unwrap();
         let mut out = Out::new(link.take_reader().unwrap());
         out.until("welcome 0", 10);
@@ -3198,12 +3385,12 @@ mod tests {
         Scratch(dir)
     }
 
-    /// A saved connection to the exec server the way `profiles.rs` builds one: a known hosts file, trust on first use,
+    /// A saved connection to the exec server the way `profiles.rs` builds one: a known hosts file, the asking policy,
     /// and the server's key already learned (as if the user's own pane had connected before).
     fn exec_target(server: &ExecServer, dir: &std::path::Path) -> SshTarget {
         let known = dir.join("known_hosts");
         let mut t = target(server.addr, &known);
-        t.host_key = HostKeyPolicy::AcceptNew;
+        t.host_key = HostKeyPolicy::Ask;
         learn_host_key("127.0.0.1", server.addr.port(), server.key.public_key(), &known).unwrap();
         t
     }
@@ -3213,7 +3400,7 @@ mod tests {
         let known = dir.join("known_hosts");
         std::fs::write(&known, "").unwrap();
         let mut t = target(server.addr, &known);
-        t.host_key = HostKeyPolicy::AcceptNew;
+        t.host_key = HostKeyPolicy::Ask;
         t
     }
 
@@ -3273,7 +3460,7 @@ mod tests {
         let server = serve_exec();
         let dir = scratch_dir("learn");
         let target = exec_target_untrusted(&server, dir.path());
-        assert_eq!(target.host_key, HostKeyPolicy::AcceptNew, "the policy the caller gave would have learned the key");
+        assert_eq!(target.host_key, HostKeyPolicy::Ask, "the policy the caller gave would have asked and could have learned the key");
         let known = target.known_hosts.clone();
         let exec = SshExec::new("Test host", target).unwrap();
         let error = exec.exec("say hello", &ExecLimits::default(), &ExecCancel::new()).unwrap_err().to_string();
@@ -3291,7 +3478,7 @@ mod tests {
         // The first server's key is known under the second server's name.
         learn_host_key("127.0.0.1", second.addr.port(), first.key.public_key(), &known).unwrap();
         let mut t = target(second.addr, &known);
-        t.host_key = HostKeyPolicy::AcceptNew;
+        t.host_key = HostKeyPolicy::Ask;
         let exec = SshExec::new("Test host", t).unwrap();
         let error = exec.exec("say hello", &ExecLimits::default(), &ExecCancel::new()).unwrap_err().to_string();
         assert!(error.contains("CHANGED"), "{error}");
@@ -3315,8 +3502,8 @@ mod tests {
         assert_eq!(middle.host_key, HostKeyPolicy::Strict);
         assert_eq!(middle.jump.as_deref().unwrap().host_key, HostKeyPolicy::Strict);
         // The caller's target is untouched: the pinned one is a copy.
-        assert_eq!(outer.host_key, HostKeyPolicy::AcceptNew);
-        assert_eq!(outer.jump.as_deref().unwrap().host_key, HostKeyPolicy::AcceptNew);
+        assert_eq!(outer.host_key, HostKeyPolicy::Ask);
+        assert_eq!(outer.jump.as_deref().unwrap().host_key, HostKeyPolicy::Ask);
     }
 
     #[test]

@@ -10,7 +10,7 @@
 mod common;
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -23,7 +23,10 @@ use holzwave_core::monitor::{Reading, RemoteMonitors};
 use holzwave_core::pool::{COOLDOWN_FATAL, COOLDOWN_LOST, Connection, IDLE, MAX_CONNECTIONS, Open, SessionPool};
 use holzwave_core::profiles::{Auth, Kind, Profile};
 use holzwave_core::secrets::MemoryStore;
-use holzwave_core::ssh::{ExecCancel, ExecLimits, SshAuth, SshExec, SshTarget, learn_host_key};
+use holzwave_core::ssh::{
+    ExecCancel, ExecLimits, HostKeyAnswer, HostKeyRound, PromptAnswer, PromptRound, Prompter, SshAuth, SshExec, SshTarget,
+    learn_host_key,
+};
 
 /// A scratch directory that is removed when the test ends, also when it fails.
 struct Scratch(PathBuf);
@@ -173,6 +176,22 @@ fn a_session_made_on_one_runtime_outlives_that_runtime() {
 struct World {
     dir: Scratch,
     connections: Connections,
+    person: Arc<Trusting>,
+}
+
+/// The person at the screen: says yes to every new host key and counts how often they were asked.
+#[derive(Default)]
+struct Trusting(AtomicUsize);
+
+impl Prompter for Trusting {
+    fn ask(&self, _round: PromptRound) -> PromptAnswer {
+        PromptAnswer::Cancelled
+    }
+
+    fn confirm_host_key(&self, _round: HostKeyRound) -> HostKeyAnswer {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        HostKeyAnswer::Trust
+    }
 }
 
 impl World {
@@ -186,7 +205,9 @@ impl World {
             std::fs::write(&known, "").unwrap();
         }
         let (connections, _) = Connections::load(dir.path(), Arc::new(MemoryStore::default()), None, &[]);
-        let world = World { dir, connections };
+        let person = Arc::new(Trusting::default());
+        connections.set_prompter(person.clone());
+        let world = World { dir, connections, person };
         world.save("pw", server.addr.port());
         world
     }
@@ -494,12 +515,13 @@ fn a_command_runner_never_learns_a_host_key() {
     let error = run_error(&world.agent(), "echo hi");
     assert!(error.contains("not known"), "{error}");
     assert_eq!(std::fs::read(world.known()).unwrap(), before, "the known hosts file is as it was");
+    assert_eq!(world.person.0.load(Ordering::SeqCst), 0, "a runner never asks");
     assert_eq!(server.seen.logins.load(Ordering::SeqCst), 0, "no login was made on an unknown host");
     assert!(server.seen.commands().is_empty());
 }
 
 #[test]
-fn a_file_browser_open_learns_the_key_and_the_command_runner_may_then_use_the_session() {
+fn a_file_browser_open_asks_and_learns_the_key_and_the_command_runner_may_then_use_the_session() {
     let dir = Scratch::new("browser-learns-root");
     let root = dir.path().join("root").to_owned();
     std::fs::create_dir(&root).unwrap();
@@ -512,6 +534,7 @@ fn a_file_browser_open_learns_the_key_and_the_command_runner_may_then_use_the_se
     let blocks = Blocks::load(world.dir.path(), None, &[]);
     assert_eq!(blocks.list(&world.connections, "talos", root.to_str().unwrap()).unwrap().entries.len(), 1);
     assert!(!std::fs::read(world.known()).unwrap().is_empty(), "the person's own open learned the key");
+    assert_eq!(world.person.0.load(Ordering::SeqCst), 1, "after asking them once");
 
     assert_eq!(run(&world.agent(), "echo hi"), "ran:echo hi");
     assert_eq!(server.seen.connections.load(Ordering::SeqCst), 1);
@@ -538,6 +561,7 @@ fn a_changed_host_key_is_refused_for_both_openers_and_loudly() {
     assert!(listing.contains("CHANGED"), "{listing}");
     assert_eq!(server.seen.logins.load(Ordering::SeqCst), 0, "no login happened with a changed key");
     assert_eq!(server.seen.refused_logins.load(Ordering::SeqCst), 0);
+    assert_eq!(world.person.0.load(Ordering::SeqCst), 0, "nobody is asked about a changed key");
 }
 
 // There is no test of a runner refusing a target without a known hosts file or one that accepts any key: the type of a
@@ -554,9 +578,10 @@ fn a_command_runner_opening_first_does_not_widen_what_a_pane_may_do_later() {
     assert!(std::fs::read(world.known()).unwrap().is_empty());
     assert!(conn.cooldown_left(t0).is_some(), "the background opener now waits");
 
-    // The person's own open, a second later, is not made to wait and learns the key; the refusal poisoned nothing.
+    // The person's own open, a second later, is not made to wait, asks them and learns the key; the refusal poisoned nothing.
     pollster(conn.session_at(Open::Interactive, t0 + Duration::from_secs(1))).unwrap();
     assert!(!std::fs::read(world.known()).unwrap().is_empty());
+    assert_eq!(world.person.0.load(Ordering::SeqCst), 1);
     assert_eq!(conn.cooldown_left(t0 + Duration::from_secs(1)), None, "a success clears the wait");
     assert_eq!(server.seen.logins.load(Ordering::SeqCst), 1);
     // And now the command runner uses that session.
@@ -584,7 +609,7 @@ fn the_error_texts_hold_no_secret() {
     texts.extend([format!("{unknown}"), format!("{unknown:?}")]);
     texts.push(run_error(&world.agent(), "echo hi"));
     let blocks = Blocks::load(world.dir.path(), None, &[]);
-    // The person's own open learns the key, and the login is refused for the wrong password.
+    // The person's own open asks and learns the key, and the login is refused for the wrong password.
     let refused = blocks.list(&world.connections, "talos", root.to_str().unwrap()).unwrap_err();
     texts.extend([refused.to_string(), format!("{refused:?}")]);
     let again = pollster(conn.session_at(Open::Pinned, t0 + Duration::from_secs(1))).unwrap_err();

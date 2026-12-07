@@ -26,7 +26,7 @@ use crate::pool::{Connection, SessionPool};
 use crate::persist::{read_limited, write_atomic};
 use crate::profiles::{Auth, Kind, Profile, Profiles};
 use crate::secrets::SecretStore;
-use crate::ssh::{PromptAnswer, PromptRound, Prompter, SshAuth, SshTarget};
+use crate::ssh::{HostKeyAnswer, HostKeyRound, PromptAnswer, PromptRound, Prompter, SshAuth, SshTarget};
 use crate::sync::webdav::safe_segment;
 use crate::{Error, Result};
 
@@ -168,6 +168,11 @@ impl Prompter for ProfilePrompter {
         round.connection.clone_from(&self.profile);
         self.inner.ask(round)
     }
+
+    fn confirm_host_key(&self, mut round: HostKeyRound) -> HostKeyAnswer {
+        round.connection.clone_from(&self.profile);
+        self.inner.confirm_host_key(round)
+    }
 }
 
 pub struct Connections {
@@ -242,22 +247,24 @@ impl Connections {
         self.panes.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Who asks the person the questions of a keyboard-interactive login (a one-time code, a PAM prompt). Takes effect for the
-    /// targets made after it; the program sets it once, before any connection is used. With none set such a login fails
-    /// with a sentence instead of asking.
+    /// Who asks the person: the questions of a keyboard-interactive login (a one-time code, a PAM prompt) and whether to
+    /// trust a host key seen for the first time. Takes effect for the targets made after it; the program sets it once,
+    /// before any connection is used. With none set such a login and such a key fail with a sentence instead of asking.
     pub fn set_prompter(&self, prompter: Arc<dyn Prompter>) {
         *self.prompter.lock().unwrap_or_else(PoisonError::into_inner) = Some(prompter);
     }
 
-    /// Put a prompter that stamps its profile's id into every interactive login of `target` and of its jump chain. `id` is
-    /// the profile `target` was made from.
+    /// Put a prompter that stamps its profile's id into `target` and into every host of its jump chain: for the question
+    /// about a new host key, and for the login where it is interactive. `id` is the profile `target` was made from.
     fn stamp_prompters(&self, profiles: &Profiles, id: &str, target: &mut SshTarget) {
         let Some(inner) = self.prompter.lock().unwrap_or_else(PoisonError::into_inner).clone() else { return };
         let (mut id, mut target) = (id, target);
         loop {
+            let stamped: Arc<dyn Prompter> = Arc::new(ProfilePrompter { profile: id.to_owned(), inner: inner.clone() });
             if let SshAuth::Interactive { prompter } = &mut target.auth {
-                *prompter = Some(Arc::new(ProfilePrompter { profile: id.to_owned(), inner: inner.clone() }));
+                *prompter = Some(stamped.clone());
             }
+            target.host_key_prompter = Some(stamped);
             let Some(next) = profiles.get(id).and_then(|p| p.jump.as_deref()) else { return };
             let Some(jump) = target.jump.as_deref_mut() else { return };
             (id, target) = (next, jump);

@@ -525,8 +525,13 @@ operating system's keychain under the service `ch.holzcloud.holzwave` and the ac
 | `wsh` | SSH only. `true` allows the `wsh` tunnel on this connection: a program on the host can open files and rename the pane through it, and never use the AI or approve anything. Default `false`, and then it is left out of the file; WSL and Docker connections with it are dropped on load |
 
 A connection that does not validate is dropped when the file is loaded, with a note in the log, and the original is kept
-as `connections.json.bad`. A host key that is not in `known_hosts` is learned on first use; a key that **differs** from a
-known one is always refused and the pane says so.
+as `connections.json.bad`.
+
+A host key that is not in `known_hosts` is shown to the person, with its type and SHA-256 fingerprint, when a pane or a
+file browser connects, and is written to the file only after a yes; a no, or 120 s without an answer, ends the
+connection. A monitor or a command never asks and never learns a key. A key that **differs** from a known one is always
+refused without a question and the pane says so. A `known_hosts` file that exists and cannot be read, or one the new key
+cannot be written to, refuses the connection.
 
 A WSL connection is kept in the file and in the sync on every OS, so one made on Windows is still there on a Mac, but it
 opens on Windows only: elsewhere opening it is refused with "WSL connections open on Windows only." and the palette does

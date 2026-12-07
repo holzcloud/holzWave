@@ -23,9 +23,10 @@
 //!    The shell's part is tested in `tests/pool_shell.rs`.
 //! 2. **The host-key policy belongs to the opener.** An [`Open::Pinned`] opener (a monitor, the agent, an exec) checks
 //!    the host key of the host and of every jump host strictly: it never *learns* a key, so an unknown key is refused
-//!    and the known hosts file stays as it was. An [`Open::Interactive`] opener (a file browser, later a pane) keeps
-//!    trust on first use, because a person's own act is what learns a key. A session made by either opener serves both
-//!    afterwards, since by then the key was learned by the person's own act or was known before. A key that changed is
+//!    and the known hosts file stays as it was. An [`Open::Interactive`] opener (a pane, a file browser) asks the
+//!    person about an unknown key and learns it after their yes. While that question is open a pinned opener is not made
+//!    to wait behind it, and the bounds of the login stand still. A session made by either opener serves both
+//!    afterwards, since by then the key was learned by the person's own yes or was known before. A key that changed is
 //!    refused for both, loudly.
 //! 3. **A login runs on the pool's runtime, never on the caller's.** A channel handle is runtime-neutral, but the
 //!    session task of `russh` is spawned on the runtime that runs the login: a caller that ends (a pane's thread, a
@@ -51,7 +52,10 @@ use russh::Disconnect;
 use russh_sftp::client::SftpSession;
 use tokio::sync::mpsc as tmpsc;
 
-use crate::ssh::{Client, Outcome, PROMPT_BACKGROUND, PROMPT_ROUNDS, PROMPT_WAIT, SshTarget, channel_text, open, pin_hosts};
+use crate::ssh::{
+    Client, HOST_KEY_NOT_TRUSTED, HostKeyAsking, Outcome, PROMPT_BACKGROUND, PROMPT_ROUNDS, PROMPT_WAIT, SshTarget, channel_text,
+    host_key_unknown, open_waiting, pin_hosts, within,
+};
 use crate::{Error, Result};
 
 /// A session with no lease and no use for this long is closed by the reaper.
@@ -73,13 +77,13 @@ pub(crate) const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
 /// Who opens the session, which decides the host-key rule (see the module documentation).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Open {
-    /// A person's own open: the host-key policy of the target (trust on first use), and never made to wait.
+    /// A person's own open: the host-key policy of the target (they are asked about a new key), and never made to wait.
     Interactive,
     /// A command runner's open: strict on the host and every jump host, and cooled down after a failure.
     Pinned,
 }
 
-/// Why a session could not be opened. The reasons are the ones `ssh::open` produced and never hold a credential.
+/// Why a session could not be opened. The reasons are the ones `ssh::open_waiting` produced and never hold a credential.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OpenError {
     /// True for a refused login, a changed or refused host key and an unusable key; false for a lost or timed-out
@@ -215,6 +219,10 @@ pub struct Connection {
     usage: Mutex<Usage>,
     /// The base of [`Connection::login_bound`], in milliseconds. [`OPEN_TIMEOUT`] except in a test.
     login_base_ms: AtomicU64,
+    /// How long a person has to answer, in milliseconds. [`PROMPT_WAIT`] except in a test.
+    prompt_wait_ms: AtomicU64,
+    /// Set while the login in progress asks about a new host key.
+    asking: Arc<HostKeyAsking>,
 }
 
 impl std::fmt::Debug for Connection {
@@ -236,6 +244,8 @@ impl Connection {
             failure: Mutex::new(None),
             usage: Mutex::new(Usage { leases: 0, last_used: Instant::now() }),
             login_base_ms: AtomicU64::new(OPEN_TIMEOUT.as_millis() as u64),
+            prompt_wait_ms: AtomicU64::new(PROMPT_WAIT.as_millis() as u64),
+            asking: Arc::new(HostKeyAsking::new(None)),
         })
     }
 
@@ -251,6 +261,12 @@ impl Connection {
     #[doc(hidden)]
     pub fn set_login_bound(&self, base: Duration) {
         self.login_base_ms.store(base.as_millis() as u64, Ordering::Relaxed);
+    }
+
+    /// Shorten the time a person has to answer, so a test of a silent person does not take [`PROMPT_WAIT`].
+    #[doc(hidden)]
+    pub fn set_prompt_wait(&self, wait: Duration) {
+        self.prompt_wait_ms.store(wait.as_millis() as u64, Ordering::Relaxed);
     }
 
     /// A connection with a runtime of its own (one worker thread drives keepalives and replies between calls), made
@@ -339,6 +355,21 @@ impl Connection {
                 Ok(slot) => slot,
                 Err(_) => return Err(OpenError::lost(PROMPT_BACKGROUND)),
             }
+        } else if open == Open::Pinned {
+            // Nor does it wait behind a question about a new host key: until the person answered, that key is not known.
+            let mut asking = self.asking.subscribe();
+            let asked = async move {
+                let host = asking.wait_for(Option::is_some).await.ok().and_then(|host| host.clone());
+                match host {
+                    Some(host) => host,
+                    None => std::future::pending().await,
+                }
+            };
+            tokio::select! {
+                biased;
+                host = asked => return Err(OpenError::fatal(host_key_unknown(&host))),
+                slot = self.slot.lock() => slot,
+            }
         } else {
             self.slot.lock().await
         };
@@ -362,9 +393,11 @@ impl Connection {
             Open::Pinned => pin_hosts(&self.target),
         };
         let forwards = Arc::new(Forwards::default());
-        let outcome = match tokio::time::timeout(self.login_bound(&target), open_target(&target, &forwards)).await {
-            Ok(outcome) => outcome,
-            Err(_) => Err(OpenError::lost("the connection timed out")),
+        let wait = Duration::from_millis(self.prompt_wait_ms.load(Ordering::Relaxed));
+        let login = open_target(&target, &forwards, wait, &self.asking);
+        let outcome = match within(self.login_bound(&target), &self.asking, login).await {
+            Some(outcome) => outcome,
+            None => Err(OpenError::lost("the connection timed out")),
         };
         match outcome {
             Ok(handle) => {
@@ -375,7 +408,11 @@ impl Connection {
                 Ok(session)
             }
             Err(error) => {
-                self.record(now, &error);
+                // What a person answered says nothing about the host: a background opener then makes its own attempt and
+                // says its own sentence.
+                if error.why != HOST_KEY_NOT_TRUSTED {
+                    self.record(now, &error);
+                }
                 Err(error)
             }
         }
@@ -486,8 +523,13 @@ impl Drop for Connection {
 }
 
 /// Log in to `target` on the current runtime.
-async fn open_target(target: &SshTarget, forwards: &Arc<Forwards>) -> std::result::Result<Handle<Client>, OpenError> {
-    match open(target, forwards).await {
+async fn open_target(
+    target: &SshTarget,
+    forwards: &Arc<Forwards>,
+    wait: Duration,
+    asking: &Arc<HostKeyAsking>,
+) -> std::result::Result<Handle<Client>, OpenError> {
+    match open_waiting(target, forwards, wait, asking).await {
         Ok(handle) => Ok(handle),
         Err(Outcome::Fatal(why)) => Err(OpenError::fatal(why)),
         Err(Outcome::Lost(why)) => Err(OpenError::lost(why)),
@@ -887,13 +929,27 @@ pub struct SessionPool {
     entries: Mutex<Vec<Entry>>,
     /// The pool's runtime, built when the first connection is made, so a pool that is never used creates no thread.
     runtime: Mutex<Option<Arc<OwnedRuntime>>>,
+    /// The worker threads of that runtime.
+    workers: AtomicUsize,
     me: Weak<SessionPool>,
 }
 
 impl SessionPool {
     /// An empty pool. No thread exists until the first connection is made.
     pub fn new() -> Arc<Self> {
-        Arc::new_cyclic(|me| Self { entries: Mutex::new(Vec::new()), runtime: Mutex::new(None), me: me.clone() })
+        Arc::new_cyclic(|me| Self {
+            entries: Mutex::new(Vec::new()),
+            runtime: Mutex::new(None),
+            workers: AtomicUsize::new(2),
+            me: me.clone(),
+        })
+    }
+
+    /// Set the number of worker threads, before the first connection, so a test can show that one is enough for two
+    /// questions at once.
+    #[doc(hidden)]
+    pub fn set_workers(&self, workers: usize) {
+        self.workers.store(workers.max(1), Ordering::Relaxed);
     }
 
     fn entries(&self) -> std::sync::MutexGuard<'_, Vec<Entry>> {
@@ -906,7 +962,7 @@ impl SessionPool {
         if let Some(runtime) = cell.as_ref() {
             return Ok(runtime.clone());
         }
-        let runtime = Arc::new(OwnedRuntime::build(2, "hw-pool")?);
+        let runtime = Arc::new(OwnedRuntime::build(self.workers.load(Ordering::Relaxed), "hw-pool")?);
         let pool = self.me.clone();
         // A thread that cannot be made leaves the pool without a reaper: sessions then end by their keepalive instead.
         let _ = thread::Builder::new().name("hw-pool-reap".into()).spawn(move || {

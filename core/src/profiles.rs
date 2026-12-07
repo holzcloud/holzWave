@@ -336,7 +336,7 @@ impl Profiles {
             attempts: profile.reconnect_attempts,
             delay: Duration::from_secs(u64::from(profile.reconnect_delay_secs)),
         };
-        target.host_key = HostKeyPolicy::AcceptNew;
+        target.host_key = HostKeyPolicy::Ask;
         if let Some(jump) = &profile.jump {
             // A jump host that fails to connect is not retried on its own: the pane's reconnect covers the chain.
             target.jump = Some(Box::new(self.ssh_target(jump, secrets, home, known_hosts)?));
