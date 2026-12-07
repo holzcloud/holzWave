@@ -4169,6 +4169,14 @@ impl AppCore {
         }
     }
 
+    /// Whether the panes of this core wait for their page between two frames.
+    pub fn set_frame_acks(&self, _enabled: bool) {}
+
+    /// The page applied the frame with sequence number `seq` of the pane.
+    pub fn frame_ack(&self, _pane: PaneId, _seq: u64) -> Result<(), String> {
+        Ok(())
+    }
+
     /// Whether pictures may animate (the page's reduced-motion fact). Applied to every running pane now and given to each
     /// pane that starts later; `false` stops every animation on the frame it shows, `true` lets them go on. Takes no pane:
     /// motion is a property of the person's window.
@@ -5198,6 +5206,37 @@ mod tests {
     #[cfg(unix)]
     fn key(code: &str, key: &str) -> DomKey {
         DomKey { code: code.into(), key: key.into(), mods: Mods::NONE, ..DomKey::default() }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn with_frame_acknowledgements_a_pane_sends_the_next_frame_only_after_the_page_acknowledged_the_last() {
+        const BUSY: &str = "while :; do echo tick; sleep 0.02; done";
+        // Long enough for many frames of a busy pane and well under the watchdog that gives up on an acknowledgement.
+        const QUIET: Duration = Duration::from_millis(400);
+
+        let (held, rec, _dir) = sh(BUSY);
+        held.set_frame_acks(true);
+        let pane = only_pane(&held);
+        held.start_pane(pane, 80, 24, 9, 18).expect("start");
+        assert!(wait_until(WAIT, || !rec.frames(pane).is_empty()), "no first frame");
+        std::thread::sleep(QUIET);
+        let first: Vec<u64> = rec.frames(pane).iter().map(|f| f.seq).collect();
+        assert_eq!(first.len(), 1, "a frame that is not acknowledged is the only one on its way");
+
+        held.frame_ack(pane, first[0]).expect("acknowledge");
+        assert!(wait_until(WAIT, || rec.frames(pane).len() >= 2), "the acknowledgement released no frame");
+        std::thread::sleep(QUIET);
+        let seqs: Vec<u64> = rec.frames(pane).iter().map(|f| f.seq).collect();
+        assert_eq!(seqs, [first[0], first[0] + 1], "one acknowledgement releases one frame, with the next number");
+
+        held.frame_ack(4711, 1).expect("a pane that is not there is not an error");
+
+        // A core that was never asked to wait sends as before, without any acknowledgement.
+        let (free, rec, _dir) = sh(BUSY);
+        let pane = only_pane(&free);
+        free.start_pane(pane, 80, 24, 9, 18).expect("start");
+        assert!(wait_until(WAIT, || rec.frames(pane).len() >= 3), "a pane without acknowledgements stopped sending");
     }
 
     #[test]
