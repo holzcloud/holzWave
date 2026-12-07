@@ -23,9 +23,10 @@
 //!   not lost.
 //! - The **writer thread** owns the PTY writer behind an unbounded channel. The engine thread never writes to the
 //!   PTY itself: a bounded queue plus a blocking write on the engine thread is a deadlock, for
-//!   example a 4 MiB paste into `cat`. Replies to a program's own queries are dropped when the writer is far behind
-//!   ([`REPLY_BACKLOG`]); what the user typed or pasted never is. A pane that shows a session on a server sends no replies
-//!   at all: the session's engine on the server answers its program.
+//!   example a 4 MiB paste into `cat`. Replies to a program's own queries are dropped when too many of them wait for
+//!   the writer ([`REPLY_BACKLOG`]); what the user typed or pasted never is, and does not count towards that limit, so a
+//!   query is still answered while a large paste drains. A pane that shows a session on a server sends no replies at all:
+//!   the session's engine on the server answers its program.
 //!
 //! # Taps
 //!
@@ -88,7 +89,8 @@ pub const MAX_IMAGE_BYTES: u64 = 512 * 1024 * 1024;
 /// The default time between two frames of a pane.
 pub const DEFAULT_FRAME_INTERVAL: Duration = Duration::from_millis(8);
 
-/// Bytes of replies to a program's own queries that may wait for the writer thread. Past it, whole replies are
+/// Bytes of replies to a program's own queries that may wait for the writer thread (typed and pasted bytes are not
+/// counted). Past it, whole replies are
 /// dropped: a program that floods queries while it does not read its input cannot grow memory without
 /// limit, and a query nobody read the answer of is not worth keeping.
 pub const REPLY_BACKLOG: usize = 256 * 1024;
@@ -1194,11 +1196,20 @@ impl PaneHandle {
     }
 }
 
+/// One piece of bytes for the writer thread: what a person (or a headless pane's caller) put in, or the engine's answer
+/// to a query of the program, which is counted on its own.
+enum Chunk {
+    Input(Vec<u8>),
+    Reply(Vec<u8>),
+}
+
 /// The path to the PTY writer thread. Everything for the child goes through it.
 struct Writer {
-    tx: Sender<Vec<u8>>,
-    /// Bytes sent and not yet written.
+    tx: Sender<Chunk>,
+    /// Bytes sent and not yet written, of either kind.
     pending: Arc<AtomicUsize>,
+    /// The part of `pending` that is replies: what [`REPLY_BACKLOG`] bounds.
+    replies_pending: Arc<AtomicUsize>,
     /// The engine's answers to the program's queries go to the program. False for a pane that shows a session on a server:
     /// the session's own engine on the server answers its program, and a second answer would reach it as typed input.
     answers: bool,
@@ -1207,16 +1218,29 @@ struct Writer {
 impl Writer {
     /// Bytes the user typed or pasted: always queued.
     fn input(&self, bytes: Vec<u8>) {
-        self.push(bytes);
-    }
-
-    /// An engine reply to a query the program made: dropped, whole, when the writer is [`REPLY_BACKLOG`] behind, and always
-    /// when the pane's engine only draws a session whose program is answered elsewhere ([`Writer::answers`]).
-    fn reply(&self, bytes: Vec<u8>) {
-        if !self.answers || self.pending.load(Ordering::Relaxed) >= REPLY_BACKLOG {
+        if bytes.is_empty() {
             return;
         }
-        self.push(bytes);
+        let n = bytes.len();
+        self.pending.fetch_add(n, Ordering::Relaxed);
+        if self.tx.send(Chunk::Input(bytes)).is_err() {
+            self.pending.fetch_sub(n, Ordering::Relaxed);
+        }
+    }
+
+    /// An engine reply to a query the program made: dropped, whole, when [`REPLY_BACKLOG`] bytes of replies wait already,
+    /// and always when the pane's engine only draws a session whose program is answered elsewhere ([`Writer::answers`]).
+    fn reply(&self, bytes: Vec<u8>) {
+        if bytes.is_empty() || !self.answers || self.replies_pending.load(Ordering::Relaxed) >= REPLY_BACKLOG {
+            return;
+        }
+        let n = bytes.len();
+        self.pending.fetch_add(n, Ordering::Relaxed);
+        self.replies_pending.fetch_add(n, Ordering::Relaxed);
+        if self.tx.send(Chunk::Reply(bytes)).is_err() {
+            self.pending.fetch_sub(n, Ordering::Relaxed);
+            self.replies_pending.fetch_sub(n, Ordering::Relaxed);
+        }
     }
 
     /// Raw input of a headless pane: [`PaneHandle::write_raw`] counted the bytes in `pending` already.
@@ -1225,18 +1249,7 @@ impl Writer {
         if n == 0 {
             return;
         }
-        if self.tx.send(bytes).is_err() {
-            self.pending.fetch_sub(n, Ordering::Relaxed);
-        }
-    }
-
-    fn push(&self, bytes: Vec<u8>) {
-        if bytes.is_empty() {
-            return;
-        }
-        let n = bytes.len();
-        self.pending.fetch_add(n, Ordering::Relaxed);
-        if self.tx.send(bytes).is_err() {
+        if self.tx.send(Chunk::Input(bytes)).is_err() {
             self.pending.fetch_sub(n, Ordering::Relaxed);
         }
     }
@@ -1277,11 +1290,23 @@ fn reader_main(mut reader: Box<dyn Read + Send>, queue: Arc<PaneQueue<Control>>,
     queue.finish();
 }
 
-fn writer_main(mut out: Box<dyn Write + Send>, rx: Receiver<Vec<u8>>, pending: Arc<AtomicUsize>) {
-    for bytes in rx {
+fn writer_main(
+    mut out: Box<dyn Write + Send>,
+    rx: Receiver<Chunk>,
+    pending: Arc<AtomicUsize>,
+    replies_pending: Arc<AtomicUsize>,
+) {
+    for chunk in rx {
+        let (bytes, reply) = match chunk {
+            Chunk::Input(bytes) => (bytes, false),
+            Chunk::Reply(bytes) => (bytes, true),
+        };
         let n = bytes.len();
         let written = out.write_all(&bytes).and_then(|()| out.flush()).is_ok();
         pending.fetch_sub(n, Ordering::Relaxed);
+        if reply {
+            replies_pending.fetch_sub(n, Ordering::Relaxed);
+        }
         if !written {
             break;
         }
@@ -2093,7 +2118,9 @@ fn engine_main<E, F, S>(
         None => reader,
     };
 
-    let (tx, rx) = mpsc::channel::<Vec<u8>>();
+    let (tx, rx) = mpsc::channel::<Chunk>();
+    let replies_pending = Arc::new(AtomicUsize::new(0));
+    let writer_replies = replies_pending.clone();
     let reader_queue = queue.clone();
     let reaped = Arc::new(AtomicBool::new(false));
     let reader_reaped = reaped.clone();
@@ -2104,7 +2131,7 @@ fn engine_main<E, F, S>(
         .and_then(|_| {
             thread::Builder::new()
                 .name(format!("hw-pane-{pane}-writer"))
-                .spawn(move || writer_main(writer, rx, writer_pending))
+                .spawn(move || writer_main(writer, rx, writer_pending, writer_replies))
         });
     if let Err(e) = threads {
         let _ = pty.close();
@@ -2115,7 +2142,7 @@ fn engine_main<E, F, S>(
         engine,
         pty: Some(pty),
         encoder: FrameEncoder::new(pane),
-        writer: Writer { tx, pending, answers: spec.remote.is_none() },
+        writer: Writer { tx, pending, replies_pending, answers: spec.remote.is_none() },
         queue,
         reaped,
         sink,

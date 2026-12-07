@@ -167,7 +167,8 @@ thread and is driven over a channel (section 5). This shapes the whole concurren
   reader blocks, the kernel's PTY buffer fills and the child blocks in its own `write`. Control messages (keys,
   resize, close) are unbounded, small and handed out before any output, so input is never stuck behind a flood.
   Replies to a program's own queries wait at most 256 KiB for the writer; past that whole replies are dropped, what
-  the user typed or pasted never is.
+  the user typed or pasted never is. Only replies count towards that limit, so a program that asks something while a
+  large paste drains into it still gets its answer.
 - Frames are paced: at most one per 8 ms per pane, and none while nothing changed. The pace counts frames sent, not
   attempts, so a key that changes nothing does not delay the echo of the next one.
 - **Closing is explicit and ends in one place.** A pane ends by `close` (or by dropping the last handle), by the shell
