@@ -1072,6 +1072,57 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn every_shell_launch_reads_the_overlay_of_its_own_pane_and_a_refused_one_leaves_nothing() {
+        let machine = Machine::new("shells");
+        let _kubectl = fake_cli::FakeCli::new(&machine.bin, "kubectl").prints(&fixture("kubectl/config_view.json"));
+        // The person's shell records the environment the pane gave it.
+        let shell = fake_cli::FakeCli::new(&machine.bin, "myshell");
+        let program = shell.path().to_str().expect("a path").to_owned();
+        let facts = machine.facts().with_shell(holzwave_core::platform::ShellLaunch { program, args: Vec::new() });
+        let (core, _rec) = machine.core_over(facts);
+        let acted = core.view_in("main").expect("the main window").focus;
+        core.integration_select("kube", Some(acted), &with_context("dev")).expect("a selection");
+        let open = || core.integration_launch("main", "kube", "shell", Some(acted), &args(&[]), "right").expect("a shell");
+
+        let first = open();
+        assert_ne!(first.pane, acted);
+        core.start_pane(first.pane, 80, 24, 0, 0).expect("the pane starts");
+        assert!(wait_until(std::time::Duration::from_secs(60), || ran(&shell)), "the shell ran in the pane");
+        let overlay = kube::overlay_path(&machine.data, first.pane);
+        assert_eq!(shell.env()["KUBECONFIG"].split(':').next(), overlay.to_str(), "its own overlay comes first");
+        assert!(overlay.is_file());
+        assert!(!kube::overlay_path(&machine.data, acted).exists(), "none for the pane the person acted in");
+
+        core.focus_pane_in("main", acted).expect("back to the pane the person works in");
+        let second = open();
+        let other = kube::overlay_path(&machine.data, second.pane);
+        assert!(overlay.is_file() && other.is_file() && overlay != other, "one file for each shell");
+        core.close_pane_in("main", first.pane).expect("the first shell closes");
+        assert!(!overlay.exists(), "its overlay goes with it");
+        assert!(other.is_file(), "and the other stays");
+
+        // A launch that is refused leaves no pane, no tab and no file, and the person stays where they were, also when
+        // that is not the last tab.
+        core.new_tab_in("main").expect("a second tab");
+        let before = core.focus_pane_in("main", acted).expect("back to the first tab");
+        let files = || std::fs::read_dir(machine.data.join("run").join("kube")).expect("the directory").count();
+        let files_before = files();
+        for placement in ["tab", "right", "down"] {
+            let fault = core
+                .integration_launch("main", "kube", "nonesuch", Some(acted), &args(&[]), placement)
+                .expect_err("an unknown verb");
+            assert_eq!(fault.code, FaultCode::Refused, "{placement}");
+            let after = core.view_in("main").expect("the main window");
+            assert_eq!(after.tabs.len(), before.tabs.len(), "{placement}: no tab is left");
+            assert_eq!(after.focus, acted, "{placement}: the focus is where it was");
+            let ids = |view: &crate::state::View| view.panes.iter().map(|(id, _)| *id).collect::<Vec<_>>();
+            assert_eq!(ids(&after), ids(&before), "{placement}: no pane is left");
+        }
+        assert_eq!(files(), files_before);
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn a_read_terminal_launches_without_a_ticket_and_exec_does_not() {
         let machine = Machine::new("launch");
         let kubectl = fake_cli::FakeCli::new(&machine.bin, "kubectl");
