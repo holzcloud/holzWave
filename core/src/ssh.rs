@@ -10,10 +10,15 @@
 //! at once, because trying again cannot change them.
 //!
 //! The shell runs on the session of a [`Connection`] (see [`crate::pool`]): a pane, a file browser and a command runner
-//! of one saved connection share one login. Closing a pane closes its channel and leaves the session to the others. The
-//! output of the shell is handed to the pane through a counted queue that is capped at [`MAX_BACKLOG`]: past the cap the
-//! shell's channel is closed and the pane says why, so one pane that is slow or stopped cannot stall the other channels
-//! of the host.
+//! of one saved connection share one login. Closing a pane closes its channel and leaves the session to the others.
+//!
+//! The output of the shell is handed to the pane through a counted queue. When more than [`HIGH_WATER`] bytes wait for
+//! the pane, the shell's channel is no longer read until fewer than [`LOW_WATER`] wait, so the remote program is slowed
+//! down the way a local program is by its terminal and no byte is lost. `russh` grants a channel's window when data
+//! arrives, so the only thing that can slow the server is its session task waiting for this channel to be read: while a
+//! pane catches up, the other channels of the connection wait too. That is bounded: a pause in which the pane takes
+//! nothing for [`STALL_LIMIT`] ends the shell, and the pane says why. What is typed and a new size still leave during a
+//! pause. [`MAX_BACKLOG`] stays as the last resort for a server that does not stop.
 //!
 //! A pane may also carry a [`Tunnel`] ([`SshLink::attach_with`]): the socket of the app is forwarded back from the host over
 //! the same login ([`crate::pool::Connection::forward`]), and the shell is started by one constant exec line that sets the
@@ -49,7 +54,7 @@ use russh::keys::agent::AgentIdentity;
 use russh::keys::agent::client::{AgentClient, AgentStream};
 use russh::keys::{PrivateKeyWithHashAlg, PublicKey, PublicKeyOrCertificate, known_hosts, load_secret_key};
 use russh::{Channel, ChannelMsg, ChannelOpenFailure, ChannelReadHalf, ChannelWriteHalf, Sig};
-use tokio::sync::{mpsc as tmpsc, watch};
+use tokio::sync::{Notify, mpsc as tmpsc, watch};
 
 use crate::conn::{ConnState, Link, SharedState};
 use crate::pool::{
@@ -61,9 +66,31 @@ use crate::{Error, Result};
 /// The most input kept while the connection is down. More is dropped, so a stuck key cannot fill the memory.
 pub const MAX_BUFFERED: usize = 64 * 1024;
 
-/// The most shell output that may wait for the pane to read it, in bytes. Past it the shell's channel is closed (the
-/// connection's other channels go on) and the pane says that the output piled up faster than it could be shown.
+/// The most shell output that may wait for the pane to read it, in bytes: the last resort. The reading pauses at
+/// [`HIGH_WATER`], far below it, so only a server that keeps sending into a paused channel reaches it. Past it the
+/// shell's channel is closed and the pane says that the output piled up faster than it could be shown.
 pub const MAX_BACKLOG: usize = 16 * 1024 * 1024;
+
+/// With this much shell output waiting for the pane, the shell's channel is no longer read.
+pub const HIGH_WATER: usize = 4 * 1024 * 1024;
+
+/// A paused shell is read again once less than this waits for the pane.
+pub const LOW_WATER: usize = 1024 * 1024;
+
+/// A pause in which the pane takes not one byte for this long ends the shell, so a stopped pane cannot hold the other
+/// channels of its connection for longer.
+pub const STALL_LIMIT: Duration = Duration::from_secs(30);
+
+/// How many messages a paused shell still takes after it sent something. `russh` reads and writes in one task, which
+/// waits while the channel is full: what is typed would sit behind the pause. Taking a few messages lets that task go
+/// round and send it. Each time it goes round it sends what waits with a chance of at least one half.
+const LET_THROUGH: u32 = 16;
+
+/// Nothing is let through any more once this much waits, so typing during a pause never reaches [`MAX_BACKLOG`].
+const LET_THROUGH_CEILING: usize = MAX_BACKLOG - 1024 * 1024;
+
+/// What a pane that did not take the output is told.
+const OUTPUT_PILED_UP: &str = "the output arrived faster than the pane could show it";
 
 /// How long closing a shell channel may take before it is let go of.
 const CHANNEL_CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
@@ -550,12 +577,16 @@ pub(crate) enum Outcome {
 /// The hand-over of the shell's output to the pane: a standard channel (the pane's reader blocks on it) and the count of
 /// the bytes that are queued in it and not yet read.
 ///
-/// The loop that owns the shell's channel is the only sender and never waits for the pane: a push that would take the
-/// queue past [`MAX_BACKLOG`] is refused instead, and the loop ends the shell. So the session task of the connection is
-/// never held by a slow pane.
+/// The loop that owns the shell's channel is the only sender and never blocks on the pane: it stops reading the channel
+/// at [`HIGH_WATER`] and waits to be told that the pane took bytes ([`pump_output`]). A push that would take the queue
+/// past [`MAX_BACKLOG`] is refused, and the loop ends the shell.
 struct Backlog {
     tx: mpsc::Sender<Vec<u8>>,
     queued: Arc<AtomicUsize>,
+    /// Signalled by the reader every time it hands bytes on.
+    taken: Arc<Notify>,
+    /// [`STALL_LIMIT`]; tests shorten it.
+    stall: Duration,
 }
 
 /// What became of a chunk of shell output.
@@ -576,7 +607,16 @@ impl Backlog {
     fn new() -> (Self, ChanReader) {
         let (tx, rx) = mpsc::channel::<Vec<u8>>();
         let queued = Arc::new(AtomicUsize::new(0));
-        (Self { tx, queued: queued.clone() }, ChanReader { rx, pending: Vec::new(), pos: 0, queued })
+        let taken = Arc::new(Notify::new());
+        (
+            Self { tx, queued: queued.clone(), taken: taken.clone(), stall: STALL_LIMIT },
+            ChanReader { rx, pending: Vec::new(), pos: 0, queued, taken },
+        )
+    }
+
+    /// The bytes that wait for the pane.
+    fn waiting(&self) -> usize {
+        self.queued.load(Ordering::SeqCst)
     }
 
     /// Queue a chunk of the shell's output, unless it would pass the cap.
@@ -612,6 +652,8 @@ struct ChanReader {
     pos: usize,
     /// The bytes in the queue that this reader has not handed on yet.
     queued: Arc<AtomicUsize>,
+    /// Told after bytes were handed on, so a paused shell knows that the pane moves.
+    taken: Arc<Notify>,
 }
 
 impl Read for ChanReader {
@@ -631,6 +673,10 @@ impl Read for ChanReader {
         self.pos += n;
         // What was handed on is no longer waiting. Every byte was counted before it was queued, so this cannot underflow.
         self.queued.fetch_sub(n, Ordering::SeqCst);
+        if n > 0 {
+            // A permit is kept when nobody waits, so a signal between the check and the wait is not lost.
+            self.taken.notify_one();
+        }
         Ok(n)
     }
 }
@@ -683,7 +729,13 @@ impl SshLink {
     /// tunnel's sink. A server that refuses the forward or the line leaves the pane a plain shell with one line that says
     /// why. The forward is asked for again after a reconnect and cancelled when the pane closes.
     pub fn attach_with(connection: Arc<Connection>, cols: u16, rows: u16, tunnel: Option<Tunnel>) -> Result<Self> {
-        let (backlog, reader) = Backlog::new();
+        Self::attach_stalling(connection, cols, rows, tunnel, STALL_LIMIT)
+    }
+
+    /// [`SshLink::attach_with`] with the stall limit given, so a test does not wait for [`STALL_LIMIT`].
+    fn attach_stalling(connection: Arc<Connection>, cols: u16, rows: u16, tunnel: Option<Tunnel>, stall: Duration) -> Result<Self> {
+        let (mut backlog, reader) = Backlog::new();
+        backlog.stall = stall;
         let queued = backlog.queued.clone();
         let (cmd_tx, cmd_rx) = tmpsc::unbounded_channel::<Cmd>();
         let state = SharedState::new(ConnState::Connecting);
@@ -1524,52 +1576,116 @@ async fn shell(
         let _ = channel.data_bytes(kept).await;
     }
 
-    let mut exit: Option<u32> = None;
-    let outcome = loop {
+    // Reading and writing are apart, because either may wait for the other: a write waits when the session task is
+    // behind, and the session task waits while this channel is not read. One loop for both could stand still for good.
+    let (mut read, write) = channel.split();
+    let sent = Notify::new();
+    let outcome = {
+        let (queue, mut queued) = tmpsc::unbounded_channel::<Cmd>();
+        let commands = async move {
+            loop {
+                match cmd.recv().await {
+                    None | Some(Cmd::Close) => break,
+                    Some(next) => {
+                        if let Cmd::Resize { cols, rows, px_w, px_h } = next {
+                            *size = (cols, rows, px_w, px_h);
+                        }
+                        let _ = queue.send(next);
+                    }
+                }
+            }
+            // What was typed before the close goes out first; a connection that takes nothing is not waited for long.
+            drop(queue);
+            tokio::time::sleep(CHANNEL_CLOSE_TIMEOUT).await;
+            Outcome::Closed
+        };
+        let writes = async {
+            while let Some(next) = queued.recv().await {
+                let done = match next {
+                    Cmd::Data(bytes) => write.data_bytes(bytes).await,
+                    Cmd::Resize { cols, rows, px_w, px_h } => write.window_change(cols as u32, rows as u32, px_w, px_h).await,
+                    Cmd::Close => break,
+                };
+                if let Err(e) = done {
+                    return Outcome::Lost(e.to_string());
+                }
+                sent.notify_one();
+            }
+            Outcome::Closed
+        };
         tokio::select! {
-            msg = cmd.recv() => match msg {
-                None | Some(Cmd::Close) => break Outcome::Closed,
-                Some(Cmd::Data(bytes)) => {
-                    if let Err(e) = channel.data_bytes(bytes).await {
-                        break Outcome::Lost(e.to_string());
-                    }
-                }
-                Some(Cmd::Resize { cols, rows, px_w, px_h }) => {
-                    *size = (cols, rows, px_w, px_h);
-                    if let Err(e) = channel.window_change(cols as u32, rows as u32, px_w, px_h).await {
-                        break Outcome::Lost(e.to_string());
-                    }
-                }
-            },
-            msg = channel.wait() => match msg {
-                Some(ChannelMsg::Data { data } | ChannelMsg::ExtendedData { data, .. }) => match out.push(data.to_vec()) {
-                    Pushed::Queued => {}
-                    Pushed::Gone => break Outcome::Closed,
-                    // The pane cannot keep up. Ending the shell keeps the connection's other channels moving, and trying
-                    // again would only restart the flood, so the pane fails and waits for Enter.
-                    Pushed::Full => break Outcome::Fatal("the output arrived faster than the pane could show it".into()),
-                },
-                Some(ChannelMsg::ExitStatus { exit_status }) => exit = Some(exit_status),
-                Some(ChannelMsg::ExitSignal { .. }) => exit = Some(128),
-                Some(ChannelMsg::Eof | ChannelMsg::Close) => break Outcome::Exit(exit.unwrap_or(0)),
-                Some(_) => {}
-                // The channel's stream ended without a close: the network went away.
-                None => break match exit {
-                    Some(code) => Outcome::Exit(code),
-                    None => Outcome::Lost("the connection was reset".into()),
-                },
-            },
+            outcome = writes => outcome,
+            outcome = commands => outcome,
+            outcome = pump_output(&mut read, out, &sent) => outcome,
         }
     };
+    // First of all: a session task that waits to hand this channel more goes on once nobody reads it.
+    drop(read);
     // The forward ends with the shell, before its channel goes: the sink is forgotten and the server is asked to cancel.
     if let Some(guard) = guard {
         guard.cancel().await;
     }
     // Only the shell's channel ends here; the login belongs to the connection.
     if matches!(outcome, Outcome::Closed | Outcome::Exit(_) | Outcome::Fatal(_)) {
-        close_channel(&channel).await;
+        let _ = tokio::time::timeout(CHANNEL_CLOSE_TIMEOUT, write.close()).await;
     }
     outcome
+}
+
+/// Hand the shell's output to the pane until the shell ends, no faster than the pane takes it.
+///
+/// Above [`HIGH_WATER`] the channel is not read until the pane is below [`LOW_WATER`] again; `sent` is signalled after
+/// something was written to the channel, and then [`LET_THROUGH`] more messages are taken so that it can leave. A pause
+/// in which the pane takes nothing for the stall limit ends the shell.
+async fn pump_output(read: &mut ChannelReadHalf, out: &Backlog, sent: &Notify) -> Outcome {
+    let mut exit: Option<u32> = None;
+    let mut paused = false;
+    let mut let_through = 0u32;
+    let stall = tokio::time::sleep(out.stall);
+    tokio::pin!(stall);
+    loop {
+        // Registered before the count is looked at, so bytes taken in between still wake the wait.
+        let mut taken = std::pin::pin!(out.taken.notified());
+        if paused {
+            taken.as_mut().enable();
+            if out.waiting() < LOW_WATER {
+                paused = false;
+                let_through = 0;
+            }
+        }
+        let take = !paused || (let_through > 0 && out.waiting() < LET_THROUGH_CEILING);
+        tokio::select! {
+            () = taken, if paused => stall.as_mut().reset(tokio::time::Instant::now() + out.stall),
+            () = sent.notified(), if paused => let_through = LET_THROUGH,
+            // Trying again would only restart the flood, so the pane fails and waits for Enter.
+            () = &mut stall, if paused => return Outcome::Fatal(OUTPUT_PILED_UP.into()),
+            msg = read.wait(), if take => match msg {
+                Some(ChannelMsg::Data { data } | ChannelMsg::ExtendedData { data, .. }) => {
+                    match out.push(data.to_vec()) {
+                        Pushed::Queued => {}
+                        Pushed::Gone => return Outcome::Closed,
+                        // The server kept sending into a paused channel until the last bound.
+                        Pushed::Full => return Outcome::Fatal(OUTPUT_PILED_UP.into()),
+                    }
+                    if paused {
+                        let_through = let_through.saturating_sub(1);
+                    } else if out.waiting() >= HIGH_WATER {
+                        paused = true;
+                        stall.as_mut().reset(tokio::time::Instant::now() + out.stall);
+                    }
+                }
+                Some(ChannelMsg::ExitStatus { exit_status }) => exit = Some(exit_status),
+                Some(ChannelMsg::ExitSignal { .. }) => exit = Some(128),
+                Some(ChannelMsg::Eof | ChannelMsg::Close) => return Outcome::Exit(exit.unwrap_or(0)),
+                Some(_) => {}
+                // The channel's stream ended without a close: the network went away.
+                None => return match exit {
+                    Some(code) => Outcome::Exit(code),
+                    None => Outcome::Lost("the connection was reset".into()),
+                },
+            },
+        }
+    }
 }
 
 /// Check a public key against a known hosts file; used by the connection manager to show a fingerprint.
@@ -2689,6 +2805,73 @@ mod tests {
         assert_eq!(digest, <[u8; 32]>::from(Sha256::digest(pattern(0, TOTAL))), "in order and unchanged");
         assert_eq!(link.state(), ConnState::Connected);
         assert_eq!(server.connections.load(Ordering::SeqCst), 1, "the session stayed up");
+        Box::new(link).close().unwrap();
+    }
+
+    fn wait_for(what: &str, secs: u64, condition: impl Fn() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(secs);
+        while !condition() {
+            assert!(Instant::now() < deadline, "no {what} within {secs} s");
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn typing_and_a_new_size_reach_the_server_while_the_pane_is_held() {
+        let server = serve_with(false, 64 * 1024 * 1024);
+        let mut link = SshLink::connect(target(server.addr), 80, 24).unwrap();
+        let (_reader, mut writer) = start_flood(&mut link);
+        wait_for("the pause", 10, || link.backlog_bytes() >= HIGH_WATER);
+        // Long enough for the server to fill the channel behind the pause.
+        thread::sleep(Duration::from_millis(500));
+        writer.write_all(b"\x03").unwrap();
+        wait_for("the typed byte at the server", 10, || server.inputs.lock().unwrap().contains(&3));
+        link.resize_px(132, 43, 0, 0).unwrap();
+        wait_for("the new size at the server", 10, || server.resizes.lock().unwrap().contains(&(132, 43)));
+        assert_eq!(link.state(), ConnState::Connected);
+        assert!(link.backlog_bytes() >= HIGH_WATER, "the pane is still held");
+        assert!(link.backlog_bytes() < MAX_BACKLOG, "{} bytes wait", link.backlog_bytes());
+        Box::new(link).close().unwrap();
+    }
+
+    fn stalling_link(server: &Running, stall: Duration) -> SshLink {
+        let target = target(server.addr);
+        let connection = Connection::standalone(target.host.clone(), target).unwrap();
+        SshLink::attach_stalling(connection, 80, 24, None, stall).unwrap()
+    }
+
+    #[test]
+    fn a_pane_that_takes_nothing_for_the_stall_limit_ends_the_shell_with_the_sentence() {
+        const STALL: Duration = Duration::from_secs(1);
+        let server = serve_with(false, 64 * 1024 * 1024);
+        let mut link = stalling_link(&server, STALL);
+        let (reader, _writer) = start_flood(&mut link);
+        wait_for("the pause", 10, || link.backlog_bytes() >= HIGH_WATER);
+        let paused = Instant::now();
+        wait_for("the end of the shell", 10, || link.state() == ConnState::Failed);
+        assert!(paused.elapsed() >= STALL / 2, "ended after only {:?}", paused.elapsed());
+        assert!(link.backlog_bytes() < MAX_BACKLOG / 2, "ended by the stall, not by the cap: {}", link.backlog_bytes());
+        // The pane reads on: the sentence is after what was queued.
+        let mut out = Out::new(reader);
+        out.until("the output arrived faster than the pane could show it. Press Enter to try again.", 30);
+        Box::new(link).close().unwrap();
+    }
+
+    #[test]
+    fn a_pane_that_reads_slowly_is_not_stalled() {
+        const STALL: Duration = Duration::from_secs(1);
+        let server = serve_with(false, 64 * 1024 * 1024);
+        let mut link = stalling_link(&server, STALL);
+        let (mut reader, _writer) = start_flood(&mut link);
+        wait_for("the pause", 10, || link.backlog_bytes() >= HIGH_WATER);
+        // For three stall limits the pane takes a little at a time and never gets below the low mark.
+        let mut buf = vec![0u8; 16 * 1024];
+        for _ in 0..30 {
+            thread::sleep(Duration::from_millis(100));
+            assert!(reader.read(&mut buf).unwrap() > 0);
+        }
+        assert_eq!(link.state(), ConnState::Connected, "a pane that moves is not ended");
+        assert!(link.backlog_bytes() >= LOW_WATER);
         Box::new(link).close().unwrap();
     }
 
