@@ -138,6 +138,11 @@ const STATUS_SETTLE: Duration = Duration::from_millis(500);
 /// the person can select and copy the error line with the mouse. Nothing else of the screen changes.
 const HELD_MODES_RESET: &[u8] = b"\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1004l\x1b[?1006l";
 
+/// How long a pane with [`PaneSpec::frame_credit`] waits for the acknowledgement of a frame before it takes the frame
+/// for lost (a page that reloaded, a window that went): long enough for a loaded machine, short enough that a pane never
+/// looks frozen for good.
+pub const ACK_WATCHDOG: Duration = Duration::from_secs(2);
+
 /// How a pane is started.
 #[derive(Clone, Debug)]
 pub struct PaneSpec {
@@ -167,6 +172,9 @@ pub struct PaneSpec {
     /// up frames faster than the page draws them. `false` (the default) sends a frame whenever the screen changed and the
     /// interval has passed.
     pub frame_credit: bool,
+    /// How long a frame may stay unacknowledged before the pane gives it up: the next frame is then a full one. The
+    /// default is [`ACK_WATCHDOG`]; not used without [`PaneSpec::frame_credit`].
+    pub ack_watchdog: Duration,
     /// How often the pane asks the shell whether it has exited, besides waiting for the end of its output. `None`
     /// does not ask: the idle pane then wakes for nothing. The default is [`platform::exit_poll`] for this OS, which
     /// is `Some` on Windows only: a pseudo console before Windows 11 24H2 never ends its output pipe.
@@ -327,6 +335,7 @@ impl PaneSpec {
             theme: None,
             frame_interval: DEFAULT_FRAME_INTERVAL,
             frame_credit: false,
+            ack_watchdog: ACK_WATCHDOG,
             exit_poll: platform::exit_poll(Os::current()),
             notice: None,
             host_spawn: false,
@@ -2711,6 +2720,7 @@ mod frame_credit_tests {
         let script = "i=0; while [ $i -lt 100 ]; do i=$((i+1)); echo line-$i; done; printf '\\033]2;done\\007'; sleep 8";
         let mut spec = PaneSpec::new("/bin/sh", 80, 24).args(["-c", script]);
         spec.frame_credit = true;
+        spec.ack_watchdog = Duration::from_secs(60);
         let pane = PaneHandle::spawn_ghostty(1, spec, move |event| match event {
             PaneEvent::Frame(frame) => sink_frames.lock().unwrap().push(frame),
             PaneEvent::Title(_) => sink_titled.store(true, Ordering::Relaxed),
@@ -2921,6 +2931,7 @@ mod image_clock_tests {
         let engine_seen = seen.clone();
         let mut spec = PaneSpec::new("/bin/sh", 80, 24).args(["-c", "sleep 30"]);
         spec.frame_credit = true;
+        spec.ack_watchdog = Duration::from_secs(60);
         let pane = PaneHandle::spawn(1, spec, move |_| Ok(ClockEngine::new(engine_seen, Mode::Every(20))), |_| {})
             .expect("the pane starts");
         assert!(wait_until(Duration::from_secs(3), || !seen.ticks().is_empty()));

@@ -1336,9 +1336,9 @@ fn the_fixed_bytes_of_the_edit_actions() {
     assert_eq!(EditAction::DeleteToLineStart.bytes(), b"\x15");
 }
 
-/// A pane that waits for the page to acknowledge each frame.
+/// A pane that waits for the page to acknowledge each frame, with a watchdog far beyond what a test takes.
 fn crediting(spec: PaneSpec) -> PaneSpec {
-    PaneSpec { frame_credit: true, ..spec }
+    PaneSpec { frame_credit: true, ack_watchdog: Duration::from_secs(60), ..spec }
 }
 
 #[test]
@@ -1405,5 +1405,131 @@ fn with_the_frame_credit_the_last_output_of_an_ending_pane_is_still_sent() {
 
     assert!(wait_until(WAIT, || !probe.exits().is_empty()), "the pane never ended: {:?}", probe.events());
     assert!(probe.has_text("last-words"), "the last output waited for an acknowledgement and was lost");
+    assert!(pane.join(Duration::from_secs(3)));
+}
+
+/// A `cat` pane with the credit whose first frame is not acknowledged and whose screen has changed since.
+fn waiting_cat(probe: &Probe) -> PaneHandle {
+    let pane = spawn(crediting(PaneSpec::new("/bin/cat", 80, 24)), probe);
+    assert!(wait_until(WAIT, || !probe.frames().is_empty()), "no first frame");
+    pane.key(key("KeyX", "x")).expect("key");
+    thread::sleep(Duration::from_millis(200));
+    assert_eq!(probe.frames().len(), 1, "the changed screen was sent without an acknowledgement");
+    pane
+}
+
+#[test]
+fn with_a_frame_on_its_way_a_request_for_a_full_frame_is_answered_at_once() {
+    let probe = Probe::default();
+    let pane = waiting_cat(&probe);
+
+    pane.request_full().expect("full");
+
+    assert!(wait_until(WAIT, || probe.frames().len() == 2), "the request waited for the lost acknowledgement");
+    let frame = &probe.frames()[1];
+    assert!(frame.full, "the frame is not a full one");
+    assert_eq!(frame.seq, 2);
+    assert!(frame.changed.iter().any(|r| row_text(r).contains('x')), "the full frame is not the newest screen");
+    pane.close();
+    assert!(pane.join(Duration::from_secs(3)));
+}
+
+#[test]
+fn with_a_frame_on_its_way_a_new_grid_brings_a_full_frame_and_the_same_grid_brings_nothing() {
+    let probe = Probe::default();
+    let pane = waiting_cat(&probe);
+
+    pane.resize(80, 24, (0, 0)).expect("resize");
+    thread::sleep(Duration::from_millis(200));
+    assert_eq!(probe.frames().len(), 1, "a resize that changes nothing gave up the frame on its way");
+    pane.resize(100, 30, (0, 0)).expect("resize");
+
+    assert!(wait_until(WAIT, || probe.frames().len() == 2), "the resize waited for the acknowledgement");
+    let frame = &probe.frames()[1];
+    assert!(frame.full, "the frame is not a full one");
+    assert_eq!((frame.cols, frame.rows), (100, 30));
+    pane.close();
+    assert!(pane.join(Duration::from_secs(3)));
+}
+
+#[test]
+fn an_acknowledgement_of_an_older_frame_changes_nothing() {
+    let probe = Probe::default();
+    let pane = waiting_cat(&probe);
+    pane.request_full().expect("full");
+    assert!(wait_until(WAIT, || probe.frames().len() == 2), "no second frame");
+    pane.key(key("KeyY", "y")).expect("key");
+
+    // The first frame's acknowledgement arrives late: the second one is still on its way.
+    pane.frame_ack(1).expect("ack");
+    thread::sleep(Duration::from_millis(200));
+    assert_eq!(probe.frames().len(), 2, "an old acknowledgement released a frame");
+
+    pane.frame_ack(2).expect("ack");
+    assert!(wait_until(WAIT, || probe.frames().len() == 3), "the right acknowledgement released nothing");
+    assert!(!probe.frames()[2].full);
+    pane.close();
+    assert!(pane.join(Duration::from_secs(3)));
+}
+
+#[test]
+fn a_lost_acknowledgement_does_not_freeze_a_pane() {
+    let probe = Probe::default();
+    let watchdog = Duration::from_millis(400);
+    let spec = PaneSpec { ack_watchdog: watchdog, ..crediting(PaneSpec::new("/bin/cat", 80, 24)) };
+    let pane = spawn(spec, &probe);
+    assert!(wait_until(WAIT, || !probe.frames().is_empty()), "no first frame");
+
+    pane.key(key("KeyX", "x")).expect("key");
+
+    assert!(wait_until(WAIT, || probe.frames().len() >= 2), "the pane is frozen");
+    let sent: Vec<(Instant, FrameMsg)> = probe
+        .logged()
+        .into_iter()
+        .filter_map(|(at, _, e)| match e {
+            PaneEvent::Frame(f) => Some((at, f)),
+            _ => None,
+        })
+        .collect();
+    assert!(sent[1].1.full, "the frame after a lost one is not a full one");
+    assert_eq!(sent[1].1.seq, 2);
+    assert!(sent[1].1.changed.iter().any(|r| row_text(r).contains('x')));
+    let held = sent[1].0.duration_since(sent[0].0);
+    assert!(held >= watchdog - Duration::from_millis(50), "the frame did not wait for the watchdog: {held:?}");
+    pane.close();
+    assert!(pane.join(Duration::from_secs(3)));
+}
+
+#[test]
+fn an_idle_pane_sends_nothing_when_the_watchdog_expires_and_its_next_frame_is_full() {
+    let probe = Probe::default();
+    let watchdog = Duration::from_millis(200);
+    let spec = PaneSpec { ack_watchdog: watchdog, ..crediting(PaneSpec::new("/bin/cat", 80, 24)) };
+    let pane = spawn(spec, &probe);
+    assert!(wait_until(WAIT, || !probe.frames().is_empty()), "no first frame");
+
+    thread::sleep(watchdog * 3);
+    assert_eq!(probe.frames().len(), 1, "an unchanged screen was sent again");
+    assert!(pane.timer_wakes() < 10, "the watchdog woke the pane {} times", pane.timer_wakes());
+
+    pane.key(key("KeyX", "x")).expect("key");
+    assert!(wait_until(WAIT, || probe.frames().len() >= 2), "the pane is frozen");
+    assert!(probe.frames()[1].full);
+    pane.close();
+    assert!(pane.join(Duration::from_secs(3)));
+}
+
+#[test]
+fn the_notice_of_a_held_pane_arrives_although_no_frame_is_acknowledged() {
+    let probe = Probe::default();
+    let spec = PaneSpec {
+        linger: Some(Duration::from_secs(60)),
+        ack_watchdog: Duration::from_millis(300),
+        ..crediting(spec_sh("exit 1"))
+    };
+    let pane = spawn(spec, &probe);
+
+    assert!(wait_until(WAIT, || probe.has_text("exited with status 1")), "the notice never arrived: {:?}", probe.events());
+    pane.close();
     assert!(pane.join(Duration::from_secs(3)));
 }
