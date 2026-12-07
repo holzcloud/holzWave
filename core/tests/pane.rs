@@ -1335,3 +1335,65 @@ fn the_fixed_bytes_of_the_edit_actions() {
     assert_eq!(EditAction::DeleteWordBack.bytes(), b"\x1b\x7f");
     assert_eq!(EditAction::DeleteToLineStart.bytes(), b"\x15");
 }
+
+/// A pane that waits for the page to acknowledge each frame.
+fn crediting(spec: PaneSpec) -> PaneSpec {
+    PaneSpec { frame_credit: true, ..spec }
+}
+
+#[test]
+fn with_the_frame_credit_one_frame_is_on_its_way_and_the_acknowledgement_releases_the_newest_screen() {
+    let probe = Probe::default();
+    // Two hundred lines with a pause between them, so that the output arrives in many pieces over many frame intervals.
+    // The title that follows says that all of it has been fed to the engine.
+    let script = "read go; i=0; while [ $i -lt 200 ]; do i=$((i+1)); echo line-$i; sleep 0.002; done; \
+                  printf '\\033]2;all-fed\\007'; sleep 8";
+    let pane = spawn(crediting(spec_sh(script)), &probe);
+    assert!(wait_until(WAIT, || !probe.frames().is_empty()), "no first frame");
+
+    pane.key(key("Enter", "Enter")).expect("key");
+    let fed = |probe: &Probe| probe.events().iter().any(|e| matches!(e, PaneEvent::Title(t) if t == "all-fed"));
+    assert!(wait_until(WAIT, || fed(&probe)), "the shell never finished printing");
+    thread::sleep(Duration::from_millis(100));
+    let sent = probe.frames();
+    assert_eq!(sent.len(), 1, "an unacknowledged pane sent more than one frame");
+
+    pane.frame_ack(sent[0].seq).expect("ack");
+    assert!(wait_until(WAIT, || probe.frames().len() == 2), "the acknowledgement released no frame");
+    thread::sleep(Duration::from_millis(100));
+    let sent = probe.frames();
+    assert_eq!(sent.len(), 2, "one acknowledgement released more than one frame");
+    assert_eq!(sent[1].seq, sent[0].seq + 1, "a frame that was not sent used a sequence number");
+    assert!(sent[1].changed.iter().any(|r| row_text(r).contains("line-200")), "the released frame is not the newest screen");
+    pane.close();
+    assert!(pane.join(Duration::from_secs(3)));
+}
+
+#[test]
+fn with_the_frame_credit_a_key_into_an_idle_pane_shows_its_echo_at_once() {
+    let probe = Probe::default();
+    let interval = Duration::from_millis(400);
+    let pane = spawn(crediting(PaneSpec { frame_interval: interval, ..PaneSpec::new("/bin/cat", 80, 24) }), &probe);
+    assert!(wait_until(WAIT, || !probe.frames().is_empty()), "no first frame");
+    pane.frame_ack(probe.frames()[0].seq).expect("ack");
+    thread::sleep(interval + Duration::from_millis(100));
+
+    pane.key(key("KeyX", "x")).expect("key");
+
+    assert!(wait_until(Duration::from_millis(150), || probe.has_text("x")), "the echo was held");
+    pane.close();
+    assert!(pane.join(Duration::from_secs(3)));
+}
+
+#[test]
+fn a_pane_that_waits_for_an_acknowledgement_sleeps() {
+    let probe = Probe::default();
+    let pane = spawn(crediting(PaneSpec::new("/bin/cat", 80, 24)), &probe);
+    assert!(wait_until(WAIT, || !probe.frames().is_empty()), "no first frame");
+    // A changed screen that cannot be sent must not be a reason to wake again and again.
+    pane.key(key("KeyX", "x")).expect("key");
+    thread::sleep(Duration::from_millis(500));
+    assert!(pane.timer_wakes() < 20, "the waiting pane woke {} times", pane.timer_wakes());
+    pane.close();
+    assert!(pane.join(Duration::from_secs(3)));
+}

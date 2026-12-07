@@ -161,6 +161,12 @@ pub struct PaneSpec {
     pub theme: Option<EngineTheme>,
     /// The least time between two frames.
     pub frame_interval: Duration,
+    /// Credit-based flow control: at most one frame is on its way at a time. Set by the desktop, whose page acknowledges
+    /// every frame it applied ([`PaneHandle::frame_ack`]). Until then the pane sends nothing and the changes collect in
+    /// the engine, so the next frame carries the newest screen however much output there was: a busy program cannot pile
+    /// up frames faster than the page draws them. `false` (the default) sends a frame whenever the screen changed and the
+    /// interval has passed.
+    pub frame_credit: bool,
     /// How often the pane asks the shell whether it has exited, besides waiting for the end of its output. `None`
     /// does not ask: the idle pane then wakes for nothing. The default is [`platform::exit_poll`] for this OS, which
     /// is `Some` on Windows only: a pseudo console before Windows 11 24H2 never ends its output pipe.
@@ -320,6 +326,7 @@ impl PaneSpec {
             option_as_alt: false,
             theme: None,
             frame_interval: DEFAULT_FRAME_INTERVAL,
+            frame_credit: false,
             exit_poll: platform::exit_poll(Os::current()),
             notice: None,
             host_spawn: false,
@@ -943,6 +950,13 @@ impl PaneHandle {
     /// Make the next frame a full one: the webview reconnected or saw a gap in the sequence numbers.
     pub fn request_full(&self) -> Result<()> {
         self.send(Control::RequestFull)
+    }
+
+    /// The page applied the frame with sequence number `seq`: with [`PaneSpec::frame_credit`] the pane may send the next
+    /// one. Nothing is answered, and without the credit it changes nothing.
+    pub fn frame_ack(&self, seq: u64) -> Result<()> {
+        let _ = seq;
+        Ok(())
     }
 
     /// The most output bytes that were ever queued between the PTY reader and the engine thread at once. It exists
