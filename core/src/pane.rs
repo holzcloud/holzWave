@@ -166,11 +166,11 @@ pub struct PaneSpec {
     pub theme: Option<EngineTheme>,
     /// The least time between two frames.
     pub frame_interval: Duration,
-    /// Credit-based flow control: at most one frame is on its way at a time. Set by the desktop, whose page acknowledges
-    /// every frame it applied ([`PaneHandle::frame_ack`]). Until then the pane sends nothing and the changes collect in
-    /// the engine, so the next frame carries the newest screen however much output there was: a busy program cannot pile
-    /// up frames faster than the page draws them. `false` (the default) sends a frame whenever the screen changed and the
-    /// interval has passed.
+    /// Credit-based flow control: at most one frame is on its way at a time. It is for the desktop, whose page can
+    /// acknowledge every frame it applied ([`PaneHandle::frame_ack`]). Until then the pane sends nothing and the changes
+    /// collect in the engine, so the next frame carries the newest screen however much output there was: a busy program
+    /// cannot pile up frames faster than the page draws them. `false` (the default) sends a frame whenever the screen
+    /// changed and the interval has passed.
     pub frame_credit: bool,
     /// How long a frame may stay unacknowledged before the pane gives it up: the next frame is then a full one. The
     /// default is [`ACK_WATCHDOG`]; not used without [`PaneSpec::frame_credit`].
@@ -738,6 +738,7 @@ impl PaneHandle {
         spec.cols = spec.cols.clamp(MIN_COLS, MAX_DIM);
         spec.rows = spec.rows.clamp(MIN_ROWS, MAX_DIM);
         spec.frame_interval = spec.frame_interval.max(Duration::from_millis(1));
+        spec.ack_watchdog = spec.ack_watchdog.max(Duration::from_millis(1));
         spec.exit_poll = spec.exit_poll.map(|poll| poll.max(Duration::from_millis(1)));
         spec.cell_px = (spec.cell_px.0.min(MAX_CELL_PX), spec.cell_px.1.min(MAX_CELL_PX));
         spec.image_bytes = spec.image_bytes.min(MAX_IMAGE_BYTES);
@@ -1292,6 +1293,10 @@ struct Actor<E: TerminalEngine, S: FnMut(PaneEvent)> {
     /// The sequence number of the frame the page has not acknowledged yet; always `None` without the credit. While it is
     /// set no frame is built, so `dirty` stays set and the engine collects the changes.
     in_flight: Option<u64>,
+    /// When the frame on its way is taken for lost; set together with `in_flight`.
+    ack_due: Option<Instant>,
+    /// [`PaneSpec::ack_watchdog`].
+    ack_watchdog: Duration,
     /// The engine has a selection that this actor made (or believes it made): input clears it.
     selecting: bool,
     /// The process id of the shell, for the working-directory lookup.
@@ -1353,6 +1358,9 @@ impl<E: TerminalEngine, S: FnMut(PaneEvent)> Actor<E, S> {
             if let Some(poll) = self.exit_poll {
                 wait = wait.min(poll.saturating_sub(self.last_exit_check.elapsed()));
             }
+            if let Some(due) = self.ack_due {
+                wait = wait.min(due.saturating_duration_since(Instant::now()));
+            }
             match self.queue.pop(wait) {
                 Popped::Control(Control::Close) | Popped::Closed => return,
                 Popped::Control(control) => self.handle(control),
@@ -1365,11 +1373,14 @@ impl<E: TerminalEngine, S: FnMut(PaneEvent)> Actor<E, S> {
                     self.hold_if_wanted(None);
                     return;
                 }
-                // Woken by a timer with nothing queued: the next frame, a picture, the directory lookup or the exit poll.
+                // Woken by a timer with nothing queued: the next frame, a picture, the directory lookup, the exit poll or
+                // the acknowledgement that did not come.
                 Popped::Timeout => {
                     self.timer_wakes.fetch_add(1, Ordering::Relaxed);
                 }
             }
+            // On the clock and not on a timeout, like the exit poll below.
+            self.expire_credit();
             // The clock has passed the due time of an animation: a frame is due, built by the rule below.
             if self.image_due.is_some_and(|due| self.now_ms() >= due) {
                 self.dirty = true;
@@ -1447,11 +1458,14 @@ impl<E: TerminalEngine, S: FnMut(PaneEvent)> Actor<E, S> {
         self.emit_frame();
         (self.sink)(PaneEvent::Held { code });
         loop {
-            let wait = match (self.frame_wanted(), self.last_emit) {
+            let mut wait = match (self.frame_wanted(), self.last_emit) {
                 (true, Some(last)) => self.interval.saturating_sub(last.elapsed()),
                 (true, None) => Duration::ZERO,
                 (false, _) => Duration::from_secs(3600),
             };
+            if let Some(due) = self.ack_due {
+                wait = wait.min(due.saturating_duration_since(Instant::now()));
+            }
             match self.queue.pop_held(wait) {
                 Popped::Control(Control::Close) | Popped::Closed => return,
                 Popped::Control(Control::Key(key)) if is_enter(&key) => return,
@@ -1459,6 +1473,7 @@ impl<E: TerminalEngine, S: FnMut(PaneEvent)> Actor<E, S> {
                 // Output after the end (a pseudo console that still flushes) and the end itself are of no interest.
                 Popped::Output(_) | Popped::Finished | Popped::Timeout => {}
             }
+            self.expire_credit();
             if self.dirty && self.last_emit.is_none_or(|last| last.elapsed() >= self.interval) {
                 self.emit_frame();
             }
@@ -1594,7 +1609,8 @@ impl<E: TerminalEngine, S: FnMut(PaneEvent)> Actor<E, S> {
             }
             Control::CwdFound(found) => self.report_cwd(found),
             Control::RequestFull => {
-                self.encoder.request_full();
+                // The page lost track: whatever was on its way no longer matters.
+                self.restart_frames();
                 self.engine.request_full();
                 self.dirty = true;
             }
@@ -1602,7 +1618,7 @@ impl<E: TerminalEngine, S: FnMut(PaneEvent)> Actor<E, S> {
             // changed meanwhile, as soon as the frame interval allows.
             Control::FrameAck(seq) => {
                 if self.in_flight.is_some_and(|sent| seq >= sent) {
-                    self.in_flight = None;
+                    self.release_credit();
                 }
             }
             Control::SetTheme(theme) => {
@@ -1783,7 +1799,7 @@ impl<E: TerminalEngine, S: FnMut(PaneEvent)> Actor<E, S> {
             return;
         }
         if self.engine.size().ok() != before {
-            self.encoder.request_full();
+            self.restart_frames();
         }
         self.dirty = true;
     }
@@ -1802,7 +1818,7 @@ impl<E: TerminalEngine, S: FnMut(PaneEvent)> Actor<E, S> {
         }
         if self.engine.size().ok() != before {
             // A different grid is a reset for the webview.
-            self.encoder.request_full();
+            self.restart_frames();
         }
         self.dirty = true;
     }
@@ -1862,6 +1878,7 @@ impl<E: TerminalEngine, S: FnMut(PaneEvent)> Actor<E, S> {
                 if let Some(frame) = self.encoder.encode(update) {
                     if self.frame_credit {
                         self.in_flight = Some(frame.seq);
+                        self.ack_due = Instant::now().checked_add(self.ack_watchdog);
                     }
                     (self.sink)(PaneEvent::Frame(frame));
                     self.last_emit = Some(Instant::now());
@@ -1879,6 +1896,27 @@ impl<E: TerminalEngine, S: FnMut(PaneEvent)> Actor<E, S> {
         let waiting = self.in_flight.take();
         self.emit_frame();
         self.in_flight = self.in_flight.or(waiting);
+    }
+
+    /// Nothing is on its way any more: the next frame may be sent.
+    fn release_credit(&mut self) {
+        self.in_flight = None;
+        self.ack_due = None;
+    }
+
+    /// The next frame replaces everything the page holds, and it does not wait for an acknowledgement of an older one.
+    fn restart_frames(&mut self) {
+        self.release_credit();
+        self.encoder.request_full();
+    }
+
+    /// The acknowledgement did not come in time: the frame is taken for lost, so that the pane cannot stay frozen. What
+    /// the page holds is unknown, so the next frame is a full one; it goes out now when the screen has changed, and with
+    /// the next change otherwise.
+    fn expire_credit(&mut self) {
+        if self.ack_due.is_some_and(|due| Instant::now() >= due) {
+            self.restart_frames();
+        }
     }
 
     /// Milliseconds since the pane started, on a monotonic clock: the time that animated pictures are given and the
@@ -2071,6 +2109,8 @@ fn engine_main<E, F, S>(
         last_emit: None,
         frame_credit: spec.frame_credit,
         in_flight: None,
+        ack_due: None,
+        ack_watchdog: spec.ack_watchdog,
         selecting: false,
         pid,
         cwd_lookup: spec.cwd_lookup,
