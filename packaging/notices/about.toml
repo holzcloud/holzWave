@@ -550,11 +550,11 @@ license = "MIT"
 path = "@VENDOR@/rust-windowing-android-ndk-rs-10f2ba388fca20f7349996ebae26ccda7a6fda5c/LICENSE-MIT"
 checksum = "508a77d2e7b51d98adeed32648ad124b7b30241a8e70b2e72c99f92d8e5874d1"
 
-# github.com/warp-tech/russh at c0fe3b1d32c8 (pageant 0.2.4).
+# github.com/warp-tech/russh at 183a22e8f8f4 (pageant 0.2.5).
 [pageant.clarify]
 license = "Apache-2.0"
 [[pageant.clarify.files]]
-path = "@VENDOR@/warp-tech-russh-c0fe3b1d32c8f6b6f4218dd4761cf03b55a4dced/LICENSE.txt"
+path = "@VENDOR@/warp-tech-russh-183a22e8f8f490fa09b6eb7bd044ef99d8c4414f/LICENSE.txt"
 checksum = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
 
 # github.com/Spxg/sqlite-wasm-rs at 3d8318430bac (rsqlite-vfs 0.2.0).
