@@ -229,6 +229,11 @@ fn connect(server: &Server, d: &Device, pass: &str) -> Result<Syncer<WebDav, Con
     Syncer::connect_with(backend, ConfigSource::new(&d.dir, d.secrets.clone()), &d.dir, pass, Kdf { m_kib: 8 * 1024, t: 1, p: 1 })
 }
 
+/// [`connect`] with the identity of the target named, as the host does.
+fn connect_to(server: &Server, d: &Device, pass: &str, identity: &str) -> Syncer<WebDav, ConfigSource> {
+    connect(server, d, pass).unwrap().with_target(identity)
+}
+
 /// What the device has after its next start: staged downloads are moved into place first.
 fn text(d: &Device, name: &str) -> Option<String> {
     promote_incoming(&d.dir);
@@ -2531,4 +2536,71 @@ fn a_hostile_profile_file_is_quarantined_after_promotion() {
     let _ = ConfigSource::new(&c.dir, c.secrets.clone()).read(SECRETS).unwrap();
     let _ = ConfigSource::new(&c.dir, c.secrets.clone()).names().unwrap();
     assert!(!c.dir.join("integrations.json.bad").exists());
+}
+
+// ---- the record names its target --------------------------------------------------------------------------
+
+#[test]
+fn a_new_target_receives_every_file_even_when_none_changed_locally() {
+    let (x, y) = (server(), server());
+    let a = device("tg-a");
+    put(&a, "settings.json", "{\"font\":14}");
+    put(&a, "themes/mine.json", "{\"name\":\"mine\"}");
+    let first = connect_to(&x, &a, "pw", &format!("webdav:{}|u", x.url)).sync_once().unwrap();
+    assert_eq!(first.uploaded.len(), 2, "{first:?}");
+    // Quiet at the same target: nothing to send.
+    assert_eq!(connect_to(&x, &a, "pw", &format!("webdav:{}|u", x.url)).sync_once().unwrap(), Report::default());
+
+    // The sync is pointed at another folder: its folder is empty, and nothing changed locally.
+    let moved = connect_to(&y, &a, "pw", &format!("webdav:{}|u", y.url)).sync_once().unwrap();
+    let mut sent = moved.uploaded.clone();
+    sent.sort();
+    assert_eq!(sent, vec!["settings.json", "themes/mine.json"], "{moved:?}");
+    assert!(moved.errors.is_empty() && moved.conflicts.is_empty() && moved.removed.is_empty(), "{moved:?}");
+    let on_y = y.store.lock().unwrap();
+    assert!(on_y.files.contains_key("files/settings.json.hwx"), "{:?}", on_y.files.keys().collect::<Vec<_>>());
+    drop(on_y);
+    // The record now names the new target, so the next run there is quiet again.
+    assert_eq!(connect_to(&y, &a, "pw", &format!("webdav:{}|u", y.url)).sync_once().unwrap(), Report::default());
+    // The local files were never touched.
+    assert_eq!(text(&a, "settings.json").as_deref(), Some("{\"font\":14}"));
+}
+
+#[test]
+fn a_record_of_an_older_build_without_a_target_is_kept_and_adopts_the_current_one() {
+    let srv = server();
+    let a = device("tg-old");
+    put(&a, "settings.json", "one");
+    connect(&srv, &a, "pw").unwrap().sync_once().unwrap();
+    // The record of today's format has no target.
+    let record: serde_json::Value = serde_json::from_slice(&fs::read(a.dir.join(STATE)).unwrap()).unwrap();
+    assert!(record.get("target").is_none(), "{record}");
+    let device_id = record["device"].as_str().unwrap().to_owned();
+
+    // A run that names the target keeps the record: nothing is sent again and nothing is a conflict.
+    let puts = srv.store.lock().unwrap().puts;
+    let report = connect_to(&srv, &a, "pw", &format!("webdav:{}|u", srv.url)).sync_once().unwrap();
+    assert_eq!(report, Report::default(), "{report:?}");
+    assert_eq!(srv.store.lock().unwrap().puts, puts);
+    let record: serde_json::Value = serde_json::from_slice(&fs::read(a.dir.join(STATE)).unwrap()).unwrap();
+    assert_eq!(record["device"], device_id.as_str(), "the same device");
+    assert!(record["target"].is_string(), "{record}");
+    assert!(record["files"]["settings.json"].is_object(), "the record of the file is kept");
+}
+
+#[test]
+fn the_target_is_stored_as_a_digest_and_never_as_the_address_or_the_user() {
+    let srv = server();
+    let a = device("tg-hash");
+    put(&a, "settings.json", "one");
+    let identity = "webdav:https://cloud.example.org/remote.php/dav/files/holz|holz";
+    connect_to(&srv, &a, "pw", identity).sync_once().unwrap();
+    let raw = fs::read_to_string(a.dir.join(STATE)).unwrap();
+    for clear in ["cloud.example.org", "holz", "webdav"] {
+        assert!(!raw.contains(clear), "the record says {clear}: {raw}");
+    }
+    let record: serde_json::Value = serde_json::from_str(&raw).unwrap();
+    let target = record["target"].as_str().unwrap();
+    assert_eq!(target, sha256_hex(identity.as_bytes()));
+    assert!(target.len() == 64 && target.bytes().all(|b| b.is_ascii_hexdigit()), "{target}");
 }

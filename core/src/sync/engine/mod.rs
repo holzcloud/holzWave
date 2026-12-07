@@ -922,6 +922,10 @@ fn is_false(b: &bool) -> bool {
 struct State {
     /// This device, hex of 16 random bytes.
     device: String,
+    /// The SHA-256 hex of the identity of the target this record was made against (see [`Syncer::with_target`]); never the
+    /// address or the user name itself. Absent in the record of an older build, which adopts the target of its next run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    target: Option<String>,
     files: BTreeMap<String, Seen>,
 }
 
@@ -935,6 +939,21 @@ impl State {
             state.device = hex(&crypto::random::<16>()?);
         }
         Ok(state)
+    }
+
+    /// Bind the record to `target`. A record without one (an older build) takes it and is kept: `off()` always deleted
+    /// the record of a previous account, so it can only be of this target. A record of another target is dropped
+    /// whole but for the device id, because what it says about files (counters, ETags, hashes, deletions) is true of a
+    /// folder that is not the one the run talks to: kept, it makes every unchanged file look in agreement with a target
+    /// that does not have it, and nothing is uploaded. The local files are never touched here.
+    fn adopt_target(&mut self, target: &str) {
+        match self.target.as_deref() {
+            Some(recorded) if recorded != target => {
+                *self = State { device: std::mem::take(&mut self.device), target: Some(target.to_owned()), files: BTreeMap::new() };
+            }
+            Some(_) => {}
+            None => self.target = Some(target.to_owned()),
+        }
     }
 
     fn save(&self, dir: &Path) -> Result<()> {
@@ -1045,6 +1064,16 @@ impl<B: Backend, S: Source> Syncer<B, S> {
             removed_now: 0,
             removal_limit_told: false,
         })
+    }
+
+    /// Name the target this run talks to, as the text `<transport>:<endpoint>|<user>` (the server: its origin and no user).
+    /// Only the SHA-256 of it is kept, in the record. A record made against another target is discarded before the run (see
+    /// [`State::adopt_target`]), so a person who moves the sync to another folder or to the server gets every file there.
+    /// Call it before [`Self::sync_once`]; a caller that never does keeps the record as it is.
+    #[must_use]
+    pub fn with_target(mut self, identity: &str) -> Self {
+        self.state.adopt_target(&sha256_hex(identity.as_bytes()));
+        self
     }
 
     fn open_meta(bytes: &[u8], passphrase: &str) -> Result<Key> {
