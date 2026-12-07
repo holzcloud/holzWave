@@ -1146,6 +1146,15 @@ impl ThrottleState {
 /// The longest throttle key, in bytes.
 pub const MAX_THROTTLE_KEY: usize = 256;
 
+/// The first key after all keys that begin with `prefix`: the closing colon becomes the character that follows it, so that a
+/// range over the primary key finds them.
+fn prefix_end(prefix: &str) -> Result<String> {
+    match prefix.strip_suffix(':') {
+        Some(stem) if !stem.is_empty() && prefix.len() <= MAX_THROTTLE_KEY => Ok(format!("{stem};")),
+        _ => Err(StoreError::Invalid("the throttle prefix has a wrong shape")),
+    }
+}
+
 const MAX_CREDENTIAL_ID: usize = 1023;
 const MAX_PASSKEY_JSON: usize = 64 * 1024;
 const MAX_PRF_SALT: usize = 64;
@@ -1877,6 +1886,39 @@ impl Tx<'_> {
     pub fn throttle_clear(&self, key: &str) -> Result<bool> {
         let changed = self.conn.prepare_cached("DELETE FROM throttle WHERE key = ?1")?.execute(params![key])?;
         Ok(changed > 0)
+    }
+
+    /// Takes the one slot `key` has per `spacing_secs`: sets `locked_until` to `now + spacing_secs` and answers `true`, unless
+    /// that time is already set and still ahead. One conditional upsert, so of racing callers exactly one gets the slot. What
+    /// else the key counts stays as it is. A time further ahead than one spacing was not set here and does not hold the slot.
+    pub fn throttle_take_slot(&self, key: &str, now: i64, spacing_secs: i64) -> Result<bool> {
+        if key.is_empty() || key.len() > MAX_THROTTLE_KEY || spacing_secs < 1 {
+            return Err(StoreError::Invalid("the throttle key or spacing has a wrong shape"));
+        }
+        let changed = self
+            .conn
+            .prepare_cached(
+                "INSERT INTO throttle (key, window_start, failures, locked_until) VALUES (?1, ?2, 0, ?2 + ?3) \
+                 ON CONFLICT (key) DO UPDATE SET locked_until = ?2 + ?3 \
+                   WHERE throttle.locked_until <= ?2 OR throttle.locked_until > ?2 + ?3",
+            )?
+            .execute(params![key, now, spacing_secs])?;
+        Ok(changed > 0)
+    }
+
+    /// The latest `locked_until` after `now` among the keys that begin with `prefix` (which ends in a colon), or `None`.
+    pub fn throttle_locked_under(&self, prefix: &str, now: i64) -> Result<Option<i64>> {
+        let end = prefix_end(prefix)?;
+        let mut stmt = self
+            .conn
+            .prepare_cached("SELECT MAX(locked_until) FROM throttle WHERE key >= ?1 AND key < ?2 AND locked_until > ?3")?;
+        Ok(stmt.query_row(params![prefix, end, now], |r| r.get(0))?)
+    }
+
+    /// Forgets every key that begins with `prefix` (which ends in a colon); answers how many there were.
+    pub fn throttle_clear_under(&self, prefix: &str) -> Result<usize> {
+        let end = prefix_end(prefix)?;
+        Ok(self.conn.prepare_cached("DELETE FROM throttle WHERE key >= ?1 AND key < ?2")?.execute(params![prefix, end])?)
     }
 
     /// Removes throttle state whose window ended and that is not locked, at most `max_rows` of it.
