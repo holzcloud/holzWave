@@ -209,7 +209,7 @@ thread and is driven over a channel (section 5). This shapes the whole concurren
 
 ## 6. The app protocol
 
-The webview talks to the core through a deny-by-default set of 147 commands and 17 events. The tables below list the
+The webview talks to the core through a deny-by-default set of 148 commands and 17 events. The tables below list the
 commands of the terminal core, of the AI chat and of the integrations; the golden lists every command. Seven commands of the
 desktop app (`server_status`, `server_refresh`, `server_sign_in_start`, `server_sign_in_poll`, `server_sign_in_cancel`,
 `server_sign_out` and `sync_use_server`) link the app to a holzWave server, and six more (`server_sessions`,
@@ -230,7 +230,7 @@ snake_case everywhere (`cell_w`, `allow_unsafe`).
 | Layout | `get_layout`, `split(column)`, `new_tab`, `new_workspace(name)`, `close_pane(pane)`, `focus_pane(pane)`, `cycle_focus(step)`, `select_tab(index)`, `select_workspace(index)`, `set_ratio(split, ratio)` | the new `View` |
 | Pane lifecycle | `start_pane(pane, cols, rows, cell_w, cell_h)`, `resize(pane, cols, rows, cell_w, cell_h)` | nothing (`start_pane` waits for the shell to start) |
 | Input | `key(pane, code, key, mods, repeat, release, composing)`, `text(pane, text)`, `paste(pane, text, allow_unsafe)`, `paste_cue(pane)`, `clipboard_text`, `mouse(pane, action, button, x, y, mods)`, `wheel(pane, rows, x, y, mods)` | nothing; `paste` and `paste_cue` answer `written`, `empty` or `rejected`; `clipboard_text` the system clipboard's text (empty when it holds none, an error where the shell has no native clipboard) |
-| Viewport and frames | `scroll(pane, rows)`, `scroll_to_bottom(pane)`, `request_full(pane)`, `image_data(pane, image, generation, offset)`, `set_image_animation(enabled)` | nothing; `image_data` the pixels of a picture as raw bytes (a 16-byte header, then at most 512 KiB); `set_image_animation` takes no pane |
+| Viewport and frames | `scroll(pane, rows)`, `scroll_to_bottom(pane)`, `request_full(pane)`, `frame_ack(pane, seq)`, `image_data(pane, image, generation, offset)`, `set_image_animation(enabled)` | nothing; `image_data` the pixels of a picture as raw bytes (a 16-byte header, then at most 512 KiB); `set_image_animation` takes no pane |
 | Selection, search, copy mode | `select(pane, op)`, `selection_text(pane)`, `copy_selection(pane)`, `search(pane, op)`, `copy_mode(pane, op)` | the text, whether the core's selection was written to the system clipboard (no argument carries text), `{total, current}`, `{active, selecting, yanked}` |
 | Settings | `get_settings`, `set_setting(key, value)`, `reset_setting(key)`, `reload_settings` | the settings view |
 | System | `app_info`, `open_url(url)`, `reveal_path(path, base)` | the version, OS and host name; nothing |
@@ -313,14 +313,20 @@ Trailing blanks in the default style are not sent; the consumer pads to `cols`.
 
 - `changed` holds only rows whose encoding differs from the last frame sent. The engine reports a full redraw for every
   scroll; the encoder compares rows and turns that back into the rows that really changed.
-- `full` is true only on the first frame, after a size change, after a theme change and after `request_full`. The
-  webview then replaces its mirror of the pane, `changed` carrying every row.
+- `full` is true only on the first frame, after a size change, after a theme change, after `request_full` and after an
+  acknowledgement that stayed away (below). The webview then replaces its mirror of the pane, `changed` carrying every row.
 - `seq` starts at 1 per pane and goes up by exactly one per emitted frame. A frame with no changed row and the same
   header is not emitted and uses no number; a header change alone (cursor, selection, matches) is a frame.
 - **The `request_full` rule.** The page asks for a full frame in two cases: after `start_pane` (a webview that
   reloaded attaches to a pane that is already running and may stay idle), and on a gap, that is a non-full frame
   whose `seq` is not the mirror's plus one or whose size differs. It then ignores the pane's non-full frames until the
   full one arrives, and never patches over a gap.
+- **One frame on its way (the app).** A pane of the app sends a frame and then waits for the page, which calls
+  `frame_ack(pane, seq)` once it has applied it. Until then the changes gather in the engine, and a frame that is not
+  sent uses no number; the acknowledgement releases the newest screen, no sooner than the frame interval allows.
+  `request_full`, a new grid and the last output of an ending pane do not wait. After 2 s without an acknowledgement (a
+  reload, a window that went) the pane stops waiting and its next frame is a full one. The browser build has no
+  `frame_ack`: there the server drops a frame that does not fit a slow socket's queue.
 - Frames are events; that is kept and measured (section 12).
 - **Pictures.** `images` is a list of placements and is in a frame only when the list differs from the one last sent for
   that pane, and on a full frame that has any. A placement is one array of sixteen numbers, in this order: image id,

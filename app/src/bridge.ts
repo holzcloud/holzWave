@@ -86,8 +86,8 @@ export function setLockedHook(hook: LockedHook | null): void {
   lockedHook = hook;
 }
 
-/** Commands that are sent for every key, wheel step or resize and never touch a secret: they do not wait on the hook. */
-const HOT: ReadonlySet<string> = new Set(["key", "text", "wheel", "mouse", "resize", "paste", "send_edit", "request_full", "scroll"]);
+/** Commands that are sent for every key, frame, wheel step or resize and never touch a secret: they do not wait on the hook. */
+const HOT: ReadonlySet<string> = new Set(["key", "text", "wheel", "mouse", "resize", "paste", "send_edit", "request_full", "scroll", "frame_ack"]);
 
 /**
  * Invoke a core command. Most layout commands answer with the new view, hence the default type. Without a hook (every platform

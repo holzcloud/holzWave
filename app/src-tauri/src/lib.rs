@@ -430,6 +430,9 @@ pub fn run() {
             let host = platform_host(app)?;
             let parts = AiParts::with_secrets(host.secrets()).protecting(protected);
             let core = AppCore::new_with_host(dir, sink, ShellSpec::default(), Some(parts), None, host);
+            // The page of this shell acknowledges every frame it applied, so a pane has one frame on its way at a time and a
+            // busy one cannot fill the webview's queue. Before any pane starts: it reaches only the panes started afterwards.
+            core.set_frame_acks(true);
             // The on-device model (macOS only): the host learns where it comes from and asks nothing of it until a person acts.
             if let Some(source) = ai_device::system() {
                 core.ai().use_device(source);

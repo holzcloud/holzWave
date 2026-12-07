@@ -51,6 +51,7 @@ fn main() {
     "scroll",
     "scroll_to_bottom",
     "request_full",
+    "frame_ack",
     "image_data",
     "set_image_animation",
     "select",

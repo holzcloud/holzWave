@@ -23,6 +23,7 @@
     "allow-scroll",
     "allow-scroll-to-bottom",
     "allow-request-full",
+    "allow-frame-ack",
     "allow-image-data",
     "allow-set-image-animation",
     "allow-select",

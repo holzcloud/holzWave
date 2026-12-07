@@ -6,7 +6,7 @@
 // reference to it from before: modules that listen on it ask `canvas()` after `initScene` has run.
 import { blinkSetting, cursorTrailOn, effectiveBlink, motionReduced, onPreferenceChange, smoothScrollOn } from "./a11y.js";
 import { attention } from "./attentionstate.js";
-import { call, listen } from "./bridge.js";
+import { backend, call, listen } from "./bridge.js";
 import { Canvas2DRenderer } from "./canvas2d.js";
 import { renderBar } from "./chrome.js";
 import { BOLD, ITALIC, Metrics, Renderer, font, getFontPx } from "./frame.js";
@@ -381,6 +381,10 @@ function onFrame(msg: FrameMsg): void {
   const previous = state.frames.get(pane);
   const before = decorationSignature(previous);
   state.frames.set(pane, mirror);
+  // The desktop's panes send one frame and then wait until the page says it applied it; the server paces the frames of a
+  // browser page itself. A lost acknowledgement is covered by the core's watchdog, which sends a full frame, so a failed
+  // call is not reported.
+  if (backend === "tauri") void call("frame_ack", { pane, seq: msg.seq }).catch(() => {});
   wantImages(pane, mirror);
   // The effects only add drawing after this frame; they never hold it back (see scroll.ts).
   motion.frame(pane, previous, mirror, msg.full === true, Array.isArray(msg.changed) && msg.changed.length > 0);

@@ -546,7 +546,8 @@ fn search_select_and_copy_mode_read_their_tagged_operations() {
 
 // ---- what the browser build does with the commands it does not have -------------------------------------------------
 
-const UNAVAILABLE: [(&str, &str); 8] = [
+const UNAVAILABLE: [(&str, &str); 9] = [
+    ("frame_ack", r#"{"pane":PANE,"seq":1}"#),
     ("tear_off_pane", r#"{"pane":PANE,"at_cursor":false}"#),
     ("tear_off_tab", r#"{"pane":PANE,"at_cursor":false}"#),
     ("release_outside", r#"{"pane":PANE,"kind":"pane"}"#),
@@ -2088,16 +2089,17 @@ fn rows_expected() -> usize {
     golden_commands().len()
 }
 
-/// The 32 commands the browser build does not have: eight of the first table plan, nine of the second (the two that
+/// The 33 commands the browser build does not have: nine of the first table plan, nine of the second (the two that
 /// carry the window frame choices among them), the six that drive the vault of a phone, the two that hand a file over on
 /// a phone and the seven of the link to a server (the browser is that server's own page). The six that run the sessions of
 /// a server as panes are in both builds: the browser's worker answers them from its own sessions.
-const THE_UNAVAILABLE: [&str; 32] = [
+const THE_UNAVAILABLE: [&str; 33] = [
     "attach_pane",
     "attach_tab",
     "clipboard_text",
     "drag_end",
     "drag_over",
+    "frame_ack",
     "handover_in",
     "handover_out",
     "host_shell_set",
@@ -2404,7 +2406,7 @@ fn surface_file_lists_every_golden_command() {
     let lines = surface_lines();
     let surface_names: BTreeSet<&str> = lines.iter().map(|(name, _)| *name).collect();
 
-    assert_eq!(lines.len(), 147, "one line for each command that was declared");
+    assert_eq!(lines.len(), 148, "one line for each command that was declared");
     assert_eq!(surface_names.len(), lines.len(), "no command twice");
     assert_eq!(surface_names, golden_names);
     for (_, line) in &lines {

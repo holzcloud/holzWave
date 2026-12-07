@@ -89,6 +89,12 @@ pub fn request_full(core: &AppCore, pane: PaneId) -> Result<(), String> {
     core.request_full(pane)
 }
 
+/// The page applied the frame with sequence number `seq`, so the pane may send the next one. Only the desktop page calls
+/// it: the server paces the frames of a browser page itself.
+pub fn frame_ack(core: &AppCore, pane: PaneId, seq: u64) -> Result<(), String> {
+    core.frame_ack(pane, seq)
+}
+
 /// One piece of an image's pixels as raw bytes: four big-endian `u32` (width, height, total length in bytes, offset) and
 /// then at most 512 KiB of straight RGBA from `offset` on. Fails with `no such image` when the pane, the image or that
 /// generation is gone, so a page never draws the pixels of another picture than the one it asked for.

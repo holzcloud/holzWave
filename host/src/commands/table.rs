@@ -113,6 +113,12 @@ macro_rules! host_commands {
                 run: terminal::request_full, web: same
             }
             {
+                name: frame_ack, shell: generated, group: terminal, scope: none, mode: sync, cap: CAP_DEFAULT,
+                args: [pane: PaneId, seq: u64],
+                answers: (), fails: String,
+                run: terminal::frame_ack, web: unavailable
+            }
+            {
                 name: image_data, shell: generated, group: terminal, scope: none, mode: async, cap: CAP_DEFAULT,
                 args: [pane: PaneId, image: u32, generation: u64, offset: u64],
                 answers: raw tauri::ipc::Response, fails: String,

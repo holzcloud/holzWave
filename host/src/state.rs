@@ -1045,6 +1045,9 @@ pub struct AppCore {
     /// running pane and given to each pane that starts. It is the person's window that asks for reduced motion, not a
     /// pane, so there is one value for the whole core; it starts `true`.
     image_animation: AtomicBool,
+    /// Whether a pane that starts in a window waits for its page between two frames ([`AppCore::set_frame_acks`]); it
+    /// starts `false`.
+    frame_acks: AtomicBool,
     /// The `rev` of the last view built. Counted under the windows lock, so the order of the revs is the order of the
     /// states of the layouts.
     view_rev: AtomicU64,
@@ -1387,6 +1390,7 @@ impl AppCore {
                 exiting: AtomicBool::new(false),
                 stopping: AtomicUsize::new(0),
                 image_animation: AtomicBool::new(true),
+                frame_acks: AtomicBool::new(false),
                 view_rev: AtomicU64::new(0),
                 outside_panes: AtomicUsize::new(0),
                 me: me.clone(),
@@ -3784,6 +3788,8 @@ impl AppCore {
 
         let (cols, rows) = clamp_grid(cols, rows);
         let mut spec = self.pane_spec(cols, rows, (clamp_cell(cell_w), clamp_cell(cell_h)));
+        // Set here and not in `pane_spec`: a session of a server draws for no page, so nothing would acknowledge its frames.
+        spec.frame_credit = self.frame_acks.load(Ordering::SeqCst);
         spec.cwd = self.start_dir(pane);
         // A registered launch is consumed by this start: it replaces the shell, the connection and the environment of the
         // app (no socket, no token, no `wsh` folder in `PATH`), and its secrets are dropped as soon as they were copied.
@@ -4169,11 +4175,20 @@ impl AppCore {
         }
     }
 
-    /// Whether the panes of this core wait for their page between two frames.
-    pub fn set_frame_acks(&self, _enabled: bool) {}
+    /// Whether the panes of the windows wait for their page between two frames ([`PaneSpec::frame_credit`]). Only a shell
+    /// whose page acknowledges every frame it applied ([`AppCore::frame_ack`]) turns it on. It reaches the panes that start
+    /// afterwards, so it is set before the first one does.
+    pub fn set_frame_acks(&self, enabled: bool) {
+        self.frame_acks.store(enabled, Ordering::SeqCst);
+    }
 
-    /// The page applied the frame with sequence number `seq` of the pane.
-    pub fn frame_ack(&self, _pane: PaneId, _seq: u64) -> Result<(), String> {
+    /// The page applied the frame with sequence number `seq` of the pane, which may send its next one. A pane that is not
+    /// there, or has ended meanwhile, is not an error: an acknowledgement can be on its way while its pane closes.
+    pub fn frame_ack(&self, pane: PaneId, seq: u64) -> Result<(), String> {
+        if let Some(handle) = self.handle(pane) {
+            // A refusal means the pane is closed: there is nothing left to release.
+            let _ = handle.frame_ack(seq);
+        }
         Ok(())
     }
 

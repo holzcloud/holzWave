@@ -1424,6 +1424,10 @@
     "focus_pane": [
       "pane"
     ],
+    "frame_ack": [
+      "pane",
+      "seq"
+    ],
     "get_layout": [],
     "get_settings": [],
     "handover_in": [],
