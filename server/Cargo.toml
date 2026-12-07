@@ -36,19 +36,19 @@ serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util", "signal", "fs", "process"] }
 tokio-util = { version = "=0.7.20", features = ["codec"] }
 axum = { version = "=0.8.9", default-features = false, features = ["http1", "tokio", "json", "query", "ws"] }
-hyper = { version = "=1.12.0", default-features = false, features = ["http1", "server"] }
+hyper = { version = "=1.13.0", default-features = false, features = ["http1", "server"] }
 hyper-util = { version = "=0.1.21", default-features = false, features = ["tokio", "server", "http1", "service"] }
 http = "=1.5.0"
 http-body-util = "=0.1.5"
 tower = { version = "=0.5.3", default-features = false, features = ["util"] }
 cookie = { version = "=0.18.3", default-features = false }
-rust-embed = "=8.13.0"
+rust-embed = "=8.14.0"
 
 # TLS: rustls with the ring provider only, as in the core. The default features of tokio-rustls, instant-acme and rcgen
 # select aws-lc-rs, which the policy test forbids, so they are off and the ring feature is named.
 tokio-rustls = { version = "=0.26.6", default-features = false, features = ["ring", "tls12"] }
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
-rustls-pki-types = "=1.15.1"
+rustls-pki-types = "=1.16.0"
 instant-acme = { version = "=0.8.5", default-features = false, features = ["ring", "hyper-rustls"] }
 rcgen = { version = "=0.14.10", default-features = false, features = ["ring", "pem"] }
 
@@ -56,7 +56,7 @@ rcgen = { version = "=0.14.10", default-features = false, features = ["ring", "p
 # goes through an adapter over the reqwest of the core's spelling (ring provider, platform verifier).
 # `conditional-ui` is the library's name for the discoverable (username-less) authentication calls.
 webauthn-rs = { version = "=0.6.2", features = ["conditional-ui"] }
-openidconnect = { version = "=4.0.1", default-features = false }
+openidconnect = { version = "=4.1.0", default-features = false }
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider", "stream", "system-proxy"] }
 totp-rs = { version = "=6.0.0", features = ["otpauth", "zeroize", "gen_secret"] }
 
@@ -77,4 +77,4 @@ rustix = { version = "=1.1.6", features = ["fs", "process", "thread", "net", "ev
 webauthn-authenticator-rs = { version = "=0.6.2", default-features = false, features = ["softpasskey"] }
 tokio-tungstenite = { version = "=0.30.0", default-features = false, features = ["handshake"] }
 ring = "=0.17.14"
-hyper = { version = "=1.12.0", default-features = false, features = ["http1", "http2", "client", "server"] }
+hyper = { version = "=1.13.0", default-features = false, features = ["http1", "http2", "client", "server"] }
