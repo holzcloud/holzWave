@@ -12763,7 +12763,7 @@ SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: libc 0.2.190 https://github.com/rust-lang/libc
+    crate: libc 0.2.191 https://github.com/rust-lang/libc
 
 Copyright (c) The Rust Project Developers
 
@@ -15301,7 +15301,7 @@ SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: sysinfo 0.39.6 https://github.com/GuillaumeGomez/sysinfo
+    crate: sysinfo 0.40.4 https://github.com/GuillaumeGomez/sysinfo
 
 The MIT License (MIT)
 

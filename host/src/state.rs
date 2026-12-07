@@ -1921,7 +1921,7 @@ impl AppCore {
             .filter(|block| block.kind == BlockKind::Monitor)
             .ok_or_else(|| "this pane shows no system monitor".to_owned())?;
         if block.source == LOCAL {
-            let mut snapshot = self.monitor.sample();
+            let mut snapshot = self.monitor.sample()?;
             if !processes {
                 snapshot.procs.clear();
             }

@@ -3765,14 +3765,14 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/libc/libc-0.2.190.crate",
-        "sha256": "ce5d3ddc6d3fa000eb1536d85e147bfe31aacaba692ed6a876f95cb7c855be78",
-        "dest": "cargo/vendor/libc-0.2.190"
+        "url": "https://static.crates.io/crates/libc/libc-0.2.191.crate",
+        "sha256": "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a",
+        "dest": "cargo/vendor/libc-0.2.191"
     },
     {
         "type": "inline",
-        "contents": "{\"package\": \"ce5d3ddc6d3fa000eb1536d85e147bfe31aacaba692ed6a876f95cb7c855be78\", \"files\": {}}",
-        "dest": "cargo/vendor/libc-0.2.190",
+        "contents": "{\"package\": \"65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a\", \"files\": {}}",
+        "dest": "cargo/vendor/libc-0.2.191",
         "dest-filename": ".cargo-checksum.json"
     },
     {
@@ -7246,14 +7246,14 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/sysinfo/sysinfo-0.39.6.crate",
-        "sha256": "d2071df9448915b71c4fe6d25deaf1c22f12bd234f01540b77312bb8e41361e6",
-        "dest": "cargo/vendor/sysinfo-0.39.6"
+        "url": "https://static.crates.io/crates/sysinfo/sysinfo-0.40.4.crate",
+        "sha256": "3e80749408e2d8bec0ffa303012cf4e1b3b355f4a09087b4fdf7473680f6a2de",
+        "dest": "cargo/vendor/sysinfo-0.40.4"
     },
     {
         "type": "inline",
-        "contents": "{\"package\": \"d2071df9448915b71c4fe6d25deaf1c22f12bd234f01540b77312bb8e41361e6\", \"files\": {}}",
-        "dest": "cargo/vendor/sysinfo-0.39.6",
+        "contents": "{\"package\": \"3e80749408e2d8bec0ffa303012cf4e1b3b355f4a09087b4fdf7473680f6a2de\", \"files\": {}}",
+        "dest": "cargo/vendor/sysinfo-0.40.4",
         "dest-filename": ".cargo-checksum.json"
     },
     {

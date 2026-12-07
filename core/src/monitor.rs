@@ -64,8 +64,9 @@ pub enum Reading {
 }
 
 struct State {
-    sys: System,
-    nets: Networks,
+    /// Opened by the first sample: sysinfo 0.40 reports a system it cannot read as an error, and a monitor pane shows
+    /// that error instead of the process failing at start.
+    counters: Option<(System, Networks)>,
     at: Option<Instant>,
     traffic: (u64, u64),
     last: Option<Snapshot>,
@@ -100,51 +101,57 @@ pub fn rate(before: u64, now: u64, secs: f64) -> u64 {
 
 impl Monitor {
     pub fn new() -> Self {
-        let sys = System::new_with_specifics(RefreshKind::nothing().with_memory(MemoryRefreshKind::nothing().with_ram()));
-        let nets = Networks::new_with_refreshed_list();
-        Self(Mutex::new(State { sys, nets, at: None, traffic: (0, 0), last: None }))
+        Self(Mutex::new(State { counters: None, at: None, traffic: (0, 0), last: None }))
     }
 
-    /// Measure now, or give the sample of the last half second. Blocks for a few milliseconds.
-    pub fn sample(&self) -> Snapshot {
-        let mut s = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    /// Measure now, or give the sample of the last half second. Blocks for a few milliseconds. The error is the
+    /// operating system's own short word for what it could not read.
+    pub fn sample(&self) -> Result<Snapshot, String> {
+        let mut guard = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let s = &mut *guard;
         let now = Instant::now();
         if let (Some(at), Some(last)) = (s.at, &s.last)
             && now.duration_since(at) < MIN_INTERVAL
         {
-            return last.clone();
+            return Ok(last.clone());
         }
-        s.sys.refresh_cpu_usage();
-        s.sys.refresh_memory();
-        s.sys.refresh_processes_specifics(
+        if s.counters.is_none() {
+            let sys = System::new_with_specifics(RefreshKind::nothing().with_memory(MemoryRefreshKind::nothing().with_ram()))
+                .map_err(|e| e.to_string())?;
+            let nets = Networks::new_with_refreshed_list().map_err(|e| e.to_string())?;
+            s.counters = Some((sys, nets));
+        }
+        let Some((sys, nets)) = s.counters.as_mut() else { return Err("the system cannot be read".to_owned()) };
+        sys.refresh_cpu_usage();
+        sys.refresh_memory();
+        sys.refresh_processes_specifics(
             ProcessesToUpdate::All,
             true,
             ProcessRefreshKind::nothing().with_cpu().with_memory(),
         );
-        s.nets.refresh(true);
-        let (rx, tx) = s.nets.iter().fold((0u64, 0u64), |(r, t), (_, n)| (r + n.total_received(), t + n.total_transmitted()));
+        nets.refresh(true);
+        let (rx, tx) = nets.iter().fold((0u64, 0u64), |(r, t), (_, n)| (r + n.total_received(), t + n.total_transmitted()));
         let secs = s.at.map_or(0.0, |at| now.duration_since(at).as_secs_f64());
         let (net_rx, net_tx) = if s.at.is_some() { (rate(s.traffic.0, rx, secs), rate(s.traffic.1, tx, secs)) } else { (0, 0) };
         s.traffic = (rx, tx);
         s.at = Some(now);
-        let procs = s
-            .sys
+        let procs = sys
             .processes()
             .iter()
             .map(|(pid, p)| Proc { pid: pid.as_u32(), name: clean(&p.name().to_string_lossy()), cpu: p.cpu_usage(), mem: p.memory() })
             .collect();
         let snapshot = Snapshot {
-            cpu: s.sys.global_cpu_usage().clamp(0.0, 100.0),
-            cores: s.sys.cpus().len(),
-            mem_used: s.sys.used_memory(),
-            mem_total: s.sys.total_memory(),
+            cpu: sys.global_cpu_usage().clamp(0.0, 100.0),
+            cores: sys.cpus().len(),
+            mem_used: sys.used_memory(),
+            mem_total: sys.total_memory(),
             net_rx,
             net_tx,
-            uptime: System::uptime(),
+            uptime: System::uptime().map_err(|e| e.to_string())?,
             procs: busiest(procs, TOP),
         };
         s.last = Some(snapshot.clone());
-        snapshot
+        Ok(snapshot)
     }
 }
 
@@ -179,14 +186,14 @@ mod tests {
     #[test]
     fn a_sample_of_this_computer_is_sane_and_a_quick_second_is_the_same_one() {
         let m = Monitor::new();
-        let a = m.sample();
+        let a = m.sample().expect("a sample");
         assert!(a.cores >= 1 && a.mem_total > 0 && a.mem_used <= a.mem_total);
         assert!((0.0..=100.0).contains(&a.cpu));
         assert!(a.procs.len() <= TOP && !a.procs.is_empty());
         assert_eq!((a.net_rx, a.net_tx), (0, 0), "the first sample has no earlier one to compare with");
-        assert_eq!(m.sample(), a, "within half a second the sample is given again");
+        assert_eq!(m.sample().expect("a sample"), a, "within half a second the sample is given again");
         std::thread::sleep(MIN_INTERVAL + Duration::from_millis(50));
-        let c = m.sample();
+        let c = m.sample().expect("a sample");
         assert!(c.uptime >= a.uptime);
     }
 }
