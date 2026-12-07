@@ -72,6 +72,7 @@ export default async function ({ page, url, errors }) {
   await drawCase(page, url, "?renderer=canvas");
   await drawCase(page, url, "");
   await gapCase(page, url);
+  await failedRequestCase(page, url);
   await ackCase(page, url);
   await hiddenAckCase(page, url);
   await legacyCase(page, url);
@@ -164,10 +165,46 @@ async function gapCase(page, url) {
   assert.equal(await fulls(2), base + 2, "a second gap asks again");
 }
 
+/** The number of the frame the page's mirror of a pane holds, or null without one. */
+const seqOf = (page, pane) =>
+  page.evaluate(async (id) => {
+    const { state } = await import(new URL("state.js", location.href).href);
+    return state.frames.get(id)?.seq ?? null;
+  }, pane);
+
+/** A request for a full frame that fails does not leave the pane waiting: the next delta asks again. */
+async function failedRequestCase(page, url) {
+  await open(page, url);
+  const asked = async () => (await callsOf(page, "request_full")).filter((a) => a.pane === 2).length;
+  const base = await asked();
+  await emit(page, "frame", fullFrame(2, 1, PANE_2_BG));
+  // The first request is refused; the second is answered with a full frame, as the core answers.
+  await page.evaluate((full) => {
+    let tries = 0;
+    window.__MOCK__.on("request_full", () => {
+      tries += 1;
+      if (tries === 1) throw "the request was lost";
+      window.__MOCK__.emit("frame", full);
+    });
+  }, fullFrame(2, 100, GREEN));
+
+  await emit(page, "frame", frame(2, 3, { bg: PANE_2_BG })); // 2 is missing
+  assert.equal(await asked(), base + 1, "a gap asks for a full frame");
+  // The refusal reaches the page a moment later, so more than one delta may be needed.
+  for (let seq = 4; seq < 40 && (await asked()) < base + 2; seq++) {
+    await page.waitForTimeout(20);
+    await emit(page, "frame", frame(2, seq, { bg: PANE_2_BG }));
+  }
+  assert.equal(await asked(), base + 2, "the delta after a failed request asks again");
+  const deadline = Date.now() + 5000;
+  while ((await seqOf(page, 2)) !== 100 && Date.now() < deadline) await page.waitForTimeout(20);
+  assert.equal(await seqOf(page, 2), 100, "the full frame that answers the second request is applied");
+}
+
 /**
- * The desktop's panes wait for the page between two frames: every frame that was applied is acknowledged once with its
- * number, and one that was not (a gap, and what follows until the full frame) is not. A browser page never acknowledges,
- * because the server paces its frames.
+ * The desktop's panes wait for the page between two frames: every applied frame of a shown pane is acknowledged once with
+ * its number, and one that was not applied (a gap, and what follows until the full frame) is not. A browser page never
+ * acknowledges, because the server paces its frames.
  */
 async function ackCase(page, url) {
   await open(page, url);
@@ -220,12 +257,6 @@ async function hiddenAckCase(page, url) {
     }
     assert.deepEqual(await callsOf(page, "frame_ack"), desktop ? acked : [], why);
   };
-  const seqOf = (pane) =>
-    page.evaluate(async (id) => {
-      const { state } = await import(new URL("state.js", location.href).href);
-      return state.frames.get(id)?.seq ?? null;
-    }, pane);
-
   await emit(page, "frame", fullFrame(1, 1, PANE_1_BG));
   await emit(page, "frame", fullFrame(2, 1, PANE_2_BG));
   await acksAre([{ pane: 1, seq: 1 }, { pane: 2, seq: 1 }], "the shown panes are acknowledged");
@@ -236,7 +267,7 @@ async function hiddenAckCase(page, url) {
   await emit(page, "frame", frame(1, 3, { changed: [stripe(0, 6, GREEN)] }));
   await emit(page, "frame", fullFrame(3, 1, PANE_2_BG));
   await acksAre([{ pane: 3, seq: 1 }], "a pane in another tab is not acknowledged");
-  assert.equal(await seqOf(1), 3, "the frames of a hidden pane are applied to its mirror");
+  assert.equal(await seqOf(page, 1), 3, "the frames of a hidden pane are applied to its mirror");
 
   const start = (await callsOf(page, "start_pane"))[0];
   const [pixel] = await paint(page, [["layout", first]], [[PAD + 2.5 * start.cell_w, HEADER + 0.5 * start.cell_h]]);

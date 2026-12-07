@@ -395,7 +395,8 @@ function onFrame(msg: FrameMsg): void {
   const { mirror, gap } = applyFrame(state.frames.get(pane), msg);
   if (gap) {
     waiting.add(pane);
-    void call("request_full", { pane }).catch(() => {});
+    // A request that failed brings no full frame: stop waiting for one, so that the next delta asks again.
+    void call("request_full", { pane }).catch(() => waiting.delete(pane));
     return;
   }
   if (!mirror) return;
