@@ -12,6 +12,9 @@
 //! What is measured is the whole path a browser's socket takes: TLS and the WebSocket on a loopback port, the supervisor, the
 //! worker (in this process), the pane actor with a real pseudo terminal, the engine, the frame encoder and the way back. The
 //! browser itself is not in it; `app/tests/web/perf.mjs` measures that part.
+//!
+//! One test is a diagnostic and no metric: `perf_server_input_recorder` checks that typed input arrives byte for byte at
+//! the 50 panes of the memory run.
 #![cfg(feature = "in-process-workers")]
 
 #[path = "support/edge.rs"]
@@ -22,6 +25,8 @@ mod edge_tls;
 mod parity_env;
 #[path = "../../core/tests/perf_report/mod.rs"]
 mod perf_report;
+#[path = "support/scratch.rs"]
+mod scratch;
 #[path = "support/ws_env.rs"]
 mod ws_env;
 
@@ -391,6 +396,141 @@ async fn until_every_pane_has_drawn(line: &mut Line, wanted: &mut Vec<u64>, with
     }
 }
 
+/// The panes of a memory run, made with the calls a browser makes: the first pane of the layout, then splits of the focused
+/// one. Returns when each of them has drawn its prompt and the socket has gone quiet.
+async fn many_panes(line: &mut Line) -> Vec<u64> {
+    let mut panes = vec![start_focused_pane(line).await];
+    let mut drawing: Vec<u64> = panes.clone();
+    for _ in 1..PANES {
+        let pane = split_and_start(line).await;
+        panes.push(pane);
+        drawing.push(pane);
+        // The answers keep the frames that came meanwhile; a prompt among them counts, then they go (they are not measured).
+        take_drawn(line, &mut drawing);
+    }
+    until_every_pane_has_drawn(line, &mut drawing, BOUND).await;
+    settle(line, Duration::from_millis(500), "the prompts were drawn").await;
+    panes
+}
+
+/// Proves that the shell of every pane reads and runs a line: each pane is sent an `echo` of a word of its own and must print
+/// it. The word is split by quotes in the typed line, so the echo of the typing does not count. Returns when every pane has
+/// printed its word and the socket has gone quiet, which is when the next prompts are drawn.
+async fn probe_ready(line: &mut Line, panes: &[u64]) {
+    for pane in panes {
+        send_text(line, *pane, &format!("echo hw-re\"\"ady-{pane}\r")).await;
+    }
+    let mut wanted = panes.to_vec();
+    let deadline = Instant::now() + BOUND;
+    while !wanted.is_empty() {
+        assert!(Instant::now() < deadline, "the panes {wanted:?} did not answer the probe line within {BOUND:?}");
+        let Some(payload) = next_frame_with(line, "", RESYNC_AFTER).await else {
+            ask_full(line, &wanted).await;
+            continue;
+        };
+        let Some(pane) = payload["pane"].as_u64() else { continue };
+        let word = format!("hw-ready-{pane}");
+        if payload["changed"].as_array().map(Vec::as_slice).unwrap_or_default().iter().any(|row| row_text(row) == word) {
+            wanted.retain(|p| *p != pane);
+        }
+    }
+    settle(line, Duration::from_millis(500), "the probe lines").await;
+}
+
+/// The line every pane of the memory run is sent: 30 000 lines of 150 characters (the default scrollback holds 10 000 lines,
+/// 20 000 are to spare), then the marker that tells that the pane has printed it all (a printed line of its own, split by
+/// quotes in the command).
+fn flood_line() -> String {
+    let alphabet: String = (0..150).map(|i| char::from(b'a' + (i % 26) as u8)).collect();
+    format!("yes {alphabet} | head -n 30000; echo hw-m\"\"ark\r")
+}
+
+// ---- what a pane receives ------------------------------------------------------------------------------------------------
+
+/// Set in the environment to run the input diagnostic: `canonical` leaves the terminal of a pane in line mode, as a program
+/// that reads lines has it; `raw` puts it in the byte-by-byte mode a line editor of a shell uses.
+const RECORDER: &str = "HOLZWAVE_PERF_SERVER_INPUT_RECORDER";
+
+/// Where two byte strings differ: what stands between their common start and their common end in each.
+fn difference(sent: &[u8], got: &[u8]) -> String {
+    let start = sent.iter().zip(got).take_while(|(a, b)| a == b).count();
+    let end = sent[start..].iter().rev().zip(got[start..].iter().rev()).take_while(|(a, b)| a == b).count();
+    format!(
+        "sent {} bytes, received {}; from byte {start}: sent {:?}, received {:?}",
+        sent.len(),
+        got.len(),
+        String::from_utf8_lossy(&sent[start..sent.len() - end]),
+        String::from_utf8_lossy(&got[start..got.len() - end]),
+    )
+}
+
+/// The input path on its own, under the load of the memory run: the shell of each of the 50 panes is replaced by a program
+/// that writes what it reads to a file, the flood line is sent to all of them back to back as the memory run sends it, and
+/// every file is compared with what was sent. A difference is a byte lost, added or changed between the socket and the
+/// program in the pane; no shell and no line editor is in it. It prints `RECORDER <mode>: <differing> of <panes>`.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "a diagnostic, not a metric: set HOLZWAVE_PERF_SERVER_INPUT_RECORDER and run it by name"]
+async fn perf_server_input_recorder() {
+    let Ok(mode) = std::env::var(RECORDER) else {
+        return;
+    };
+    let (stty, sent) = match mode.as_str() {
+        // In line mode the terminal turns the carriage return that Enter sends into a newline.
+        "canonical" => ("stty -echo", flood_line().replace('\r', "\n")),
+        "raw" => ("stty raw -echo", flood_line()),
+        other => panic!("{RECORDER} is `canonical` or `raw`, not {other:?}"),
+    };
+    let _one = exclusive();
+    let files = scratch::Scratch::new("input");
+    let probed = Probed::start(WsOptions::default()).await;
+    let alice = probed.env.person("alice");
+    let mut line = fresh(&probed, &alice).await;
+    line.events.clear();
+    let panes = many_panes(&mut line).await;
+    probe_ready(&mut line, &panes).await;
+
+    let file = |pane: u64| files.path().join(format!("{pane}.in"));
+    for pane in &panes {
+        // `cat` writes each read at once, so a line that arrives short can still be read from the file.
+        let recorder = format!("exec sh -c '{stty}; echo hw-rec\"\"ording; exec cat > \"{}\"'\r", file(*pane).display());
+        send_text(&mut line, *pane, &recorder).await;
+    }
+    let mut starting = panes.clone();
+    until_every_pane_shows(&mut line, &mut starting, "hw-recording", BOUND).await;
+    settle(&mut line, Duration::from_millis(500), "the recorders started").await;
+
+    let flood = flood_line();
+    for pane in &panes {
+        send_text(&mut line, *pane, &flood).await;
+    }
+    let length = |pane: u64| std::fs::metadata(file(pane)).map(|m| m.len()).unwrap_or(0);
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while Instant::now() < deadline && panes.iter().any(|p| length(*p) < sent.len() as u64) {
+        // The socket is read meanwhile, as a page reads it.
+        let _ = line.client.read(Duration::from_millis(100)).await;
+    }
+    // In line mode a line that lost its end is held by the terminal; an end of file (Ctrl-D) hands it to the program.
+    if mode == "canonical" {
+        for pane in panes.iter().filter(|p| length(**p) < sent.len() as u64) {
+            send_text(&mut line, *pane, "\u{4}").await;
+        }
+    }
+    // Anything that comes after the expected length counts as well.
+    settle(&mut line, Duration::from_millis(500), "the lines were recorded").await;
+
+    let differing: Vec<String> = panes
+        .iter()
+        .filter_map(|pane| {
+            let got = std::fs::read(file(*pane)).unwrap_or_default();
+            (got != sent.as_bytes()).then(|| format!("pane {pane}: {}", difference(sent.as_bytes(), &got)))
+        })
+        .collect();
+    println!("\nRECORDER {mode}: {} of {} panes differ", differing.len(), panes.len());
+    assert!(differing.is_empty(), "the input did not arrive as it was sent:\n{}", differing.join("\n"));
+}
+
+// ---- memory per pane, the measurement -----------------------------------------------------------------------------------
+
 /// The figure of one run, taken in a process of its own so that nothing an earlier test left resident is in the delta (a process
 /// does not give freed memory back at once). It prints `RAWMEM <empty> <scrollback>`: KiB per pane, the delta of the resident
 /// set of the whole process divided by the panes.
@@ -406,24 +546,12 @@ async fn perf_server_memory_child() {
     line.events.clear();
 
     let before_empty = rss_kib().expect("resident memory is not readable on this OS");
-    // The panes are made with the calls a browser makes: the first pane of the layout, then splits of the focused one.
-    let mut panes = vec![start_focused_pane(&mut line).await];
-    let mut drawing: Vec<u64> = panes.clone();
-    for _ in 1..PANES {
-        let pane = split_and_start(&mut line).await;
-        panes.push(pane);
-        drawing.push(pane);
-        // The answers keep the frames that came meanwhile; a prompt among them counts, then they go (they are not measured).
-        take_drawn(&mut line, &mut drawing);
-    }
-    until_every_pane_has_drawn(&mut line, &mut drawing, BOUND).await;
-    settle(&mut line, Duration::from_millis(500), "the prompts were drawn").await;
+    let panes = many_panes(&mut line).await;
     let before_feed = rss_kib().expect("resident memory");
 
-    // 30 000 lines of 150 characters on every pane: the default scrollback holds 10 000 lines, 20 000 are to spare. The marker
-    // after the flood tells that the pane has printed it all (a printed line of its own, split by quotes in the command).
-    let alphabet: String = (0..150).map(|i| char::from(b'a' + (i % 26) as u8)).collect();
-    let flood = format!("yes {alphabet} | head -n 30000; echo hw-m\"\"ark\r");
+    // A drawn prompt is not yet a line read: the flood waits until every shell has run one.
+    probe_ready(&mut line, &panes).await;
+    let flood = flood_line();
     for pane in &panes {
         send_text(&mut line, *pane, &flood).await;
     }
