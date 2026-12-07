@@ -12,12 +12,15 @@
 //!
 //! Five rules make the sharing safe. Each one is a test in `tests/pool.rs`.
 //!
-//! 1. **Every consumer of a channel drains at once.** `russh` hands data to a channel with a bounded `send(..).await` in
-//!    the session task, so one channel whose reader stops stalls every channel of the connection. The consumers here
-//!    read continuously into bounded buffers, and the shell ([`crate::ssh::SshLink`]) closes its channel when its backlog
-//!    passes [`crate::ssh::MAX_BACKLOG`], and a forwarded socket ([`Connection::forward`]) hands its bytes to the code
-//!    that answers through a queue of [`FORWARD_QUEUE`] chunks with `try_send` and closes its channel when the queue is
-//!    full; a consumer added later must do the same, never queue without a bound.
+//! 1. **Every consumer of a channel drains at once, except the shell, and that only for a bounded time.** `russh` hands
+//!    data to a channel with a bounded `send(..).await` in the session task, so one channel whose reader stops stalls
+//!    every channel of the connection. The consumers here read continuously into bounded buffers, and a forwarded socket
+//!    ([`Connection::forward`]) hands its bytes to the code that answers through a queue of [`FORWARD_QUEUE`] chunks with
+//!    `try_send` and closes its channel when the queue is full. The shell ([`crate::ssh::SshLink`]) is the one consumer
+//!    that may pause: that stall is how the remote program is slowed down to the speed of the pane. It stops reading
+//!    above [`crate::ssh::HIGH_WATER`], goes on below [`crate::ssh::LOW_WATER`] and ends its channel when the pane takes
+//!    nothing for [`crate::ssh::STALL_LIMIT`]. A consumer added later drains at once and never queues without a bound.
+//!    The shell's part is tested in `tests/pool_shell.rs`.
 //! 2. **The host-key policy belongs to the opener.** An [`Open::Pinned`] opener (a monitor, the agent, an exec) checks
 //!    the host key of the host and of every jump host strictly: it never *learns* a key, so an unknown key is refused
 //!    and the known hosts file stays as it was. An [`Open::Interactive`] opener (a file browser, later a pane) keeps
