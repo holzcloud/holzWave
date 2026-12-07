@@ -1382,10 +1382,11 @@ contradicts itself is refused (`max_connections_per_address` above `max_connecti
 | `limits.session_expiring` | 1m | 1s to 1h | The idle time left at which the socket tells the page that the session is about to expire. |
 | `limits.gate_wait` | 8s | 1s to 2m | The longest the supervisor side of the secret store waits for a worker to answer one control. |
 | `limits.argon2_concurrency` | 2 | 1 to 64 | The most Argon2 verifications that run at once, which bounds the memory a flood of sign-ins can take. |
-| `limits.password_attempts_per_account` | 5 | 1 to 1000 | The wrong passwords per account within the window before the account is locked. |
+| `limits.password_attempts_per_account` | 5 | 1 to 1000 | The wrong passwords for one name within the window before that name is locked for the address they came from; counted over all addresses, the number after which the name is spaced. |
+| `limits.password_account_spacing` | 10s | 1s to 10m | The time between two attempts for a name that has had that many wrong passwords within the window, from any address. |
 | `limits.password_attempts_per_address` | 20 | 1 to 10000 | The wrong passwords per address within the window before the address is locked. |
 | `limits.attempt_window` | 15m | 1m to 1d | The window in which wrong passwords are counted. |
-| `limits.lock_duration` | 15m | 1m to 1d | How long an account or an address stays locked. |
+| `limits.lock_duration` | 15m | 1m to 1d | How long an address, or a name for one address, stays locked. |
 | `limits.pending_signin` | 5m | 30s to 1h | How long a half-finished sign-in (the password was right, the second step is still to come) stays valid. |
 | `limits.downloads_per_person` | 8 | 1 to 64 | The most files one person downloads at once; the next request is answered busy. |
 | `limits.downloads_total` | 64 | 1 to 4096 | The most files all people download at once. |
@@ -1443,6 +1444,7 @@ you do not want to change. The key is not here: it is the file that `HOLZWAVE_SE
   "limits": {
     "sockets_per_person": 8,
     "password_attempts_per_account": 5,
+    "password_account_spacing": "10s",
     "lock_duration": "15m"
   },
   "workers": {
