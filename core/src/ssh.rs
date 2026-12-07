@@ -2007,7 +2007,17 @@ mod tests {
         /// Cut the first connection a moment after the shell starts.
         drop_first: bool,
         resizes: Arc<Mutex<Vec<(u32, u32)>>>,
+        /// The answer to the shell line `flood` is this many bytes of [`pattern`]; 0 makes it an ordinary line.
+        flood: usize,
+        /// Everything the shell was sent.
+        inputs: Arc<Mutex<Vec<u8>>>,
         index: usize,
+    }
+
+    /// The bytes of a flood from offset `at` on: a pattern whose period does not divide a packet size, so a lost, doubled
+    /// or swapped packet changes the digest.
+    fn pattern(at: usize, len: usize) -> Vec<u8> {
+        (at..at + len).map(|i| (i % 251) as u8).collect()
     }
 
     impl server::Server for Fake {
@@ -2079,8 +2089,22 @@ mod tests {
         }
 
         async fn data(&mut self, channel: ChannelId, data: &[u8], session: &mut Session) -> std::result::Result<(), Self::Error> {
+            self.inputs.lock().unwrap().extend_from_slice(data);
             let text = String::from_utf8_lossy(data).to_string();
-            if text.trim() == "exit" {
+            if text.trim() == "flood" && self.flood > 0 {
+                // From a task of its own, as fast as the connection takes it, so the handler returns at once.
+                let (handle, total) = (session.handle(), self.flood);
+                tokio::spawn(async move {
+                    let mut sent = 0;
+                    while sent < total {
+                        let n = (total - sent).min(32 * 1024);
+                        if handle.data(channel, pattern(sent, n)).await.is_err() {
+                            return;
+                        }
+                        sent += n;
+                    }
+                });
+            } else if text.trim() == "exit" {
                 session.exit_status_request(channel, 3)?;
                 session.close(channel)?;
             } else {
@@ -2095,10 +2119,15 @@ mod tests {
         key: PrivateKey,
         resizes: Arc<Mutex<Vec<(u32, u32)>>>,
         connections: Arc<AtomicUsize>,
+        inputs: Arc<Mutex<Vec<u8>>>,
     }
 
     /// Start the fake server on a thread of its own; it runs until the process ends.
     fn serve(drop_first: bool) -> Running {
+        serve_with(drop_first, 0)
+    }
+
+    fn serve_with(drop_first: bool, flood: usize) -> Running {
         let key = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap();
         let config = Arc::new(server::Config {
             keys: vec![key.clone()],
@@ -2108,7 +2137,9 @@ mod tests {
         });
         let resizes = Arc::new(Mutex::new(Vec::new()));
         let connections = Arc::new(AtomicUsize::new(0));
-        let mut fake = Fake { connections: connections.clone(), drop_first, resizes: resizes.clone(), index: 0 };
+        let inputs = Arc::new(Mutex::new(Vec::new()));
+        let mut fake =
+            Fake { connections: connections.clone(), drop_first, resizes: resizes.clone(), flood, inputs: inputs.clone(), index: 0 };
         let (tx, rx) = mpsc::channel();
         thread::spawn(move || {
             let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
@@ -2118,7 +2149,7 @@ mod tests {
                 let _ = fake.run_on_socket(config, &socket).await;
             });
         });
-        Running { addr: rx.recv().unwrap(), key, resizes, connections }
+        Running { addr: rx.recv().unwrap(), key, resizes, connections, inputs }
     }
 
     fn target(addr: SocketAddr) -> SshTarget {
@@ -2607,6 +2638,58 @@ mod tests {
         assert_eq!(backlog.queued.load(Ordering::SeqCst), 0);
         assert!(!backlog.notice("gone"));
         assert_eq!(backlog.queued.load(Ordering::SeqCst), 0);
+    }
+
+    /// Read the greeting of the fake shell, ask for the flood and return without reading any of it.
+    fn start_flood(link: &mut SshLink) -> (Box<dyn Read + Send>, Box<dyn Write + Send>) {
+        let mut reader = link.take_reader().unwrap();
+        let mut writer = link.take_writer().unwrap();
+        let mut greeting = vec![0u8; b"welcome 0\r\n".len()];
+        reader.read_exact(&mut greeting).unwrap();
+        assert_eq!(greeting, b"welcome 0\r\n");
+        writer.write_all(b"flood\n").unwrap();
+        (reader, writer)
+    }
+
+    /// Read exactly `total` bytes of the flood, on a thread so that a stall fails the test instead of hanging it, and
+    /// return how many arrived and their SHA-256.
+    fn digest_of(mut reader: Box<dyn Read + Send>, total: usize) -> (usize, [u8; 32]) {
+        use sha2::{Digest, Sha256};
+        let (tx, rx) = mpsc::channel();
+        thread::spawn(move || {
+            let (mut got, mut hash, mut buf) = (0, Sha256::new(), vec![0u8; 64 * 1024]);
+            while got < total {
+                let want = buf.len().min(total - got);
+                match reader.read(&mut buf[..want]) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => {
+                        hash.update(&buf[..n]);
+                        got += n;
+                    }
+                }
+            }
+            let _ = tx.send((got, <[u8; 32]>::from(hash.finalize())));
+        });
+        rx.recv_timeout(Duration::from_secs(90)).expect("the flood was never read to its end")
+    }
+
+    #[test]
+    fn a_flood_into_a_held_pane_slows_the_server_down_and_arrives_whole() {
+        use sha2::{Digest, Sha256};
+        const TOTAL: usize = 64 * 1024 * 1024;
+        let server = serve_with(false, TOTAL);
+        let mut link = SshLink::connect(target(server.addr), 80, 24).unwrap();
+        let (reader, _writer) = start_flood(&mut link);
+        // The pane does not read for a while.
+        thread::sleep(Duration::from_secs(2));
+        assert_eq!(link.state(), ConnState::Connected, "a held pane is not ended");
+        assert!(link.backlog_bytes() < MAX_BACKLOG / 2, "the server was not slowed down: {} bytes wait", link.backlog_bytes());
+        let (got, digest) = digest_of(reader, TOTAL);
+        assert_eq!(got, TOTAL, "every byte arrived");
+        assert_eq!(digest, <[u8; 32]>::from(Sha256::digest(pattern(0, TOTAL))), "in order and unchanged");
+        assert_eq!(link.state(), ConnState::Connected);
+        assert_eq!(server.connections.load(Ordering::SeqCst), 1, "the session stayed up");
+        Box::new(link).close().unwrap();
     }
 
     #[test]
