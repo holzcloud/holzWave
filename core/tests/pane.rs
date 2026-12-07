@@ -1397,3 +1397,13 @@ fn a_pane_that_waits_for_an_acknowledgement_sleeps() {
     pane.close();
     assert!(pane.join(Duration::from_secs(3)));
 }
+
+#[test]
+fn with_the_frame_credit_the_last_output_of_an_ending_pane_is_still_sent() {
+    let probe = Probe::default();
+    let pane = spawn(crediting(spec_sh("sleep 0.3; printf last-words")), &probe);
+
+    assert!(wait_until(WAIT, || !probe.exits().is_empty()), "the pane never ended: {:?}", probe.events());
+    assert!(probe.has_text("last-words"), "the last output waited for an acknowledgement and was lost");
+    assert!(pane.join(Duration::from_secs(3)));
+}

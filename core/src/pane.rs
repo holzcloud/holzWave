@@ -632,6 +632,8 @@ enum Control {
     Wheel(WheelEvent),
     ScrollToBottom,
     RequestFull,
+    /// The page applied the frame with this sequence number ([`PaneSpec::frame_credit`]).
+    FrameAck(u64),
     SetTheme(EngineTheme),
     SetOptionAsAlt(bool),
     /// Whether pictures may animate: the page's reduced-motion fact, handed to the engine.
@@ -955,8 +957,7 @@ impl PaneHandle {
     /// The page applied the frame with sequence number `seq`: with [`PaneSpec::frame_credit`] the pane may send the next
     /// one. Nothing is answered, and without the credit it changes nothing.
     pub fn frame_ack(&self, seq: u64) -> Result<()> {
-        let _ = seq;
-        Ok(())
+        self.send(Control::FrameAck(seq))
     }
 
     /// The most output bytes that were ever queued between the PTY reader and the engine thread at once. It exists
@@ -1277,6 +1278,11 @@ struct Actor<E: TerminalEngine, S: FnMut(PaneEvent)> {
     /// Something changed since the last frame.
     dirty: bool,
     last_emit: Option<Instant>,
+    /// [`PaneSpec::frame_credit`].
+    frame_credit: bool,
+    /// The sequence number of the frame the page has not acknowledged yet; always `None` without the credit. While it is
+    /// set no frame is built, so `dirty` stays set and the engine collects the changes.
+    in_flight: Option<u64>,
     /// The engine has a selection that this actor made (or believes it made): input clears it.
     selecting: bool,
     /// The process id of the shell, for the working-directory lookup.
@@ -1331,8 +1337,8 @@ impl<E: TerminalEngine, S: FnMut(PaneEvent)> Actor<E, S> {
                 wait = wait.min(deadline.saturating_duration_since(Instant::now()));
             }
             // An animation wakes the pane only for the time the engine named, and only when no frame is waiting anyway:
-            // a dirty pane already waits for its frame interval.
-            if let Some(due) = self.image_due.filter(|_| !self.frame_wanted()) {
+            // a dirty pane already waits for its frame interval, or for the acknowledgement that releases its frame.
+            if let Some(due) = self.image_due.filter(|_| !self.dirty) {
                 wait = wait.min(Duration::from_millis(due.saturating_sub(self.now_ms())));
             }
             if let Some(poll) = self.exit_poll {
@@ -1345,7 +1351,7 @@ impl<E: TerminalEngine, S: FnMut(PaneEvent)> Actor<E, S> {
                 Popped::Finished => {
                     // Everything the shell wrote was fed: show it before the pane goes.
                     if self.dirty {
-                        self.emit_frame();
+                        self.emit_frame_now();
                     }
                     self.hold_if_wanted(None);
                     return;
@@ -1378,9 +1384,9 @@ impl<E: TerminalEngine, S: FnMut(PaneEvent)> Actor<E, S> {
         }
     }
 
-    /// Whether a frame is due: the screen changed and the pane draws for a page.
+    /// Whether a frame is due: the screen changed, the pane draws for a page and no frame is waiting to be acknowledged.
     fn frame_wanted(&self) -> bool {
-        self.dirty && !self.headless
+        self.dirty && !self.headless && self.in_flight.is_none()
     }
 
     /// The exit status of the shell if it has exited. Does not block; a child that cannot be asked counts as running.
@@ -1490,7 +1496,7 @@ impl<E: TerminalEngine, S: FnMut(PaneEvent)> Actor<E, S> {
             }
         }
         if self.dirty {
-            self.emit_frame();
+            self.emit_frame_now();
         }
         false
     }
@@ -1583,6 +1589,13 @@ impl<E: TerminalEngine, S: FnMut(PaneEvent)> Actor<E, S> {
                 self.engine.request_full();
                 self.dirty = true;
             }
+            // An acknowledgement of an older frame says nothing about the one on its way. The main loop sends what has
+            // changed meanwhile, as soon as the frame interval allows.
+            Control::FrameAck(seq) => {
+                if self.in_flight.is_some_and(|sent| seq >= sent) {
+                    self.in_flight = None;
+                }
+            }
             Control::SetTheme(theme) => {
                 if self.engine.set_theme(&theme).is_ok() {
                     self.dirty = true;
@@ -1653,7 +1666,7 @@ impl<E: TerminalEngine, S: FnMut(PaneEvent)> Actor<E, S> {
             Control::Grid { cols, rows } => self.follow_grid(cols, rows),
             Control::MarkScroll => {
                 // The viewport is read from the last frame: bring it up to date first.
-                self.emit_frame();
+                self.emit_frame_now();
                 let bar = self.last_bar;
                 self.anchor = Some(bar.total.saturating_sub(bar.offset.saturating_add(bar.len)));
             }
@@ -1818,12 +1831,19 @@ impl<E: TerminalEngine, S: FnMut(PaneEvent)> Actor<E, S> {
     /// The pacing clock is the last frame that was actually *sent*: an attempt that finds nothing new (a key that
     /// only moved the viewport it was already at, an update after output that left every row as it was) must not
     /// use up the interval, or the echo of that key, arriving a fraction of a millisecond later, would wait for it.
+    ///
+    /// With [`PaneSpec::frame_credit`] nothing happens while a frame is on its way: the engine is not asked and the
+    /// encoder not called, so no sequence number is used and the frame after the acknowledgement has the newest screen.
     fn emit_frame(&mut self) {
-        self.dirty = false;
         // A pane that draws for no page builds no frame and asks no picture clock: nothing in it is waiting for one.
         if self.headless {
+            self.dirty = false;
             return;
         }
+        if self.in_flight.is_some() {
+            return;
+        }
+        self.dirty = false;
         // The engine's clock for animated pictures runs once per frame, never per chunk of output, and not at all in a
         // held pane. What it returns is when the next frame is due.
         self.image_due = if self.holding { None } else { self.engine.tick_images(self.now_ms()) };
@@ -1831,6 +1851,9 @@ impl<E: TerminalEngine, S: FnMut(PaneEvent)> Actor<E, S> {
             Ok(update) => {
                 self.last_bar = update.scrollbar;
                 if let Some(frame) = self.encoder.encode(update) {
+                    if self.frame_credit {
+                        self.in_flight = Some(frame.seq);
+                    }
                     (self.sink)(PaneEvent::Frame(frame));
                     self.last_emit = Some(Instant::now());
                 }
@@ -1838,6 +1861,15 @@ impl<E: TerminalEngine, S: FnMut(PaneEvent)> Actor<E, S> {
             // No frame is the symptom of this; without a trace the pane just looks frozen.
             Err(e) => eprintln!("holzwave: pane update failed: {e}"),
         }
+    }
+
+    /// A frame that cannot wait for the acknowledgement: the last one of a pane that is ending, and the one the scroll
+    /// mark of a remote pane is read from. It is sent although another may be on its way; when there is nothing to send,
+    /// the credit stays as it was.
+    fn emit_frame_now(&mut self) {
+        let waiting = self.in_flight.take();
+        self.emit_frame();
+        self.in_flight = self.in_flight.or(waiting);
     }
 
     /// Milliseconds since the pane started, on a monotonic clock: the time that animated pictures are given and the
@@ -2028,6 +2060,8 @@ fn engine_main<E, F, S>(
         // colours and the cursor of a pane that is still silent.
         dirty: true,
         last_emit: None,
+        frame_credit: spec.frame_credit,
+        in_flight: None,
         selecting: false,
         pid,
         cwd_lookup: spec.cwd_lookup,
@@ -2663,6 +2697,53 @@ mod exit_poll_tests {
     }
 }
 
+/// The scroll mark of a remote pane while a frame is not acknowledged. The mark is private to the crate (a link of a
+/// server session makes it), so it is tested here.
+#[cfg(all(test, feature = "ghostty", unix))]
+mod frame_credit_tests {
+    use super::*;
+
+    #[test]
+    fn the_scroll_mark_sees_the_viewport_although_a_frame_is_on_its_way() {
+        let frames: Arc<Mutex<Vec<crate::wire::FrameMsg>>> = Arc::default();
+        let titled = Arc::new(AtomicBool::new(false));
+        let (sink_frames, sink_titled) = (frames.clone(), titled.clone());
+        let script = "i=0; while [ $i -lt 100 ]; do i=$((i+1)); echo line-$i; done; printf '\\033]2;done\\007'; sleep 8";
+        let mut spec = PaneSpec::new("/bin/sh", 80, 24).args(["-c", script]);
+        spec.frame_credit = true;
+        let pane = PaneHandle::spawn_ghostty(1, spec, move |event| match event {
+            PaneEvent::Frame(frame) => sink_frames.lock().unwrap().push(frame),
+            PaneEvent::Title(_) => sink_titled.store(true, Ordering::Relaxed),
+            _ => {}
+        })
+        .expect("the pane starts");
+        let wait_until = |condition: &dyn Fn() -> bool| {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !condition() && Instant::now() < deadline {
+                thread::sleep(Duration::from_millis(5));
+            }
+            condition()
+        };
+        // The one frame on its way was built before the person scrolled back.
+        assert!(wait_until(&|| titled.load(Ordering::Relaxed)), "the shell never finished printing");
+        pane.scroll(-10).expect("scroll");
+
+        let link = PaneSink { queue: pane.shared.queue.clone() };
+        link.mark_scroll();
+        pane.scroll_to_bottom().expect("bottom");
+        link.restore_scroll();
+        // Whatever was sent meanwhile, a full frame now shows where the viewport ended up.
+        pane.request_full().expect("full");
+        let from_bottom = || {
+            let (offset, total, len) = frames.lock().unwrap().last().map_or((0, 0, 0), |f| f.scrollbar);
+            total.saturating_sub(offset + len)
+        };
+        assert!(wait_until(&|| from_bottom() == 10), "the viewport is {} rows from the bottom, not 10", from_bottom());
+        pane.close();
+        assert!(pane.join(Duration::from_secs(3)));
+    }
+}
+
 /// The animation clock of the pane against a stand-in engine that only counts: when the pane asks the engine for the
 /// time of the next frame of a picture, when it wakes up for it, and when it asks nothing. The shell and the PTY are
 /// real; the clock is the real monotonic one, so the timing bounds are generous and the counts are exact.
@@ -2832,6 +2913,21 @@ mod image_clock_tests {
     fn end(pane: &PaneHandle) {
         pane.close();
         assert!(pane.join(Duration::from_secs(5)));
+    }
+
+    #[test]
+    fn an_animation_does_not_wake_a_pane_that_waits_for_an_acknowledgement() {
+        let seen = Arc::new(Seen::default());
+        let engine_seen = seen.clone();
+        let mut spec = PaneSpec::new("/bin/sh", 80, 24).args(["-c", "sleep 30"]);
+        spec.frame_credit = true;
+        let pane = PaneHandle::spawn(1, spec, move |_| Ok(ClockEngine::new(engine_seen, Mode::Every(20))), |_| {})
+            .expect("the pane starts");
+        assert!(wait_until(Duration::from_secs(3), || !seen.ticks().is_empty()));
+        thread::sleep(Duration::from_millis(400));
+        assert_eq!(seen.updates.load(Ordering::Relaxed), 1, "a frame was built while one was on its way");
+        assert!(pane.timer_wakes() < 10, "the waiting pane woke {} times", pane.timer_wakes());
+        end(&pane);
     }
 
     #[test]
