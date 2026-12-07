@@ -253,6 +253,7 @@ fn delete_removes_every_copy_of_the_chat() {
     store.save(&chat("stays", "b"), ContextStorage::default()).unwrap();
     let chats = dir.join("chats");
     std::fs::write(chats.join("gone.json.tmp"), b"half").unwrap();
+    std::fs::write(chats.join("gone.json.4711.3.tmp"), b"half of a newer write").unwrap();
     std::fs::write(chats.join("gone.json.bad"), b"kept aside").unwrap();
     std::fs::write(chats.join("notes.txt"), b"unrelated").unwrap();
 
@@ -260,7 +261,7 @@ fn delete_removes_every_copy_of_the_chat() {
     assert_eq!(names(&chats), vec!["notes.txt", "stays.json"]);
 
     // Only the leftovers exist: delete still reports that it removed something.
-    std::fs::write(chats.join("only.json.tmp"), b"half").unwrap();
+    std::fs::write(chats.join("only.json.4711.4.tmp"), b"half").unwrap();
     std::fs::write(chats.join("only.json.bad"), b"kept aside").unwrap();
     assert!(store.delete(&id("only")).unwrap());
     assert_eq!(names(&chats), vec!["notes.txt", "stays.json"]);
