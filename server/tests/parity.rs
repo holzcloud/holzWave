@@ -917,6 +917,8 @@ async fn events_the_names_that_were_not_provoked_are_listed_with_the_reason() {
         ("history-open", "a menu of the desktop window"),
         ("login-prompt", "a login prompt of a remote shell"),
         ("login-prompt-end", "a login prompt of a remote shell"),
+        ("host-key-prompt", "a first contact with an SSH host"),
+        ("host-key-prompt-end", "a first contact with an SSH host"),
         ("names", "the golden lists the names; it is not an event"),
     ]);
     let mut missing = Vec::new();

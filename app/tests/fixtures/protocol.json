@@ -1442,6 +1442,10 @@
       "query",
       "limit"
     ],
+    "host_key_answer": [
+      "id",
+      "trust"
+    ],
     "host_shell_set": [
       "enabled"
     ],
@@ -1811,6 +1815,28 @@
     "history-open": {
       "pane": 3
     },
+    "host-key-prompt": {
+      "connection": "Talos",
+      "fingerprint": "SHA256:uNiVztksCsDhcc0u9e8BujQXVUpKZIDTMczCvj3tD2s",
+      "host": "talos.example",
+      "id": "0123456789abcdef0123456789abcdef",
+      "key_type": "ssh-ed25519",
+      "port": 22
+    },
+    "host-key-prompt-end": [
+      {
+        "id": "0123456789abcdef0123456789abcdef",
+        "outcome": "answered"
+      },
+      {
+        "id": "0123456789abcdef0123456789abcdef",
+        "outcome": "cancelled"
+      },
+      {
+        "id": "0123456789abcdef0123456789abcdef",
+        "outcome": "timed_out"
+      }
+    ],
     "incoming-drop": [
       {
         "kind": "pane",
@@ -1903,7 +1929,9 @@
       "login-prompt-end",
       "bell",
       "command-end",
-      "integration"
+      "integration",
+      "host-key-prompt",
+      "host-key-prompt-end"
     ],
     "pane-exit": [
       {

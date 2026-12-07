@@ -548,6 +548,15 @@ mod protocol {
                 pane: Some(3),
                 code: None,
             }),
+            Out::HostKeyPrompt {
+                id: "0123456789abcdef0123456789abcdef".into(),
+                connection: "Talos".into(),
+                host: "talos.example".into(),
+                port: 22,
+                key_type: "ssh-ed25519".into(),
+                fingerprint: "SHA256:uNiVztksCsDhcc0u9e8BujQXVUpKZIDTMczCvj3tD2s".into(),
+            },
+            Out::HostKeyPromptEnd { id: "0123456789abcdef0123456789abcdef".into(), outcome: PromptEnd::Answered },
         ];
         let names: Vec<&str> = events.iter().map(Out::name).collect();
         let payload = |i: usize| to_value(&events[i]);
@@ -600,6 +609,12 @@ mod protocol {
                     payload(13),
                     to_value(&Out::LoginPromptEnd { id: "0123456789abcdef0123456789abcdef".into(), outcome: PromptEnd::Cancelled }),
                     to_value(&Out::LoginPromptEnd { id: "0123456789abcdef0123456789abcdef".into(), outcome: PromptEnd::TimedOut }),
+                ],
+                "host-key-prompt": payload(17),
+                "host-key-prompt-end": [
+                    payload(18),
+                    to_value(&Out::HostKeyPromptEnd { id: "0123456789abcdef0123456789abcdef".into(), outcome: PromptEnd::Cancelled }),
+                    to_value(&Out::HostKeyPromptEnd { id: "0123456789abcdef0123456789abcdef".into(), outcome: PromptEnd::TimedOut }),
                 ],
                 "bell": payload(14),
                 "command-end": [

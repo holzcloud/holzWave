@@ -128,6 +128,7 @@ fn main() {
     "history_clear",
     "login_prompt_answer",
     "login_prompt_cancel",
+    "host_key_answer",
     "widgets_list",
     "widget_note_save",
     "connection_save",

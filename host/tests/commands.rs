@@ -1813,6 +1813,15 @@ fn a_login_prompt_nobody_asked_changes_nothing() {
 }
 
 #[test]
+fn a_host_key_question_nobody_asked_changes_nothing() {
+    let world = World::new("host-key-answer");
+    assert_eq!(world.call("host_key_answer", r#"{"id":"no-such-prompt","trust":true}"#), Outcome::Ok("false".into()));
+    assert_eq!(world.call("host_key_answer", r#"{"id":"00000000000000000000000000000000","trust":false}"#), Outcome::Ok("false".into()));
+    assert!(matches!(world.call("host_key_answer", r#"{"id":"x","trust":"yes"}"#), Outcome::Err(_)), "trust is a boolean");
+    assert!(matches!(world.call("host_key_answer", r#"{"id":"x"}"#), Outcome::Err(_)), "trust is not left out");
+}
+
+#[test]
 fn wsh_install_answers_the_sentences_of_the_core() {
     let world = World::new("wsh-install");
     let pane = world.focus();
@@ -2406,7 +2415,7 @@ fn surface_file_lists_every_golden_command() {
     let lines = surface_lines();
     let surface_names: BTreeSet<&str> = lines.iter().map(|(name, _)| *name).collect();
 
-    assert_eq!(lines.len(), 148, "one line for each command that was declared");
+    assert_eq!(lines.len(), 149, "one line for each command that was declared");
     assert_eq!(surface_names.len(), lines.len(), "no command twice");
     assert_eq!(surface_names, golden_names);
     for (_, line) in &lines {

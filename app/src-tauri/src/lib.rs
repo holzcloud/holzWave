@@ -15,9 +15,11 @@
 //! search; it goes to the one window that has the pane), `login-prompt` `{id, connection, host, name, instructions, prompts:
 //! [{text, echo}]}` (the server of a saved connection asks the person a question to log in; every window; `connection`
 //! and `host` are the person's own saved connection, the rest is the server's text as text) and `login-prompt-end` `{id,
-//! outcome}` (`answered`, `cancelled` or `timed_out`; every window) and `integration` `{seq, kind, tool, pane, code}` (something the
+//! outcome}` (`answered`, `cancelled` or `timed_out`; every window), `host-key-prompt` `{id, connection, host, port,
+//! key_type, fingerprint}` (a host presented a key for the first time and the person decides; every window) and
+//! `host-key-prompt-end` `{id, outcome}` (`answered` when trusted, `cancelled` or `timed_out`; every window) and `integration` `{seq, kind, tool, pane, code}` (something the
 //! integrations show changed; `kind` is `tools`, `context`, `profiles` or `held`; every window, and the page asks for the data); command arguments
-//! are snake_case. Every event but `settings`, `ai`, `exit`, `login-prompt`, `login-prompt-end`, `integration` and the `closed` half of `ai-ask` is emitted to one window, the one that holds the pane
+//! are snake_case. Every event but `settings`, `ai`, `exit`, `login-prompt`, `login-prompt-end`, `host-key-prompt`, `host-key-prompt-end`, `integration` and the `closed` half of `ai-ask` is emitted to one window, the one that holds the pane
 //! (or whose layout changed), with `emit_str_to(label, ..)`; a page has to listen with its own label, because a
 //! listener without a target receives the events of every window.
 //!

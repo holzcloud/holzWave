@@ -101,6 +101,7 @@ history_delete|none|async|cmd|usize|String
 history_clear|none|async||()|String
 login_prompt_answer|none|async|id,answers|bool|-
 login_prompt_cancel|none|async|id|bool|-
+host_key_answer|none|async|id,trust|bool|String
 widgets_list|none|async||holzwave_host::state::WidgetsView|-
 widget_note_save|none|async|id,text|()|String
 ai_send|none|async|conversation,text,pane,profile,model,offer,picked|TicketView|AiFault

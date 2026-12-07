@@ -455,6 +455,12 @@ macro_rules! host_commands {
                 run: connections::login_prompt_cancel, web: same
             }
             {
+                name: host_key_answer, shell: generated, group: connections, scope: none, mode: async, cap: CAP_DEFAULT,
+                args: [id: String, trust: bool],
+                answers: bool, fails: String,
+                run: connections::host_key_answer, web: same
+            }
+            {
                 name: wsh_install, shell: generated, group: connections, scope: none, mode: async, cap: CAP_DEFAULT,
                 args: [pane: PaneId],
                 answers: String, fails: String,

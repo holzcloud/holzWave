@@ -115,6 +115,7 @@
     "allow-history-clear",
     "allow-login-prompt-answer",
     "allow-login-prompt-cancel",
+    "allow-host-key-answer",
     "allow-widgets-list",
     "allow-widget-note-save",
     "allow-ai-send",

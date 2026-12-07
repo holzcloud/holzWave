@@ -476,6 +476,12 @@ pub enum Out {
     LoginPrompt { id: String, connection: String, host: String, name: String, instructions: String, prompts: Vec<PromptLine> },
     /// The question `id` is over (answered, cancelled or timed out): every window takes its dialog away.
     LoginPromptEnd { id: String, outcome: PromptEnd },
+    /// A host presented a key for the first time and the person decides whether to trust it. Goes to every window.
+    /// `connection`, `host` and `port` are the person's own saved connection; `key_type` and `fingerprint` are computed by
+    /// the core from the key and are shown as text only.
+    HostKeyPrompt { id: String, connection: String, host: String, port: u16, key_type: String, fingerprint: String },
+    /// The question `id` about a host key is over (trusted, refused or timed out): every window takes its dialog away.
+    HostKeyPromptEnd { id: String, outcome: PromptEnd },
     /// Something the integrations show has changed (a selection, the tools, the profiles, a pane that holds the last words
     /// of its tool). Small, for every window: the page asks for the data the word names.
     Integration(IntegrationEvent),
@@ -503,6 +509,8 @@ impl Out {
             Out::HistoryOpen { .. } => "history-open",
             Out::LoginPrompt { .. } => "login-prompt",
             Out::LoginPromptEnd { .. } => "login-prompt-end",
+            Out::HostKeyPrompt { .. } => "host-key-prompt",
+            Out::HostKeyPromptEnd { .. } => "host-key-prompt-end",
             Out::Integration(_) => "integration",
             Out::Exit => "exit",
         }
@@ -554,6 +562,16 @@ struct LoginPromptEndPayload<'a> {
 }
 
 #[derive(Serialize)]
+struct HostKeyPromptPayload<'a> {
+    id: &'a str,
+    connection: &'a str,
+    host: &'a str,
+    port: u16,
+    key_type: &'a str,
+    fingerprint: &'a str,
+}
+
+#[derive(Serialize)]
 struct CwdPayload<'a> {
     pane: PaneId,
     cwd: &'a str,
@@ -601,7 +619,12 @@ impl Serialize for Out {
                 prompts: prompts.iter().map(|p| PromptLinePayload { text: &p.text, echo: p.echo }).collect(),
             }
             .serialize(serializer),
-            Out::LoginPromptEnd { id, outcome } => LoginPromptEndPayload { id, outcome: *outcome }.serialize(serializer),
+            Out::LoginPromptEnd { id, outcome } | Out::HostKeyPromptEnd { id, outcome } => {
+                LoginPromptEndPayload { id, outcome: *outcome }.serialize(serializer)
+            }
+            Out::HostKeyPrompt { id, connection, host, port, key_type, fingerprint } => {
+                HostKeyPromptPayload { id, connection, host, port: *port, key_type, fingerprint }.serialize(serializer)
+            }
             Out::Integration(event) => event.serialize(serializer),
             Out::Exit => serializer.serialize_unit(),
         }
@@ -1026,7 +1049,7 @@ pub struct AppCore {
     window_frame: crate::window_frame::WindowFrameHost,
     /// The exec primitive of each saved connection a command ran on, kept for the life of the connection list.
     remote_execs: RemoteExecs<SshExec>,
-    /// The questions of keyboard-interactive logins that wait for the person (see [`crate::login_prompt`]). Also the
+    /// The questions of logins that wait for the person (see [`crate::login_prompt`]). Also the
     /// prompter of `connections`.
     prompts: Arc<PromptHost>,
     /// The integration service (Kubernetes, Talos, Azure and GAM) and what the shell keeps beside it.
@@ -1329,8 +1352,8 @@ impl AppCore {
             IntegrationHost::new(&dir, sink.clone(), parts, &live)
         };
         let core = Arc::new_cyclic(|me| {
-            // A login that asks a question raises it through this host. The name and the host of the dialog are looked up in
-            // the saved list by the id of the connection: the core stamps it, the server cannot.
+            // A login that asks a question, or that meets a new host key, raises it through this host. The name and the host of
+            // the dialog are looked up in the saved list by the id of the connection: the core stamps it, the server cannot.
             let prompts = {
                 let weak = me.clone();
                 let lookup = Box::new(move |id: &str| weak.upgrade().and_then(|core: Arc<AppCore>| core.connections.identity_of(id)));
@@ -1411,6 +1434,12 @@ impl AppCore {
     /// The person gave up on the question of a login.
     pub fn login_prompt_cancel(&self, id: &str) -> bool {
         self.prompts.cancel(id)
+    }
+
+    /// The person decided about a host key seen for the first time. False (and nothing changed) for an id that is unknown,
+    /// old or malformed.
+    pub fn host_key_answer(&self, id: &str, trust: bool) -> bool {
+        self.prompts.host_key_answer(id, trust)
     }
 
     /// What the shell decided for this core: the platform, the secrets, the Local Network source, the text scale and the
