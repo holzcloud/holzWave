@@ -818,10 +818,10 @@
     },
     {
         "type": "file",
-        "url": "https://registry.npmjs.org/playwright-core/-/playwright-core-1.65.1.tgz",
-        "sha512": "86a3e9cfb6e548c3f1595768784d728814b35ec2a254e77693e9230af994cb00f618f3b60ddf477dc5a7abd34dd061db3590c5819f497c116bf97e7f04ba34ab",
-        "dest-filename": "e9cfb6e548c3f1595768784d728814b35ec2a254e77693e9230af994cb00f618f3b60ddf477dc5a7abd34dd061db3590c5819f497c116bf97e7f04ba34ab",
-        "dest": "flatpak-node/npm-cache/_cacache/content-v2/sha512/86/a3"
+        "url": "https://registry.npmjs.org/playwright-core/-/playwright-core-1.65.2.tgz",
+        "sha512": "687bbd178e8cc7985af62881f952d931452d7b1dcf070e1a9bd307a6d734217689873fbee985ec1fde9e1324e1c02c0c90852207c4dd65cc17aa76f7c4a0f398",
+        "dest-filename": "bd178e8cc7985af62881f952d931452d7b1dcf070e1a9bd307a6d734217689873fbee985ec1fde9e1324e1c02c0c90852207c4dd65cc17aa76f7c4a0f398",
+        "dest": "flatpak-node/npm-cache/_cacache/content-v2/sha512/68/7b"
     },
     {
         "type": "file",
@@ -1182,12 +1182,6 @@
     },
     {
         "type": "inline",
-        "contents": "761584c68ef96c4e671da6b10eca376c7b48744e\t{\"key\": \"make-fetch-happen:request-cache:https://registry.npmjs.org/playwright-core/-/playwright-core-1.65.1.tgz\", \"integrity\": \"sha512-hqPpz7blSMPxWVdoeE1yiBSzXsKiVOd2k+kjCvmUywD2GPO2Dd9HfcWnq9NN0GHbNZDFgZ9JfBFr+X5/BLo0qw==\", \"time\": 0, \"size\": 3232772, \"metadata\": {\"url\": \"https://registry.npmjs.org/playwright-core/-/playwright-core-1.65.1.tgz\", \"reqHeaders\": {}, \"resHeaders\": {}}}",
-        "dest-filename": "11bf56a6810d674bdf580291aaf22c59b75f2d802965e257890b96bfacbc",
-        "dest": "flatpak-node/npm-cache/_cacache/index-v5/6f/f0"
-    },
-    {
-        "type": "inline",
         "contents": "7688ab2a8682d864aa7b5ebccca53324690041cf\t{\"key\": \"make-fetch-happen:request-cache:https://registry.npmjs.org/@codemirror/lang-python/-/lang-python-6.2.1.tgz\", \"integrity\": \"sha512-IRjC8RUBhn9mGR9ywecNhB51yePWCGgvHfY1lWN/Mrp3cKuHr0isDKia+9HnvhiWNnMpbGhWrkhuWOc09exRyw==\", \"time\": 0, \"size\": 8063, \"metadata\": {\"url\": \"https://registry.npmjs.org/@codemirror/lang-python/-/lang-python-6.2.1.tgz\", \"reqHeaders\": {}, \"resHeaders\": {}}}",
         "dest-filename": "b53e28a5b68f23cd2f1cb09e736f235d8c52a27d9e9b00f3c2e5570d583a",
         "dest": "flatpak-node/npm-cache/_cacache/index-v5/75/07"
@@ -1383,6 +1377,12 @@
         "contents": "c08c267d5aa0b454bfeabef34c6d61b461b2c708\t{\"key\": \"make-fetch-happen:request-cache:https://registry.npmjs.org/@codemirror/lint/-/lint-6.9.7.tgz\", \"integrity\": \"sha512-28/+iWLYxKxsvGYhSYL7zaCZqLz5+FFFDq9tVsvGv9kv8RY4fFAchJ5WX9M3YrrRlTIsECjsXPqeNgnSmNP2dg==\", \"time\": 0, \"size\": 25106, \"metadata\": {\"url\": \"https://registry.npmjs.org/@codemirror/lint/-/lint-6.9.7.tgz\", \"reqHeaders\": {}, \"resHeaders\": {}}}",
         "dest-filename": "3abe5a968513c01c91f871a8d6f528cd2113c6f4e36fa3274728aa8f8a46",
         "dest": "flatpak-node/npm-cache/_cacache/index-v5/41/b9"
+    },
+    {
+        "type": "inline",
+        "contents": "c143eed2d9dd268ae1448eb647f8ec6320ff8bcf\t{\"key\": \"make-fetch-happen:request-cache:https://registry.npmjs.org/playwright-core/-/playwright-core-1.65.2.tgz\", \"integrity\": \"sha512-aHu9F46Mx5ha9iiB+VLZMUUtex3PBw4am9MHptc0IXaJhz++6YXsH96eEyThwCwMkIUiB8TdZcwXqnb3xKDzmA==\", \"time\": 0, \"size\": 3232971, \"metadata\": {\"url\": \"https://registry.npmjs.org/playwright-core/-/playwright-core-1.65.2.tgz\", \"reqHeaders\": {}, \"resHeaders\": {}}}",
+        "dest-filename": "bd4019e5554295b8d781b495c30d24452b21c8a442323dde71d8bfde9465",
+        "dest": "flatpak-node/npm-cache/_cacache/index-v5/e4/ca"
     },
     {
         "type": "inline",

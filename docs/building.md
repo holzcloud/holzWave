@@ -40,8 +40,8 @@ Windows and Linux are built from source as described in [build-windows.md](build
 
 The web build ([server.md](server.md)) is one image built from `packaging/docker/Dockerfile` in three stages: the page with
 Node, the binaries with Zig and Rust, and a slim Debian runtime. Everything it fetches is pinned: the base images by tag and
-digest (Node 26.11.1 for the page, Debian trixie for the build and the runtime), Zig by the build argument `ZIG_VERSION` (0.17.1,
-with the checksum from ziglang.org's index verified before unpacking), rustup 1.29.2 with Rust 1.99.1, and the page's
+digest (Node 26.14.0 for the page, Debian trixie for the build and the runtime), Zig by the build argument `ZIG_VERSION` (0.17.1,
+with the checksum from ziglang.org's index verified before unpacking), rustup 1.29.3 with Rust 1.100.1, and the page's
 packages with `npm ci --ignore-scripts`. From the repository root:
 
 ```sh

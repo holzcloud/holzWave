@@ -889,7 +889,7 @@ The `cfg_aliases!` macro uses a lot of the code from [`tectonic_cfg_support::tar
 --------------------------------------------------------------------------------
 Rust standard library (std, core, alloc) and the crates built into it
 
-Version: 1.99.0 (rustc 1.99.0, the toolchain that builds holzWave)
+Version: 1.100.1 (rustc 1.100.1, the toolchain that builds holzWave)
 Upstream: https://github.com/rust-lang/rust
 In holzWave: linked into every Rust binary
 Licence: Apache-2.0 OR MIT
@@ -3704,7 +3704,7 @@ an image contains, at https://snapshot.debian.org/ (the version of each package 
 RUST CRATES
 ================================================================================
 
-MIT License (MIT): 658
+MIT License (MIT): 666
 ISC License (ISC): 23
 Unicode License v3 (Unicode-3.0): 20
 Apache License 2.0 (Apache-2.0): 16
@@ -3732,7 +3732,7 @@ does not change any crate.
 BSD Zero Clause License (0BSD)
 
 Used by:
-    crate: interprocess 2.4.10 https://github.com/kotauskas/interprocess
+    crate: interprocess 2.4.11 https://github.com/kotauskas/interprocess
 
 BSD Zero Clause License
 
@@ -3797,7 +3797,7 @@ PERFORMANCE OF THIS SOFTWARE.
 Apache License 2.0 (Apache-2.0)
 
 Used by:
-    crate: sync_wrapper 1.0.2 https://github.com/Actyx/sync_wrapper
+    crate: sync_wrapper 1.0.3 https://github.com/Actyx/sync_wrapper
 
 
                                  Apache License
@@ -3984,9 +3984,9 @@ Apache License 2.0 (Apache-2.0)
 Used by:
     crate: flagset 0.4.7 https://github.com/enarx/flagset
     crate: pageant 0.2.5 https://github.com/warp-tech/russh
-    crate: russh-cryptovec 0.62.0 https://github.com/warp-tech/russh
-    crate: russh-util 0.52.0 https://github.com/warp-tech/russh
-    crate: russh 0.65.4 https://github.com/warp-tech/russh
+    crate: russh-cryptovec 0.66.0 https://github.com/warp-tech/russh
+    crate: russh-util 0.66.0 https://github.com/warp-tech/russh
+    crate: russh 0.66.1 https://github.com/warp-tech/russh
 
 
                                  Apache License
@@ -4704,7 +4704,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 Apache License 2.0 (Apache-2.0)
 
 Used by:
-    crate: instant-acme 0.8.5 https://github.com/djc/instant-acme
+    crate: instant-acme 0.8.6 https://github.com/djc/instant-acme
 
                                  Apache License
                            Version 2.0, January 2004
@@ -4913,7 +4913,7 @@ Used by:
 Apache License 2.0 (Apache-2.0)
 
 Used by:
-    crate: russh-sftp 3.0.1 https://github.com/AspectUnk/russh-sftp
+    crate: russh-sftp 4.0.0 https://github.com/AspectUnk/russh-sftp
 
                                  Apache License
                            Version 2.0, January 2004
@@ -5936,7 +5936,7 @@ DEALINGS IN THE SOFTWARE.
 BSD 2-Clause "Simplified" License (BSD-2-Clause)
 
 Used by:
-    crate: serial2 0.2.38 https://github.com/de-vri-es/serial2-rs
+    crate: serial2 0.2.39 https://github.com/de-vri-es/serial2-rs
 
 BSD 2-Clause License
 
@@ -6007,8 +6007,8 @@ BSD 3-Clause "New" or "Revised" License (BSD-3-Clause)
 Used by:
     crate: alloc-no-stdlib 3.0.0 https://github.com/dropbox/rust-alloc-no-stdlib
     crate: alloc-stdlib 0.3.0 https://github.com/dropbox/rust-alloc-no-stdlib
-    crate: brotli-decompressor 6.0.1 https://github.com/dropbox/rust-brotli-decompressor
-    crate: brotli 9.0.0 https://github.com/dropbox/rust-brotli
+    crate: brotli-decompressor 6.4.2 https://github.com/dropbox/rust-brotli-decompressor
+    crate: brotli 9.1.5 https://github.com/dropbox/rust-brotli
 
 Copyright (c) 2016 Dropbox, Inc.
 All rights reserved.
@@ -6065,10 +6065,11 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 BSD 3-Clause "New" or "Revised" License (BSD-3-Clause)
 
 Used by:
-    crate: curve25519-dalek 5.0.0 https://github.com/dalek-cryptography/curve25519-dalek/tree/main/curve25519-dalek
+    crate: curve25519-dalek 5.1.0 https://github.com/dalek-cryptography/curve25519-dalek/tree/main/curve25519-dalek
 
 Copyright (c) 2016-2021 isis agora lovecruft. All rights reserved.
 Copyright (c) 2016-2021 Henry de Valence. All rights reserved.
+Copyright (c) 2025-2026 The Beneficial AI Foundation. All rights reserved.
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are
@@ -7091,11 +7092,13 @@ Used by:
     crate: windows-future 0.3.2 https://github.com/microsoft/windows-rs
     crate: windows-implement 0.60.2 https://github.com/microsoft/windows-rs
     crate: windows-interface 0.59.3 https://github.com/microsoft/windows-rs
+    crate: windows-link 0.101.0 https://github.com/microsoft/windows-rs
     crate: windows-link 0.2.1 https://github.com/microsoft/windows-rs
     crate: windows-numerics 0.3.1 https://github.com/microsoft/windows-rs
     crate: windows-registry 0.6.1 https://github.com/microsoft/windows-rs
     crate: windows-result 0.4.1 https://github.com/microsoft/windows-rs
     crate: windows-strings 0.5.1 https://github.com/microsoft/windows-rs
+    crate: windows-sys 0.101.0 https://github.com/microsoft/windows-rs
     crate: windows-sys 0.45.0 https://github.com/microsoft/windows-rs
     crate: windows-sys 0.52.0 https://github.com/microsoft/windows-rs
     crate: windows-sys 0.61.2 https://github.com/microsoft/windows-rs
@@ -7268,7 +7271,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: schemars 1.2.2 https://github.com/GREsau/schemars
+    crate: schemars 1.2.3 https://github.com/GREsau/schemars
 
 #![allow(clippy::all)]
 use crate::_alloc_prelude::*;
@@ -7375,7 +7378,7 @@ MIT License (MIT)
 
 Used by:
     crate: atomic-waker 1.1.2 https://github.com/smol-rs/atomic-waker
-    crate: futures-lite 2.6.1 https://github.com/smol-rs/futures-lite
+    crate: futures-lite 2.7.0 https://github.com/smol-rs/futures-lite
 
 ===============================================================================
 
@@ -7464,7 +7467,7 @@ DEALINGS IN THE SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: brotli 9.0.0 https://github.com/dropbox/rust-brotli
+    crate: brotli 9.1.5 https://github.com/dropbox/rust-brotli
 
 Copyright (c) 2009, 2010, 2013-2016 by the Brotli Authors.
 
@@ -7628,21 +7631,21 @@ DEALINGS IN THE SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: cc 1.7.0 https://github.com/rust-lang/cc-rs
+    crate: cc 1.13.0 https://github.com/rust-lang/cc-rs
     crate: cfg-if 1.0.5 https://github.com/rust-lang/cfg-if
-    crate: find-msvc-tools 0.1.14 https://github.com/rust-lang/cc-rs
-    crate: js-sys 0.3.106 https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/js-sys
+    crate: find-msvc-tools 0.1.17 https://github.com/rust-lang/cc-rs
+    crate: js-sys 0.3.107 https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/js-sys
     crate: oauth2 5.0.0 https://github.com/ramosbugs/oauth2-rs
-    crate: openssl-probe 0.2.1 https://github.com/rustls/openssl-probe
+    crate: openssl-probe 0.2.2 https://github.com/rustls/openssl-probe
     crate: pkg-config 0.3.34 https://github.com/rust-lang/pkg-config-rs
     crate: socket2 0.6.5 https://github.com/rust-lang/socket2
     crate: toml_datetime 0.6.3 https://github.com/toml-rs/toml
-    crate: wasm-bindgen-futures 0.4.79 https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/futures
-    crate: wasm-bindgen-macro-support 0.2.129 https://github.com/wasm-bindgen/wasm-bindgen/tree/main/crates/macro-support
-    crate: wasm-bindgen-macro 0.2.129 https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/macro
-    crate: wasm-bindgen-shared 0.2.129 https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/shared
-    crate: wasm-bindgen 0.2.129 https://github.com/wasm-bindgen/wasm-bindgen
-    crate: web-sys 0.3.106 https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/web-sys
+    crate: wasm-bindgen-futures 0.4.80 https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/futures
+    crate: wasm-bindgen-macro-support 0.2.130 https://github.com/wasm-bindgen/wasm-bindgen/tree/main/crates/macro-support
+    crate: wasm-bindgen-macro 0.2.130 https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/macro
+    crate: wasm-bindgen-shared 0.2.130 https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/shared
+    crate: wasm-bindgen 0.2.130 https://github.com/wasm-bindgen/wasm-bindgen
+    crate: web-sys 0.3.107 https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/web-sys
 
 Copyright (c) 2014 Alex Crichton
 
@@ -7675,7 +7678,7 @@ DEALINGS IN THE SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: mio 1.2.4 https://github.com/tokio-rs/mio
+    crate: mio 1.2.5 https://github.com/tokio-rs/mio
 
 Copyright (c) 2014 Carl Lerche and other MIO contributors
 
@@ -7702,7 +7705,7 @@ THE SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: errno 0.3.14 https://github.com/lambda-fairy/rust-errno
+    crate: errno 0.3.15 https://github.com/lambda-fairy/rust-errno
 
 Copyright (c) 2014 Chris Wong
 
@@ -7735,7 +7738,7 @@ DEALINGS IN THE SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: mime 0.3.17 https://github.com/hyperium/mime
+    crate: mime 0.3.18 https://github.com/hyperium/mime
 
 Copyright (c) 2014 Sean McArthur
 
@@ -7881,7 +7884,7 @@ DEALINGS IN THE SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: uuid 1.28.0 https://github.com/uuid-rs/uuid
+    crate: uuid 1.29.3 https://github.com/uuid-rs/uuid
 
 Copyright (c) 2014 The Rust Project Developers
 Copyright (c) 2018 Ashley Mannix, Christopher Armstrong, Dylan DPC, Hunar Roop Kahlon
@@ -8036,7 +8039,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: flate2 1.1.10 https://github.com/rust-lang/flate2-rs
+    crate: flate2 1.1.11 https://github.com/rust-lang/flate2-rs
 
 Copyright (c) 2014-2026 Alex Crichton
 
@@ -8127,8 +8130,8 @@ Used by:
     crate: either 1.19.0 https://github.com/rayon-rs/either
     crate: itertools 0.14.0 https://github.com/rust-itertools/itertools
     crate: maplit 1.0.2 https://github.com/bluss/maplit
-    crate: serde_with 3.24.0 https://github.com/jonasbb/serde_with/
-    crate: serde_with_macros 3.24.0 https://github.com/jonasbb/serde_with/
+    crate: serde_with 3.25.0 https://github.com/jonasbb/serde_with/
+    crate: serde_with_macros 3.25.0 https://github.com/jonasbb/serde_with/
 
 Copyright (c) 2015
 
@@ -8161,7 +8164,7 @@ DEALINGS IN THE SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: plist 1.10.1 https://github.com/ebarnard/rust-plist/
+    crate: plist 1.10.5 https://github.com/ebarnard/rust-plist/
 
 Copyright (c) 2015 Edward Barnard
 
@@ -8495,7 +8498,7 @@ DEALINGS IN THE SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: schannel 0.1.29 https://github.com/steffengy/schannel-rs
+    crate: schannel 0.1.30 https://github.com/steffengy/schannel-rs
 
 Copyright (c) 2015 steffengy
 
@@ -8571,7 +8574,7 @@ DEALINGS IN THE SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: ammonia 4.2.5 https://github.com/rust-ammonia/ammonia
+    crate: ammonia 4.2.6 https://github.com/rust-ammonia/ammonia
 
 Copyright (c) 2015-2022 The ammonia Developers
 
@@ -8702,7 +8705,7 @@ MIT License (MIT)
 
 Used by:
     crate: hashbrown 0.14.5 https://github.com/rust-lang/hashbrown
-    crate: hashbrown 0.17.1 https://github.com/rust-lang/hashbrown
+    crate: hashbrown 0.17.2 https://github.com/rust-lang/hashbrown
 
 Copyright (c) 2016 Amanieu d'Antras
 
@@ -8824,7 +8827,7 @@ MIT License (MIT)
 Used by:
     crate: hyper-rustls 0.27.10 https://github.com/rustls/hyper-rustls
     crate: rustls-native-certs 0.8.5 https://github.com/rustls/rustls-native-certs
-    crate: rustls 0.23.46 https://github.com/rustls/rustls
+    crate: rustls 0.23.48 https://github.com/rustls/rustls
 
 Copyright (c) 2016 Joseph Birr-Pixton <jpixton@gmail.com>
 
@@ -9022,8 +9025,8 @@ THE SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: apple-native-keyring-store 1.0.2 https://github.com/open-source-cooperative/apple-native-keyring-store.git
-    crate: keyring-core 1.0.1 https://github.com/open-source-cooperative/keyring-core.git
+    crate: apple-native-keyring-store 1.0.3 https://github.com/open-source-cooperative/apple-native-keyring-store.git
+    crate: keyring-core 1.1.0 https://github.com/open-source-cooperative/keyring-core.git
     crate: keyring 4.2.0 https://github.com/open-source-cooperative/keyring-rs
     crate: zbus-secret-service-keyring-store 1.0.1 https://github.com/open-source-cooperative/zbus-secret-service-keyring-store.git
 
@@ -9124,7 +9127,7 @@ DEALINGS IN THE SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: equivalent 1.0.2 https://github.com/indexmap-rs/equivalent
+    crate: equivalent 1.0.3 https://github.com/indexmap-rs/equivalent
 
 Copyright (c) 2016--2023
 
@@ -9285,7 +9288,7 @@ MIT License (MIT)
 
 Used by:
     crate: sha1 0.11.0 https://github.com/RustCrypto/hashes
-    crate: sha2 0.11.1 https://github.com/RustCrypto/hashes
+    crate: sha2 0.11.3 https://github.com/RustCrypto/hashes
 
 Copyright (c) 2016-2026 The RustCrypto Project Developers
 Copyright (c) 2016 Artyom Pavlov
@@ -9824,7 +9827,7 @@ SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: h2 0.4.20 https://github.com/hyperium/h2
+    crate: h2 0.4.21 https://github.com/hyperium/h2
 
 Copyright (c) 2017 h2 authors
 
@@ -9857,7 +9860,7 @@ DEALINGS IN THE SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: http 1.5.0 https://github.com/hyperium/http
+    crate: http 1.6.0 https://github.com/hyperium/http
 
 Copyright (c) 2017 http-rs authors
 
@@ -9923,7 +9926,7 @@ DEALINGS IN THE SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: signal-hook-registry 1.4.8 https://github.com/vorner/signal-hook
+    crate: signal-hook-registry 1.4.9 https://github.com/vorner/signal-hook
 
 Copyright (c) 2017 tokio-jsonrpc developers
 
@@ -10058,7 +10061,7 @@ DEALINGS IN THE SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: bytes 1.12.1 https://github.com/tokio-rs/bytes
+    crate: bytes 1.12.2 https://github.com/tokio-rs/bytes
 
 Copyright (c) 2018 Carl Lerche
 
@@ -10157,7 +10160,7 @@ DEALINGS IN THE SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: smallvec 1.16.3 https://github.com/servo/rust-smallvec
+    crate: smallvec 1.16.6 https://github.com/smallvec/smallvec
 
 Copyright (c) 2018 The Servo Project Developers
 
@@ -10444,7 +10447,7 @@ DEALINGS IN THE SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: block-buffer 0.12.1 https://github.com/RustCrypto/utils
+    crate: block-buffer 0.12.2 https://github.com/RustCrypto/utils
     crate: block-padding 0.4.2 https://github.com/RustCrypto/utils
 
 Copyright (c) 2018-2025 The RustCrypto Project Developers
@@ -10649,7 +10652,7 @@ DEALINGS IN THE SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: getrandom 0.4.3 https://github.com/rust-random/getrandom
+    crate: getrandom 0.4.4 https://github.com/rust-random/getrandom
 
 Copyright (c) 2018-2026 The rust-random Project Developers
 Copyright (c) 2014 The Rust Project Developers
@@ -10843,7 +10846,7 @@ DEALINGS IN THE SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: bumpalo 3.20.3 https://github.com/fitzgen/bumpalo
+    crate: bumpalo 3.20.4 https://github.com/fitzgen/bumpalo
 
 Copyright (c) 2019 Nick Fitzgerald
 
@@ -10876,7 +10879,7 @@ DEALINGS IN THE SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: gloo-timers 0.4.0 https://github.com/rustwasm/gloo/tree/master/crates/timers
+    crate: gloo-timers 0.4.1 https://github.com/rustwasm/gloo/tree/master/crates/timers
 
 Copyright (c) 2019 Rust and WebAssembly Working Group
 
@@ -11251,7 +11254,7 @@ DEALINGS IN THE SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: rcgen 0.14.10 https://github.com/rustls/rcgen
+    crate: rcgen 0.14.11 https://github.com/rustls/rcgen
 
 Copyright (c) 2019-2026 est31 <MTest31@outlook.com> and contributors
 
@@ -11707,7 +11710,7 @@ DEALINGS IN THE SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: elliptic-curve 0.14.1 https://github.com/RustCrypto/traits
+    crate: elliptic-curve 0.14.3 https://github.com/RustCrypto/traits
     crate: p256 0.14.0 https://github.com/RustCrypto/elliptic-curves
     crate: p521 0.14.0 https://github.com/RustCrypto/elliptic-curves
     crate: password-hash 0.6.1 https://github.com/RustCrypto/traits
@@ -11743,9 +11746,9 @@ DEALINGS IN THE SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: const-oid 0.10.2 https://github.com/RustCrypto/formats
+    crate: const-oid 0.10.3 https://github.com/RustCrypto/formats
     crate: cpufeatures 0.3.1 https://github.com/RustCrypto/utils
-    crate: der 0.8.2 https://github.com/RustCrypto/formats
+    crate: der 0.8.3 https://github.com/RustCrypto/formats
     crate: pkcs8 0.11.0 https://github.com/RustCrypto/formats
 
 Copyright (c) 2020-2026 The RustCrypto Project Developers
@@ -11779,7 +11782,6 @@ DEALINGS IN THE SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: sha3 0.11.0 https://github.com/RustCrypto/hashes
     crate: sha3 0.12.0 https://github.com/RustCrypto/hashes
 
 Copyright (c) 2020-2026 The RustCrypto Project Developers
@@ -12019,15 +12021,15 @@ MIT License (MIT)
 
 Used by:
     crate: argon2 0.6.0 https://github.com/RustCrypto/password-hashes
-    crate: crypto-bigint 0.7.11 https://github.com/RustCrypto/crypto-bigint
+    crate: crypto-bigint 0.7.12 https://github.com/RustCrypto/crypto-bigint
     crate: phc 0.6.1 https://github.com/RustCrypto/formats
     crate: pkcs1 0.8.0 https://github.com/RustCrypto/formats
     crate: pkcs5 0.8.1 https://github.com/RustCrypto/formats
     crate: scrypt 0.12.0 https://github.com/RustCrypto/password-hashes
     crate: sec1 0.8.1 https://github.com/RustCrypto/formats
     crate: spki 0.8.1 https://github.com/RustCrypto/formats
-    crate: ssh-encoding 0.3.0 https://github.com/RustCrypto/SSH
-    crate: ssh-key 0.7.0-rc.12 https://github.com/RustCrypto/SSH
+    crate: ssh-encoding 0.4.0-rc.2 https://github.com/RustCrypto/SSH
+    crate: ssh-key 0.7.0-rc.13 https://github.com/RustCrypto/SSH
 
 Copyright (c) 2021-2026 The RustCrypto Project Developers
 
@@ -12279,7 +12281,7 @@ MIT License (MIT)
 
 Used by:
     crate: cpubits 0.1.1 https://github.com/RustCrypto/utils
-    crate: ssh-cipher 0.3.0 https://github.com/RustCrypto/SSH
+    crate: ssh-cipher 0.4.0-rc.0 https://github.com/RustCrypto/SSH
 
 Copyright (c) 2023-2026 The RustCrypto Project Developers
 
@@ -12312,7 +12314,7 @@ DEALINGS IN THE SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: deranged 0.5.8 https://github.com/jhpratt/deranged
+    crate: deranged 0.5.9 https://github.com/jhpratt/deranged
 
 Copyright (c) 2024 Jacob Pratt et al.
 
@@ -12409,9 +12411,9 @@ MIT License (MIT)
 Used by:
     crate: zbus 5.19.0 https://github.com/z-galaxy/zbus/
     crate: zbus_macros 5.19.0 https://github.com/z-galaxy/zbus/
-    crate: zbus_names 4.3.4 https://github.com/z-galaxy/zbus/
-    crate: zvariant 5.15.0 https://github.com/z-galaxy/zbus/
-    crate: zvariant_derive 5.15.0 https://github.com/z-galaxy/zbus/
+    crate: zbus_names 4.3.5 https://github.com/z-galaxy/zbus/
+    crate: zvariant 5.15.1 https://github.com/z-galaxy/zbus/
+    crate: zvariant_derive 5.15.1 https://github.com/z-galaxy/zbus/
 
 Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
 
@@ -12477,8 +12479,8 @@ DEALINGS IN THE SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: ml-kem 0.3.2 https://github.com/RustCrypto/KEMs
-    crate: module-lattice 0.2.3 https://github.com/RustCrypto/KEMs
+    crate: ml-kem 0.3.4 https://github.com/RustCrypto/KEMs
+    crate: module-lattice 0.2.4 https://github.com/RustCrypto/KEMs
 
 Copyright (c) 2024-2026 RustCrypto Developers
 
@@ -12538,7 +12540,7 @@ DEALINGS IN THE SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: ctutils 0.4.8 https://github.com/RustCrypto/utils
+    crate: ctutils 0.4.9 https://github.com/RustCrypto/utils
 
 Copyright (c) 2025-2026 The RustCrypto Project Developers
 
@@ -12605,6 +12607,7 @@ DEALINGS IN THE SOFTWARE.
 MIT License (MIT)
 
 Used by:
+    crate: shake 0.1.0 https://github.com/RustCrypto/XOFs
     crate: sponge-cursor 0.1.0 https://github.com/RustCrypto/utils
 
 Copyright (c) 2026 The RustCrypto Project Developers
@@ -12638,7 +12641,7 @@ DEALINGS IN THE SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: zcheapstr 1.1.0 https://github.com/z-galaxy/zcheapstr/
+    crate: zcheapstr 1.4.0 https://github.com/z-galaxy/zcheapstr/
 
 Copyright (c) 2026 Zeeshan Ali Khan & zcheapstr contributors
 
@@ -12672,15 +12675,15 @@ MIT License (MIT)
 
 Used by:
     crate: serde_spanned 0.6.9 https://github.com/toml-rs/toml
-    crate: serde_spanned 1.1.2 https://github.com/toml-rs/toml
+    crate: serde_spanned 1.1.3 https://github.com/toml-rs/toml
     crate: toml 0.8.2 https://github.com/toml-rs/toml
-    crate: toml 1.1.8+spec-1.1.0 https://github.com/toml-rs/toml
-    crate: toml_datetime 1.1.2+spec-1.1.0 https://github.com/toml-rs/toml
+    crate: toml 1.2.3+spec-1.1.0 https://github.com/toml-rs/toml
+    crate: toml_datetime 1.1.3+spec-1.1.0 https://github.com/toml-rs/toml
     crate: toml_edit 0.19.15 https://github.com/toml-rs/toml
     crate: toml_edit 0.20.2 https://github.com/toml-rs/toml
-    crate: toml_edit 0.25.17+spec-1.1.0 https://github.com/toml-rs/toml
-    crate: toml_parser 1.1.5+spec-1.1.0 https://github.com/toml-rs/toml
-    crate: toml_writer 1.1.3+spec-1.1.0 https://github.com/toml-rs/toml
+    crate: toml_edit 0.25.21+spec-1.1.0 https://github.com/toml-rs/toml
+    crate: toml_parser 1.1.7+spec-1.1.0 https://github.com/toml-rs/toml
+    crate: toml_writer 1.2.0+spec-1.1.0 https://github.com/toml-rs/toml
 
 Copyright (c) Individual contributors
 
@@ -12845,7 +12848,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 MIT License (MIT)
 
 Used by:
-    crate: ipnet 2.12.2 https://github.com/krisprice/ipnet
+    crate: ipnet 2.12.3 https://github.com/krisprice/ipnet
 
 Copyright 2017 Juniper Networks, Inc.
 
@@ -12959,8 +12962,8 @@ THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR I
 MIT License (MIT)
 
 Used by:
-    crate: zerocopy-derive 0.8.63 https://github.com/google/zerocopy
-    crate: zerocopy 0.8.63 https://github.com/google/zerocopy
+    crate: zerocopy-derive 0.8.66 https://github.com/google/zerocopy
+    crate: zerocopy 0.8.66 https://github.com/google/zerocopy
 
 Copyright 2023 The Fuchsia Authors
 
@@ -12994,7 +12997,8 @@ DEALINGS IN THE SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: utf8_iter 1.0.4 https://github.com/hsivonen/utf8_iter
+    crate: utf8_iter 1.1.0 https://github.com/hsivonen/utf8_iter
+    crate: utf_types 1.0.0 https://github.com/hsivonen/utf_types
 
 Copyright Mozilla Foundation
 
@@ -13028,7 +13032,7 @@ MIT License (MIT)
 
 Used by:
     crate: r-efi 5.3.0 https://github.com/r-efi/r-efi
-    crate: r-efi 6.0.0 https://github.com/r-efi/r-efi
+    crate: r-efi 7.2.0 https://github.com/r-efi/r-efi
 
 LICENSE:
         This project is triple-licensed under the MIT License, the Apache
@@ -13363,7 +13367,7 @@ SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: crc32fast 1.5.2 https://github.com/srijs/rust-crc32fast
+    crate: crc32fast 1.5.6 https://github.com/srijs/rust-crc32fast
 
 MIT License
 
@@ -13526,8 +13530,8 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 MIT License (MIT)
 
 Used by:
-    crate: schemars 1.2.2 https://github.com/GREsau/schemars
-    crate: schemars_derive 1.2.2 https://github.com/GREsau/schemars
+    crate: schemars 1.2.3 https://github.com/GREsau/schemars
+    crate: schemars_derive 1.2.3 https://github.com/GREsau/schemars
 
 MIT License
 
@@ -13556,7 +13560,7 @@ SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: ureq 3.5.2 https://github.com/algesten/ureq
+    crate: ureq 3.6.0 https://github.com/algesten/ureq
 
 MIT License
 
@@ -14552,7 +14556,7 @@ MIT License (MIT)
 Used by:
     crate: rsa 0.10.0 https://github.com/RustCrypto/RSA
     crate: rsa 0.9.10 https://github.com/RustCrypto/RSA
-    crate: rustc-hash 2.1.3 https://github.com/rust-lang/rustc-hash
+    crate: rustc-hash 2.1.4 https://github.com/rust-lang/rustc-hash
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -14583,14 +14587,14 @@ MIT License (MIT)
 
 Used by:
     crate: adler2 2.0.1 https://github.com/oyvindln/adler2
-    crate: anyhow 1.0.104 https://github.com/dtolnay/anyhow
+    crate: anyhow 1.0.105 https://github.com/dtolnay/anyhow
     crate: async-channel 2.5.0 https://github.com/smol-rs/async-channel
     crate: async-executor 1.14.1 https://github.com/smol-rs/async-executor
     crate: async-io 2.6.0 https://github.com/smol-rs/async-io
-    crate: async-lock 3.4.2 https://github.com/smol-rs/async-lock
-    crate: async-process 2.5.0 https://github.com/smol-rs/async-process
-    crate: async-signal 0.2.14 https://github.com/smol-rs/async-signal
-    crate: async-task 4.7.1 https://github.com/smol-rs/async-task
+    crate: async-lock 3.5.0 https://github.com/smol-rs/async-lock
+    crate: async-process 2.6.0 https://github.com/smol-rs/async-process
+    crate: async-signal 0.2.15 https://github.com/smol-rs/async-signal
+    crate: async-task 4.8.0 https://github.com/smol-rs/async-task
     crate: async-trait 0.1.92 https://github.com/dtolnay/async-trait
     crate: atomic-waker 1.1.2 https://github.com/smol-rs/atomic-waker
     crate: blocking 1.7.0 https://github.com/smol-rs/blocking
@@ -14603,15 +14607,15 @@ Used by:
     crate: dtoa 1.0.11 https://github.com/dtolnay/dtoa
     crate: dyn-clone 1.0.20 https://github.com/dtolnay/dyn-clone
     crate: endi 1.1.1 https://github.com/zeenix/endi
-    crate: erased-serde 0.4.10 https://github.com/dtolnay/erased-serde
+    crate: erased-serde 0.4.11 https://github.com/dtolnay/erased-serde
     crate: event-listener-strategy 0.5.4 https://github.com/smol-rs/event-listener-strategy
     crate: event-listener 5.4.2 https://github.com/smol-rs/event-listener
     crate: fastrand 2.5.0 https://github.com/smol-rs/fastrand
-    crate: futures-lite 2.6.1 https://github.com/smol-rs/futures-lite
+    crate: futures-lite 2.7.0 https://github.com/smol-rs/futures-lite
     crate: group 0.14.0 https://github.com/zkcrypto/group
     crate: hermit-abi 0.5.3 https://github.com/hermit-os/hermit-rs
-    crate: int-enum 1.2.0 https://github.com/Juici/int-enum-rs
-    crate: itoa 1.0.18 https://github.com/dtolnay/itoa
+    crate: int-enum 1.3.0 https://github.com/Juici/int-enum-rs
+    crate: itoa 1.0.19 https://github.com/dtolnay/itoa
     crate: lazy_static 1.5.1 https://github.com/rust-lang-nursery/lazy-static.rs
     crate: linux-raw-sys 0.12.1 https://github.com/sunfishcode/linux-raw-sys
     crate: minimal-lexical 0.2.1 https://github.com/Alexhuszagh/minimal-lexical
@@ -14620,9 +14624,11 @@ Used by:
     crate: once_cell 1.21.4 https://github.com/matklad/once_cell
     crate: ordered-stream 0.2.0 https://github.com/danieldg/ordered-stream
     crate: parking 2.2.1 https://github.com/smol-rs/parking
-    crate: pin-project-lite 0.2.17 https://github.com/taiki-e/pin-project-lite
+    crate: pin-project-lite 0.2.19 https://github.com/taiki-e/pin-project-lite
     crate: piper 0.2.5 https://github.com/smol-rs/piper
-    crate: polling 3.11.0 https://github.com/smol-rs/polling
+    crate: polling 3.12.0 https://github.com/smol-rs/polling
+    crate: portable-atomic-util 0.2.8 https://github.com/taiki-e/portable-atomic-util
+    crate: portable-atomic 1.15.0 https://github.com/taiki-e/portable-atomic
     crate: proc-macro-crate 1.3.1 https://github.com/bkchr/proc-macro-crate
     crate: proc-macro-crate 2.0.2 https://github.com/bkchr/proc-macro-crate
     crate: proc-macro-crate 3.5.0 https://github.com/bkchr/proc-macro-crate
@@ -14639,7 +14645,7 @@ Used by:
     crate: serde_core 1.0.229 https://github.com/serde-rs/serde
     crate: serde_derive 1.0.229 https://github.com/serde-rs/serde
     crate: serde_derive_internals 0.30.0 https://github.com/serde-rs/serde
-    crate: serde_json 1.0.154 https://github.com/serde-rs/json
+    crate: serde_json 1.0.157 https://github.com/serde-rs/json
     crate: serde_path_to_error 0.1.20 https://github.com/dtolnay/path-to-error
     crate: serde_repr 0.1.21 https://github.com/dtolnay/serde-repr
     crate: servo_arc 0.4.3 https://github.com/servo/stylo
@@ -14647,14 +14653,14 @@ Used by:
     crate: simd_cesu8 1.2.0 https://github.com/seancroach/simd_cesu8
     crate: syn 1.0.109 https://github.com/dtolnay/syn
     crate: syn 2.0.119 https://github.com/dtolnay/syn
-    crate: syn 3.0.7 https://github.com/dtolnay/syn
+    crate: syn 3.0.10 https://github.com/dtolnay/syn
     crate: system-deps 6.2.2 https://github.com/gdesmott/system-deps
     crate: thiserror-impl 1.0.69 https://github.com/dtolnay/thiserror
     crate: thiserror-impl 2.0.21 https://github.com/dtolnay/thiserror
     crate: thiserror 1.0.69 https://github.com/dtolnay/thiserror
     crate: thiserror 2.0.21 https://github.com/dtolnay/thiserror
     crate: typeid 1.0.3 https://github.com/dtolnay/typeid
-    crate: unicode-ident 1.0.26 https://github.com/dtolnay/unicode-ident
+    crate: unicode-ident 1.0.27 https://github.com/dtolnay/unicode-ident
     crate: utf8-zero 0.8.1 https://github.com/algesten/utf8-zero
     crate: wasi 0.11.1+wasi-snapshot-preview1 https://github.com/bytecodealliance/wasi
     crate: wasip2 1.0.4+wasi-0.2.12 https://github.com/bytecodealliance/wasi-rs
@@ -14756,7 +14762,7 @@ MIT License (MIT)
 
 Used by:
     crate: winnow 0.5.40 https://github.com/winnow-rs/winnow
-    crate: winnow 1.0.4 https://github.com/winnow-rs/winnow
+    crate: winnow 1.0.5 https://github.com/winnow-rs/winnow
 
 Permission is hereby granted, free of charge, to any person obtaining
 a copy of this software and associated documentation files (the
@@ -14879,7 +14885,8 @@ SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: ctor 1.0.13 https://github.com/mmastrac/linktime
+    crate: ctor 1.0.14 https://github.com/mmastrac/linktime
+    crate: link-section 0.19.4 https://github.com/mmastrac/linktime
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
 
@@ -14934,7 +14941,7 @@ THE SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: android_system_properties 0.1.6 https://github.com/nical/android_system_properties
+    crate: android_system_properties 0.1.7 https://github.com/nical/android_system_properties
 
 The MIT License (MIT)
 
@@ -15207,11 +15214,13 @@ MIT License (MIT)
 
 Used by:
     crate: aho-corasick 1.1.5 https://github.com/BurntSushi/aho-corasick
-    crate: byteorder 1.5.0 https://github.com/BurntSushi/byteorder
+    crate: byteorder 1.5.1 https://github.com/BurntSushi/byteorder
     crate: csv-core 0.1.13 https://github.com/BurntSushi/rust-csv
     crate: csv 1.4.0 https://github.com/BurntSushi/rust-csv
-    crate: memchr 2.8.3 https://github.com/BurntSushi/memchr
-    crate: walkdir 2.5.0 https://github.com/BurntSushi/walkdir
+    crate: jiff-core 1.1.0 https://github.com/BurntSushi/jiff
+    crate: jiff 1.1.0 https://github.com/BurntSushi/jiff
+    crate: memchr 2.8.4 https://github.com/BurntSushi/memchr
+    crate: walkdir 2.5.1 https://github.com/BurntSushi/walkdir
 
 The MIT License (MIT)
 
@@ -15241,7 +15250,7 @@ MIT License (MIT)
 
 Used by:
     crate: nix 0.28.0 https://github.com/nix-rust/nix
-    crate: nix 0.31.3 https://github.com/nix-rust/nix
+    crate: nix 0.31.4 https://github.com/nix-rust/nix
 
 The MIT License (MIT)
 
@@ -15301,7 +15310,7 @@ SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: sysinfo 0.40.4 https://github.com/GuillaumeGomez/sysinfo
+    crate: sysinfo 0.40.5 https://github.com/GuillaumeGomez/sysinfo
 
 The MIT License (MIT)
 
@@ -15331,7 +15340,7 @@ SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: combine 4.6.8 https://github.com/Marwes/combine
+    crate: combine 4.6.9 https://github.com/Marwes/combine
 
 The MIT License (MIT)
 
@@ -15845,7 +15854,7 @@ SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: tauri-winres 0.3.6 https://github.com/tauri-apps/winres
+    crate: tauri-winres 0.3.7 https://github.com/tauri-apps/winres
 
 The MIT License (MIT)
 
@@ -15939,7 +15948,7 @@ SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: proc-macro2-diagnostics 0.10.1 https://github.com/SergioBenitez/proc-macro2-diagnostics
+    crate: proc-macro2-diagnostics 0.11.0 https://github.com/SergioBenitez/proc-macro2-diagnostics
 
 The MIT License (MIT)
 Copyright (c) 2016-2020 Sergio Benitez
@@ -17952,7 +17961,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
 Unicode License v3 (Unicode-3.0)
 
 Used by:
-    crate: unicode-ident 1.0.26 https://github.com/dtolnay/unicode-ident
+    crate: unicode-ident 1.0.27 https://github.com/dtolnay/unicode-ident
     crate: unicode-normalization 0.1.26 https://github.com/unicode-rs/unicode-normalization
 
 UNICODE LICENSE V3
@@ -18000,24 +18009,24 @@ authorization of the copyright holder.
 Unicode License v3 (Unicode-3.0)
 
 Used by:
-    crate: icu_collections 2.3.0 https://github.com/unicode-org/icu4x
-    crate: icu_locale_core 2.3.0 https://github.com/unicode-org/icu4x
-    crate: icu_normalizer 2.3.0 https://github.com/unicode-org/icu4x
-    crate: icu_normalizer_data 2.3.0 https://github.com/unicode-org/icu4x
-    crate: icu_properties 2.3.0 https://github.com/unicode-org/icu4x
-    crate: icu_properties_data 2.3.0 https://github.com/unicode-org/icu4x
-    crate: icu_provider 2.3.1 https://github.com/unicode-org/icu4x
+    crate: icu_collections 2.4.0 https://github.com/unicode-org/icu4x
+    crate: icu_locale_core 2.4.0 https://github.com/unicode-org/icu4x
+    crate: icu_normalizer 2.4.0 https://github.com/unicode-org/icu4x
+    crate: icu_normalizer_data 2.4.0 https://github.com/unicode-org/icu4x
+    crate: icu_properties 2.4.0 https://github.com/unicode-org/icu4x
+    crate: icu_properties_data 2.4.0 https://github.com/unicode-org/icu4x
+    crate: icu_provider 2.4.0 https://github.com/unicode-org/icu4x
     crate: litemap 0.8.3 https://github.com/unicode-org/icu4x
     crate: potential_utf 0.1.6 https://github.com/unicode-org/icu4x
-    crate: tinystr 0.8.4 https://github.com/unicode-org/icu4x
+    crate: tinystr 0.8.5 https://github.com/unicode-org/icu4x
     crate: writeable 0.6.4 https://github.com/unicode-org/icu4x
     crate: yoke-derive 0.8.4 https://github.com/unicode-org/icu4x
-    crate: yoke 0.8.3 https://github.com/unicode-org/icu4x
+    crate: yoke 0.8.4 https://github.com/unicode-org/icu4x
     crate: zerofrom-derive 0.1.8 https://github.com/unicode-org/icu4x
     crate: zerofrom 0.1.8 https://github.com/unicode-org/icu4x
     crate: zerotrie 0.2.5 https://github.com/unicode-org/icu4x
-    crate: zerovec-derive 0.11.6 https://github.com/unicode-org/icu4x
-    crate: zerovec 0.11.8 https://github.com/unicode-org/icu4x
+    crate: zerovec-derive 0.11.7 https://github.com/unicode-org/icu4x
+    crate: zerovec 0.11.9 https://github.com/unicode-org/icu4x
 
 UNICODE LICENSE V3
 
@@ -18103,23 +18112,22 @@ dependencies), but no build of holzWave compiles them, so no notice applies.
 
     lock-only: bit-vec 0.9.1
     lock-only: bs58 0.5.1
-    lock-only: defmt 1.1.1
-    lock-only: defmt-macros 1.1.1
-    lock-only: defmt-parser 1.0.0
     lock-only: des 0.9.0
     lock-only: hashbrown 0.12.3
     lock-only: indexmap 1.9.3
-    lock-only: jiff 0.2.38
-    lock-only: jiff-core 0.1.1
-    lock-only: jiff-static 0.2.38
-    lock-only: jiff-tzdb 0.1.9
+    lock-only: jiff 0.2.46
+    lock-only: jiff-core 0.1.8
+    lock-only: jiff-static 0.2.46
+    lock-only: jiff-static 1.1.0
+    lock-only: jiff-tzdb 0.1.10
+    lock-only: jiff-tzdb 1.0.0
     lock-only: jiff-tzdb-platform 0.1.3
+    lock-only: jiff-tzdb-platform 1.0.0
+    lock-only: ml-dsa 0.1.2
     lock-only: objc2-io-surface 0.3.2
-    lock-only: portable-atomic 1.15.0
-    lock-only: portable-atomic-util 0.2.8
     lock-only: schemars 0.9.0
     lock-only: serdect 0.4.3
     lock-only: tls_codec 0.4.2
     lock-only: tls_codec_derive 0.4.2
     lock-only: tray-icon 0.25.1
-    lock-only: zlib-rs 0.6.8
+    lock-only: zlib-rs 0.6.9

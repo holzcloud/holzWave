@@ -38,7 +38,7 @@ tokio-util = { version = "=0.7.20", features = ["codec"] }
 axum = { version = "=0.8.9", default-features = false, features = ["http1", "tokio", "json", "query", "ws"] }
 hyper = { version = "=1.13.0", default-features = false, features = ["http1", "server"] }
 hyper-util = { version = "=0.1.21", default-features = false, features = ["tokio", "server", "http1", "service"] }
-http = "=1.5.0"
+http = "=1.6.0"
 http-body-util = "=0.1.5"
 tower = { version = "=0.5.3", default-features = false, features = ["util"] }
 cookie = { version = "=0.18.3", default-features = false }
@@ -49,8 +49,8 @@ rust-embed = "=8.14.0"
 tokio-rustls = { version = "=0.26.6", default-features = false, features = ["ring", "tls12"] }
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
 rustls-pki-types = "=1.16.0"
-instant-acme = { version = "=0.8.5", default-features = false, features = ["ring", "hyper-rustls"] }
-rcgen = { version = "=0.14.10", default-features = false, features = ["ring", "pem"] }
+instant-acme = { version = "=0.8.6", default-features = false, features = ["ring", "hyper-rustls"] }
+rcgen = { version = "=0.14.11", default-features = false, features = ["ring", "pem"] }
 
 # Sign-in. The default features of openidconnect select reqwest 0.12 with aws-lc-rs, so they are off and the HTTP exchange
 # goes through an adapter over the reqwest of the core's spelling (ring provider, platform verifier).

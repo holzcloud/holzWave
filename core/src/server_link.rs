@@ -963,7 +963,7 @@ pub(crate) mod test_tls {
             .http_status_as_error(false)
             .max_redirects(0)
             .timeout_global(Some(timeout))
-            .tls_config(TlsConfig::builder().root_certs(RootCerts::Specific(Arc::new(Vec::new()))).build())
+            .tls_config(TlsConfig::builder().root_certs(RootCerts::Specific(Arc::new(Vec::new()))).unversioned_rustls_crypto_provider(crate::sync::server::ring_provider()).build())
             .build();
         config.into()
     }

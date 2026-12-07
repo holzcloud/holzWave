@@ -900,7 +900,7 @@ impl server::Handler for Handler {
 /// An SFTP handler that serves a real directory with `std::fs` and refuses every path outside it.
 struct Files {
     root: PathBuf,
-    handles: HashMap<String, Open>,
+    handles: HashMap<russh_sftp::protocol::SftpHandle, Open>,
     next: u32,
     seen: Arc<Seen>,
     options: Options,
@@ -945,9 +945,9 @@ impl Files {
         self.seen.sftp_ops.lock().unwrap().push(line);
     }
 
-    fn handle(&mut self, open: Open) -> String {
+    fn handle(&mut self, open: Open) -> russh_sftp::protocol::SftpHandle {
         self.next += 1;
-        let handle = format!("h{}", self.next);
+        let handle = russh_sftp::protocol::SftpHandle::from(format!("h{}", self.next));
         self.handles.insert(handle.clone(), open);
         handle
     }
@@ -979,7 +979,7 @@ impl russh_sftp::server::Handler for Files {
         Ok(SftpHandle { id, handle: self.handle(Open::Dir(files)) })
     }
 
-    async fn readdir(&mut self, id: u32, handle: String) -> Result<Name, Self::Error> {
+    async fn readdir(&mut self, id: u32, handle: russh_sftp::protocol::SftpHandle) -> Result<Name, Self::Error> {
         match self.handles.get_mut(&handle) {
             Some(Open::Dir(files)) if !files.is_empty() => Ok(Name { id, files: std::mem::take(files) }),
             _ => Err(StatusCode::Eof),
@@ -996,7 +996,7 @@ impl russh_sftp::server::Handler for Files {
         Ok(Attrs { id, attrs: FileAttributes::from(&meta) })
     }
 
-    async fn fstat(&mut self, id: u32, handle: String) -> Result<Attrs, Self::Error> {
+    async fn fstat(&mut self, id: u32, handle: russh_sftp::protocol::SftpHandle) -> Result<Attrs, Self::Error> {
         match self.handles.get(&handle) {
             Some(Open::File(f)) => Ok(Attrs { id, attrs: FileAttributes::from(&f.metadata().map_err(|e| io_status(&e))?) }),
             _ => Err(StatusCode::Failure),
@@ -1021,7 +1021,7 @@ impl russh_sftp::server::Handler for Files {
         Ok(SftpHandle { id, handle: self.handle(Open::File(file)) })
     }
 
-    async fn read(&mut self, id: u32, handle: String, offset: u64, len: u32) -> Result<Data, Self::Error> {
+    async fn read(&mut self, id: u32, handle: russh_sftp::protocol::SftpHandle, offset: u64, len: u32) -> Result<Data, Self::Error> {
         let Some(Open::File(file)) = self.handles.get_mut(&handle) else { return Err(StatusCode::Failure) };
         file.seek(SeekFrom::Start(offset)).map_err(|e| io_status(&e))?;
         let mut buf = vec![0u8; len as usize];
@@ -1033,7 +1033,7 @@ impl russh_sftp::server::Handler for Files {
         Ok(Data { id, data: buf })
     }
 
-    async fn write(&mut self, id: u32, handle: String, offset: u64, data: Vec<u8>) -> Result<Status, Self::Error> {
+    async fn write(&mut self, id: u32, handle: russh_sftp::protocol::SftpHandle, offset: u64, data: Vec<u8>) -> Result<Status, Self::Error> {
         if self.options.sftp_fail_writes {
             return Err(StatusCode::Failure);
         }
@@ -1043,7 +1043,7 @@ impl russh_sftp::server::Handler for Files {
         Ok(status(id, StatusCode::Ok))
     }
 
-    async fn close(&mut self, id: u32, handle: String) -> Result<Status, Self::Error> {
+    async fn close(&mut self, id: u32, handle: russh_sftp::protocol::SftpHandle) -> Result<Status, Self::Error> {
         self.handles.remove(&handle);
         Ok(status(id, StatusCode::Ok))
     }

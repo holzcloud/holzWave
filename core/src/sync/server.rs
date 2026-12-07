@@ -110,13 +110,20 @@ struct Answer {
 /// The HTTP agent every request to a holzWave server goes through: the platform's certificate verifier, `https` only unless
 /// the address is a loopback one (`secure` is false), no redirect followed (so a token is never sent to another host), no
 /// cookie jar, and `timeout` as the longest one request may take altogether.
+/// The `ring` provider for the client's TLS, handed to ureq itself: its `rustls` feature would pick `aws-lc-rs`, the C
+/// library this build leaves out. Nothing is installed as the process default.
+#[allow(deprecated)]
+pub(crate) fn ring_provider() -> std::sync::Arc<rustls::crypto::CryptoProvider> {
+    std::sync::Arc::new(rustls::crypto::ring::default_provider())
+}
+
 pub(crate) fn agent(secure: bool, timeout: Duration) -> Agent {
     let config: Config = Config::builder()
         .http_status_as_error(false)
         .max_redirects(0)
         .https_only(secure)
         .timeout_global(Some(timeout))
-        .tls_config(TlsConfig::builder().root_certs(RootCerts::PlatformVerifier).build())
+        .tls_config(TlsConfig::builder().root_certs(RootCerts::PlatformVerifier).unversioned_rustls_crypto_provider(ring_provider()).build())
         .user_agent("holzWave-sync")
         .build();
     config.into()

@@ -808,7 +808,7 @@ mod sftp_tests {
 
     #[derive(Default)]
     struct Files {
-        handles: HashMap<String, Open>,
+        handles: HashMap<russh_sftp::protocol::SftpHandle, Open>,
         next: u32,
         shared: Arc<Shared>,
     }
@@ -849,12 +849,12 @@ mod sftp_tests {
                 files.push(File::new(item.file_name().to_string_lossy().into_owned(), FileAttributes::from(&meta)));
             }
             self.next += 1;
-            let handle = format!("h{}", self.next);
+            let handle = russh_sftp::protocol::SftpHandle::from(format!("h{}", self.next));
             self.handles.insert(handle.clone(), Open::Dir(files));
             Ok(Handle { id, handle })
         }
 
-        async fn readdir(&mut self, id: u32, handle: String) -> std::result::Result<Name, Self::Error> {
+        async fn readdir(&mut self, id: u32, handle: russh_sftp::protocol::SftpHandle) -> std::result::Result<Name, Self::Error> {
             match self.handles.get_mut(&handle) {
                 Some(Open::Dir(files)) if !files.is_empty() => Ok(Name { id, files: std::mem::take(files) }),
                 _ => Err(StatusCode::Eof),
@@ -871,7 +871,7 @@ mod sftp_tests {
             Ok(Attrs { id, attrs: FileAttributes::from(&meta) })
         }
 
-        async fn fstat(&mut self, id: u32, handle: String) -> std::result::Result<Attrs, Self::Error> {
+        async fn fstat(&mut self, id: u32, handle: russh_sftp::protocol::SftpHandle) -> std::result::Result<Attrs, Self::Error> {
             match self.handles.get(&handle) {
                 Some(Open::File(f)) => Ok(Attrs { id, attrs: FileAttributes::from(&f.metadata().map_err(|e| io_status(&e))?) }),
                 _ => Err(StatusCode::Failure),
@@ -888,12 +888,12 @@ mod sftp_tests {
             options.read(flags.contains(F::READ)).write(flags.contains(F::WRITE)).create(flags.contains(F::CREATE)).truncate(flags.contains(F::TRUNCATE));
             let file = options.open(&path).map_err(|e| io_status(&e))?;
             self.next += 1;
-            let handle = format!("h{}", self.next);
+            let handle = russh_sftp::protocol::SftpHandle::from(format!("h{}", self.next));
             self.handles.insert(handle.clone(), Open::File(file));
             Ok(Handle { id, handle })
         }
 
-        async fn read(&mut self, id: u32, handle: String, offset: u64, len: u32) -> std::result::Result<Data, Self::Error> {
+        async fn read(&mut self, id: u32, handle: russh_sftp::protocol::SftpHandle, offset: u64, len: u32) -> std::result::Result<Data, Self::Error> {
             let Some(Open::File(file)) = self.handles.get_mut(&handle) else { return Err(StatusCode::Failure) };
             file.seek(SeekFrom::Start(offset)).map_err(|e| io_status(&e))?;
             let mut buf = vec![0u8; len as usize];
@@ -905,18 +905,18 @@ mod sftp_tests {
             Ok(Data { id, data: buf })
         }
 
-        async fn write(&mut self, id: u32, handle: String, offset: u64, data: Vec<u8>) -> std::result::Result<Status, Self::Error> {
+        async fn write(&mut self, id: u32, handle: russh_sftp::protocol::SftpHandle, offset: u64, data: Vec<u8>) -> std::result::Result<Status, Self::Error> {
             let Some(Open::File(file)) = self.handles.get_mut(&handle) else { return Err(StatusCode::Failure) };
             if self.shared.faults.fail_write.load(Ordering::SeqCst) {
                 return Err(StatusCode::Failure);
             }
-            self.shared.note(format!("write {handle}"));
+            self.shared.note(format!("write {handle:?}"));
             file.seek(SeekFrom::Start(offset)).map_err(|e| io_status(&e))?;
             file.write_all(&data).map_err(|e| io_status(&e))?;
             Ok(status(id, StatusCode::Ok))
         }
 
-        async fn close(&mut self, id: u32, handle: String) -> std::result::Result<Status, Self::Error> {
+        async fn close(&mut self, id: u32, handle: russh_sftp::protocol::SftpHandle) -> std::result::Result<Status, Self::Error> {
             self.handles.remove(&handle);
             Ok(status(id, StatusCode::Ok))
         }

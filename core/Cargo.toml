@@ -36,15 +36,15 @@ allocator-api2 = { version = "=0.4.0", optional = true }
 portable-pty = "0.9"
 nucleo-matcher = "0.3"
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
-russh = { version = "0.65.4", default-features = false, features = ["flate2", "ring", "rsa"] }
+russh = { version = "0.66.1", default-features = false, features = ["flate2", "ring", "cipher-aes-ctr", "cipher-aes-gcm", "kex-dh", "kex-ecdh", "kex-mlkem", "kex-mlkem-nistp", "key-ecdsa", "key-encryption", "key-rsa"] }
 quick-xml = "0.42"
 rusqlite = { version = "0.43", features = ["bundled"] }
-russh-sftp = "3"
+russh-sftp = "4"
 sysinfo = { version = "0.40", default-features = false, features = ["system", "network"] }
 serde = { version = "1", features = ["derive"] }
 # Layout::from_json parses and validates a user-editable file, so serde_json is a run-time dependency.
 serde_json = "1"
-ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier"] }
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots", "platform-verifier"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util"] }
 # Secret redaction of the text that leaves the device (core/src/ai/redact.rs). Matches in time linear in the text and has
 # no backreferences or look-around, so hostile terminal output cannot make a pattern backtrack. Default features only;

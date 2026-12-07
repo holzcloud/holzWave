@@ -23,7 +23,7 @@
 # repository of the pinned base image's release.
 
 # ---- the page ---------------------------------------------------------------------------------------------------
-FROM node:26.13.1-trixie-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS page
+FROM node:26.14.0-trixie-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS page
 WORKDIR /app
 COPY app/package.json app/package-lock.json ./
 RUN --mount=type=cache,id=holzwave-npm,target=/root/.npm \
@@ -38,8 +38,8 @@ RUN npm run build
 FROM debian:trixie-20261123@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2 AS build
 ARG TARGETARCH
 ARG ZIG_VERSION=0.17.1
-ARG RUSTUP_VERSION=1.29.2
-ARG RUST_VERSION=1.99.1
+ARG RUSTUP_VERSION=1.29.3
+ARG RUST_VERSION=1.100.1
 ENV DEBIAN_FRONTEND=noninteractive \
     RUSTUP_HOME=/opt/rustup \
     CARGO_HOME=/opt/cargo \
