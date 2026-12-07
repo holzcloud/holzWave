@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // `frame` events patch a per-pane mirror and the renderer draws from it: a full frame replaces, a frame
 // of changed rows patches, a gap in the sequence asks the core for a full frame exactly once, and a pane seen for
-// the first time is started and then asked for a full frame. The legacy `screen` event has no listener any more.
+// the first time is started and then asked for a full frame. On the desktop every applied frame is acknowledged. The
+// legacy `screen` event has no listener any more.
 import assert from "node:assert/strict";
-import { callsOf, emit } from "./lib.mjs";
+import { callsOf, currentBackend, emit } from "./lib.mjs";
 
 const PANE_1_BG = 0x6b2fa0;
 const PANE_2_BG = 0x2a6fdb;
@@ -70,6 +71,7 @@ export default async function ({ page, url, errors }) {
   await drawCase(page, url, "?renderer=canvas");
   await drawCase(page, url, "");
   await gapCase(page, url);
+  await ackCase(page, url);
   await legacyCase(page, url);
   await lifecycleCase(page, url);
   await statsCase(page, url);
@@ -158,6 +160,36 @@ async function gapCase(page, url) {
 
   await emit(page, "frame", frame(2, 10, { bg: PANE_2_BG })); // 9 is missing: a second gap asks again
   assert.equal(await fulls(2), base + 2, "a second gap asks again");
+}
+
+/**
+ * The desktop's panes wait for the page between two frames: every frame that was applied is acknowledged once with its
+ * number, and one that was not (a gap, and what follows until the full frame) is not. A browser page never acknowledges,
+ * because the server paces its frames.
+ */
+async function ackCase(page, url) {
+  await open(page, url);
+  const desktop = currentBackend() === "tauri";
+  const asked = async () => (await callsOf(page, "request_full")).filter((a) => a.pane === 2).length;
+  const base = await asked();
+  // The request of a gap is sent after anything the frames before it made the page send, so once it arrived they did too.
+  const gapAsked = (n) =>
+    page.waitForFunction((count) => window.__MOCK__.callsOf("request_full").filter((a) => a.pane === 2).length >= count, n);
+
+  await emit(page, "frame", fullFrame(2, 1, PANE_2_BG));
+  await emit(page, "frame", frame(2, 2, { bg: PANE_2_BG }));
+  await emit(page, "frame", frame(2, 4, { bg: PANE_2_BG })); // 3 is missing
+  await emit(page, "frame", frame(2, 5, { bg: PANE_2_BG })); // ignored until the full frame
+  await gapAsked(base + 1);
+  const applied = [{ pane: 2, seq: 1 }, { pane: 2, seq: 2 }];
+  assert.deepEqual(await callsOf(page, "frame_ack"), desktop ? applied : [], "only applied frames are acknowledged");
+
+  await emit(page, "frame", fullFrame(2, 7, PANE_2_BG));
+  await emit(page, "frame", fullFrame(1, 1, PANE_1_BG));
+  await emit(page, "frame", frame(2, 9, { bg: PANE_2_BG })); // 8 is missing
+  await gapAsked(base + 2);
+  applied.push({ pane: 2, seq: 7 }, { pane: 1, seq: 1 });
+  assert.deepEqual(await callsOf(page, "frame_ack"), desktop ? applied : [], "the full frame that ends a gap is acknowledged");
 }
 
 /** The `screen` event is gone: nothing listens to it. */

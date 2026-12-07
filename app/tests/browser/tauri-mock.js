@@ -15,8 +15,9 @@
 //   window.__TAURI__.event.listen(name, cb, {target})  -> Promise<unlisten>; cb receives { event, id, payload }
 //   window.__TAURI_INTERNALS__.metadata.currentWindow.label  the window's label: `main`, or the `?window=` of the URL
 //   window.__MOCK__
-//     calls            every invoke so far, as [cmd, args] pairs, oldest first
-//     callsOf(cmd)     the args of every call to `cmd`, oldest first
+//     calls            every invoke so far, as [cmd, args] pairs, oldest first. The `frame_ack` calls are not in it: the
+//                      desktop page sends one for every frame it applied, which would sit between the commands a test lists
+//     callsOf(cmd)     the args of every call to `cmd`, oldest first (`frame_ack` too)
 //     label            this window's label
 //     emit(name, p)    deliver `p` to every listener of `name` as { payload: p } (an event for all windows); returns how
 //                      many got it (in ws mode a promise of that number: the event goes out as a frame at once)
@@ -279,6 +280,7 @@
   const wsMode = window.__HW_BACKEND__ === "ws";
   const label = wsMode ? "main" : new URLSearchParams(location.search).get("window") || "main";
   const calls = [];
+  const frameAcks = []; // the `frame_ack` calls, kept apart from `calls`
   const handlers = new Map();
   const listeners = new Map(); // event name -> Set of { cb, target }
   let ratio = 0.5;
@@ -2026,7 +2028,7 @@
   };
 
   const invoke = async (cmd, args) => {
-    calls.push([cmd, args]);
+    (cmd === "frame_ack" ? frameAcks : calls).push([cmd, args]);
     const handler = handlers.get(cmd);
     if (handler) return (await handler(args)) ?? null;
     if (Object.hasOwn(aiCommands, cmd)) return aiCommands[cmd](args ?? {}) ?? null;
@@ -2056,7 +2058,7 @@
     label,
     invoke,
     listen,
-    callsOf: (cmd) => calls.filter((c) => c[0] === cmd).map((c) => c[1]),
+    callsOf: (cmd) => (cmd === "frame_ack" ? frameAcks : calls).filter((c) => c[0] === cmd).map((c) => c[1]),
     emit: (name, payload) => deliver(name, payload, () => true),
     emitTo: (to, name, payload) => deliver(name, payload, (l) => l.target === undefined || l.target === to),
     listening: (name) => listeners.get(name)?.size ?? 0,
@@ -2073,6 +2075,7 @@
     view,
     reset() {
       calls.length = 0;
+      frameAcks.length = 0;
       handlers.clear();
       ratio = 0.5;
       custom = null;
