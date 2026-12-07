@@ -1600,10 +1600,10 @@ impl AppCore {
         // A pane the person closed while the launch was put together has been forgotten already, before its overlay was
         // written: forget it once more so that no file stays.
         self.integrations.pane_closed(pane);
-        if let Some(before) = before.filter(|_| on_it) {
-            if let Ok(view) = self.focus_pane_in(label, before) {
-                self.sink.send(Target::window(label), Out::Layout(view));
-            }
+        if let Some(before) = before.filter(|_| on_it)
+            && let Ok(view) = self.focus_pane_in(label, before)
+        {
+            self.sink.send(Target::window(label), Out::Layout(view));
         }
     }
 
