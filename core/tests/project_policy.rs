@@ -4316,8 +4316,12 @@ fn the_zig_pin_is_read_from_the_lookup_line() {
 /// The prefixes of the ids of the private planning documents (decisions, requirements, threats, review findings), each
 /// written in two pieces so that this file does not match itself. An id is the prefix and two digits (a threat id: two
 /// digits, a dash, two digits), with no letter, digit or dash before it and no digit or dash after it.
-fn planning_id_prefixes() -> [String; 9] {
-    ["D", "A", "T", "DESK", "POL", "WR", "CR", "EXT", "IN"].map(|p| format!("{p}{}", '-'))
+fn planning_id_prefixes() -> [String; 19] {
+    [
+        "D", "A", "T", "R", "DESK", "POL", "WR", "CR", "EXT", "IN", "REM", "SYNC", "WEB", "INT", "WSH", "DIST", "MOB", "PREV",
+        "SPIKE",
+    ]
+    .map(|p| format!("{p}{}", '-'))
 }
 
 /// The planning ids, the name of the research notes in capitals and `Phase <digit>` in `text`, as they appear.
@@ -4361,6 +4365,10 @@ fn the_planning_id_scan_sees_ids_and_skips_near_misses() {
     assert_eq!(planning_ids(&format!("{}: text", ["DE", "SK-24"].concat())), [["DE", "SK-24"].concat()]);
     assert_eq!(planning_ids(&["T-0", "2-56 x"].concat()), [["T-0", "2-56"].concat()]);
     assert_eq!(planning_ids(&["Pha", "se 2"].concat()), [["Pha", "se"].concat()]);
+    for prefix in ["R", "REM", "SYNC", "WEB", "INT", "WSH", "DIST", "MOB", "PREV", "SPIKE"] {
+        let id = format!("{prefix}{}03", '-');
+        assert_eq!(planning_ids(&format!("the record ({id})")), [id.clone()], "{prefix}");
+    }
     for clean in ["UTF-8", "SHA-256", "CRC-32", "2026-12-04", "AD-14", "D-140", "D-1", "phase of the moon", "A-Z"] {
         assert!(planning_ids(clean).is_empty(), "{clean} is not a planning id");
     }

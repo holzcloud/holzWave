@@ -1,10 +1,10 @@
 # SPDX-FileCopyrightText: 2026 holzcloud.ch
 # SPDX-License-Identifier: GPL-3.0-only
 # Checks that run on every pull request, and only on a pull request (never on a push): REUSE (a copyright and licence for
-# every file), DCO (a Signed-off-by line on every commit), the licence gate of cargo-deny and the page's build and unit
-# tests. The token is read-only, no job gets a secret, and every action is pinned to a commit.
+# every file), DCO (a Signed-off-by line on every commit), the licence gate of cargo-deny, the project policy tests (no
+# private file or internal id in the tree, among others) and the page's build and unit tests. The token is read-only, no job gets a secret, and every action is pinned to a commit.
 #
-# Not in this workflow yet: the Rust tests (they build libghostty with Zig 0.17.1, see docs/building.md), the notices check
+# Not in this workflow yet: the other Rust tests (they build libghostty with Zig 0.17.1, see docs/building.md), the notices check
 # (`sh scripts/third-party-notices.sh --check`, needs cargo-about 0.9.3) and the browser tests. They run on the owner's Mac.
 # This workflow was written without being run on GitHub: the first pull request shows whether each job works.
 name: checks
@@ -62,6 +62,20 @@ jobs:
         with:
           command: check
           command-arguments: licenses
+
+  policy:
+    name: Project policy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the Rust toolchain
+        run: rustup toolchain install 1.100.1 --profile minimal
+      # Without the default features nothing builds libghostty, so no Zig is needed.
+      - name: Run the project policy tests
+        run: cargo +1.100.1 test --locked -p holzwave-core --no-default-features --test project_policy
 
   page:
     name: Page build and unit tests
