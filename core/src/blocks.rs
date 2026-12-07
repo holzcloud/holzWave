@@ -505,6 +505,32 @@ mod tests {
     }
 
     #[test]
+    fn closing_many_panes_at_once_leaves_the_file_equal_to_the_map() {
+        let d = dir("close-many");
+        let panes: Vec<PaneId> = (1..=32).collect();
+        for round in 0..20 {
+            let blocks = Blocks::load(&d, None, &[]);
+            let files = Block { kind: BlockKind::Files, source: LOCAL.into(), path: "/tmp".into(), edit: false };
+            blocks.panes().extend(panes.iter().map(|&pane| (pane, files.clone())));
+            blocks.save();
+            // Each pane's own thread says that it is gone, as happens when a tab or a window closes.
+            let start = std::sync::Barrier::new(panes.len());
+            std::thread::scope(|scope| {
+                for &pane in &panes {
+                    let (blocks, start) = (&blocks, &start);
+                    scope.spawn(move || {
+                        start.wait();
+                        blocks.forget(pane);
+                    });
+                }
+            });
+            let saved: HashMap<String, Block> = serde_json::from_slice(&fs::read(d.join(BLOCKS_FILE)).unwrap()).unwrap();
+            assert!(saved.is_empty(), "round {round}: the file still names {} panes that are gone", saved.len());
+        }
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
     fn a_block_is_assigned_changed_saved_and_restored() {
         let (d, blocks, conns) = setup("assign");
         blocks.assign(1, Block { kind: BlockKind::Files, source: LOCAL.into(), path: "/tmp".into(), edit: false }).unwrap();

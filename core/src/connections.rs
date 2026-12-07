@@ -502,6 +502,31 @@ mod tests {
     }
 
     #[test]
+    fn closing_many_panes_at_once_leaves_the_file_equal_to_the_map() {
+        let d = dir("close-many");
+        let panes: Vec<PaneId> = (1..=32).collect();
+        for round in 0..20 {
+            let (c, _) = manager(&d, &[]);
+            c.panes().extend(panes.iter().map(|&pane| (pane, "talos".to_owned())));
+            c.save_panes();
+            // Each pane's own thread says that it is gone, as happens when a tab or a window closes.
+            let start = std::sync::Barrier::new(panes.len());
+            std::thread::scope(|scope| {
+                for &pane in &panes {
+                    let (c, start) = (&c, &start);
+                    scope.spawn(move || {
+                        start.wait();
+                        c.forget(pane);
+                    });
+                }
+            });
+            let saved: HashMap<String, String> = serde_json::from_slice(&fs::read(d.join(PANES_FILE)).unwrap()).unwrap();
+            assert!(saved.is_empty(), "round {round}: the file still names {} panes that are gone", saved.len());
+        }
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
     fn forget_secrets_deletes_exactly_the_named_accounts() {
         let d = dir("forget");
         let (c, secrets) = manager(&d, &[]);
