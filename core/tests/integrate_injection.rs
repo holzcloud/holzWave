@@ -260,6 +260,9 @@ fn selection_with(field: SelectKind, value: &str) -> Selection {
     selection
 }
 
+/// The pane a launch is described for, other than any pane that holds a selection here.
+const LAUNCH_PANE: u64 = 999;
+
 /// The call that starts, or describes, `verb`, with the pane the selection lives in. `Ok` is the list that the tool is
 /// given, as recorded by the fake or, for a card and a launch that start nothing, as the card or the launch has it;
 /// `Err` is a refusal, and then no process exists. Anything else is a failure of the test.
@@ -287,7 +290,7 @@ fn call(
         };
     }
     if lane_terminal {
-        return match m.service.launch(name, verb.id, pane, args) {
+        return match m.service.launch(name, verb.id, pane, LAUNCH_PANE, args) {
             Err(fault) if fault.code == FaultCode::Refused => {
                 assert!(!m.any_started(), "a refused launch started a process: {} {:?}", verb.id, args);
                 Err(fault)
@@ -1027,7 +1030,7 @@ fn a_hostile_name_in_the_place_of_a_tool_a_verb_or_an_argument_name_is_refused()
         let faults = [
             m.service.run_view(value, "pods", None, &none).err(),
             m.service.prepare(value, "delete_pod", None, &none).err(),
-            m.service.launch(value, "logs", None, &none).err(),
+            m.service.launch(value, "logs", None, LAUNCH_PANE, &none).err(),
             m.service.select(value, Some(1), &Selection::default()).err(),
             m.service.open_pane(1, value, "pods").err(),
         ];
@@ -1043,7 +1046,7 @@ fn a_hostile_name_in_the_place_of_a_tool_a_verb_or_an_argument_name_is_refused()
             for fault in [
                 m.service.run_view(name, value, None, &none).err(),
                 m.service.prepare(name, value, None, &none).err(),
-                m.service.launch(name, value, None, &none).err(),
+                m.service.launch(name, value, None, LAUNCH_PANE, &none).err(),
             ] {
                 let fault = fault.unwrap_or_else(|| panic!("{value:?} was taken for a verb of {name}"));
                 assert_eq!(fault.code, FaultCode::Refused, "{value:?}");

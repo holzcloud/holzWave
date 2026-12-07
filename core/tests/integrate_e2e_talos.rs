@@ -452,19 +452,19 @@ fn dmesg_launches_without_a_ticket_and_dashboard_asks() {
     let node = args(&[("node", NODE)]);
 
     // A read terminal launches at once: no card, no ticket, and nothing is started by the service.
-    let dmesg = service.launch("talos", "dmesg", Some(3), &node).expect("dmesg launches");
+    let dmesg = service.launch("talos", "dmesg", Some(3), 40, &node).expect("dmesg launches");
     assert_eq!(dmesg.program, fake.path());
     assert_eq!(dmesg.args, os(&["dmesg", "--follow", "--context=talos-prod", "--nodes=192.0.2.11"]), "context before node");
     assert!(!fake.started(), "a launch only describes the program");
     // A node that is not a node never becomes an argument: the launch is refused before it exists.
     for hostile in ["--talosconfig=/etc/passwd", "-e", "$(touch /tmp/never)", "192.0.2.11/24", ""] {
-        let fault = service.launch("talos", "dmesg", Some(3), &args(&[("node", hostile)])).expect_err(hostile);
+        let fault = service.launch("talos", "dmesg", Some(3), 40, &args(&[("node", hostile)])).expect_err(hostile);
         assert_eq!(fault.code, FaultCode::Refused, "{hostile:?}");
         assert!(!fault.text.contains("touch"), "the refusal never repeats the input: {}", fault.text);
     }
 
     // The dashboard changes nothing but opens a session, so it asks: no launch without the card.
-    let fault = service.launch("talos", "dashboard", Some(3), &node).expect_err("not a launch without a card");
+    let fault = service.launch("talos", "dashboard", Some(3), 40, &node).expect_err("not a launch without a card");
     assert_eq!(fault.code, FaultCode::Refused);
     let card = service.prepare("talos", "dashboard", Some(3), &node).expect("a card");
     assert_eq!((card.tool, card.effect, card.program.as_str()), (ToolId::Talos, VerbEffect::Exec, "talosctl"));
@@ -507,7 +507,7 @@ fn the_local_config_path_becomes_talosconfig() {
 
     // The two terminals carry it in the pane's environment, once.
     let node = args(&[("node", NODE)]);
-    let dmesg = service.launch("talos", "dmesg", Some(3), &node).expect("dmesg launches");
+    let dmesg = service.launch("talos", "dmesg", Some(3), 40, &node).expect("dmesg launches");
     let dashboard = {
         let card = service.prepare("talos", "dashboard", Some(3), &node).expect("a card");
         let Done::Launch(launch) = service.confirm(&card.ticket, &card.hash).expect("a launch") else { panic!("a launch") };

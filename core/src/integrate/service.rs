@@ -1683,16 +1683,22 @@ impl IntegrationService {
         let resolved = self.unchanged(approved)?;
         let shown = approved.resolution();
         let label = launch_label(verb, &shown.target, shown.production.as_deref());
-        self.assemble_launch(tool, verb, approved.pane(), &resolved, approved.argv().to_vec(), label)
+        // An exec verb runs the tool and not the person's shell, so there is no overlay and no pane to name one for.
+        self.assemble_launch(tool, verb, None, &resolved, approved.argv().to_vec(), label)
     }
 
     /// A terminal for a read verb that opens one (`logs`, `dmesg`, `shell`), without a card: it changes nothing and
     /// runs nothing inside the target. A verb that opens a session with the person's credentials needs a card.
+    ///
+    /// `pane` is the pane the person acted in: its selection applies. `into` is the pane the launch will run in, which
+    /// the caller has made already: the overlay of a shell is named for it, so that every shell reads a file of its own
+    /// and [`IntegrationService::forget_pane`] of that pane removes it.
     pub fn launch(
         &self,
         tool: &str,
         verb: &str,
         pane: Option<PaneId>,
+        into: PaneId,
         args: &BTreeMap<String, String>,
     ) -> Result<Launch, Fault> {
         self.ensure_enabled()?;
@@ -1702,16 +1708,17 @@ impl IntegrationService {
         let (verb, validated, selection) = (request.verb, &request.validated, &request.resolved.selection);
         let argv = request.integration.argv(verb, validated, selection).map_err(arg_fault)?;
         let label = launch_label(request.verb, &self.target_pairs(&request), request.resolved.production.as_deref());
-        self.assemble_launch(tool, request.verb, pane, &request.resolved, argv, label)
+        self.assemble_launch(tool, request.verb, Some(into), &request.resolved, argv, label)
     }
 
     /// Describes the pane: the tool or the person's shell, the arguments, the rebuilt `PATH` and the variables of the
-    /// selection, and the names the pane must remove from what it inherits. Nothing is started.
+    /// selection, and the names the pane must remove from what it inherits. Nothing is started. `into` is the pane an
+    /// overlay is named for.
     fn assemble_launch(
         &self,
         tool: ToolId,
         verb: &'static Verb,
-        pane: Option<PaneId>,
+        into: Option<PaneId>,
         resolved: &Resolved,
         argv: Vec<OsString>,
         label: String,
@@ -1719,7 +1726,7 @@ impl IntegrationService {
         let found = self.found(tool)?;
         let kind = self.integration(tool).launch_program(verb);
         let overlay = kind == LaunchProgram::UserShell;
-        let env = self.build_env(tool, resolved, &found, pane, EnvMode::Launch { overlay })?;
+        let env = self.build_env(tool, resolved, &found, into, EnvMode::Launch { overlay })?;
         let (program, args) = match kind {
             LaunchProgram::Tool => (PathBuf::from(&found.path), argv),
             LaunchProgram::UserShell => {

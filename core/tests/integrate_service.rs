@@ -519,11 +519,11 @@ fn read_terminals_launch_without_a_ticket_and_exec_cannot() {
     let _az = FakeCli::new(&rig.bin, "az");
     let service = rig.service();
 
-    let logs = service.launch("kube", "logs", None, &args(&[("pod", "api-0")])).expect("logs launch");
+    let logs = service.launch("kube", "logs", None, 20, &args(&[("pod", "api-0")])).expect("logs launch");
     let want: Vec<OsString> = ["logs", "--follow", "--tail=200", "--", "api-0"].iter().map(OsString::from).collect();
     assert_eq!(logs.args, want);
     assert_eq!(logs.label, "Logs in pod api-0");
-    let dmesg = service.launch("talos", "dmesg", None, &args(&[])).expect("dmesg launches");
+    let dmesg = service.launch("talos", "dmesg", None, 21, &args(&[])).expect("dmesg launches");
     assert_eq!(dmesg.program, talosctl.path());
     assert_eq!(dmesg.args, [OsString::from("dmesg"), OsString::from("--follow")]);
 
@@ -536,7 +536,7 @@ fn read_terminals_launch_without_a_ticket_and_exec_cannot() {
         ("kube", "contexts", args(&[])),
         ("nonesuch", "shell", args(&[])),
     ] {
-        let fault = service.launch(tool, verb, None, &request).expect_err("not a launch without a card");
+        let fault = service.launch(tool, verb, None, 22, &request).expect_err("not a launch without a card");
         assert_eq!(fault.code, FaultCode::Refused, "{tool} {verb}");
     }
     assert!(!kubectl.started(), "a launch only describes the program");
@@ -550,10 +550,10 @@ fn the_shell_launch_gets_the_overlay() {
     let service = rig.service_over(rig.facts().with_shell(shell));
     service.select("kube", Some(7), &selecting("kind-test", "payments")).expect("a selection");
 
-    let launch = service.launch("kube", "shell", Some(7), &args(&[])).expect("the shell launches");
+    let launch = service.launch("kube", "shell", Some(7), 8, &args(&[])).expect("the shell launches");
     assert_eq!(launch.program, PathBuf::from("/bin/zsh"), "the person's own shell");
     assert_eq!(launch.args, [OsString::from("-l")]);
-    let overlay = rig.data.join("run").join("kube").join("7.json");
+    let overlay = rig.data.join("run").join("kube").join("8.json");
     let kubeconfig = launch.env.iter().find(|(name, _)| name == "KUBECONFIG").expect("KUBECONFIG is set");
     assert_eq!(kubeconfig.1, format!("{}:{}", overlay.display(), rig.home.join(".kube").join("config").display()));
     let text = std::fs::read_to_string(&overlay).expect("the overlay exists below the data directory");
@@ -604,7 +604,7 @@ fn no_gated_verb_runs_without_a_ticket() {
                 checked += 1;
             }
             if verb.effect != VerbEffect::Read || verb.output != Output::Terminal {
-                let fault = service.launch(tool, verb.id, None, &request).expect_err("only a read with a terminal");
+                let fault = service.launch(tool, verb.id, None, 23, &request).expect_err("only a read with a terminal");
                 assert_eq!(fault.code, FaultCode::Refused, "launch {tool} {}", verb.id);
                 checked += 1;
             }
@@ -773,7 +773,7 @@ fn a_secret_variable_reaches_the_child_environment_only() {
     let exec = service.prepare("kube", "exec", Some(3), &args(&[("pod", "api-0")])).expect("a card");
     let done = service.confirm(&exec.ticket, &exec.hash).expect("a launch");
     let Done::Launch(launch) = done else { panic!("an exec verb launches") };
-    let logs = service.launch("kube", "logs", Some(3), &args(&[("pod", "api-0")])).expect("a launch");
+    let logs = service.launch("kube", "logs", Some(3), 24, &args(&[("pod", "api-0")])).expect("a launch");
     let profiles = service.profiles();
     let tools = service.tools();
     let outputs: Vec<(&str, String)> = vec![
@@ -839,7 +839,7 @@ fn a_flatpak_build_runs_nothing_and_says_so() {
             service.run_view("kube", "pods", None, &args(&[])).expect_err("nothing runs"),
             service.prepare("kube", "delete_pod", None, &args(&[("pod", "api-0")])).expect_err("no card"),
             service.confirm(&"0".repeat(32), &"0".repeat(64)).expect_err("no confirm"),
-            service.launch("kube", "logs", None, &args(&[("pod", "api-0")])).expect_err("no launch"),
+            service.launch("kube", "logs", None, 25, &args(&[("pod", "api-0")])).expect_err("no launch"),
         ];
         for fault in faults {
             assert_eq!((fault.code, fault.text.as_str()), (FaultCode::Unsupported, sentence), "{fault:?}");
@@ -855,8 +855,8 @@ fn forgetting_a_pane_removes_its_selection_overlay_and_cache() {
     let fake = logged(FakeCli::new(&rig.bin, "kubectl").prints(&fixture("kubectl/config_view.json")), 0);
     let service = rig.service();
     service.select("kube", Some(4), &selecting("dev", "payments")).expect("a selection");
-    service.launch("kube", "shell", Some(4), &args(&[])).expect("a shell launch");
-    let overlay = rig.data.join("run").join("kube").join("4.json");
+    service.launch("kube", "shell", Some(4), 9, &args(&[])).expect("a shell launch");
+    let overlay = rig.data.join("run").join("kube").join("9.json");
     assert!(overlay.is_file(), "the shell pane has an overlay");
     service
         .note_pane(9, "kube", "logs", &selecting("dev", "payments"))

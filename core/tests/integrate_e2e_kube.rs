@@ -268,7 +268,7 @@ fn switching_writes_no_file_and_leaves_the_tools_files_alone() {
         service.run_view("kube", "pods", Some(pane), &args(&[])).expect("a read");
     }
     service.select("kube", None, &selecting("kind-test", "default")).expect("the pick for new panes");
-    service.launch("kube", "logs", Some(4), &args(&[("pod", "api-0")])).expect("a log launch describes a pane");
+    service.launch("kube", "logs", Some(4), 5, &args(&[("pod", "api-0")])).expect("a log launch describes a pane");
     service.forget_pane(3);
 
     assert_eq!(calls(&fake).len(), 3, "only the three reads started the tool");
@@ -419,9 +419,9 @@ fn the_shell_launch_gets_a_private_overlay() {
     let service = rig.service_over(rig.facts().with_shell(shell));
     service.select("kube", Some(7), &selecting("kind-test", "payments")).expect("a selection");
 
-    let launch = service.launch("kube", "shell", Some(7), &args(&[])).expect("the shell launches");
+    let launch = service.launch("kube", "shell", Some(7), 8, &args(&[])).expect("the shell launches");
     assert_eq!(launch.program, PathBuf::from("/bin/zsh"), "the person's own shell");
-    let overlay = rig.data.join("run").join("kube").join("7.json");
+    let overlay = rig.data.join("run").join("kube").join("8.json");
     let kubeconfig = launch.env.iter().find(|(name, _)| name == "KUBECONFIG").expect("KUBECONFIG is set");
     assert_eq!(
         kubeconfig.1,
@@ -447,10 +447,11 @@ fn the_shell_launch_gets_a_private_overlay() {
     assert_eq!(row.view, "shell");
     assert_eq!(row.production, None);
 
-    // Closing the pane removes the overlay.
+    // The overlay belongs to the shell's pane: closing the pane the person acted in leaves it, closing the shell removes it.
     service.forget_pane(7);
-    assert!(!overlay.exists(), "the overlay is removed with the pane");
+    assert!(overlay.exists(), "the shell still reads its overlay");
     service.forget_pane(8);
+    assert!(!overlay.exists(), "the overlay is removed with the pane");
     assert!(service.pane_rows().is_empty());
 }
 
@@ -460,14 +461,10 @@ fn overlay_of(launch: &holzwave_core::integrate::run::Launch) -> PathBuf {
     PathBuf::from(list.split(':').next().expect("a first entry"))
 }
 
-/// What a person expects of two shells: each has its own overlay, which goes with its own pane. It does not hold today:
-/// the overlay is named for the pane that the shell was opened *from* (the pane the person acted in), because the new pane
-/// does not exist yet when the launch is made. Two shells opened from one pane share one file, so the later one changes
-/// the context of the earlier one, and closing a shell leaves the file until the pane it came from closes. The fix needs
-/// the id of the new pane before the overlay is written (a decision about the order of the steps of a launch, which the
-/// shell plan owns), so it is not made here.
+/// What a person expects of two shells: each has its own overlay, which goes with its own pane. The overlay is named for
+/// the new pane the shell runs in, while the selection still comes from the pane the person acted in, so a later choice
+/// there does not move an earlier shell to another cluster and closing a shell removes its own file and no other.
 #[test]
-#[ignore = "known defect: the overlay of a shell is named for the pane it was opened from, not for the new pane"]
 fn two_shell_panes_opened_from_one_pane_have_overlays_of_their_own() {
     let rig = Rig::new();
     let _fake = FakeCli::new(&rig.bin, "kubectl").prints(&fixture("kubectl/config_view.json"));
@@ -475,10 +472,10 @@ fn two_shell_panes_opened_from_one_pane_have_overlays_of_their_own() {
     let service = rig.service_over(rig.facts().with_shell(shell));
 
     service.select("kube", Some(7), &selecting("kind-test", "payments")).expect("a selection");
-    let first = service.launch("kube", "shell", Some(7), &args(&[])).expect("the first shell");
+    let first = service.launch("kube", "shell", Some(7), 8, &args(&[])).expect("the first shell");
     service.note_launch(8, "kube", "shell", Some(7)).expect("the first shell pane is noted");
     service.select("kube", Some(7), &selecting("dev", "payments")).expect("the person picks another context");
-    let second = service.launch("kube", "shell", Some(7), &args(&[])).expect("the second shell");
+    let second = service.launch("kube", "shell", Some(7), 9, &args(&[])).expect("the second shell");
     service.note_launch(9, "kube", "shell", Some(7)).expect("the second shell pane is noted");
 
     let (one, two) = (overlay_of(&first), overlay_of(&second));

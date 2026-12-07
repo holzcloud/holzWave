@@ -9,11 +9,11 @@
 //! windows are calls on the sink too. That is what makes the shell testable headless, with a recording sink (that
 //! can refuse to open a window) and real shells.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant, SystemTime};
 
 use holzwave_core::ai::service::AskEvent;
@@ -896,6 +896,41 @@ fn load_launch_marks(dir: &Path, live: &[PaneId]) -> BTreeMap<PaneId, String> {
     marks
 }
 
+/// The panes whose launch is being put together. The pane is made first (the overlay file of a shell is named for it),
+/// and until its launch is registered a start of it waits here.
+#[derive(Default)]
+struct Launching {
+    panes: Mutex<HashSet<PaneId>>,
+    done: Condvar,
+}
+
+impl Launching {
+    /// Marks `pane` until the answer is dropped.
+    fn hold(&self, pane: PaneId) -> LaunchHold<'_> {
+        lock(&self.panes).insert(pane);
+        LaunchHold { launching: self, pane }
+    }
+
+    /// Returns when `pane` is not marked: at once for every pane that is not being made for a launch.
+    fn wait(&self, pane: PaneId) {
+        let panes = lock(&self.panes);
+        drop(self.done.wait_while(panes, |panes| panes.contains(&pane)).unwrap_or_else(PoisonError::into_inner));
+    }
+}
+
+/// The mark of one pane in [`Launching`].
+struct LaunchHold<'a> {
+    launching: &'a Launching,
+    pane: PaneId,
+}
+
+impl Drop for LaunchHold<'_> {
+    fn drop(&mut self) {
+        lock(&self.launching.panes).remove(&self.pane);
+        self.launching.done.notify_all();
+    }
+}
+
 /// The state of the app: the layouts of every window, the running panes, and what is needed to start a pane.
 ///
 /// Lock order: `windows` first, then `panes` or `routes`; `panes` and `routes` are never held while waiting for
@@ -946,6 +981,8 @@ pub struct AppCore {
     /// The terminal launches registered for panes that have not started yet: `start_pane` takes the entry of its pane
     /// and starts that tool in place of the shell. The entry holds secrets, so it is dropped as soon as it is applied.
     launches: Mutex<HashMap<PaneId, PaneLaunch>>,
+    /// The panes made for a launch that is still being put together: `start_pane` of one waits for it.
+    launching: Launching,
     /// What each pane that was started from a launch was called, kept in `pane_launches.json` while the pane lives. A
     /// pane in this table at the next start was a tool session, which is not started again (see [`LAUNCHES_FILE`]). A leaf
     /// lock: held across the write of the file and nothing else.
@@ -1324,6 +1361,7 @@ impl AppCore {
                 connections,
                 blocks,
                 launches: Mutex::new(HashMap::new()),
+                launching: Launching::default(),
                 launch_marks: Mutex::new(launch_marks),
                 held: Mutex::new(BTreeMap::new()),
                 sync,
@@ -1490,14 +1528,15 @@ impl AppCore {
             holzwave_core::integrate::service::Done::Launch(launch) => {
                 let note = clean_launch_label(&launch.label);
                 let from = LaunchNote { tool: origin.tool.as_str(), verb: origin.verb, from: origin.pane };
-                let (pane, view) = self.launch_in(label, "tab", launch, &from)?;
+                let (pane, view) = self.launch_in(label, "tab", &from, |_| Ok(launch))?;
                 Ok(ConfirmAnswer { kind: ConfirmKind::Launched, pane: Some(pane), note, view: Some(view) })
             }
         }
     }
 
     /// A terminal for a verb that only reads (logs, kernel messages, a shell): a pane in the window `label`, in a tab or
-    /// beside the focused pane (`placement` is `tab`, `right` or `down`), with the launch registered for it. Blocking.
+    /// beside the focused pane (`placement` is `tab`, `right` or `down`), with the launch registered for it. The pane is
+    /// made first, because the overlay file of a shell is named for the pane that reads it. Blocking.
     pub fn integration_launch(
         &self,
         label: &str,
@@ -1507,43 +1546,65 @@ impl AppCore {
         args: &BTreeMap<String, String>,
         placement: &str,
     ) -> Result<LaunchAnswer, IntegrationFault> {
-        let launch = self.integrations.launch(tool, verb, pane, args)?;
-        let (opened, view) = self.launch_in(label, placement, launch, &LaunchNote { tool, verb, from: pane })?;
+        let note = LaunchNote { tool, verb, from: pane };
+        let (opened, view) =
+            self.launch_in(label, placement, &note, |into| self.integrations.launch(tool, verb, pane, into, args))?;
         Ok(LaunchAnswer { pane: opened, view })
     }
 
-    /// Makes the pane of a launch: the same pane creation as `block_open`, then the launch is registered for the new pane
-    /// (so that the page's `start_pane` runs the tool and not a shell) and the pane gets its selection to show. Nothing is
-    /// started here. A pane that cannot be made ready is closed again, so a refusal leaves nothing behind.
+    /// Makes the pane of a launch: the same pane creation as `block_open`, then `assemble` describes the launch for the
+    /// new pane, the launch is registered (so that the page's `start_pane` runs the tool and not a shell) and the pane
+    /// gets its selection to show. Nothing is started here, and a `start_pane` that arrives before the launch is
+    /// registered waits for it. A pane that cannot be made ready is closed again and the focus goes back, so a refusal
+    /// leaves nothing behind.
     fn launch_in(
         &self,
         label: &str,
         placement: &str,
-        launch: PaneLaunch,
         note: &LaunchNote<'_>,
+        assemble: impl FnOnce(PaneId) -> Result<PaneLaunch, IntegrationFault>,
     ) -> Result<(PaneId, View), IntegrationFault> {
         let focused = lock(&self.windows).layout(label).map(|layout| layout.tab().focus);
-        let made = match placement {
-            "right" => self.split_in(label, false),
-            "down" => self.split_in(label, true),
-            _ => self.new_tab_in(label),
-        };
-        let view = made.map_err(|_| IntegrationFault::refused("window", "The window is not open."))?;
-        // At a limit of the layout the view comes back unchanged and its focus is still the pane that was asked to make
-        // room: that pane must not become the launch.
-        if Some(view.focus) == focused {
+        // Held until this function returns, whichever way it does.
+        let mut pending = None;
+        let made = self.grow_made_in(label, |set| {
+            let made = match placement {
+                "right" => set.split_focused(label, Axis::Row),
+                "down" => set.split_focused(label, Axis::Column),
+                _ => set.new_tab(label),
+            };
+            // Marked under the windows lock, so nobody can see the pane before the mark.
+            pending = made.map(|pane| self.launching.hold(pane));
+            made
+        });
+        let (view, made) = made.map_err(|_| IntegrationFault::refused("window", "The window is not open."))?;
+        // At a limit of the layout nothing was made: the focused pane must not become the launch.
+        let Some(pane) = made else {
             return Err(IntegrationFault::refused("no_room", "There is no room for another pane here."));
-        }
-        let pane = view.focus;
-        let ready = self
-            .register_launch(pane, launch)
-            .map_err(|why| IntegrationFault::launch(&why))
+        };
+        let ready = assemble(pane)
+            .and_then(|launch| self.register_launch(pane, launch).map_err(|why| IntegrationFault::launch(&why)))
             .and_then(|()| self.integrations.pane_launched(pane, note));
         if let Err(fault) = ready {
-            let _ = self.close_pane_in(label, pane);
+            self.drop_launch_pane(label, pane, focused);
             return Err(fault);
         }
         Ok((pane, view))
+    }
+
+    /// Closes the pane of a launch that was refused. When the person is still on it, the focus goes back to the pane they
+    /// were on before (closing a new tab would show its neighbour), and the window is told.
+    fn drop_launch_pane(&self, label: &str, pane: PaneId, before: Option<PaneId>) {
+        let on_it = lock(&self.windows).layout(label).is_some_and(|layout| layout.tab().focus == pane);
+        let _ = self.close_pane_in(label, pane);
+        // A pane the person closed while the launch was put together has been forgotten already, before its overlay was
+        // written: forget it once more so that no file stays.
+        self.integrations.pane_closed(pane);
+        if let Some(before) = before.filter(|_| on_it) {
+            if let Ok(view) = self.focus_pane_in(label, before) {
+                self.sink.send(Target::window(label), Out::Layout(view));
+            }
+        }
     }
 
     /// What the tools are set to and which panes have a selection, from what is known and at once. The ask lets the
@@ -3715,6 +3776,8 @@ impl AppCore {
         if self.exiting.load(Ordering::SeqCst) {
             return Err("the app is closing".into());
         }
+        // A pane made for a tool must not start as a shell while its launch is still being put together.
+        self.launching.wait(pane);
         if self.reserve(pane)? == Reserved::Already {
             return Ok(());
         }
@@ -11844,6 +11907,57 @@ mod tests {
         assert!(wait_until(WAIT, || core.held_panes() == [(pane, Some(1))]), "not held: {:?}", core.held_panes());
         assert!(wait_until(WAIT, || rec.has_text(pane, "tool says no")), "no output: {:?}", rec.all());
         assert!(rec.pane_exits().is_empty(), "a held pane does not end by itself: {:?}", rec.pane_exits());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_start_that_comes_before_the_launch_is_registered_waits_and_runs_the_tool() {
+        let (core, _rec, dir) = sh("sleep 5");
+        let tool = fake_tool(&dir, "kubectl", 1);
+        let note = LaunchNote { tool: "kube", verb: "logs", from: None };
+        let mut starter = None;
+
+        let (pane, _view) = core
+            .launch_in(MAIN_WINDOW, "tab", &note, |pane| {
+                // The page learns of the new pane from some other answer and starts it while the launch is put together.
+                let other = core.clone();
+                let thread = std::thread::spawn(move || other.start_pane(pane, 80, 24, 0, 0));
+                std::thread::sleep(Duration::from_millis(200));
+                assert!(!thread.is_finished(), "the start waits for the launch");
+                assert!(!lock(&core.panes).contains_key(&pane), "and nothing runs in the pane yet");
+                starter = Some(thread);
+                Ok(tool_launch(tool.clone(), "Logs of api-0"))
+            })
+            .expect("the launch");
+
+        starter.expect("a thread").join().expect("no panic").expect("the pane starts");
+        let _ = recorded_env(&dir, "kubectl");
+        assert!(lock(&core.launches).is_empty(), "pane {pane} was started from its launch");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_launch_pane_the_person_closed_meanwhile_is_a_refusal_and_a_waiting_start_ends() {
+        let (core, _rec, dir) = sh("sleep 5");
+        let tool = fake_tool(&dir, "kubectl", 1);
+        let note = LaunchNote { tool: "kube", verb: "logs", from: None };
+        let first = only_pane(&core);
+        let mut starter = None;
+        let mut made = None;
+
+        let refused = core.launch_in(MAIN_WINDOW, "right", &note, |pane| {
+            let other = core.clone();
+            starter = Some(std::thread::spawn(move || other.start_pane(pane, 80, 24, 0, 0)));
+            core.close_pane_in(MAIN_WINDOW, pane).expect("the person closes it");
+            made = Some(pane);
+            Ok(tool_launch(tool.clone(), "x"))
+        });
+
+        assert!(refused.is_err(), "there is no pane left to launch in");
+        // Whether the start was waiting already or came after the close, it starts nothing.
+        assert!(starter.expect("a thread").join().expect("no panic").is_err());
+        assert!(!core.pane_is_open(made.expect("a pane")) && core.pane_is_open(first));
+        assert!(lock(&core.launches).is_empty() && launch_file(&dir).is_empty(), "nothing was kept");
     }
 
     #[cfg(unix)]

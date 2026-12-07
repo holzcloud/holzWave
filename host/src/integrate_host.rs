@@ -372,15 +372,16 @@ impl IntegrationHost {
     }
 
     /// A terminal for a verb that only reads and opens one. Blocking: it may read the default verb once for the overlay of
-    /// a shell.
+    /// a shell. `pane` is where the person acted, `into` the pane that was made for the launch.
     pub fn launch(
         &self,
         tool: &str,
         verb: &str,
         pane: Option<PaneId>,
+        into: PaneId,
         args: &BTreeMap<String, String>,
     ) -> Result<holzwave_core::integrate::run::Launch, IntegrationFault> {
-        self.service.launch(tool, verb, pane, args).map_err(IntegrationFault::from)
+        self.service.launch(tool, verb, pane, into, args).map_err(IntegrationFault::from)
     }
 
     /// The pane `pane` was opened for a launch: it has a selection to show while it lives, and the windows are told.
