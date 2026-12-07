@@ -8,9 +8,9 @@ mod common;
 use std::io::{self, ErrorKind};
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Barrier, Mutex};
 use std::thread::{self, ThreadId};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use common::{scratch_dir, wait_until};
 use holzwave_core::persist::{
@@ -23,6 +23,12 @@ fn names(dir: &Path) -> Vec<String> {
         std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
     v.sort();
     v
+}
+
+/// Set the modification time of the file at `path` back by `by`.
+fn age(path: &Path, by: Duration) {
+    let file = std::fs::OpenOptions::new().write(true).open(path).unwrap();
+    file.set_modified(SystemTime::now() - by).unwrap();
 }
 
 // ---- write_atomic ----------------------------------------------------------------------------------
@@ -69,6 +75,7 @@ fn write_atomic_replaces_a_stale_temporary_file() {
     let dir = scratch_dir("atomic-stale");
     let path = dir.join("layout.json");
     std::fs::write(dir.join("layout.json.tmp"), b"half a write from a crash").unwrap();
+    age(&dir.join("layout.json.tmp"), Duration::from_secs(11 * 60));
     write_atomic(&path, b"fresh").unwrap();
     assert_eq!(std::fs::read(&path).unwrap(), b"fresh");
     assert_eq!(names(&dir), vec!["layout.json"]);
@@ -124,6 +131,110 @@ fn write_atomic_private_reports_failure_and_cleans_up_its_temporary_file() {
     std::fs::create_dir(&target).unwrap();
     assert!(write_atomic_private(&target, b"data").is_err());
     assert_eq!(names(&dir), vec!["chat.json"], "no .tmp left behind");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+// ---- two writers of one file, and what a crash leaves behind ---------------------------------------
+
+#[test]
+fn many_writers_of_one_file_each_write_a_whole_version() {
+    const WRITERS: usize = 16;
+    const ROUNDS: usize = 200;
+    let dir = scratch_dir("atomic-writers");
+    let path = dir.join("pane_blocks.json");
+    // A few KiB each, and every document differs from every other one in length and content.
+    let document = |writer: usize, round: usize| {
+        let fill = format!("{writer}-{round};").repeat(400 + writer * 10);
+        format!("{{\"writer\":{writer},\"round\":{round},\"fill\":\"{fill}\"}}")
+    };
+    let start = Barrier::new(WRITERS);
+    let failures: Vec<String> = thread::scope(|scope| {
+        let writers: Vec<_> = (0..WRITERS)
+            .map(|writer| {
+                let (path, start, document) = (&path, &start, &document);
+                scope.spawn(move || {
+                    start.wait();
+                    (0..ROUNDS)
+                        .filter_map(|round| {
+                            let result = write_atomic(path, document(writer, round).as_bytes());
+                            result.err().map(|e| format!("writer {writer} round {round}: {e}"))
+                        })
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        writers.into_iter().flat_map(|w| w.join().unwrap()).collect()
+    });
+    assert!(failures.is_empty(), "{} writes failed, the first: {}", failures.len(), failures[0]);
+
+    let last = std::fs::read_to_string(&path).unwrap();
+    let parsed: serde_json::Value = serde_json::from_str(&last).expect("the file is one whole document");
+    let number = |key: &str| usize::try_from(parsed[key].as_u64().unwrap()).unwrap();
+    assert_eq!(last, document(number("writer"), number("round")), "the file is exactly one of the documents");
+    assert_eq!(names(&dir), vec!["pane_blocks.json"], "no temporary file is left");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn an_old_temporary_file_of_the_target_is_removed_and_a_fresh_one_is_left_alone() {
+    let dir = scratch_dir("atomic-sweep");
+    let path = dir.join("layout.json");
+    let old = ["layout.json.tmp", "layout.json.123.7.tmp"];
+    // Old as well, but not temporary files of this target.
+    let other = [
+        "layout.json.123.tmp",
+        "layout.json.a.7.tmp",
+        "layout.json.123..tmp",
+        "layout.json.1.2.3.tmp",
+        "layout.json.bad",
+        "session.json.123.7.tmp",
+        "session.json.tmp",
+    ];
+    for name in old.iter().chain(&other) {
+        std::fs::write(dir.join(name), b"left behind").unwrap();
+        age(&dir.join(name), Duration::from_secs(11 * 60));
+    }
+    // Another writer's file that is being written right now, and one that is not quite old enough.
+    std::fs::write(dir.join("layout.json.123.8.tmp"), b"in flight").unwrap();
+    std::fs::write(dir.join("layout.json.123.9.tmp"), b"nine minutes").unwrap();
+    age(&dir.join("layout.json.123.9.tmp"), Duration::from_secs(9 * 60));
+
+    write_atomic(&path, b"fresh").unwrap();
+
+    let mut expected: Vec<&str> = other.to_vec();
+    expected.extend(["layout.json", "layout.json.123.8.tmp", "layout.json.123.9.tmp"]);
+    expected.sort_unstable();
+    assert_eq!(names(&dir), expected);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_named_like_a_temporary_file_is_neither_followed_nor_removed() {
+    let dir = scratch_dir("atomic-link");
+    let path = dir.join("layout.json");
+    let target = dir.join("elsewhere");
+    std::fs::write(&target, b"untouched").unwrap();
+    // The target is old; the link itself is what the sweep has to look at.
+    age(&target, Duration::from_secs(11 * 60));
+    std::os::unix::fs::symlink(&target, dir.join("layout.json.1.1.tmp")).unwrap();
+
+    write_atomic(&path, b"fresh").unwrap();
+
+    assert_eq!(std::fs::read(&path).unwrap(), b"fresh");
+    assert_eq!(std::fs::read(&target).unwrap(), b"untouched");
+    assert_eq!(names(&dir), vec!["elsewhere", "layout.json", "layout.json.1.1.tmp"]);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn write_atomic_still_writes_a_file_with_a_very_long_name() {
+    let dir = scratch_dir("atomic-long");
+    // 245 bytes: a name a person may give a file, close to the 255 that file systems allow.
+    let name = format!("{}.md", "n".repeat(242));
+    write_atomic(&dir.join(&name), b"text").unwrap();
+    assert_eq!(std::fs::read(dir.join(&name)).unwrap(), b"text");
+    assert_eq!(names(&dir), vec![name]);
     std::fs::remove_dir_all(dir).unwrap();
 }
 
