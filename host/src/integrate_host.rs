@@ -1066,8 +1066,10 @@ mod tests {
         assert!(env.keys().all(|name| !name.starts_with("HOLZWAVE_")), "no variable of the app: {:?}", env.keys());
         assert!(!String::from_utf8_lossy(&fake.env_bytes()).contains("app-secret"));
         assert!(!String::from_utf8_lossy(&fake.env_bytes()).contains("the-token-of-this-run"));
-        assert!(wait_until(std::time::Duration::from_secs(20), || core.pane_held(pane).is_some()), "a tool that ends at once is held");
-        assert!(rec.integration_events().iter().any(|(_, e)| e.kind == IntegrationChange::Held && e.pane == Some(pane)));
+        // The pane is recorded as held before the windows are told, so the event is what is waited for, not the record.
+        let told = || rec.integration_events().iter().any(|(_, e)| e.kind == IntegrationChange::Held && e.pane == Some(pane));
+        assert!(wait_until(std::time::Duration::from_secs(20), told), "the windows are told that the tool's pane is held");
+        assert!(core.pane_held(pane).is_some(), "a tool that ends at once is held");
     }
 
     #[cfg(unix)]
