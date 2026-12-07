@@ -43,6 +43,8 @@
 //!   each round is a name, instructions, prompts with their echo flags and the answers it expects. A right answer goes to
 //!   the next round (or accepts after the last one), a wrong one is a refusal; `Seen::kbd_rounds` counts the rounds
 //!   asked and `Seen::kbd_refused` the answer rounds that were wrong. A round with no prompts expects no answer.
+//! - **Pinned key.** Every server writes its host key into a known hosts file of its own ([`Server::known_hosts`]), and
+//!   the targets it hands out check strictly against it, so a test cannot connect past a broken host key check.
 //! - **Cuts and counts.** [`Server::cut`] ends every connection that is open now; `Seen::disconnects` counts the
 //!   connections that ended, whoever ended them.
 //!
@@ -349,6 +351,17 @@ pub struct Server {
     pub addr: SocketAddr,
     pub host_key: PublicKey,
     pub seen: Arc<Seen>,
+    /// The folder of [`Server::known_hosts`].
+    pinned: PinnedDir,
+}
+
+/// A folder that is removed with the value.
+struct PinnedDir(PathBuf);
+
+impl Drop for PinnedDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }
 
 /// Start a server on a loopback port of the system's choosing.
@@ -372,7 +385,11 @@ pub fn start(options: Options) -> Server {
             let _ = factory.run_on_socket(config, &socket).await;
         });
     });
-    Server { addr: rx.recv().unwrap(), host_key: host.public_key().clone(), seen }
+    let addr = rx.recv().unwrap();
+    let pinned = PinnedDir(super::scratch_dir("ssh-pin"));
+    let server = Server { addr, host_key: host.public_key().clone(), seen, pinned };
+    server.trust(&server.known_hosts());
+    server
 }
 
 impl Server {
@@ -398,9 +415,16 @@ impl Server {
         Ok(ForwardedPeer { rt, channel, pending: Vec::new(), ended: false })
     }
 
-    /// A target for a pane: host `127.0.0.1` and this port, user `holz`, three attempts 100 ms apart.
+    /// The known hosts file that holds this server's key for `127.0.0.1` and its port. It is removed with the server.
+    pub fn known_hosts(&self) -> PathBuf {
+        self.pinned.0.join("known_hosts")
+    }
+
+    /// A target for a pane: host `127.0.0.1` and this port, user `holz`, three attempts 100 ms apart, and the strict
+    /// policy over [`Server::known_hosts`].
     pub fn target(&self, auth: SshAuth) -> SshTarget {
-        let mut target = SshTarget::new("127.0.0.1", "holz", auth);
+        let mut target = SshTarget::new("127.0.0.1", "holz", auth, self.known_hosts());
+        target.host_key = HostKeyPolicy::Strict;
         target.port = self.addr.port();
         target.reconnect = Reconnect { attempts: 3, delay: Duration::from_millis(100) };
         target
@@ -411,15 +435,14 @@ impl Server {
         learn_host_key("127.0.0.1", self.addr.port(), &self.host_key, known_hosts).unwrap();
     }
 
-    /// A target for the exec primitive: a known hosts file and the strict policy. It does not learn the key; call
+    /// A target that checks against a known hosts file of the test's choosing, strictly. It does not learn the key; call
     /// [`Server::trust`] for that. The file is made empty when it does not exist.
     pub fn exec_target(&self, auth: SshAuth, known_hosts: &Path) -> SshTarget {
         if !known_hosts.exists() {
             std::fs::write(known_hosts, "").unwrap();
         }
         let mut target = self.target(auth);
-        target.known_hosts = Some(known_hosts.to_path_buf());
-        target.host_key = HostKeyPolicy::Strict;
+        target.known_hosts = known_hosts.to_path_buf();
         target
     }
 }

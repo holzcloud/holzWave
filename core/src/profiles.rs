@@ -329,14 +329,13 @@ impl Profiles {
             ),
             Auth::Key => SshAuth::Key { path: expand_home(&profile.key_path, home), passphrase: secrets.get(&profile.secret_account())? },
         };
-        let mut target = SshTarget::new(profile.host.clone(), profile.user.clone(), auth);
+        let mut target = SshTarget::new(profile.host.clone(), profile.user.clone(), auth, known_hosts);
         target.port = profile.port;
         target.startup = (!profile.startup.trim().is_empty()).then(|| profile.startup.clone());
         target.reconnect = Reconnect {
             attempts: profile.reconnect_attempts,
             delay: Duration::from_secs(u64::from(profile.reconnect_delay_secs)),
         };
-        target.known_hosts = Some(known_hosts.to_path_buf());
         target.host_key = HostKeyPolicy::AcceptNew;
         if let Some(jump) = &profile.jump {
             // A jump host that fails to connect is not retried on its own: the pane's reconnect covers the chain.

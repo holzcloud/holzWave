@@ -359,7 +359,7 @@ impl Connection {
         }
         let target = match open {
             Open::Interactive => self.target.clone(),
-            Open::Pinned => pin_hosts(&self.target).map_err(OpenError::fatal)?,
+            Open::Pinned => pin_hosts(&self.target),
         };
         let forwards = Arc::new(Forwards::default());
         let outcome = match tokio::time::timeout(self.login_bound(&target), open_target(&target, &forwards)).await {

@@ -90,6 +90,25 @@ fn an_ed25519_key_logs_in_to_a_pane_and_to_exec() {
 }
 
 #[test]
+fn a_host_whose_key_is_not_in_the_file_is_refused_before_any_login() {
+    let scratch = Scratch::new("auth-unpinned");
+    let known = scratch.path().join("known_hosts");
+    let server = ssh_server::start(Options::password());
+    // The file knows another server, at another port: nothing in it speaks for this one.
+    let other = ssh_server::start(Options::password());
+    other.trust(&known);
+    let before = std::fs::read_to_string(&known).unwrap();
+
+    let (link, mut out) = pane_to(server.exec_target(SshAuth::Password("pw".into()), &known));
+    let line = failure_line(&mut out);
+    assert!(line.contains("the host key of 127.0.0.1 is not known"), "{line:?}");
+    assert_eq!(link.state(), ConnState::Failed);
+    assert_no_login(&server);
+    assert_eq!(std::fs::read_to_string(&known).unwrap(), before, "nothing was learned");
+    Box::new(link).close().unwrap();
+}
+
+#[test]
 fn a_key_the_server_does_not_know_is_refused_in_words() {
     let scratch = Scratch::new("auth-unknown");
     let known = ssh_server::ed25519();
@@ -273,6 +292,7 @@ fn a_jump_host_that_refuses_the_login_fails_the_pane_with_its_own_reason() {
     // The jump host is named `localhost` so that its name in the line is not the target's.
     let mut jump_target = jump.target(key_auth(offered_path, None));
     jump_target.host = "localhost".into();
+    holzwave_core::ssh::learn_host_key("localhost", jump.addr.port(), &jump.host_key, &jump_target.known_hosts).unwrap();
     let (link, mut out) = pane_to(behind(target.target(target_auth), jump_target));
     let line = failure_line(&mut out);
     assert!(line.contains("holz@localhost refused the login"), "{line:?}");
@@ -293,7 +313,7 @@ fn a_jump_host_whose_key_changed_is_refused() {
     let impostor = ssh_server::start(Options::password());
     holzwave_core::ssh::learn_host_key("127.0.0.1", jump.addr.port(), &impostor.host_key, &known).unwrap();
     let mut jump_target = jump.target(jump_auth);
-    jump_target.known_hosts = Some(known);
+    jump_target.known_hosts = known;
 
     let (link, mut out) = pane_to(behind(target.target(target_auth), jump_target));
     let line = failure_line(&mut out);

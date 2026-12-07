@@ -282,16 +282,15 @@ fn clean_line(text: &str, max_chars: usize) -> String {
     clean_server_text(text, max_chars).replace('\n', " ")
 }
 
-/// What to do with a host key the `known_hosts` file does not know.
+/// What to do with a host key the `known_hosts` file does not know. No policy skips the check: a key that differs from a
+/// known one is refused under each of them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum HostKeyPolicy {
-    /// Learn it and go on (trust on first use); a key that differs from a known one is always refused.
+    /// Learn it and go on (trust on first use).
     #[default]
     AcceptNew,
     /// Refuse an unknown key.
     Strict,
-    /// Accept any key. For tests only.
-    AcceptAny,
 }
 
 /// How often and how fast a lost connection is made again.
@@ -321,8 +320,8 @@ pub struct SshTarget {
     /// A line typed into the shell once it runs, such as `tmux attach -t main`.
     pub startup: Option<String>,
     pub reconnect: Reconnect,
-    /// The file that holds the known host keys. `None` accepts any key.
-    pub known_hosts: Option<PathBuf>,
+    /// The file that holds the known host keys. Every connection checks the server's key against it.
+    pub known_hosts: PathBuf,
     pub host_key: HostKeyPolicy,
     /// The `TERM` the remote shell is told.
     pub term: String,
@@ -342,7 +341,8 @@ impl SshTarget {
         false
     }
 
-    pub fn new(host: impl Into<String>, user: impl Into<String>, auth: SshAuth) -> Self {
+    /// A target on port 22. `known_hosts` is the file its host key is checked against: there is no target without one.
+    pub fn new(host: impl Into<String>, user: impl Into<String>, auth: SshAuth, known_hosts: impl Into<PathBuf>) -> Self {
         Self {
             host: host.into(),
             port: 22,
@@ -351,7 +351,7 @@ impl SshTarget {
             jump: None,
             startup: None,
             reconnect: Reconnect::default(),
-            known_hosts: None,
+            known_hosts: known_hosts.into(),
             host_key: HostKeyPolicy::default(),
             term: "xterm-256color".into(),
         }
@@ -931,7 +931,7 @@ fn keep(buffered: &mut Vec<u8>, bytes: &[u8]) {
 pub(crate) struct Client {
     host: String,
     port: u16,
-    known_hosts: Option<PathBuf>,
+    known_hosts: PathBuf,
     policy: HostKeyPolicy,
     /// Why the key was refused, for the message.
     refused: Arc<Mutex<Option<String>>>,
@@ -967,17 +967,12 @@ impl client::Handler for Client {
         let PublicKeyOrCertificate::PublicKey { key, .. } = key else {
             return refuse("the server offered a certificate, which is not supported".into());
         };
-        let (Some(path), policy) = (&self.known_hosts, self.policy) else {
-            return Ok(true);
-        };
-        if policy == HostKeyPolicy::AcceptAny {
-            return Ok(true);
-        }
+        let path = &self.known_hosts;
         match known_hosts::check_known_hosts_path(&self.host, self.port, key, path) {
             Ok(true) => Ok(true),
-            Ok(false) => match policy {
+            Ok(false) => match self.policy {
                 HostKeyPolicy::Strict => refuse(format!("the host key of {} is not known", self.host)),
-                _ => {
+                HostKeyPolicy::AcceptNew => {
                     // Trust on first use: remember it.
                     let _ = known_hosts::learn_known_hosts_path(&self.host, self.port, key, path);
                     Ok(true)
@@ -1863,35 +1858,20 @@ impl Tail {
     }
 }
 
-/// A copy of `target` in which this host and every jump host checks host keys strictly. Refuses a host without a known
-/// hosts file and a host set to accept any key.
+/// A copy of `target` in which this host and every jump host checks host keys strictly, for the pool's
+/// [`crate::pool::Open::Pinned`] opener.
 ///
-/// Why: [`Client::check_server_key`] learns an unknown key under [`HostKeyPolicy::AcceptNew`] and accepts every key when
-/// there is no file. For a shell the user types into that is trust on first use; an action an agent takes must never be
-/// the first contact with a host. A host can therefore be used by exec only after the user's own pane or file
-/// browser learned its key.
-fn require_pinned_hosts(target: &SshTarget) -> Result<SshTarget> {
-    pin_hosts(target).map_err(exec_error)
-}
-
-/// [`require_pinned_hosts`] with the reason as plain text, for the pool's [`crate::pool::Open::Pinned`] opener.
-pub(crate) fn pin_hosts(target: &SshTarget) -> std::result::Result<SshTarget, String> {
-    fn pin(target: &mut SshTarget) -> std::result::Result<(), String> {
-        if target.known_hosts.is_none() {
-            return Err(format!("{} has no known_hosts file, so its host key cannot be checked", target.host));
-        }
-        if target.host_key == HostKeyPolicy::AcceptAny {
-            return Err(format!("{} is set to accept any host key", target.host));
-        }
-        target.host_key = HostKeyPolicy::Strict;
-        match target.jump.as_deref_mut() {
-            Some(jump) => pin(jump),
-            None => Ok(()),
-        }
-    }
+/// Why: [`Client::check_server_key`] learns an unknown key under [`HostKeyPolicy::AcceptNew`]. For a shell the user types
+/// into that is trust on first use; an action an agent takes must never be the first contact with a host. A host can
+/// therefore be used by exec only after the user's own pane or file browser learned its key.
+pub(crate) fn pin_hosts(target: &SshTarget) -> SshTarget {
     let mut pinned = target.clone();
-    pin(&mut pinned)?;
-    Ok(pinned)
+    let mut next = Some(&mut pinned);
+    while let Some(hop) = next {
+        hop.host_key = HostKeyPolicy::Strict;
+        next = hop.jump.as_deref_mut();
+    }
+    pinned
 }
 
 /// A refusal or failure of an exec: a fixed phrase or the reason the login gave, never the command or a credential.
@@ -1951,7 +1931,7 @@ async fn stop(channel: &Channel<client::Msg>) {
 ///
 /// The commands run on the session of a [`Connection`] (see [`crate::pool`]), so a host that a file browser or a monitor
 /// already logged in to costs no second login. The session is opened as [`Open::Pinned`]: jump hosts, authentication and
-/// the host key check are `open`'s, and a key is never learned (see [`require_pinned_hosts`]); a session that a person's
+/// the host key check are `open`'s, and a key is never learned (see [`pin_hosts`]); a session that a person's
 /// own open made serves the commands too. Output and time are bounded, and the result says how a command ended. The
 /// connection is kept for the next call.
 pub struct SshExec {
@@ -1962,18 +1942,13 @@ impl SshExec {
     /// Prepare an exec primitive for `target` on a connection of its own. Opens no socket: nothing connects before the
     /// first call of [`SshExec::exec`].
     ///
-    /// Fails for a host (or jump host) without a known hosts file and for one set to accept any key: the host key of an
-    /// exec connection is always checked and never learned.
+    /// The host key of an exec connection, and of every jump host on the way, is always checked and never learned.
     pub fn new(label: impl Into<String>, target: SshTarget) -> Result<Self> {
-        require_pinned_hosts(&target)?;
         Self::on(Connection::standalone(label, target)?)
     }
 
     /// Prepare an exec primitive on a connection that others share (the one of a saved profile).
-    ///
-    /// Fails at once, as [`SshExec::new`] does, for a target that cannot be pinned.
     pub fn on(conn: Arc<Connection>) -> Result<Self> {
-        require_pinned_hosts(conn.target())?;
         Ok(Self { conn })
     }
 
@@ -3226,14 +3201,6 @@ mod tests {
         exec.exec(command, &ExecLimits::default(), &ExecCancel::new()).unwrap()
     }
 
-    /// The error of a target `SshExec::new` refuses (`SshExec` has no `Debug`, so `unwrap_err` cannot be used).
-    fn refusal(target: SshTarget) -> String {
-        match SshExec::new("Test host", target) {
-            Err(e) => e.to_string(),
-            Ok(_) => panic!("the target was accepted"),
-        }
-    }
-
     /// Poll `condition` until it holds, or fail after five seconds.
     fn wait_until(what: &str, condition: impl Fn() -> bool) {
         let deadline = Instant::now() + Duration::from_secs(5);
@@ -3312,36 +3279,7 @@ mod tests {
         assert!(second.seen.commands().is_empty());
     }
 
-    #[test]
-    fn exec_refuses_targets_whose_keys_it_cannot_check() {
-        let mut no_file = SshTarget::new("alpha.example", "holz", SshAuth::Password("pw".into()));
-        no_file.known_hosts = None;
-        let error = refusal(no_file.clone());
-        assert!(error.contains("alpha.example") && error.contains("known_hosts"), "{error}");
-
-        let mut any = no_file.clone();
-        any.known_hosts = Some("/nonexistent/known_hosts".into());
-        any.host_key = HostKeyPolicy::AcceptAny;
-        let error = refusal(any.clone());
-        assert!(error.contains("alpha.example") && error.contains("any host key"), "{error}");
-
-        // The same two checks apply to a jump host, and the error names it.
-        let mut good = no_file.clone();
-        good.known_hosts = Some("/nonexistent/known_hosts".into());
-        let mut jump_no_file = SshTarget::new("bastion.example", "holz", SshAuth::Password("pw".into()));
-        jump_no_file.known_hosts = None;
-        let mut via = good.clone();
-        via.jump = Some(Box::new(jump_no_file));
-        let error = refusal(via);
-        assert!(error.contains("bastion.example") && error.contains("known_hosts"), "{error}");
-        let mut jump_any = SshTarget::new("bastion.example", "holz", SshAuth::Password("pw".into()));
-        jump_any.known_hosts = Some("/nonexistent/known_hosts".into());
-        jump_any.host_key = HostKeyPolicy::AcceptAny;
-        let mut via = good;
-        via.jump = Some(Box::new(jump_any));
-        let error = refusal(via);
-        assert!(error.contains("bastion.example") && error.contains("any host key"), "{error}");
-    }
+    // There is no case for a target without a known hosts file or one that accepts any key: the type rules both out.
 
     #[test]
     fn exec_pins_every_host_of_a_jump_chain() {
