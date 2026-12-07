@@ -186,6 +186,15 @@ AI chat, AI chat states, AI sidebar, attention marks, drag) and a platform switc
 
 **Size tokens for touch:** minimum target 44 px on mobile and 28 px on desktop; the accessory row keys are 44 px high. The buttons of the title bar are the exception: they keep the size of the other bar buttons at every width, also in a window of 640 px and narrower.
 
+**Status-line notices that no section owns.** They use the notice of rule 5 (on a phone the notice line of 6.6). Each is plain, with no mark, and the sentence is set as text.
+
+| Sentence | When |
+|---|---|
+| `The text is larger than 16 MiB, so nothing was pasted.` | a paste over 16 MiB |
+| `The pane is busy. The text is pasted when it is free.` | the pane did not take the paste within its wait; the text still arrives |
+| `The pane is closed, so nothing was pasted.` | the pane closed before it took the paste |
+| `wsh cannot reach holzWave: its control socket did not open. Restart holzWave to try again.` | once, when a window becomes ready, if the app could not open the socket that `wsh` talks to |
+
 ### 6.1 The window: three levels
 
 holzWave has three nested levels, and each one has its own shape and place so that they cannot be confused.
@@ -252,6 +261,7 @@ Each view is a state of the same window. Overlays use the 24 px radius and the s
 | Copy mode | ![](design/copy-mode.png) | keyboard selection, hint letters on hashes and paths, a solid status line with the keys |
 | Connections | ![](design/connections.png) | list and form: host, user, login (`Key file`, `Password`, `Agent` or `Code or password prompt`), secret from the OS keychain, jump host, reconnect policy, startup command, use wsh on this host; above them, when a server is known, its row and its sessions (6.34) |
 | Login prompt | ![](design/login-prompt.png) | the question of a server that asks for a one-time code or a password prompt (6.22): the title and host of your own saved connection, the fixed sentence that the text comes from the server, its words in a bordered block with one field per question, `Cancel` and `Send` |
+| Host key | ![](design/host-key.png) | the question for a host key seen for the first time (6.36): the title and host of your own saved connection, the fixed sentence, the type and the SHA-256 fingerprint in a bordered block, the `ssh-keygen` line that checks it, `Cancel` focused and `Trust and connect` solid rose |
 | Settings | ![](design/settings.png) | themes (built-in and custom), font, UI scale, accessibility as `System / On / Off` |
 | Shortcuts | ![](design/shortcuts.png) | the key binding editor, see 6.4 |
 | Previews | ![](design/previews.png) | file browser (local and SFTP) with image, PDF and video panes, see 6.5 |
@@ -3101,3 +3111,52 @@ A failure that the first screen meets (the app could not start the request) is s
 **Accessibility.** The step and the page are dialogs (`aria-modal`), the focus stays inside and returns to where it was (when the server row was redrawn while the step was open, to the first button of the row, never to the terminal behind the Connections view), the code is real text (not an image) and the two switches are `role="switch"` with `aria-checked`. States are words and shapes or the mark `!` with an underline, so colour is never alone. Hairlines use `--hw-line` and dim text `--hw-ink-2` under `contrast-high`; under `forced-colors` the boxes, the switches and the dashed outline keep their borders; nothing moves. Every size is in `rem`, every target at least 28 px high (44 px on a phone).
 
 **Not drawn.** A list of tokens or their values, a button that shows or copies a token, a second server, a password or passkey field in the app (the login is the browser's), a setting for the lifetime of a device, and a control that moves files from one sync target to the other.
+
+### 6.36 A host key seen for the first time
+
+An SSH server proves who it is with its host key. A key that holzWave has not seen before is shown to the person, who decides
+whether to trust it. The dialog has the shape of the login prompt (6.22): the floating layer of 6.3, the title style of the
+Settings dialog, the buttons of every dialog and one hairline block.
+
+**When it appears.** Only when a person opened a pane or a file browser on a saved SSH connection and the host's key is in
+neither holzWave's own known hosts nor the person's `~/.ssh/known_hosts`. A jump host is checked the same way. A monitor, a
+command of the assistant or any other background use of the connection never raises it and never learns a key: it refuses
+with the sentence of 6.5, `The host key is not known yet. Connect to this host once, then try again.` A key that differs
+from a known one is never asked about: the connection is refused with the sentence the pane already shows for it, which says
+that the host key CHANGED.
+
+**What it holds, top to bottom.**
+
+1. The title `Host key of NAME`, and under it the line `Host: HOST`, with `:PORT` after it when the port is not 22. Both come
+   from the person's own saved connection (the jump host's own saved connection when the jump host presents the key). The
+   server never writes either.
+2. The fixed sentence `holzWave has not seen this host's key before. Check the fingerprint with the host's owner before you
+   trust it.`
+3. A hairline block with the legend `The host presents`: the row `Type` with the key type as OpenSSH names it
+   (`ssh-ed25519`), and the row `Fingerprint` with `SHA256:` and the base64 digest in mono. The whole fingerprint is shown,
+   can be selected and wraps inside the block; it is never cut.
+4. The line `On the host, ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub prints the same fingerprint.` The file name
+   follows the type: `ssh_host_ed25519_key.pub` for `ssh-ed25519`, `ssh_host_ecdsa_key.pub` for the `ecdsa-sha2-` types and
+   `ssh_host_rsa_key.pub` for `ssh-rsa`. Another type has no such line.
+5. The buttons `Cancel` and `Trust and connect` (the solid one), at the right.
+
+**The key comes from the network.** The type and the fingerprint are set as text, never as markup, and nothing the server
+sends is a title or a label.
+
+**Keys.** The focus starts on `Cancel`, so `Enter` right after the dialog opens never trusts a key; `Trust and connect` is
+reached with `Tab`. `Tab` and `Shift+Tab` stay in the dialog. `Escape` cancels. The dialog has `role="dialog"`,
+`aria-modal` and a label that names the title. When the dialog closes, the focus returns to where it was.
+
+**How it ends.** `Trust and connect` remembers the key in holzWave's own known hosts and connects; nothing is written to
+`~/.ssh`. `Cancel`, `Escape` or two minutes without an answer end the connection, the dialog goes and the pane says
+`The host key was not trusted, so no connection was made. Press Enter to try again.` A file browser that asked shows the
+failed connection as it shows any other. A second key that arrives while one dialog is open waits and is shown after the
+first has ended.
+
+**Accessibility.** Hairlines use `--hw-line` and the dim text `--hw-ink-2` under `contrast-high`; the 2 px focus ring holds
+for both buttons; nothing moves; under forced colours the dialog, the block and the buttons keep their borders. The
+fingerprint is real text, not a picture. Every size is in `rem`, and each button is at least 28 px high (44 px on a phone).
+
+![Host key](design/host-key.png)
+
+**Not drawn.** A `remember for all hosts` choice, a way to accept a changed key and a countdown.

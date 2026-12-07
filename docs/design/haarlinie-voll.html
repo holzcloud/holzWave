@@ -1556,6 +1556,15 @@ const ovl={
    <div class="field" style="grid-template-columns:110px 1fr auto"><span class="dim">Code:</span><span class="v">482913<span class="cur"></span></span><span class="lbl dim">shown</span></div></div>
   <div class="dim" style="margin:10px 0 0">Your answer goes to this login only. Nothing is stored.</div>
   <div class="row" style="gap:8px;margin-top:14px;justify-content:flex-end"><span class="btn">Cancel</span><span class="btn p">Send</span></div></div>`,
+ hostkey:`<div class="scrim"></div><div class="ov float modal" role="dialog" aria-label="Host key of Talos" style="left:290px;top:130px;width:540px;padding:18px 22px">
+  <b style="font-size:15px">Host key of Talos</b>
+  <div class="dim" style="margin:3px 0 8px">Host: talos-1.example.net</div>
+  <div style="margin:0 0 10px">holzWave has not seen this host's key before. Check the fingerprint with the host's owner before you trust it.</div>
+  <div style="border:1px solid var(--edge);border-radius:8px;padding:8px 14px 10px"><div class="lbl dim" style="margin:0 0 6px">The host presents</div>
+   <div class="field" style="grid-template-columns:90px 1fr"><span class="dim">Type</span><span>ssh-ed25519</span></div>
+   <div class="field" style="grid-template-columns:90px 1fr"><span class="dim">Fingerprint</span><span style="overflow-wrap:anywhere;min-width:0;user-select:text">SHA256:dcBupk3+TiTcXOkJgLPpae9AYpELMZxSSkqQtOP5QMU</span></div></div>
+  <div class="dim" style="margin:10px 0 0">On the host, <span class="up" style="overflow-wrap:anywhere">ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</span> prints the same fingerprint.</div>
+  <div class="row" style="gap:8px;margin-top:14px;justify-content:flex-end"><span class="btn lk-fo">Cancel</span><span class="btn p">Trust and connect</span></div></div>`,
  lan:`<div class="scrim"></div><div class="ov float modal" role="dialog" aria-label="Allow local network access?" style="left:330px;top:150px;width:460px;padding:18px 22px;border-radius:8px">
   <b style="font-size:15px">Allow local network access?</b>
   <div style="margin:10px 0 6px">holzWave reaches computers on your local network:</div>
@@ -1898,6 +1907,7 @@ const views=[
  ['copy','Copy mode','Keyboard selection as in tmux. Hint letters (a, s, d) grab hashes, paths and links. The status line shows the keys.'],
  ['conn','Connections','Connection manager: SSH, WSL, Docker. Login by key file, password, the ssh-agent (it signs, nothing is stored) or a code or password prompt (the server asks, you answer, nothing is stored); passwords and passphrases in the OS keychain, jump host, automatic reconnect with visible state.'],
  ['login','Login prompt','The server of a saved connection asks a question to log in (a one-time code, a PAM prompt). The title and the host line are your own saved connection; everything the server wrote sits in the bordered block under the fixed sentence that says where it comes from. A hidden field is a password or a code, a shown field echoes; Enter sends, Esc cancels, and nothing is stored.'],
+ ['hostkey','Host key','A saved connection meets a host key for the first time. The title and the host line are your own saved connection; the type and the SHA-256 fingerprint are what the host presents. The focus starts on Cancel, so Enter never trusts a key by accident, and a changed key is never asked about: it is refused.'],
  ['lan','Local network notice','The notice of the first start on a Mac with macOS 15 or later: why holzWave needs the local network (SSH, AI servers on other computers, a Nextcloud) and that macOS asks next. Allow is the only button that touches the network; Not now, Escape and a click outside end it for good. Text only, the box of the Settings dialog.'],
  ['lanstates','Local network states','The group Local network of the Settings dialog in four states: allowed, denied (underlined and marked !), not asked yet, and not known (marked ?). The state is words first; the buttons are Open System Settings always, Allow when macOS has not been asked, Check again when the state is denied or not known. macOS only.'],
  ['host-shell','Host shell','The group Host shell of the Settings dialog on the Linux window, inside a Flatpak, in its default state: off. It sits after Accessibility and before the buttons, one switch with the name Run panes on the host, the dim meta Flatpak, the state word at the right and one sentence of advice. Outside a Flatpak the group is absent, not disabled.'],
