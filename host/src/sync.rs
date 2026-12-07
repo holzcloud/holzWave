@@ -10,8 +10,7 @@
 //! against the new one treats it as new and never reads an empty target as the deletion of local files.
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, TryLockError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use holzwave_core::persist::{read_limited, write_atomic};
@@ -66,6 +65,19 @@ struct Account {
     user: String,
     #[serde(default)]
     transport: Transport,
+}
+
+impl Account {
+    /// The identity of the target this account talks to, as the engine takes it (`<transport>:<endpoint>|<user>`; the
+    /// server has no user). The engine keeps only its SHA-256. A trailing slash of the address and, for the server, the
+    /// case of the host are not a different target.
+    fn target(&self) -> String {
+        let endpoint = self.endpoint.trim_end_matches('/');
+        match self.transport {
+            Transport::Webdav => format!("webdav:{endpoint}|{}", self.user),
+            Transport::Server => format!("server:{}|", endpoint.to_ascii_lowercase()),
+        }
+    }
 }
 
 /// What the shell does after a run, with the files the running app does not own: moves them into place. Set once.
@@ -153,20 +165,14 @@ struct Before {
     parked: bool,
 }
 
-/// Clears the flag of a run in progress when it goes out of scope.
-struct Running<'a>(&'a AtomicBool);
-
-impl Drop for Running<'_> {
-    fn drop(&mut self) {
-        self.0.store(false, Ordering::Release);
-    }
-}
-
 pub struct SyncRuntime {
     dir: PathBuf,
     secrets: Arc<dyn SecretStore>,
     view: Mutex<SyncView>,
-    running: AtomicBool,
+    /// Held for the whole of a run and for every change of the account (`off`, `save`, `use_server`), so the two never
+    /// interleave: a run cannot write the record of an account that was deleted under it, and a new account is always
+    /// validated by a run of its own. A background run that finds it held does not queue up (see [`SyncRuntime::run`]).
+    run_lock: Mutex<()>,
     /// Applies the downloads the app does not own right after a run; bound by the core that owns this runtime.
     applier: OnceLock<Applier>,
     /// The link to the server, for the server transport.
@@ -185,7 +191,7 @@ impl SyncRuntime {
             ..SyncView::default()
         };
         let view = SyncView { state: if view.configured { "idle" } else { "off" }, ..view };
-        Self { dir, secrets, view: Mutex::new(view), running: AtomicBool::new(false), applier: OnceLock::new(), server }
+        Self { dir, secrets, view: Mutex::new(view), run_lock: Mutex::new(()), applier: OnceLock::new(), server }
     }
 
     /// Set the step that applies the downloads of the files the app does not own. Once; a second call is ignored. The
@@ -199,6 +205,12 @@ impl SyncRuntime {
         let account: Account = serde_json::from_slice(&bytes).ok()?;
         // A WebDAV account has an address; a server account has the address of its server, and is nothing without one.
         (!account.endpoint.is_empty()).then_some(account)
+    }
+
+    /// Wait for the run that is going (if any) and keep every other run and account change out until the guard is dropped.
+    /// A poisoned lock is taken as it is: the lock guards no data, only the order.
+    fn exclusive(&self) -> MutexGuard<'_, ()> {
+        lock(&self.run_lock)
     }
 
     pub fn view(&self) -> SyncView {
@@ -275,6 +287,9 @@ impl SyncRuntime {
             return Err("The app password is empty.".into());
         }
         WebDav::new(endpoint, user, password).map_err(|e| e.to_string())?;
+        // A run that is going finishes first, and no other one starts until this change and its own run are done: the old
+        // account's run cannot write its record after the change, and the answer below is always this account's own run.
+        let _held = self.exclusive();
         // A locked store is said before anything is written: no account file, no secret, no state change.
         if self.locked() {
             return Err(SECRETS_LOCKED.to_owned());
@@ -306,7 +321,7 @@ impl SyncRuntime {
             v.user.clone_from(&account.user);
             v.state = "idle";
         });
-        match self.run() {
+        match self.run_held() {
             Ok(view) => {
                 self.conclude(&before);
                 Ok(view)
@@ -330,6 +345,8 @@ impl SyncRuntime {
         let (token, origin) = self.server.token_and_origin().map_err(|unavailable| unavailable.sentence().to_owned())?;
         ServerBackend::new(&origin, &token).map_err(|e| e.to_string())?;
         drop(token);
+        // As in `save`: wait for a run that is going, and let no other one in until the first run of this account is done.
+        let _held = self.exclusive();
         // A locked store is said before anything is written.
         if self.locked_for(Transport::Server) {
             return Err(SECRETS_LOCKED.to_owned());
@@ -355,7 +372,7 @@ impl SyncRuntime {
             v.user.clear();
             v.state = "idle";
         });
-        match self.run() {
+        match self.run_held() {
             // The server refused the token in the first run: nothing was synced, so nothing is kept.
             Ok(view) if view.state == "signed_out" => {
                 self.put_back(before);
@@ -378,6 +395,8 @@ impl SyncRuntime {
 
     /// Turn the sync off and forget the account. The files on the server and on this computer stay.
     pub fn off(&self) -> SyncView {
+        // Waits for a run that is going: it would write its record back after the delete below.
+        let _held = self.exclusive();
         let _ = self.secrets.delete(PASSWORD);
         let _ = self.secrets.delete(PASSPHRASE);
         let _ = std::fs::remove_file(self.dir.join(FILE));
@@ -387,23 +406,30 @@ impl SyncRuntime {
         self.view()
     }
 
-    /// One run now. Blocks; call it off the main thread. A run that is already going is not doubled.
+    /// One run now. Blocks; call it off the main thread. A run that is already going, or an account change that is under
+    /// way, is not doubled or queued behind: the answer is the view as it is.
     pub fn run(&self) -> Result<SyncView, String> {
+        let _held = match self.run_lock.try_lock() {
+            Ok(held) => held,
+            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+            Err(TryLockError::WouldBlock) => return Ok(self.view()),
+        };
+        self.run_held()
+    }
+
+    /// The run itself, for a caller that holds [`SyncRuntime::run_lock`] (the guard of [`SyncRuntime::exclusive`] or of the
+    /// `try_lock` in [`SyncRuntime::run`]). The lock stays held until the apply is done, so no second run stages a file
+    /// while this one moves them.
+    fn run_held(&self) -> Result<SyncView, String> {
         let account = Self::read_account(&self.dir).ok_or("Sync is not set up.")?;
         // A locked store pauses the sync without a run, a network call or a state that flickers through `syncing`.
         if self.locked_for(account.transport) {
             self.pause();
             return Ok(self.view());
         }
-        if self.running.swap(true, Ordering::AcqRel) {
-            return Ok(self.view());
-        }
-        // Cleared when this function ends, however it ends.
-        let _running = Running(&self.running);
         self.set(|v| v.state = "syncing");
         let outcome = self.once(&account);
-        let result = match outcome {
-            // `running` stays set until the apply is done, so no second run stages a file while this one moves them.
+        match outcome {
             Ok(report) => Ok(self.complete(&report)),
             // The store locked between the check above and the read of the password: the same pause, not an error.
             Err(Fault::Locked) => {
@@ -425,8 +451,7 @@ impl SyncRuntime {
                 });
                 Err(e)
             }
-        };
-        result
+        }
     }
 
     /// Whether the secret store is locked now: what the transport of the sync needs from it cannot be read because of it.
@@ -502,7 +527,7 @@ impl SyncRuntime {
                 let password = self.secrets.get(PASSWORD).map_err(Fault::of)?.ok_or("The app password is missing from the keychain.")?;
                 let passphrase = self.secrets.get(PASSPHRASE).map_err(Fault::of)?.ok_or("The passphrase is missing from the keychain.")?;
                 let backend = WebDav::new(&account.endpoint, &account.user, &password).map_err(Fault::of)?;
-                self.sync_with(backend, &passphrase)
+                self.sync_with(backend, &passphrase, &account.target())
             }
             Transport::Server => {
                 let passphrase = self.secrets.get(PASSPHRASE).map_err(Fault::of)?.ok_or("The passphrase is missing from the keychain.")?;
@@ -517,7 +542,7 @@ impl SyncRuntime {
                     return Err(Fault::Failed(OTHER_TARGET.to_owned()));
                 }
                 let backend = ServerBackend::new(&origin, &token).map_err(Fault::of)?;
-                let outcome = self.sync_with(backend, &passphrase);
+                let outcome = self.sync_with(backend, &passphrase, &account.target());
                 if matches!(outcome, Err(Fault::SignedOut)) {
                     self.server.token_refused(&token);
                 }
@@ -526,10 +551,11 @@ impl SyncRuntime {
         }
     }
 
-    /// One run over a backend: open the folder with the passphrase, then merge.
-    fn sync_with<B: Backend + 'static>(&self, backend: B, passphrase: &str) -> Result<Report, Fault> {
+    /// One run over a backend: open the folder with the passphrase, name the target to the engine (so a record of another
+    /// target is dropped before the merge), then merge.
+    fn sync_with<B: Backend + 'static>(&self, backend: B, passphrase: &str, target: &str) -> Result<Report, Fault> {
         let source = ConfigSource::new(&self.dir, self.secrets.clone());
-        let mut syncer = Syncer::connect(backend, source, &self.dir, passphrase).map_err(Fault::of)?;
+        let mut syncer = Syncer::connect(backend, source, &self.dir, passphrase).map_err(Fault::of)?.with_target(target);
         syncer.sync_once().map_err(Fault::of)
     }
 
@@ -552,7 +578,7 @@ impl SyncRuntime {
 mod tests {
     use super::*;
     use holzwave_core::secrets::MemoryStore;
-    use std::sync::atomic::Ordering;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     #[test]
     fn a_server_address_stored_in_another_case_is_the_same_server_and_another_host_is_not() {
@@ -729,7 +755,7 @@ mod tests {
         assert!(rt.run().is_err(), "no password in the keychain");
         assert_eq!(calls.load(Ordering::SeqCst), 0, "a failed run applies nothing");
         assert_eq!(rt.view().state, "error");
-        assert!(!rt.running.load(Ordering::SeqCst), "the flag of a run in progress is cleared");
+        assert!(rt.run_lock.try_lock().is_ok(), "the lock of a run in progress is released");
     }
 
     // ---- the server as the transport ----
@@ -963,6 +989,8 @@ mod tests {
     struct Dav {
         url: String,
         requests: Arc<Mutex<Vec<String>>>,
+        /// While `true`, every request is held after it was recorded, so a test can keep a run inside the backend.
+        held: Arc<(Mutex<bool>, std::sync::Condvar)>,
     }
 
     impl Dav {
@@ -975,9 +1003,11 @@ mod tests {
             type Files = BTreeMap<String, (Vec<u8>, u64)>;
             let store: Arc<Mutex<(Files, BTreeSet<String>, u64)>> = Arc::default();
             let seen = requests.clone();
+            let held: Arc<(Mutex<bool>, std::sync::Condvar)> = Arc::default();
+            let gate = held.clone();
             std::thread::spawn(move || {
                 for stream in listener.incoming().flatten() {
-                    let (seen, store) = (seen.clone(), store.clone());
+                    let (seen, store, gate) = (seen.clone(), store.clone(), gate.clone());
                     std::thread::spawn(move || {
                         let mut out = stream.try_clone().unwrap();
                         let mut reader = BufReader::new(stream);
@@ -1004,6 +1034,15 @@ mod tests {
                                 return;
                             }
                             seen.lock().unwrap().push(format!("{method} {path}"));
+                            {
+                                // Held until released, but never for good: a test that forgets to release cannot hang the suite.
+                                let (flag, wake) = &*gate;
+                                let mut on = flag.lock().unwrap();
+                                let started = std::time::Instant::now();
+                                while *on && started.elapsed() < std::time::Duration::from_secs(30) {
+                                    on = wake.wait_timeout(on, std::time::Duration::from_millis(50)).unwrap().0;
+                                }
+                            }
                             let rel = path.trim_start_matches("/dav").trim_matches('/').to_owned();
                             let mut guard = store.lock().unwrap();
                             let (files, dirs, next) = &mut *guard;
@@ -1057,7 +1096,26 @@ mod tests {
                     });
                 }
             });
-            Dav { url, requests }
+            Dav { url, requests, held }
+        }
+
+        /// Hold every request from now on, after it is counted, until [`Dav::release`].
+        fn hold(&self) {
+            *self.held.0.lock().unwrap() = true;
+        }
+
+        fn release(&self) {
+            *self.held.0.lock().unwrap() = false;
+            self.held.1.notify_all();
+        }
+
+        /// Wait until at least `n` requests have arrived.
+        fn wait_for(&self, n: usize) {
+            let started = std::time::Instant::now();
+            while self.total() < n {
+                assert!(started.elapsed() < std::time::Duration::from_secs(20), "no request reached the folder");
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
         }
 
         fn total(&self) -> usize {
@@ -1134,6 +1192,101 @@ mod tests {
         assert_eq!(store.get("server:token").unwrap().as_deref(), Some(TOKEN));
         assert_ne!(server.view().state, "signed_out");
         assert!(dir.join("server_link.json").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // ---- runs and account changes never interleave ----
+
+    const OLD_PASSPHRASE: &str = "the old passphrase";
+
+    /// A runtime whose account is the WebDAV folder at `url`, with the secrets in a store of its own.
+    fn on_webdav(tag: &str, url: &str) -> (SyncRuntime, Arc<MemoryStore>, PathBuf) {
+        let (_unused, secrets, dir) = runtime(tag);
+        write_atomic(&dir.join(FILE), format!(r#"{{"endpoint":"{url}","user":"holz"}}"#).as_bytes()).unwrap();
+        secrets.set(PASSWORD, "pw").unwrap();
+        secrets.set(PASSPHRASE, OLD_PASSPHRASE).unwrap();
+        let rt = SyncRuntime::new(dir.clone(), secrets.clone(), Arc::new(ServerRuntime::new(dir.clone(), secrets.clone())));
+        (rt, secrets, dir)
+    }
+
+    #[test]
+    fn turning_the_sync_off_waits_for_the_run_that_is_going_and_no_record_of_the_old_account_survives() {
+        let dav = Dav::start();
+        let (rt, secrets, dir) = on_webdav("off-waits", &dav.url);
+        some_local_files(&dir);
+        dav.hold();
+        let returned = AtomicBool::new(false);
+        let off = std::thread::scope(|scope| {
+            let run = scope.spawn(|| rt.run());
+            dav.wait_for(1);
+            assert_eq!(rt.view().state, "syncing", "the run is inside the backend");
+            let off = scope.spawn(|| {
+                let view = rt.off();
+                returned.store(true, Ordering::SeqCst);
+                view
+            });
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            assert!(!returned.load(Ordering::SeqCst), "off() did not wait for the run");
+            assert!(dir.join(FILE).exists(), "nothing was deleted under the run");
+            dav.release();
+            let off = off.join().unwrap();
+            run.join().unwrap().expect("the run that was going finished");
+            off
+        });
+        assert_eq!((off.configured, off.state), (false, "off"));
+        assert!(!dir.join(STATE_FILE).exists(), "the finished run wrote its record after the account was forgotten");
+        assert!(!dir.join(FILE).exists() && secrets.get(PASSWORD).unwrap().is_none() && secrets.get(PASSPHRASE).unwrap().is_none());
+        assert_eq!(rt.view().state, "off", "the run did not turn the view back on");
+    }
+
+    #[test]
+    fn a_new_account_is_validated_by_a_run_of_its_own_and_never_answers_connected_for_the_old_one() {
+        let (old, new) = (Dav::start(), Dav::start());
+        // The new folder was made by another device with its own passphrase.
+        let (maker, _secrets, maker_dir) = runtime("new-folder-maker");
+        some_local_files(&maker_dir);
+        maker.save(&new.url, "holz", "pw", "the right passphrase").expect("the folder is made");
+        let (rt, secrets, dir) = on_webdav("save-waits", &old.url);
+        some_local_files(&dir);
+        old.hold();
+        let answer = std::thread::scope(|scope| {
+            let run = scope.spawn(|| rt.run());
+            old.wait_for(1);
+            let save = scope.spawn(|| rt.save(&new.url, "holz", "pw", "a wrong passphrase!"));
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            assert!(!save.is_finished(), "save() answered while a run of the old account was going");
+            old.release();
+            run.join().unwrap().expect("the old run finished");
+            save.join().unwrap()
+        });
+        let refused = answer.expect_err("the wrong passphrase is told, not Connected");
+        assert!(refused.contains("passphrase is wrong"), "{refused}");
+        // Nothing of the failed change is kept: the old account is as it was.
+        assert_eq!(rt.view().endpoint, old.url);
+        assert_eq!(secrets.get(PASSPHRASE).unwrap().as_deref(), Some(OLD_PASSPHRASE));
+        assert!(std::fs::read_to_string(dir.join(FILE)).unwrap().contains(&old.url));
+    }
+
+    #[test]
+    fn the_engine_is_told_which_target_the_account_means() {
+        let webdav = Account { endpoint: "https://cloud.example/dav/".into(), user: "holz".into(), transport: Transport::Webdav };
+        assert_eq!(webdav.target(), "webdav:https://cloud.example/dav|holz");
+        let server = Account { endpoint: "https://Sync.Example/".into(), user: String::new(), transport: Transport::Server };
+        assert_eq!(server.target(), "server:https://sync.example|");
+        assert_ne!(webdav.target(), Account { user: "other".into(), ..webdav.clone() }.target());
+    }
+
+    #[test]
+    fn pointing_the_sync_at_another_webdav_folder_sends_every_file_there() {
+        let (first, second) = (Dav::start(), Dav::start());
+        let (rt, _secrets, dir) = runtime("other-folder");
+        let local = some_local_files(&dir);
+        rt.save(&first.url, "holz", "pw", "long enough pass").expect("the first folder");
+        // Nothing changed locally, and the second folder is empty.
+        let view = rt.save(&second.url, "holz", "pw", "long enough pass").expect("the second folder");
+        assert_eq!(view.endpoint, second.url);
+        let puts = second.all().iter().filter(|r| r.starts_with("PUT /dav/files/")).count();
+        assert!(puts >= local.len(), "every file went to the new folder: {:?}", second.all());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
