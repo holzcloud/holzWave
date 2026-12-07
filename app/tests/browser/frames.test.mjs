@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // `frame` events patch a per-pane mirror and the renderer draws from it: a full frame replaces, a frame
 // of changed rows patches, a gap in the sequence asks the core for a full frame exactly once, and a pane seen for
-// the first time is started and then asked for a full frame. On the desktop every applied frame is acknowledged. The
-// legacy `screen` event has no listener any more.
+// the first time is started and then asked for a full frame. On the desktop every applied frame of a shown pane is
+// acknowledged, and the frame of a pane in another tab only when a view shows that pane again. The legacy `screen` event
+// has no listener any more.
 import assert from "node:assert/strict";
 import { callsOf, currentBackend, emit } from "./lib.mjs";
 
@@ -72,6 +73,7 @@ export default async function ({ page, url, errors }) {
   await drawCase(page, url, "");
   await gapCase(page, url);
   await ackCase(page, url);
+  await hiddenAckCase(page, url);
   await legacyCase(page, url);
   await lifecycleCase(page, url);
   await statsCase(page, url);
@@ -190,6 +192,68 @@ async function ackCase(page, url) {
   await gapAsked(base + 2);
   applied.push({ pane: 2, seq: 7 }, { pane: 1, seq: 1 });
   assert.deepEqual(await callsOf(page, "frame_ack"), desktop ? applied : [], "the full frame that ends a gap is acknowledged");
+}
+
+/**
+ * A pane in a tab that is not shown is left waiting: its frames are applied to its mirror and not acknowledged. The view
+ * that shows it again acknowledges the last one, once, so the pane answers with its newest screen.
+ */
+async function hiddenAckCase(page, url) {
+  await open(page, url);
+  const desktop = currentBackend() === "tauri";
+  const first = await page.evaluate(() => window.__MOCK__.view());
+  const second = {
+    ...first,
+    workspaces: [{ ...first.workspaces[0], panes: 3, pane_ids: [1, 2, 3] }],
+    tabs: [{ ...first.tabs[0], active: false }, { title: "two", active: true, focus: 3, panes: 1, pane_ids: [3] }],
+    focus: 3,
+    panes: [[3, { x: 0, y: 0, w: 1, h: 1 }]],
+    dividers: [],
+  };
+  const acked = [];
+  const acksAre = async (more, why) => {
+    acked.push(...more);
+    if (desktop) {
+      await page
+        .waitForFunction((n) => window.__MOCK__.callsOf("frame_ack").length >= n, acked.length, { timeout: 5000 })
+        .catch(() => {}); // the comparison below says what is missing
+    }
+    assert.deepEqual(await callsOf(page, "frame_ack"), desktop ? acked : [], why);
+  };
+  const seqOf = (pane) =>
+    page.evaluate(async (id) => {
+      const { state } = await import(new URL("state.js", location.href).href);
+      return state.frames.get(id)?.seq ?? null;
+    }, pane);
+
+  await emit(page, "frame", fullFrame(1, 1, PANE_1_BG));
+  await emit(page, "frame", fullFrame(2, 1, PANE_2_BG));
+  await acksAre([{ pane: 1, seq: 1 }, { pane: 2, seq: 1 }], "the shown panes are acknowledged");
+
+  await emit(page, "layout", second);
+  await page.waitForFunction(() => window.__MOCK__.callsOf("start_pane").some((a) => a.pane === 3));
+  await emit(page, "frame", frame(1, 2));
+  await emit(page, "frame", frame(1, 3, { changed: [stripe(0, 6, GREEN)] }));
+  await emit(page, "frame", fullFrame(3, 1, PANE_2_BG));
+  await acksAre([{ pane: 3, seq: 1 }], "a pane in another tab is not acknowledged");
+  assert.equal(await seqOf(1), 3, "the frames of a hidden pane are applied to its mirror");
+
+  const start = (await callsOf(page, "start_pane"))[0];
+  const [pixel] = await paint(page, [["layout", first]], [[PAD + 2.5 * start.cell_w, HEADER + 0.5 * start.cell_h]]);
+  assert.equal(hex(pixel), hex(GREEN), "the tab that is shown again draws what arrived while it was hidden");
+  await acksAre([{ pane: 1, seq: 3 }], "showing a pane acknowledges the last frame it applied, and only for that pane");
+
+  await emit(page, "layout", first);
+  await emit(page, "frame", fullFrame(2, 2, PANE_2_BG));
+  await acksAre([{ pane: 2, seq: 2 }], "the same view again acknowledges nothing a second time");
+
+  // A hidden pane that ends is forgotten: a view that still lists it (the exit can arrive first) acknowledges nothing.
+  await emit(page, "layout", second);
+  await emit(page, "frame", frame(2, 3, { bg: PANE_2_BG }));
+  await emit(page, "pane-exit", { pane: 2, code: 0 });
+  await emit(page, "layout", first);
+  await emit(page, "frame", frame(1, 4));
+  await acksAre([{ pane: 1, seq: 4 }], "an exited pane is not acknowledged");
 }
 
 /** The `screen` event is gone: nothing listens to it. */

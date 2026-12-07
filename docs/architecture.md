@@ -325,8 +325,10 @@ Trailing blanks in the default style are not sent; the consumer pads to `cols`.
   `frame_ack(pane, seq)` once it has applied it. Until then the changes gather in the engine, and a frame that is not
   sent uses no number; the acknowledgement releases the newest screen, no sooner than the frame interval allows.
   `request_full`, a new grid and the last output of an ending pane do not wait. After 2 s without an acknowledgement (a
-  reload, a window that went) the pane stops waiting and its next frame is a full one. The browser build has no
-  `frame_ack`: there the server drops a frame that does not fit a slow socket's queue.
+  reload, a window that went) the pane stops waiting and its next frame is a full one. The page acknowledges only the
+  panes its window shows: a frame of a pane in another tab is applied but not acknowledged, so a busy hidden pane sends
+  about one full frame every 2 s, and showing it acknowledges the last frame, which releases the newest screen. The
+  browser build has no `frame_ack`: there the server drops a frame that does not fit a slow socket's queue.
 - Frames are events; that is kept and measured (section 12).
 - **Pictures.** `images` is a list of placements and is in a frame only when the list differs from the one last sent for
   that pane, and on a full frame that has any. A placement is one array of sixteen numbers, in this order: image id,

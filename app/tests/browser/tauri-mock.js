@@ -16,7 +16,8 @@
 //   window.__TAURI_INTERNALS__.metadata.currentWindow.label  the window's label: `main`, or the `?window=` of the URL
 //   window.__MOCK__
 //     calls            every invoke so far, as [cmd, args] pairs, oldest first. The `frame_ack` calls are not in it: the
-//                      desktop page sends one for every frame it applied, which would sit between the commands a test lists
+//                      desktop page sends one for every applied frame of a shown pane, which would sit between the commands a
+//                      test lists
 //     callsOf(cmd)     the args of every call to `cmd`, oldest first (`frame_ack` too)
 //     label            this window's label
 //     emit(name, p)    deliver `p` to every listener of `name` as { payload: p } (an event for all windows); returns how

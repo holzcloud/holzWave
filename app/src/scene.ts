@@ -216,6 +216,13 @@ export function applyView(v: View): void {
   const shown = new Set(v.panes.map(([id]) => id));
   for (const id of shown) state.away.delete(id); // a pane that comes back is a first appearance (syncSizes)
   for (const id of leaving.take(shown, performance.now())) leave(id);
+  // A pane that is shown again was left waiting: acknowledging the last frame applied for it releases its newest screen.
+  for (const id of shown) {
+    const seq = unacked.get(id);
+    if (seq === undefined) continue;
+    unacked.delete(id);
+    acknowledge(id, seq);
+  }
   // The attention marks follow what is in view: showing a pane clears its marks, and a pane no tab holds loses them.
   attention.follow(shown, v.workspaces.flatMap((w) => (Array.isArray(w.pane_ids) ? w.pane_ids : [])));
   renderBar(v, applyView);
@@ -249,6 +256,7 @@ export function forgetWorker(): void {
   state.sizes.clear();
   state.exited.clear();
   waiting.clear();
+  unacked.clear();
   older = new OlderLatch();
 }
 
@@ -275,6 +283,7 @@ function leave(pane: number): void {
   forgetSelection(pane);
   attention.forget(pane);
   waiting.delete(pane);
+  unacked.delete(pane);
   motion.forget(pane);
   images.forget(pane);
 }
@@ -326,6 +335,19 @@ export function fit(): void {
 
 /** Panes whose sequence gap was reported: frames are ignored until the full frame that answers the request. */
 const waiting = new Set<number>();
+
+/**
+ * The desktop's panes send one frame and then wait until the page says it applied it. The page says so only for the panes
+ * the window shows. For a pane in another tab it keeps the number of the last frame here, so a busy hidden pane waits and
+ * costs the window next to nothing; the core's watchdog gives the frame up after about two seconds and sends a full one, so
+ * the mirror of a hidden pane is at most that old. A view that shows the pane acknowledges the number (`applyView`).
+ */
+const unacked = new Map<number, number>();
+
+/** A lost acknowledgement is covered by the core's watchdog, which sends a full frame, so a failed call is not reported. */
+function acknowledge(pane: number, seq: number): void {
+  void call("frame_ack", { pane, seq }).catch(() => {});
+}
 
 /** When a pane that shows a session of a server asks for older lines (docs/design.md 6.34): once per arrival at the top. */
 let older = new OlderLatch();
@@ -381,10 +403,11 @@ function onFrame(msg: FrameMsg): void {
   const previous = state.frames.get(pane);
   const before = decorationSignature(previous);
   state.frames.set(pane, mirror);
-  // The desktop's panes send one frame and then wait until the page says it applied it; the server paces the frames of a
-  // browser page itself. A lost acknowledgement is covered by the core's watchdog, which sends a full frame, so a failed
-  // call is not reported.
-  if (backend === "tauri") void call("frame_ack", { pane, seq: msg.seq }).catch(() => {});
+  // Only on the desktop (see `unacked`); the server paces the frames of a browser page itself.
+  if (backend === "tauri") {
+    if (state.view?.panes.some(([id]) => id === pane)) acknowledge(pane, msg.seq);
+    else unacked.set(pane, msg.seq);
+  }
   wantImages(pane, mirror);
   // The effects only add drawing after this frame; they never hold it back (see scroll.ts).
   motion.frame(pane, previous, mirror, msg.full === true, Array.isArray(msg.changed) && msg.changed.length > 0);
@@ -435,6 +458,7 @@ function onPaneExit(p: { pane: number; code: number | null }): void {
   forgetSelection(p.pane);
   attention.forget(p.pane);
   waiting.delete(p.pane);
+  unacked.delete(p.pane);
   motion.forget(p.pane);
   images.forget(p.pane);
   renderLabels();
