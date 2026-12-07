@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: 2026 holzcloud.ch
+# SPDX-License-Identifier: GPL-3.0-only
+# Every change is owned by the maintainer; the security-relevant paths are named so a reviewer rule can target them later.
+*                         @holzcloud
+/server/                  @holzcloud
+/core/src/ssh.rs          @holzcloud
+/.github/                 @holzcloud
+/deny.toml                @holzcloud
+/SECURITY.md              @holzcloud
