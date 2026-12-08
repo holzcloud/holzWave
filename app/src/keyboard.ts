@@ -601,6 +601,23 @@ function sendPasteCue(pane: number): void {
   void call("paste_cue", { pane }).catch(() => {});
 }
 
+/**
+ * A modal layer is on screen: a dialog, a question, the palette or the phone's sheet, each marked `aria-modal`. A layer that stays
+ * in the page while it is closed is hidden and has no box, so it does not count.
+ */
+function modalOnScreen(): boolean {
+  return Array.from(document.querySelectorAll('[aria-modal="true"]')).some((node) => node.getClientRects().length > 0);
+}
+
+/**
+ * No paste may reach the terminal now: a question of the paste or the close is open (one question at a time), or a modal layer
+ * covers the terminal. The one check of every route of the person's paste (the chord, the Edit menu's event, a paste the page
+ * runs itself); a text field of the layer keeps its own paste, because its event never gets this far.
+ */
+function pasteBlocked(): boolean {
+  return isConfirmingPaste() || isConfirmingClose() || modalOnScreen();
+}
+
 function onPaste(e: ClipboardEvent): void {
   if (inOtherField(e.target)) return; // a text field of the page keeps its own paste
   e.preventDefault();
@@ -610,7 +627,7 @@ function onPaste(e: ClipboardEvent): void {
   } else if (performance.now() < fallbackUntil) {
     return; // the late event of a paste the fallback already made
   }
-  if (isConfirmingPaste() || isConfirmingClose()) return; // one question at a time
+  if (pasteBlocked()) return;
   const text = e.clipboardData?.getData("text/plain") ?? "";
   const pane = state.view?.focus;
   if (pane === undefined) return;
@@ -677,8 +694,9 @@ async function readClipboardText(): Promise<string> {
 
 /** The clipboard text through the one paste path. Only ever called after the person's own paste chord. */
 async function pasteFromClipboard(): Promise<void> {
-  if (isConfirmingPaste() || isConfirmingClose()) return; // one question at a time
+  if (pasteBlocked()) return;
   const text = await readClipboardText();
+  if (pasteBlocked()) return; // a layer that opened while the clipboard was read covers the terminal now
   const pane = state.view?.focus;
   if (pane === undefined) return;
   if (text === "") {

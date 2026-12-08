@@ -202,6 +202,11 @@ nobody is left to ask: it is not written, and the pane says so on its screen, in
 `The text was not pasted: it could run commands, and the pane was too busy to ask. Paste it again.` Pasted again, it is
 handled as any paste is, with the question when `Confirm multi-line paste` is on.
 
+While a modal layer is open (a dialog, a question, the palette, the phone's sheet: everything marked `aria-modal`), no paste
+reaches the terminal behind it, whatever the route: the paste chords, the Edit menu, the `paste` event, and a `Paste` the page
+runs itself, which reads the clipboard. The paste goes nowhere and says nothing, like every other key a layer takes. A text
+field of the layer (the login prompt, a form, the palette's field) keeps its own paste.
+
 ### 6.1 The window: three levels
 
 holzWave has three nested levels, and each one has its own shape and place so that they cannot be confused.
