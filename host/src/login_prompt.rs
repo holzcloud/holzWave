@@ -211,6 +211,7 @@ impl Prompter for PromptHost {
                 port: round.port,
                 algorithm: round.key_type,
                 fingerprint: round.fingerprint,
+                known_types: round.known_types,
             },
         );
         let Some((id, answer)) = raised else { return HostKeyAnswer::Refuse };
@@ -452,6 +453,7 @@ mod tests {
             port: 2222,
             key_type: "ssh-ed25519".into(),
             fingerprint: FINGERPRINT.into(),
+            known_types: vec!["ecdsa-sha2-nistp256".into()],
         }
     }
 
@@ -501,6 +503,7 @@ mod tests {
                 port: 2222,
                 algorithm: "ssh-ed25519".into(),
                 fingerprint: FINGERPRINT.into(),
+                known_types: vec!["ecdsa-sha2-nistp256".into()],
             }
         );
         assert_eq!(id.len(), 32);

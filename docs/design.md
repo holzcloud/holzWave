@@ -269,6 +269,7 @@ Each view is a state of the same window. Overlays use the 24 px radius and the s
 | Connections | ![](design/connections.png) | list and form: host, user, login (`Key file`, `Password`, `Agent` or `Code or password prompt`), secret from the OS keychain, jump host, reconnect policy, startup command, use wsh on this host; above them, when a server is known, its row and its sessions (6.34) |
 | Login prompt | ![](design/login-prompt.png) | the question of a server that asks for a one-time code or a password prompt (6.22): the title and host of your own saved connection, the fixed sentence that the text comes from the server, its words in a bordered block with one field per question, `Cancel` and `Send` |
 | Host key | ![](design/host-key.png) | the question for a host key seen for the first time (6.36): the title and host of your own saved connection, the fixed sentence, the type and the SHA-256 fingerprint in a bordered block, the `ssh-keygen` line that checks it, `Cancel` focused and `Trust and connect` solid rose |
+| Host key, another type known | ![](design/host-key-other.png) | the same question for a host that holzWave or `~/.ssh/known_hosts` knows by a key of another type (6.36): in place of the fixed sentence, the mark `!` and the label `ANOTHER KEY KNOWN` over the sentence that names the known types, beside a warn bar |
 | Settings | ![](design/settings.png) | themes (built-in and custom), font, UI scale, accessibility as `System / On / Off` |
 | Shortcuts | ![](design/shortcuts.png) | the key binding editor, see 6.4 |
 | Previews | ![](design/previews.png) | file browser (local and SFTP) with image, PDF and video panes, see 6.5 |
@@ -3132,6 +3133,20 @@ with the sentence of 6.5, `The host key is not known yet. Connect to this host o
 from a known one of the same kind, in either file, is never asked about, also when the other file holds it: the connection
 is refused with the sentence the pane already shows for it, which says that the host key CHANGED and what to do.
 
+**A host known by another type of key.** A host can have keys of several types (`ssh-ed25519`, `ecdsa-sha2-nistp256`,
+`ssh-rsa`), and a server in the middle can offer only a type that is not known yet. When the key the host presents is of a
+type neither file knows for it, but a key of another type is known in either file, the dialog appears as for a first
+contact, with one difference: it does not say that holzWave has never seen the host. In place of the fixed sentence of item 2
+it shows the mark `!` and the label `Another key known` (in capitals) over the sentence `holzWave knows another key of this
+host, of the type TYPE, but not this one. A host can have keys of several types, but someone may also be intercepting the
+connection. Check the fingerprint with the host's owner before you trust it.` With several known types the start reads
+`holzWave knows other keys of this host, of the types TYPES, but not this one.`, where `TYPES` is `A and B` or `A, B and C`.
+The types are sorted and named once each, at most eight; a revoked key names nothing. The label and the sentence stand beside
+a 2 px bar in the warn colour, and the label and the mark are in the warn colour too, so the colour is never the only cue.
+Everything else is as for a first contact: the focus starts on `Cancel`, `Trust and connect` takes no answer for its first
+second, and a yes remembers the new key in holzWave's own known hosts beside the other one. A background use refuses as
+for any unknown key, and `~/.ssh/known_hosts` is never written.
+
 **Refusals without a dialog.** The person's own `~/.ssh/known_hosts` (and `known_hosts2`) is read and never written. In the
 pane each of these sentences stands after `Connection to HOST failed: `.
 
@@ -3152,7 +3167,7 @@ pane each of these sentences stands after `Connection to HOST failed: `.
    from the person's own saved connection (the jump host's own saved connection when the jump host presents the key). The
    server never writes either.
 2. The fixed sentence `holzWave has not seen this host's key before. Check the fingerprint with the host's owner before you
-   trust it.`
+   trust it.` For a host known by a key of another type, the marked sentence described above stands here instead.
 3. A hairline block with the legend `The host presents`: the row `Type` with the key type as OpenSSH names it
    (`ssh-ed25519`), and the row `Fingerprint` with `SHA256:` and the base64 digest in mono. The whole fingerprint is shown,
    can be selected and wraps inside the block; it is never cut.
@@ -3162,7 +3177,9 @@ pane each of these sentences stands after `Connection to HOST failed: `.
 5. The buttons `Cancel` and `Trust and connect` (the solid one), at the right.
 
 **The key comes from the network.** The type and the fingerprint are set as text, never as markup, and nothing the server
-sends is a title or a label.
+sends is a title or a label. The known types come from the known hosts files; the page reads them as strictly as the rest: a
+list of at most eight type names of the shape OpenSSH writes, none twice and none the presented type, or the whole question
+is refused.
 
 **Keys.** The focus starts on `Cancel`, so `Enter` right after the dialog opens never trusts a key; `Trust and connect` is
 reached with `Tab`. `Tab` and `Shift+Tab` stay in the dialog. `Escape` cancels. A fingerprint selected with the mouse is
@@ -3191,9 +3208,12 @@ and the pane says `Connection to HOST failed: its host key could not be saved, s
 
 **Accessibility.** Hairlines use `--hw-line` and the dim text `--hw-ink-2` under `contrast-high`; the 2 px focus ring holds
 for both buttons; nothing moves; under forced colours the dialog, the block and the buttons keep their borders (the button
-that takes no answer yet is dashed, in `GrayText`). The fingerprint is real text, not a picture. Every size is in `rem`, and
-each button is at least 28 px high (44 px on a phone).
+that takes no answer yet is dashed, in `GrayText`, and the bar of a host known by another type keeps its width in the text
+colour). The mark `!` is hidden from a screen reader, which reads the label and the sentence. The fingerprint is real text,
+not a picture. Every size is in `rem`, and each button is at least 28 px high (44 px on a phone).
 
 ![Host key](design/host-key.png)
+
+![Host key, another type known](design/host-key-other.png)
 
 **Not drawn.** A `remember for all hosts` choice, a way to accept a changed key and a countdown.

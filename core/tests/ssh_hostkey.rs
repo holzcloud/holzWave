@@ -170,6 +170,7 @@ fn an_unknown_key_is_asked_about_and_a_yes_learns_it_and_connects() {
             port: server.addr.port(),
             key_type: "ssh-ed25519".into(),
             fingerprint: fingerprint(&server),
+            known_types: vec![],
         }
     );
     assert!(rounds[0].fingerprint.starts_with("SHA256:"));
@@ -521,6 +522,7 @@ fn hashed(name: &str) -> String {
 struct Met {
     result: Result<(), OpenError>,
     asked: usize,
+    rounds: Vec<HostKeyRound>,
     server: Server,
     world: World,
 }
@@ -539,7 +541,7 @@ fn meet(tag: &str, text: impl FnOnce(&Server) -> String) -> Met {
 
     assert_eq!(std::fs::read(world.theirs()).unwrap(), text.as_bytes(), "the person's file is only read");
     assert!(!world.known().exists(), "nothing is written without a yes");
-    Met { result, asked: person.rounds().len(), server, world }
+    Met { result, asked: person.rounds().len(), rounds: person.rounds(), server, world }
 }
 
 /// Connected, and nobody was asked.
@@ -642,6 +644,59 @@ fn one_matching_line_is_enough_beside_an_old_one() {
 fn a_key_of_another_kind_is_not_a_change() {
     let ecdsa = PrivateKey::random(&mut rand::rng(), Algorithm::Ecdsa { curve: EcdsaCurve::NistP256 }).unwrap();
     says_nothing(meet("theirs-kind", |s| line(&named(s), ecdsa.public_key())));
+}
+
+/// A host the person's file knows by keys of other kinds presents a key of a new kind: the question names the kinds that are
+/// known, each once and sorted, so the person is not told that the host was never seen. A revoked key and a line of another
+/// host name nothing. A background use still refuses, and the file is only read (`meet` checks it).
+#[test]
+fn a_key_of_another_kind_names_the_kinds_the_persons_file_knows() {
+    let ecdsa = PrivateKey::random(&mut rand::rng(), Algorithm::Ecdsa { curve: EcdsaCurve::NistP256 }).unwrap();
+    let rsa = ssh_server::rsa(2048);
+    let p384 = PrivateKey::random(&mut rand::rng(), Algorithm::Ecdsa { curve: EcdsaCurve::NistP384 }).unwrap();
+    let met = meet("theirs-kind-named", |s| {
+        [
+            line(&named(s), rsa.public_key()),
+            line(&hashed(&named(s)), ecdsa.public_key()),
+            line(&named(s), ecdsa.public_key()),
+            line(&format!("@revoked {}", named(s)), p384.public_key()),
+            line("[127.0.0.1]:1", p384.public_key()),
+        ]
+        .concat()
+    });
+    assert_eq!(met.rounds.len(), 1);
+    assert_eq!(met.rounds[0].key_type, "ssh-ed25519");
+    assert_eq!(met.rounds[0].known_types, ["ecdsa-sha2-nistp256", "ssh-rsa"]);
+    let background = open_pinned(&met.world.connection("talos")).unwrap_err();
+    assert!(background.why.contains("is not known"), "{background}");
+    says_nothing(met);
+}
+
+/// The same for a kind holzWave's own file knows. The person can still trust the new key after the check: it is learned
+/// beside the other one, and nothing is written to `~/.ssh`. A background use before the question refuses and asks nothing.
+#[test]
+fn a_key_of_another_kind_names_the_kind_holzwave_knows_and_a_yes_still_learns_it() {
+    let server = ssh_server::start(Options::password());
+    let person = Person::says(HostKeyAnswer::Trust);
+    let world = World::new("hostkey-kind-own", person.clone());
+    world.save("talos", &server, None);
+    let ecdsa = PrivateKey::random(&mut rand::rng(), Algorithm::Ecdsa { curve: EcdsaCurve::NistP256 }).unwrap();
+    learn_host_key("127.0.0.1", server.addr.port(), ecdsa.public_key(), &world.known()).unwrap();
+
+    let conn = world.connection("talos");
+    let background = open_pinned(&conn).unwrap_err();
+    assert!(background.why.contains("is not known"), "{background}");
+    assert!(person.rounds().is_empty(), "a background use never asks");
+
+    open(&conn).unwrap();
+    let rounds = person.rounds();
+    assert_eq!(rounds.len(), 1);
+    assert_eq!(rounds[0].key_type, "ssh-ed25519");
+    assert_eq!(rounds[0].known_types, ["ecdsa-sha2-nistp256"]);
+    let known = read(&world.known());
+    assert!(known.contains("ecdsa-sha2-nistp256") && known.contains("ssh-ed25519"), "{known}");
+    assert!(!world.theirs().exists(), "nothing is written to the person's own files");
+    assert_eq!(logins(&server), 1);
 }
 
 #[test]

@@ -1822,6 +1822,9 @@
       "host": "talos.example",
       "id": "0123456789abcdef0123456789abcdef",
       "key_type": "ssh-ed25519",
+      "known_types": [
+        "ecdsa-sha2-nistp256"
+      ],
       "port": 22
     },
     "host-key-prompt-end": [

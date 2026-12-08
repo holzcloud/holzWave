@@ -555,6 +555,8 @@ mod protocol {
                 port: 22,
                 algorithm: "ssh-ed25519".into(),
                 fingerprint: "SHA256:uNiVztksCsDhcc0u9e8BujQXVUpKZIDTMczCvj3tD2s".into(),
+                // A host known by a key of another type, so the shape of an entry is pinned.
+                known_types: vec!["ecdsa-sha2-nistp256".into()],
             },
             Out::HostKeyPromptEnd { id: "0123456789abcdef0123456789abcdef".into(), outcome: PromptEnd::Answered },
         ];

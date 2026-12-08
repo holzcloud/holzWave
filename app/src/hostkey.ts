@@ -1,19 +1,20 @@
 // SPDX-FileCopyrightText: 2026 holzcloud.ch
 // SPDX-License-Identifier: GPL-3.0-only
 // The question about a host key seen for the first time (docs/design.md 6.36): an SSH server of a saved connection presents
-// a key holzWave does not know, and the person decides here whether to trust it.
+// a key holzWave does not know, and the person decides here whether to trust it. A host that is known by a key of another
+// type gets a marked sentence that names the known types in place of the sentence of a first contact.
 //
 // The title and the host line are the person's own saved connection (the core looks them up by id); the type and the
-// fingerprint come from the network. All of it is set with `textContent` only. The focus starts on `Cancel`, so no stray
-// `Enter` trusts a key, and the yes takes no answer for the first second of every question, so that neither typing nor a double
-// click carried over from the question before can trust one. While it is open the dialog consumes the keys (the key handler
+// fingerprint come from the network, the known types from the known hosts files. All of it is set with `textContent` only.
+// The focus starts on `Cancel`, so no stray `Enter` trusts a key, and the yes takes no answer for the first second of every
+// question, so that neither typing nor a double click carried over from the question before can trust one. While it is open the dialog consumes the keys (the key handler
 // stack); the copy chord copies text the person selected in it, such as the fingerprint.
 import { call, listen } from "./bridge.js";
 import { actionIdFor } from "./chords.js";
 import { el, loadStyles } from "./dom.js";
 import {
-  BLOCK_LEGEND, CANCEL, CHECK_AFTER, CHECK_BEFORE, FINGERPRINT_LABEL, HostKeyQueue, NEW_KEY_LINE, TRUST, TYPE_LABEL, checkCommand,
-  hostLine, readEnd, readHostKeyPrompt, titleLine,
+  BLOCK_LEGEND, CANCEL, CHECK_AFTER, CHECK_BEFORE, FINGERPRINT_LABEL, HostKeyQueue, NEW_KEY_LINE, OTHER_KEY_LABEL, TRUST, TYPE_LABEL,
+  checkCommand, hostLine, otherKeyLine, readEnd, readHostKeyPrompt, titleLine,
 } from "./hostkeystate.js";
 import type { HostKeyPrompt } from "./hostkeystate.js";
 import { chordsOf } from "./keymap.js";
@@ -82,7 +83,19 @@ async function show(prompt: HostKeyPrompt): Promise<void> {
   title.id = "hk-title";
   title.textContent = titleLine(prompt.connection);
   el("p", "hk-host", box).textContent = hostLine(prompt.host, prompt.port);
-  el("p", "hk-new", box).textContent = NEW_KEY_LINE;
+  if (prompt.known_types.length === 0) {
+    el("p", "hk-new", box).textContent = NEW_KEY_LINE;
+  } else {
+    // Another key of this host is known: said with a mark, a label and a bar besides the warn colour.
+    const other = el("div", "hk-other", box);
+    const head = el("p", "hk-other-head", other);
+    const mark = el("span", "hk-mark", head);
+    mark.textContent = "!";
+    mark.setAttribute("aria-hidden", "true");
+    const label = el("span", "hk-other-label", head);
+    label.textContent = OTHER_KEY_LABEL;
+    el("p", "hk-other-text", other).textContent = otherKeyLine(prompt.known_types);
+  }
 
   const block = el("fieldset", "hk-block", box);
   el("legend", "hk-legend", block).textContent = BLOCK_LEGEND;

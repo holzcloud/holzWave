@@ -17,6 +17,7 @@ const question = (over = {}) => ({
   port: 2222,
   key_type: "ssh-ed25519",
   fingerprint: FINGERPRINT,
+  known_types: [],
   ...over,
 });
 
@@ -39,6 +40,7 @@ export default async function ({ page, url, errors }) {
   await endCase(page);
   await queueCase(page);
   await words(page);
+  await otherKnown(page);
   await hostile(page);
   await presentation(page);
   await copyFingerprint(page);
@@ -330,6 +332,64 @@ async function words(page) {
   // An IPv6 address with a port: the port stands apart from the address.
   await open(page, { host: "2001:db8:85a3:8d3:1319:8a2e:370:7348" });
   assert.equal(await page.locator(".hk-host").textContent(), "Host: [2001:db8:85a3:8d3:1319:8a2e:370:7348]:2222");
+  await page.keyboard.press("Escape");
+  await gone(page);
+}
+
+/**
+ * A host known by a key of another type: the dialog says so in place of the first-contact sentence, with a mark, a label and a
+ * bar besides the warn colour, and names the known types as text. Everything else stays: Cancel has the focus, the yes waits
+ * its second, and a yes still answers yes.
+ */
+async function otherKnown(page) {
+  const before = (await answers(page)).length;
+  await open(page, { known_types: ["ecdsa-sha2-nistp256", "ssh-rsa"] });
+  const box = dialog(page);
+  assert.equal(await box.locator(".hk-new").count(), 0, "not the sentence of a first contact");
+  const note = box.locator(".hk-other");
+  assert.equal(await note.locator(".hk-mark").textContent(), "!");
+  assert.equal(await note.locator(".hk-mark").getAttribute("aria-hidden"), "true");
+  assert.equal(await note.locator(".hk-other-label").textContent(), "Another key known");
+  assert.equal(
+    await note.locator(".hk-other-text").textContent(),
+    "holzWave knows other keys of this host, of the types ecdsa-sha2-nistp256 and ssh-rsa, but not this one. A host can have keys of several types, but someone may also be intercepting the connection. Check the fingerprint with the host's owner before you trust it.",
+  );
+  const look = () => page.evaluate(() => {
+    const n = document.querySelector(".dlg.hostkey .hk-other");
+    const s = getComputedStyle(n);
+    const label = getComputedStyle(n.querySelector(".hk-other-label"));
+    return { bar: [s.borderLeftStyle, s.borderLeftWidth], upper: label.textTransform, tracked: label.letterSpacing !== "normal" };
+  });
+  const plain = await look();
+  assert.deepEqual(plain.bar, ["solid", "2px"], "a bar beside the colour");
+  assert.equal(plain.upper, "uppercase");
+  assert.ok(plain.tracked, "the label is tracked");
+  await page.emulateMedia({ forcedColors: "active" });
+  assert.deepEqual((await look()).bar, ["solid", "2px"], "the bar stays under forced colours");
+  await page.emulateMedia({ forcedColors: null });
+  assert.deepEqual(await box.locator(".hk-block dd").allTextContents(), ["ssh-ed25519", FINGERPRINT]);
+  assert.equal(await focused(page), "Cancel", "the focus starts on Cancel");
+  assert.equal(await waiting(page), "true", "the yes waits its second");
+  await page.keyboard.press("Tab");
+  await ready(page);
+  await page.keyboard.press("Enter");
+  await gone(page);
+  assert.deepEqual((await answers(page)).slice(before), [{ id: ID, trust: true }]);
+
+  // One known type, and a type name that is markup: text only, or no dialog at all.
+  await open(page, { known_types: ["ecdsa-sha2-nistp256"] });
+  assert.match(await dialog(page).locator(".hk-other-text").textContent(), /^holzWave knows another key of this host, of the type ecdsa-sha2-nistp256, but not this one\. /);
+  await page.keyboard.press("Escape");
+  await gone(page);
+  for (const known_types of [["<b>x</b>"], ["ssh-ed25519"], Array(9).fill("ssh-rsa"), "ssh-rsa"]) {
+    await emit(page, "host-key-prompt", question({ known_types }));
+    await frames(page);
+    assert.equal(await dialog(page).count(), 0, `${JSON.stringify(known_types)} opened the dialog`);
+  }
+  // A host with no known key: the dialog as it was.
+  await open(page);
+  assert.equal(await dialog(page).locator(".hk-other").count(), 0);
+  assert.equal(await dialog(page).locator(".hk-new").count(), 1);
   await page.keyboard.press("Escape");
   await gone(page);
 }

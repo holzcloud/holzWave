@@ -228,6 +228,18 @@ pub struct HostKeyRound {
     pub key_type: String,
     /// `SHA256:` and the base64 digest, as `ssh-keygen -lf` prints it.
     pub fingerprint: String,
+    /// The types of the other keys that holzWave's own known hosts or the person's `~/.ssh/known_hosts` hold for this host (not
+    /// the revoked ones), as OpenSSH names them, sorted, each once and at most [`MAX_KNOWN_TYPES`]. Empty for a host none of the
+    /// files knows: the first contact. Never a text the server wrote.
+    pub known_types: Vec<String>,
+}
+
+/// The most types of other known keys a question names. Every type OpenSSH has fits.
+pub const MAX_KNOWN_TYPES: usize = 8;
+
+/// Whether `name` has the shape of a key type as OpenSSH writes one, as the page reads it.
+fn is_key_type_name(name: &str) -> bool {
+    (1..=64).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_alphanumeric() || b"@._+-".contains(&b))
 }
 
 /// What the person decided about a new host key.
@@ -1163,6 +1175,27 @@ impl Client {
         }
     }
 
+    /// The types of the keys the files hold for this host besides the type of `key` (see [`HostKeyRound::known_types`]). Read
+    /// after [`Client::vouched`], which already refused for a file that cannot be read, so such a file only names nothing.
+    /// A key of the same type cannot be among them: it would have been refused as a changed key.
+    fn other_known_types(&self, key: &PublicKey) -> Vec<String> {
+        let own = known_hosts::known_host_keys_path(&self.host, self.port, &self.known_hosts).unwrap_or_default();
+        let theirs = crate::known_hosts::algorithms(&self.host, self.port, &self.person_known_hosts);
+        let presented = key.algorithm();
+        let mut types: Vec<String> = own
+            .iter()
+            .map(|(_, known)| known.algorithm())
+            .chain(theirs)
+            .filter(|algorithm| *algorithm != presented)
+            .map(|algorithm| algorithm.as_str().to_owned())
+            .filter(|name| is_key_type_name(name))
+            .collect();
+        types.sort();
+        types.dedup();
+        types.truncate(MAX_KNOWN_TYPES);
+        types
+    }
+
     /// Ask the person about a key the file does not know, and remember it when they trust it. `Err` is the reason there is
     /// no connection: nothing is written without a yes, and no login follows a key that could not be written.
     async fn ask_and_learn(&self, key: &PublicKey) -> std::result::Result<(), String> {
@@ -1175,6 +1208,7 @@ impl Client {
             port: self.port,
             key_type: key.algorithm().as_str().to_owned(),
             fingerprint: key.fingerprint(HashAlg::Sha256).to_string(),
+            known_types: self.other_known_types(key),
         };
         let answer = {
             let _open = Asking::about(&self.asking, &self.host);

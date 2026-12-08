@@ -331,9 +331,12 @@ test("the login question has its events and its two commands pinned", () => {
 });
 
 test("the question about a new host key has its events and its command pinned", () => {
-  // The person's own connection (name, host, port) and the key's type and fingerprint, nothing else.
+  // The person's own connection (name, host, port), the key's type and fingerprint, and the types of the other keys known for
+  // the host (the sample has one, so the shape of an entry is pinned), nothing else.
   const prompt = golden.events["host-key-prompt"];
-  assert.deepEqual(keys(prompt), ["connection", "fingerprint", "host", "id", "key_type", "port"]);
+  assert.deepEqual(keys(prompt), ["connection", "fingerprint", "host", "id", "key_type", "known_types", "port"]);
+  assert.ok(Array.isArray(prompt.known_types) && prompt.known_types.length > 0 && prompt.known_types.every((t) => typeof t === "string"),
+    "a list of type names");
   assert.match(prompt.id, /^[0-9a-f]{32}$/);
   assert.match(prompt.fingerprint, /^SHA256:[A-Za-z0-9+/]{43}$/);
   assert.equal(typeof prompt.port, "number");

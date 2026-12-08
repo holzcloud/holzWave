@@ -479,7 +479,17 @@ pub enum Out {
     /// A host presented a key for the first time and the person decides whether to trust it. Goes to every window.
     /// `connection`, `host` and `port` are the person's own saved connection; `algorithm` (on the wire `key_type`, for
     /// example `ssh-ed25519`) and `fingerprint` are computed by the core from the public key and are shown as text only.
-    HostKeyPrompt { id: String, connection: String, host: String, port: u16, algorithm: String, fingerprint: String },
+    /// `known_types` are the types of the other keys the known hosts files hold for the host (empty for a first contact),
+    /// read by the core from those files and shown as text only.
+    HostKeyPrompt {
+        id: String,
+        connection: String,
+        host: String,
+        port: u16,
+        algorithm: String,
+        fingerprint: String,
+        known_types: Vec<String>,
+    },
     /// The question `id` about a host key is over (trusted, refused or timed out): every window takes its dialog away.
     HostKeyPromptEnd { id: String, outcome: PromptEnd },
     /// Something the integrations show has changed (a selection, the tools, the profiles, a pane that holds the last words
@@ -569,6 +579,7 @@ struct HostKeyPromptPayload<'a> {
     port: u16,
     key_type: &'a str,
     fingerprint: &'a str,
+    known_types: &'a [String],
 }
 
 #[derive(Serialize)]
@@ -622,9 +633,16 @@ impl Serialize for Out {
             Out::LoginPromptEnd { id, outcome } | Out::HostKeyPromptEnd { id, outcome } => {
                 LoginPromptEndPayload { id, outcome: *outcome }.serialize(serializer)
             }
-            Out::HostKeyPrompt { id, connection, host, port, algorithm, fingerprint } => {
-                HostKeyPromptPayload { id, connection, host, port: *port, key_type: algorithm, fingerprint }.serialize(serializer)
+            Out::HostKeyPrompt { id, connection, host, port, algorithm, fingerprint, known_types } => HostKeyPromptPayload {
+                id,
+                connection,
+                host,
+                port: *port,
+                key_type: algorithm,
+                fingerprint,
+                known_types,
             }
+            .serialize(serializer),
             Out::Integration(event) => event.serialize(serializer),
             Out::Exit => serializer.serialize_unit(),
         }

@@ -13,6 +13,13 @@
 .hostkey .set-title { margin: 0 0 .25rem; font-size: 1rem; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
 .hostkey .hk-host { margin: 0 0 .5rem; color: var(--hw-dim); overflow-wrap: anywhere; }
 .hostkey .hk-new { margin: 0 0 .833rem; }
+/* A host known by a key of another type (6.36): the sentence stands beside a 2 px bar, under the label and the mark `!`, so the
+   warn colour is never the only cue. The bar keeps its colour under forced colours as the text's. */
+.hostkey .hk-other { margin: 0 0 .833rem; padding: .167rem 0 .167rem .667rem; border-left: 2px solid var(--hw-warn); }
+.hostkey .hk-other-head { margin: 0 0 .25rem; color: var(--hw-warn); font-size: calc(11rem / 12); letter-spacing: .1em;
+                          text-transform: uppercase; }
+.hostkey .hk-mark { margin-right: .5rem; font-weight: 700; }
+.hostkey .hk-other-text { margin: 0; overflow-wrap: anywhere; }
 .hostkey .hk-block { min-width: 0; margin: 0; padding: .5rem .833rem .667rem; border: 1px solid var(--hw-line); border-radius: .333rem; }
 .hostkey .hk-legend { padding: 0 .333rem; color: var(--hw-dim); font-size: calc(11rem / 12); letter-spacing: .1em;
                       text-transform: uppercase; }
@@ -31,6 +38,7 @@
                                                   cursor: default; }
 @media (forced-colors: active) {
   :root .dlg.hostkey button[aria-disabled="true"] { color: GrayText; border-color: GrayText; }
+  :root .hostkey .hk-other { border-left-color: CanvasText; }
 }
 /* `:focus` and not only `:focus-visible`: `Cancel` is focused when the question opens, whatever opened it, and keeps its ring. */
 .dlg.hostkey button:focus { outline: 2px solid var(--hw-ink); outline-offset: 2px; }

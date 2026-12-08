@@ -152,6 +152,19 @@ async function check(file) {
   if (monFrames !== 4) failures.push(`the view kimonstates holds ${monFrames} frames, not 4`);
   const monStates = await page.$eval('#stage', (n) => n.textContent);
   for (const words of ['Connecting to talos-1', 'No answer from talos-1', 'Not supported: build-mac does not run Linux']) if (!monStates.includes(words)) failures.push(`the view kimonstates does not show ${words}`);
+  // The host key question for a host known by a key of another type (6.36): the mark, the label and the sentence with the known
+  // type beside the bar in place of the first-contact sentence, which this view does not show.
+  if (!views.includes('hostkey-other')) failures.push('the view hostkey-other is missing');
+  else {
+    await show(page, 'hostkey-other');
+    const other = await page.$eval('#stage', (n) => {
+      const note = n.querySelector('.hk-other');
+      return { text: n.textContent, note: note?.textContent ?? '', bar: note ? note.style.borderLeft : '' };
+    });
+    for (const words of ['!', 'Another key known', 'of the type ecdsa-sha2-nistp256, but not this one']) if (!other.note.includes(words)) failures.push(`the view hostkey-other does not show ${words}`);
+    if (!other.bar.startsWith('2px solid')) failures.push('the view hostkey-other has no bar beside the sentence');
+    if (other.text.includes('has not seen this host')) failures.push('the view hostkey-other says the host was never seen');
+  }
   // The attention marks: the four kinds with their words in the legend, and one tab that shows all four side by side.
   await show(page, 'attn');
   const attnText = await page.$eval('#stage', (n) => n.textContent);
