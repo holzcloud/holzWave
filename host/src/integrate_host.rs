@@ -1036,7 +1036,7 @@ mod tests {
         facts.inherited = std::env::vars_os().filter(|(name, _)| name != "PATH" && name != "HOME").chain(own).collect();
         let (core, rec) = machine.core_over(facts);
         // A plain pane would get the socket and the token of the app; a launch must not.
-        core.set_ipc(machine.root.clone(), "the-token-of-this-run".to_owned());
+        core.set_ipc(machine.root.clone(), "the-token-of-this-run".to_owned(), None);
         core.integration_select("kube", Some(3), &with_context("dev")).expect("a selection of the pane the person is in");
 
         let card = core.integration_prepare("kube", "exec", Some(3), &args(&[("pod", "api-0")])).expect("a card");

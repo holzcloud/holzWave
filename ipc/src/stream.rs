@@ -477,11 +477,17 @@ mod tests {
     }
 
     /// A server for one connection that reads the request line, writes `first`, reads `read_body` bytes, writes `rest`, and
-    /// then either closes (`linger` false) or returns how many bytes the client sends before it closes.
-    fn fake(dir: &Path, first: Vec<String>, read_body: usize, rest: Vec<String>, linger: bool) -> thread::JoinHandle<usize> {
+    /// then either closes (`linger` false) or returns how many bytes the client sends before it closes. The first value is
+    /// where a client finds it.
+    fn fake(dir: &Path, first: Vec<String>, read_body: usize, rest: Vec<String>, linger: bool) -> (Endpoint, thread::JoinHandle<usize>) {
         crate::make_private_dir(dir).unwrap();
-        let listener = ListenerOptions::new().name(crate::name(dir).unwrap()).create_sync().unwrap();
-        thread::spawn(move || {
+        let address = crate::Address::listen(cfg!(windows), dir).unwrap();
+        let listener = ListenerOptions::new().name(address.name().unwrap()).create_sync().unwrap();
+        let at = match address {
+            crate::Address::Pipe(pipe) => Endpoint::Socket(pipe.into()),
+            crate::Address::File(_) => Endpoint::from(dir),
+        };
+        let server = thread::spawn(move || {
             let Ok(stream) = listener.accept() else { return usize::MAX };
             let _ = stream.set_recv_timeout(Some(Duration::from_secs(3)));
             let (recv, mut send) = stream.split();
@@ -508,12 +514,13 @@ mod tests {
             let mut extra = Vec::new();
             let _ = reader.read_to_end(&mut extra);
             extra.len()
-        })
+        });
+        (at, server)
     }
 
-    fn collect(dir: &Path, request: &Request, input: &[u8]) -> (Vec<Event>, io::Result<Outcome>) {
+    fn collect(at: &Endpoint, request: &Request, input: &[u8]) -> (Vec<Event>, io::Result<Outcome>) {
         let mut events = Vec::new();
-        let outcome = stream_request(dir, request, input, &mut |e| {
+        let outcome = stream_request_at(at, request, input, &mut |e| {
             events.push(e.clone());
             Ok(())
         });
@@ -523,7 +530,7 @@ mod tests {
     #[test]
     fn the_client_ignores_unknown_events_and_returns_the_outcome() {
         let d = folder("a");
-        let server = fake(
+        let (at, server) = fake(
             &d,
             vec![r#"{"event":"ready"}"#.into()],
             2,
@@ -535,7 +542,7 @@ mod tests {
             ],
             true,
         );
-        let (events, outcome) = collect(&d, &ai(2), b"ab");
+        let (events, outcome) = collect(&at, &ai(2), b"ab");
         assert_eq!(events, [Event::Text { text: "hi ".into() }, Event::Note { text: "n".into() }]);
         assert_eq!(outcome.unwrap(), Outcome { ok: true, message: "done".into() });
         assert_eq!(server.join().unwrap(), 0);
@@ -545,8 +552,8 @@ mod tests {
     fn a_reply_line_longer_than_the_limit_is_an_error() {
         let d = folder("b");
         let long = format!(r#"{{"event":"text","text":"{}"}}"#, "x".repeat(MAX_LINE));
-        let server = fake(&d, vec![r#"{"event":"ready"}"#.into()], 0, vec![long], true);
-        let (_, outcome) = collect(&d, &ai(0), b"");
+        let (at, server) = fake(&d, vec![r#"{"event":"ready"}"#.into()], 0, vec![long], true);
+        let (_, outcome) = collect(&at, &ai(0), b"");
         assert_eq!(outcome.unwrap_err().kind(), io::ErrorKind::InvalidData);
         let _ = server.join();
 
@@ -554,8 +561,8 @@ mod tests {
         let d = folder("b2");
         let line = format!(r#"{{"event":"text","text":"{}"}}"#, "y".repeat(MAX_LINE / 2));
         let many = vec![line; MAX_REPLY / (MAX_LINE / 2) + 8];
-        let server = fake(&d, vec![r#"{"event":"ready"}"#.into()], 0, many, true);
-        let (_, outcome) = collect(&d, &ai(0), b"");
+        let (at, server) = fake(&d, vec![r#"{"event":"ready"}"#.into()], 0, many, true);
+        let (_, outcome) = collect(&at, &ai(0), b"");
         let err = outcome.unwrap_err();
         assert!(err.kind() == io::ErrorKind::InvalidData && err.to_string().contains("reply is longer"), "{err}");
         let _ = server.join();
@@ -564,8 +571,8 @@ mod tests {
     #[test]
     fn a_stream_that_closes_without_an_end_is_an_error() {
         let d = folder("c");
-        let server = fake(&d, vec![r#"{"event":"ready"}"#.into()], 0, vec![r#"{"event":"text","text":"half"}"#.into()], false);
-        let (events, outcome) = collect(&d, &ai(0), b"");
+        let (at, server) = fake(&d, vec![r#"{"event":"ready"}"#.into()], 0, vec![r#"{"event":"text","text":"half"}"#.into()], false);
+        let (events, outcome) = collect(&at, &ai(0), b"");
         assert_eq!(events, [Event::Text { text: "half".into() }]);
         assert_eq!(outcome.unwrap_err().kind(), io::ErrorKind::UnexpectedEof);
         let _ = server.join();
@@ -574,8 +581,8 @@ mod tests {
     #[test]
     fn a_refusal_line_is_an_outcome_and_sends_no_input() {
         let d = folder("d");
-        let server = fake(&d, vec![r#"{"ok":false,"message":"refused: no"}"#.into()], 0, vec![], true);
-        let (events, outcome) = collect(&d, &ai(5), b"hello");
+        let (at, server) = fake(&d, vec![r#"{"ok":false,"message":"refused: no"}"#.into()], 0, vec![], true);
+        let (events, outcome) = collect(&at, &ai(5), b"hello");
         assert!(events.is_empty());
         assert_eq!(outcome.unwrap(), Outcome { ok: false, message: "refused: no".into() });
         assert_eq!(server.join().unwrap(), 0, "no byte arrived after the request line");
@@ -585,12 +592,12 @@ mod tests {
     fn the_client_refuses_a_request_whose_input_length_differs() {
         let nowhere = folder("e");
         for (request, input) in [(ai(3), &b"ab"[..]), (ai(0), b"x"), (Request { token: "t".into(), pane: None, cmd: Cmd::Ping }, b"")] {
-            let (events, outcome) = collect(&nowhere, &request, input);
+            let (events, outcome) = collect(&Endpoint::from(nowhere.as_path()), &request, input);
             assert!(events.is_empty());
             assert_eq!(outcome.unwrap_err().kind(), io::ErrorKind::InvalidInput, "{request:?}");
         }
         let long = Request { token: "t".into(), pane: None, cmd: Cmd::Ai { prompt: "p".repeat(MAX_LINE), stdin_bytes: 0 } };
-        assert_eq!(collect(&nowhere, &long, b"").1.unwrap_err().kind(), io::ErrorKind::InvalidInput);
+        assert_eq!(collect(&Endpoint::from(nowhere.as_path()), &long, b"").1.unwrap_err().kind(), io::ErrorKind::InvalidInput);
     }
 
     #[test]

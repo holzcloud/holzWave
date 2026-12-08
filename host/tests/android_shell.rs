@@ -219,7 +219,7 @@ fn the_environment_of_an_android_shell_carries_no_secret_and_no_wsh_folder() {
     host.secrets().set("ssh:canary", canary).expect("a secret in the store");
     let core = AppCore::new_with_host(scratch.data(), Arc::new(Quiet), scratch.reporter(), None, None, host);
     let socket_dir = scratch.root.join("ipc");
-    core.set_ipc(socket_dir.clone(), "token-1234".to_owned());
+    core.set_ipc(socket_dir.clone(), "token-1234".to_owned(), None);
     core.start_pane(focus(&core), 80, 24, 0, 0).expect("the shell starts");
 
     let env = scratch.env_of_child();

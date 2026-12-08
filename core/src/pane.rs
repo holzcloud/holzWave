@@ -220,8 +220,9 @@ pub struct PaneSpec {
     /// No process at all ([`crate::conn::NullLink`]): the page draws this pane's content itself (a file browser, a
     /// preview). The pane is otherwise a pane like any other: it has a header, can be split, moved and closed.
     pub blank: bool,
-    /// Extra environment variables of the local shell (`HOLZWAVE_IPC`, `HOLZWAVE_TOKEN`, `HOLZWAVE_PANE`: what `wsh` finds the
-    /// app by). Not used for an SSH pane: a remote host reaches the app through `tunnel`.
+    /// Extra environment variables of the local shell (`HOLZWAVE_IPC`, `HOLZWAVE_TOKEN`, `HOLZWAVE_PANE`, and on Windows
+    /// `HOLZWAVE_SOCKET`: what `wsh` finds the app by). Not used for an SSH pane: a remote host reaches the app through
+    /// `tunnel`.
     pub env: Vec<(String, String)>,
     /// Hold the pane when its program ends instead of closing it at once. `Some(time)`: a program that ends with a
     /// status that is not zero, with no readable status, or within `time` of the start, leaves the pane open with one

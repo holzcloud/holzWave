@@ -17,9 +17,11 @@
 //! `wsh hist add` and `wsh hist open` are for the hooks and the key binding: the first reports a command the shell ran, the
 //! second asks the app to open its history search for this pane.
 //!
-//! It finds the app through variables holzWave sets in every pane it starts: `HOLZWAVE_IPC` (the folder of the socket) on this
-//! computer, or `HOLZWAVE_SOCKET` (the path of one socket: the end of a forward) on a host reached over SSH, which wins when
-//! both are set, and in both cases `HOLZWAVE_TOKEN` and `HOLZWAVE_PANE`. Outside a holzWave terminal it says so and does nothing.
+//! It finds the app through variables holzWave sets in every pane it starts. `HOLZWAVE_SOCKET` wins when it is set: on a host
+//! reached over SSH it is the path of the forwarded socket, and on Windows it is the name of the app's pipe, new with every run
+//! of the app (a value of any other shape is refused). Otherwise `HOLZWAVE_IPC` (macOS, Linux) is the folder of the socket. In
+//! every case `HOLZWAVE_TOKEN` and `HOLZWAVE_PANE` come along. Outside a holzWave terminal it says so and does nothing.
+//! The Windows side has been compiled, not run.
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -127,12 +129,12 @@ fn version_text() -> String {
 }
 
 /// Where the app is: its endpoint, the token and the pane this terminal is, from the variables holzWave sets in every pane it
-/// starts. `HOLZWAVE_SOCKET` (a path, set on a host reached over SSH) wins over `HOLZWAVE_IPC` (a folder).
+/// starts. `HOLZWAVE_SOCKET` (a path on a host reached over SSH, a pipe name on Windows) wins over `HOLZWAVE_IPC` (a folder).
 fn app_env() -> Result<(Endpoint, String, Option<u64>), (u8, String)> {
     let socket = std::env::var_os("HOLZWAVE_SOCKET").filter(|s| !s.is_empty());
     let dir = std::env::var_os("HOLZWAVE_IPC");
     let endpoint = match (socket, dir) {
-        (Some(socket), _) if cfg!(unix) => Endpoint::Socket(socket.into()),
+        (Some(socket), _) => Endpoint::Socket(socket.into()),
         (_, Some(dir)) => Endpoint::Dir(dir.into()),
         _ => return Err((1, NOT_HOLZWAVE.into())),
     };

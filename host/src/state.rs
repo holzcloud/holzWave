@@ -1014,7 +1014,8 @@ pub struct AppCore {
     /// tool when there was one ([`PaneEvent::Held`]). Cleared by `pane_gone`.
     held: Mutex<BTreeMap<PaneId, Option<u32>>>,
     /// Where `wsh` finds the app, set once the socket listens: the folder and the secret of this run.
-    ipc: Mutex<Option<(PathBuf, String)>>,
+    /// The folder of the socket of `wsh`, the token of this run and, on Windows, the name of the pipe.
+    ipc: Mutex<Option<(PathBuf, String, Option<String>)>>,
     /// Where the saved SSH connection of each running pane pointed when the pane started, so that a connection edited
     /// afterwards to another host is never answered for as the old one (see [`crate::wsh_tunnel::Target`]).
     pane_targets: Mutex<HashMap<PaneId, crate::wsh_tunnel::Target>>,
@@ -1775,9 +1776,10 @@ impl AppCore {
 
     // ---- connections ------------------------------------------------------------------------------------------
 
-    /// Tell new panes where `wsh` finds the app.
-    pub fn set_ipc(&self, dir: PathBuf, token: String) {
-        *lock(&self.ipc) = Some((dir, token));
+    /// Tell new panes where `wsh` finds the app: the folder of the socket, the token and, on Windows, the name of the pipe
+    /// ([`holzwave_ipc::Server::endpoint`]).
+    pub fn set_ipc(&self, dir: PathBuf, token: String, pipe: Option<String>) {
+        *lock(&self.ipc) = Some((dir, token, pipe));
     }
 
     /// A command from `wsh`, typed in `pane`: open a file beside it, or name it. The window that has the pane is told
@@ -3830,12 +3832,14 @@ impl AppCore {
             launch.apply_to(&mut spec);
             drop(launch);
         } else {
-            if let Some((dir, token)) = lock(&self.ipc).clone() {
+            if let Some((dir, token, pipe)) = lock(&self.ipc).clone() {
                 spec.env = vec![
                     ("HOLZWAVE_IPC".into(), dir.to_string_lossy().into_owned()),
                     ("HOLZWAVE_TOKEN".into(), token),
                     ("HOLZWAVE_PANE".into(), pane.to_string()),
                 ];
+                // Windows only: the pipe cannot be found from the folder, so `wsh` is given its name.
+                spec.env.extend(pipe.map(|pipe| ("HOLZWAVE_SOCKET".to_owned(), pipe)));
                 // `wsh` is installed beside the app; the panes find it by name. Android bundles none: the folder of its
                 // process is the system's, and nothing of the app is put on the `PATH` of a pane.
                 let bundled = std::env::current_exe().ok().filter(|_| self.host.platform() != Platform::Android);
@@ -11966,12 +11970,49 @@ mod tests {
         DomKey { code: "Enter".into(), key: "Enter".into(), mods: Mods::NONE, release: false, ..DomKey::default() }
     }
 
+    /// The environment of the shell of a plain pane, in an app whose socket is in `dir` (and, on Windows, behind `pipe`).
+    #[cfg(unix)]
+    fn plain_pane_env(pipe: Option<&str>) -> (std::collections::BTreeMap<String, String>, PathBuf, PaneId) {
+        let write = r#"env > "$HOLZWAVE_IPC/env.part" && mv "$HOLZWAVE_IPC/env.part" "$HOLZWAVE_IPC/env"; sleep 5"#;
+        let (core, _rec, dir) = sh(write);
+        core.set_ipc(dir.0.clone(), "app-token".into(), pipe.map(str::to_owned));
+        let pane = only_pane(&core);
+        core.start_pane(pane, 80, 24, 0, 0).expect("the pane starts");
+        let file = dir.0.join("env");
+        assert!(wait_until(WAIT, || file.exists()), "the shell wrote no environment");
+        let env = std::fs::read_to_string(file).expect("the environment");
+        let env = env.lines().filter_map(|line| line.split_once('=')).map(|(n, v)| (n.to_owned(), v.to_owned())).collect();
+        (env, dir.0.clone(), pane)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_pane_gets_the_pipe_name_when_there_is_one() {
+        let name = holzwave_ipc::random_pipe_name().expect("a name");
+        let (env, dir, pane) = plain_pane_env(Some(&name));
+        assert_eq!(env.get("HOLZWAVE_SOCKET"), Some(&name));
+        assert_eq!(env.get("HOLZWAVE_IPC").map(String::as_str), dir.to_str(), "the shell hooks test this one");
+        assert_eq!(env.get("HOLZWAVE_TOKEN").map(String::as_str), Some("app-token"));
+        assert_eq!(env.get("HOLZWAVE_PANE"), Some(&pane.to_string()));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_pane_without_a_pipe_gets_the_folder_and_no_socket_variable() {
+        let (env, dir, pane) = plain_pane_env(None);
+        // Whatever this process inherited, the app added nothing under that name.
+        assert_eq!(env.get("HOLZWAVE_SOCKET"), std::env::var("HOLZWAVE_SOCKET").ok().as_ref());
+        assert_eq!(env.get("HOLZWAVE_IPC").map(String::as_str), dir.to_str());
+        assert_eq!(env.get("HOLZWAVE_TOKEN").map(String::as_str), Some("app-token"));
+        assert_eq!(env.get("HOLZWAVE_PANE"), Some(&pane.to_string()));
+    }
+
     #[cfg(unix)]
     #[test]
     fn started_launch_has_no_socket_token_and_no_wsh_path() {
         let (core, rec, dir) = sh("sleep 5");
         // The core has a socket and a token, which is what every ordinary pane gets in its environment.
-        core.set_ipc(dir.0.clone(), "app-token".into());
+        core.set_ipc(dir.0.clone(), "app-token".into(), Some("a-pipe".into()));
         let pane = only_pane(&core);
         let tool = fake_tool(&dir, "kubectl", 1);
         core.register_launch(pane, tool_launch(tool, "Exec in pod api-0")).expect("the launch is registered");

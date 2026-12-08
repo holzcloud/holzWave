@@ -9,14 +9,14 @@
 //! answered before its announced body is read. Every wait is bounded. Test code only.
 
 use std::io::{BufRead, BufReader, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use holzwave_ipc::{
-    Cmd, Gone, Handler, Limits, MAX_LINE, Request, Server, Sink, connect, new_token, serve_with, stream_request,
+    Cmd, Endpoint, Gone, Handler, Limits, MAX_LINE, Request, Server, Sink, connect_endpoint, new_token, serve_with, stream_request_at,
 };
 use interprocess::local_socket::traits::Stream as _;
 use interprocess::local_socket::{RecvHalf, SendHalf};
@@ -63,7 +63,7 @@ impl Handler for Rec {
 
 /// A running server, its token and its handler.
 struct Rig {
-    dir: PathBuf,
+    at: Endpoint,
     token: String,
     rec: Arc<Rec>,
     _server: Server,
@@ -75,7 +75,7 @@ fn rig(tag: &str) -> Rig {
     let rec = Arc::new(Rec::default());
     let limits = Limits { clients: 8, streams: 2, read_timeout: Duration::from_secs(2) };
     let server = serve_with(&dir, token.clone(), rec.clone(), limits).expect("the server starts");
-    Rig { dir, token, rec, _server: server }
+    Rig { at: server.client_endpoint(), token, rec, _server: server }
 }
 
 /// A connection written and read by hand.
@@ -85,8 +85,8 @@ struct Raw {
 }
 
 impl Raw {
-    fn open(dir: &Path) -> Raw {
-        let stream = connect(dir).expect("a connection");
+    fn open(at: &Endpoint) -> Raw {
+        let stream = connect_endpoint(at).expect("a connection");
         // Bounded reads (Unix; a named pipe has none and its tests rely on the server answering).
         let _ = stream.set_recv_timeout(Some(Duration::from_secs(2)));
         let (recv, send) = stream.split();
@@ -102,8 +102,8 @@ impl Raw {
 }
 
 /// Writes `bytes` and a line feed on a fresh connection and reads one line of the answer.
-fn raw(dir: &Path, bytes: &[u8]) -> String {
-    let mut connection = Raw::open(dir);
+fn raw(at: &Endpoint, bytes: &[u8]) -> String {
+    let mut connection = Raw::open(at);
     let _ = connection.send.write_all(bytes);
     let _ = connection.send.write_all(b"\n");
     connection.line()
@@ -136,7 +136,7 @@ fn no_deciding_word_is_a_command_of_the_socket() {
                 request["decision"] = json!("allow");
                 request["hash"] = json!("0".repeat(64));
             }
-            let reply = answer(&raw(&rig.dir, &line_of(&request)));
+            let reply = answer(&raw(&rig.at, &line_of(&request)));
             assert_eq!(reply["ok"], false, "{word}: the word was answered ok");
             assert!(reply["message"].as_str().unwrap_or("").starts_with("unknown command"), "{word}: not refused as an unknown command");
         }
@@ -144,7 +144,7 @@ fn no_deciding_word_is_a_command_of_the_socket() {
     assert_eq!(rig.rec.count(), 0, "a deciding word reached the handler");
 
     // The control: a command that exists is answered and called once.
-    let reply = answer(&raw(&rig.dir, &line_of(&json!({ "token": rig.token, "pane": 1, "cmd": "ping" }))));
+    let reply = answer(&raw(&rig.at, &line_of(&json!({ "token": rig.token, "pane": 1, "cmd": "ping" }))));
     assert_eq!(reply["ok"], true);
     assert_eq!(rig.rec.calls(), [(Some(1), Cmd::Ping)]);
 }
@@ -164,7 +164,7 @@ fn stray_members_of_an_ai_request_are_refused_before_a_handler_runs() {
     for name in &names {
         let mut request = json!({ "token": rig.token, "pane": 1, "cmd": "ai", "prompt": "hi", "stdin_bytes": 0 });
         request[name.as_str()] = json!(true);
-        let reply = answer(&raw(&rig.dir, &line_of(&request)));
+        let reply = answer(&raw(&rig.at, &line_of(&request)));
         assert_eq!(reply["ok"], false, "a stray member was accepted");
         let message = reply["message"].as_str().unwrap_or("");
         assert!(message.starts_with("unknown field"), "the refusal does not name the member: {}", message.len());
@@ -175,7 +175,7 @@ fn stray_members_of_an_ai_request_are_refused_before_a_handler_runs() {
 
     // The control: the clean request reaches the handler once.
     let request = Request { token: rig.token.clone(), pane: Some(1), cmd: Cmd::Ai { prompt: "hi".to_owned(), stdin_bytes: 0 } };
-    let outcome = stream_request(&rig.dir, &request, b"", &mut |_| Ok(())).expect("the clean request is answered");
+    let outcome = stream_request_at(&rig.at, &request, b"", &mut |_| Ok(())).expect("the clean request is answered");
     assert!(outcome.ok, "the clean request failed: {}", outcome.message.len());
     assert_eq!(rig.rec.count(), 1);
 }
@@ -204,13 +204,13 @@ fn stray_members_of_other_commands_carry_nothing_to_the_handler() {
             request
         };
         let before = rig.rec.calls().len();
-        let reply = answer(&raw(&rig.dir, &line_of(&with(None))));
+        let reply = answer(&raw(&rig.at, &line_of(&with(None))));
         assert_eq!(reply["ok"], true, "{name}: the clean request was refused");
         let calls = rig.rec.calls();
         assert_eq!(calls.len(), before + 1, "{name}: the clean request did not reach the handler");
         let expected = calls[before].clone();
         for stray in strays {
-            let reply = answer(&raw(&rig.dir, &line_of(&with(Some(stray)))));
+            let reply = answer(&raw(&rig.at, &line_of(&with(Some(stray)))));
             // The request is answered or refused; when the handler is called it gets exactly the clean command.
             let _ = reply;
         }
@@ -252,7 +252,7 @@ fn a_wrong_token_gets_the_same_answer_for_every_command() {
             if let Some(token) = token {
                 request["token"] = token.clone();
             }
-            let reply = raw(&rig.dir, &line_of(&request));
+            let reply = raw(&rig.at, &line_of(&request));
             assert_eq!(answer(&reply)["ok"], false, "{label}: the request was accepted");
             answers.insert(reply);
         }
@@ -268,18 +268,18 @@ fn the_token_is_checked_before_the_body_is_announced_or_read() {
 
     // A wrong token with an announced body of 1 MiB, of which the client sends none: refused at once, with no `ready`.
     let wrong = json!({ "token": "not-the-token", "pane": 1, "cmd": "ai", "prompt": "hi", "stdin_bytes": 1_048_576 });
-    let reply = answer(&raw(&rig.dir, &line_of(&wrong)));
+    let reply = answer(&raw(&rig.at, &line_of(&wrong)));
     assert_eq!(reply["ok"], false);
     assert!(reply.get("event").is_none(), "the server said ready to a wrong token");
 
     // The right token with a body one byte over the limit: refused before `ready`.
     let over = json!({ "token": rig.token, "pane": 1, "cmd": "ai", "prompt": "hi", "stdin_bytes": 1_048_577 });
-    let reply = answer(&raw(&rig.dir, &line_of(&over)));
+    let reply = answer(&raw(&rig.at, &line_of(&over)));
     assert_eq!(reply["ok"], false);
     assert!(reply.get("event").is_none(), "the server said ready to a body over the limit");
 
     // A line over the limit with no line feed: refused or closed.
-    let mut connection = Raw::open(&rig.dir);
+    let mut connection = Raw::open(&rig.at);
     let long = vec![b'a'; MAX_LINE + 4096];
     let _ = connection.send.write_all(&long);
     let reply = connection.line();

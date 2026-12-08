@@ -7,7 +7,7 @@
 //! hanging it.
 
 use std::io::{BufRead, BufReader, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Condvar, Mutex};
@@ -15,8 +15,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use holzwave_ipc::{
-    Cmd, Event, Gone, Handler, Limits, MAX_CHUNK, MAX_OUTPUT, MAX_STDIN, Outcome, Request, Server, Sink, connect, request, serve_with,
-    stream_request,
+    Cmd, Endpoint, Event, Gone, Handler, Limits, MAX_CHUNK, MAX_OUTPUT, MAX_STDIN, Outcome, Request, Server, Sink, connect_endpoint,
+    request_at, serve_with, stream_request_at,
 };
 use interprocess::local_socket::traits::Stream as _;
 use interprocess::local_socket::{RecvHalf, SendHalf};
@@ -70,7 +70,7 @@ impl Handler for Probe {
 }
 
 struct Rig {
-    dir: PathBuf,
+    at: Endpoint,
     probe: Arc<Probe>,
     _server: Server,
 }
@@ -79,7 +79,7 @@ fn rig(tag: &str, limits: Limits, probe: Probe) -> Rig {
     let dir = folder(tag);
     let probe = Arc::new(probe);
     let server = serve_with(&dir, TOKEN.into(), probe.clone(), limits).unwrap();
-    Rig { dir, probe, _server: server }
+    Rig { at: server.client_endpoint(), probe, _server: server }
 }
 
 fn limits(clients: usize, streams: usize, read_timeout_ms: u64) -> Limits {
@@ -103,8 +103,8 @@ struct Raw {
 }
 
 impl Raw {
-    fn open(dir: &Path) -> Raw {
-        let stream = connect(dir).unwrap();
+    fn open(at: &Endpoint) -> Raw {
+        let stream = connect_endpoint(at).unwrap();
         // Bounded reads (Unix; a named pipe has none and its tests rely on the server answering).
         let _ = stream.set_recv_timeout(Some(Duration::from_secs(5)));
         let (recv, send) = stream.split();
@@ -143,9 +143,9 @@ fn end_of(lines: &[serde_json::Value]) -> &serde_json::Value {
     last
 }
 
-fn collect(dir: &Path, request: &Request, input: &[u8]) -> (Vec<Event>, Outcome) {
+fn collect(at: &Endpoint, request: &Request, input: &[u8]) -> (Vec<Event>, Outcome) {
     let mut events = Vec::new();
-    let outcome = stream_request(dir, request, input, &mut |e| {
+    let outcome = stream_request_at(at, request, input, &mut |e| {
         events.push(e.clone());
         Ok(())
     })
@@ -165,9 +165,9 @@ fn eventually<T>(mut f: impl FnMut() -> Option<T>) -> T {
     }
 }
 
-fn ping_answered(dir: &Path) -> Option<()> {
+fn ping_answered(at: &Endpoint) -> Option<()> {
     let ping = Request { token: TOKEN.into(), pane: None, cmd: Cmd::Ping };
-    request(dir, &ping).ok().filter(|r| r.ok).map(|_| ())
+    request_at(at, &ping).ok().filter(|r| r.ok).map(|_| ())
 }
 
 /// A counted gate: `wait` returns when a permit is there (or after 10 seconds, with `false`).
@@ -204,7 +204,7 @@ fn header_and_input_written_together_and_in_pieces_give_the_same_input() {
     let input = "\u{e4}".repeat(35_000);
     assert_eq!(input.len(), 70_000);
 
-    let mut together = Raw::open(&rig.dir);
+    let mut together = Raw::open(&rig.at);
     let mut all = raw_header(TOKEN, "q", input.len());
     all.extend_from_slice(input.as_bytes());
     together.write(&all);
@@ -212,7 +212,7 @@ fn header_and_input_written_together_and_in_pieces_give_the_same_input() {
     assert_eq!(end_of(&lines)["ok"], true, "{lines:?}");
     assert!(lines.iter().any(|l| l["event"] == "text" && l["text"] == "ok"));
 
-    let mut pieces = Raw::open(&rig.dir);
+    let mut pieces = Raw::open(&rig.at);
     pieces.write(&raw_header(TOKEN, "q", input.len()));
     assert_eq!(pieces.value().unwrap()["event"], "ready");
     let bytes = input.as_bytes();
@@ -229,7 +229,7 @@ fn header_and_input_written_together_and_in_pieces_give_the_same_input() {
 #[test]
 fn ready_is_written_before_the_input_is_read() {
     let rig = rig("ready", Limits::default(), Probe::quiet());
-    let mut raw = Raw::open(&rig.dir);
+    let mut raw = Raw::open(&rig.at);
     raw.write(&raw_header(TOKEN, "q", 5));
     assert_eq!(raw.value().unwrap(), serde_json::json!({"event": "ready"}));
     assert!(rig.probe.seen().is_empty(), "the handler waits for the input");
@@ -238,7 +238,7 @@ fn ready_is_written_before_the_input_is_read() {
 #[test]
 fn a_wrong_token_never_reaches_ready_or_the_handler() {
     let rig = rig("token", Limits::default(), Probe::quiet());
-    let mut raw = Raw::open(&rig.dir);
+    let mut raw = Raw::open(&rig.at);
     raw.write(&raw_header("guess", "q", 5));
     let refusal = raw.value().unwrap();
     assert!(refusal.get("event").is_none() && refusal["ok"] == false, "{refusal}");
@@ -250,7 +250,7 @@ fn a_wrong_token_never_reaches_ready_or_the_handler() {
 #[test]
 fn an_input_over_the_limit_is_refused_before_ready() {
     let rig = rig("big", Limits::default(), Probe::quiet());
-    let mut raw = Raw::open(&rig.dir);
+    let mut raw = Raw::open(&rig.at);
     raw.write(&raw_header(TOKEN, "q", MAX_STDIN + 1));
     let refusal = raw.value().unwrap();
     assert!(refusal.get("event").is_none() && refusal["ok"] == false, "{refusal}");
@@ -264,7 +264,7 @@ fn members_that_could_carry_a_consent_are_refused_by_name() {
     let rig = rig("member", Limits::default(), Probe::quiet());
     for member in ["consent", "approve", "allow"] {
         let value = serde_json::json!({"token": TOKEN, "pane": 1, "cmd": "ai", "prompt": "q", "stdin_bytes": 0, member: true});
-        let mut raw = Raw::open(&rig.dir);
+        let mut raw = Raw::open(&rig.at);
         raw.write(format!("{value}\n").as_bytes());
         let refusal = raw.value().unwrap();
         let message = refusal["message"].as_str().unwrap();
@@ -272,7 +272,7 @@ fn members_that_could_carry_a_consent_are_refused_by_name() {
         assert!(raw.value().is_none());
     }
     assert!(rig.probe.seen().is_empty(), "no handler ran");
-    let mut raw = Raw::open(&rig.dir);
+    let mut raw = Raw::open(&rig.at);
     raw.write(&raw_header(TOKEN, "q", 0));
     let lines = raw.until_end();
     assert_eq!(end_of(&lines)["ok"], true, "{lines:?}");
@@ -282,7 +282,7 @@ fn members_that_could_carry_a_consent_are_refused_by_name() {
 #[test]
 fn bytes_after_the_announced_input_refuse_the_request() {
     let rig = rig("extra", Limits::default(), Probe::quiet());
-    let mut raw = Raw::open(&rig.dir);
+    let mut raw = Raw::open(&rig.at);
     raw.write(&raw_header(TOKEN, "q", 5));
     assert_eq!(raw.value().unwrap()["event"], "ready");
     raw.write(b"helloextra");
@@ -296,7 +296,7 @@ fn bytes_after_the_announced_input_refuse_the_request() {
 #[test]
 fn a_short_input_ends_the_stream_with_an_error_after_the_timeout() {
     let rig = rig("short", limits(1, 1, 300), Probe::quiet());
-    let mut raw = Raw::open(&rig.dir);
+    let mut raw = Raw::open(&rig.at);
     raw.write(&raw_header(TOKEN, "q", 10));
     assert_eq!(raw.value().unwrap()["event"], "ready");
     raw.write(b"four");
@@ -306,16 +306,16 @@ fn a_short_input_ends_the_stream_with_an_error_after_the_timeout() {
     assert!(end["ok"] == false && end["message"] == "the input did not arrive in time", "{end}");
     assert!(started.elapsed() < Duration::from_secs(3));
     assert!(rig.probe.seen().is_empty());
-    eventually(|| ping_answered(&rig.dir));
+    eventually(|| ping_answered(&rig.at));
 }
 
 #[cfg(unix)]
 #[test]
 fn a_silent_connection_frees_its_slot_after_the_timeout() {
     let rig = rig("silent", limits(1, 1, 300), Probe::quiet());
-    let mut idle = Raw::open(&rig.dir);
+    let mut idle = Raw::open(&rig.at);
     thread::sleep(Duration::from_millis(700));
-    eventually(|| ping_answered(&rig.dir));
+    eventually(|| ping_answered(&rig.at));
     let answer = idle.value().expect("the silent connection was told");
     assert_eq!(answer["message"], "no request arrived in time");
 }
@@ -335,22 +335,22 @@ fn streams_have_their_own_slots_and_history_keeps_its_own() {
     let rig = rig("slots", limits(8, 2, 10_000), probe);
     let blocked: Vec<_> = (0..2)
         .map(|_| {
-            let dir = rig.dir.clone();
-            thread::spawn(move || stream_request(&dir, &ai("block", 0), b"", &mut |_| Ok(())).unwrap())
+            let at = rig.at.clone();
+            thread::spawn(move || stream_request_at(&at, &ai("block", 0), b"", &mut |_| Ok(())).unwrap())
         })
         .collect();
     for _ in 0..2 {
         entered_rx.recv_timeout(Duration::from_secs(5)).expect("a stream handler did not start");
     }
 
-    let third = stream_request(&rig.dir, &ai("block", 0), b"", &mut |_| Ok(())).unwrap();
+    let third = stream_request_at(&rig.at, &ai("block", 0), b"", &mut |_| Ok(())).unwrap();
     assert!(!third.ok && third.message.starts_with("busy:"), "{third:?}");
 
     let hist = Request { token: TOKEN.into(), pane: Some(1), cmd: Cmd::Hist { line: "ls".into(), cwd: "/".into(), exit: Some(0) } };
-    assert!(request(&rig.dir, &hist).unwrap().ok, "history still has its slots while two streams run");
+    assert!(request_at(&rig.at, &hist).unwrap().ok, "history still has its slots while two streams run");
 
     gate.release(1);
-    eventually(|| stream_request(&rig.dir, &ai("quick", 0), b"", &mut |_| Ok(())).ok().filter(|o| o.ok));
+    eventually(|| stream_request_at(&rig.at, &ai("quick", 0), b"", &mut |_| Ok(())).ok().filter(|o| o.ok));
     gate.release(1);
     for handle in blocked {
         assert!(handle.join().unwrap().ok);
@@ -366,14 +366,14 @@ fn a_panicking_handler_ends_the_stream_with_an_error_and_frees_its_slot() {
         Ok(())
     };
     let rig = rig("boom", limits(8, 1, 10_000), Probe::new(act));
-    let (_, outcome) = collect(&rig.dir, &ai("boom", 0), b"");
+    let (_, outcome) = collect(&rig.at, &ai("boom", 0), b"");
     assert!(!outcome.ok && outcome.message == "holzWave failed while answering", "{outcome:?}");
-    eventually(|| stream_request(&rig.dir, &ai("fine", 0), b"", &mut |_| Ok(())).ok().filter(|o| o.ok));
+    eventually(|| stream_request_at(&rig.at, &ai("fine", 0), b"", &mut |_| Ok(())).ok().filter(|o| o.ok));
 
     let rig = rig_with_one_client("boom1", act);
-    let (_, outcome) = collect(&rig.dir, &ai("boom", 0), b"");
+    let (_, outcome) = collect(&rig.at, &ai("boom", 0), b"");
     assert_eq!(outcome.message, "holzWave failed while answering");
-    eventually(|| ping_answered(&rig.dir));
+    eventually(|| ping_answered(&rig.at));
 }
 
 fn rig_with_one_client(tag: &str, act: impl Fn(&str, &Gone, &mut dyn Sink) -> Result<(), String> + Send + Sync + 'static) -> Rig {
@@ -414,7 +414,7 @@ fn a_client_that_leaves_tells_the_handler_and_the_next_write_fails() {
     });
     let rig = rig("leave", Limits::default(), probe);
 
-    let mut raw = Raw::open(&rig.dir);
+    let mut raw = Raw::open(&rig.at);
     raw.write(&raw_header(TOKEN, "hook", 2));
     assert_eq!(raw.value().unwrap()["event"], "ready");
     raw.write(b"hi");
@@ -425,7 +425,7 @@ fn a_client_that_leaves_tells_the_handler_and_the_next_write_fails() {
     eprintln!("cancel latency: the hook ran {:?} after the client closed", left.elapsed());
     assert!(left.elapsed() < Duration::from_secs(1), "the hook is run within a second");
 
-    let mut raw = Raw::open(&rig.dir);
+    let mut raw = Raw::open(&rig.at);
     raw.write(&raw_header(TOKEN, "spin", 0));
     assert_eq!(raw.value().unwrap()["event"], "ready");
     entered_rx.recv_timeout(Duration::from_secs(5)).expect("the handler did not start");
@@ -442,7 +442,7 @@ fn long_text_is_cut_into_events_at_character_boundaries() {
     let long = "\u{e4}".repeat(30_000);
     let text = long.clone();
     let rig = rig("long", Limits::default(), Probe::new(move |_, _, out| out.text(&text).map_err(|e| e.to_string())));
-    let (events, outcome) = collect(&rig.dir, &ai("q", 0), b"");
+    let (events, outcome) = collect(&rig.at, &ai("q", 0), b"");
     assert!(outcome.ok, "{outcome:?}");
     let texts: Vec<&str> = events.iter().filter_map(|e| if let Event::Text { text } = e { Some(text.as_str()) } else { None }).collect();
     assert!(texts.len() >= 8, "{}", texts.len());
@@ -464,7 +464,7 @@ fn output_over_the_limit_stops_the_handler_and_ends_the_stream() {
     });
     let rig = rig("limit", Limits::default(), probe);
     let mut received = 0usize;
-    let outcome = stream_request(&rig.dir, &ai("q", 0), b"", &mut |e| {
+    let outcome = stream_request_at(&rig.at, &ai("q", 0), b"", &mut |e| {
         if let Event::Text { text } = e {
             received += text.len();
         }
@@ -484,7 +484,7 @@ fn a_note_reaches_the_client_apart_from_the_text() {
         out.text("answer").map_err(|e| e.to_string())
     });
     let rig = rig("note", Limits::default(), probe);
-    let (events, outcome) = collect(&rig.dir, &ai("q", 0), b"");
+    let (events, outcome) = collect(&rig.at, &ai("q", 0), b"");
     assert_eq!(events, [Event::Note { text: "waiting".into() }, Event::Text { text: "answer".into() }]);
     assert!(outcome.ok);
 }
@@ -493,7 +493,7 @@ fn a_note_reaches_the_client_apart_from_the_text() {
 fn input_that_is_not_text_ends_the_stream_before_the_handler() {
     let rig = rig("text", Limits::default(), Probe::quiet());
     for body in [&[0xffu8, 0xfe][..], b"a\0b"] {
-        let mut raw = Raw::open(&rig.dir);
+        let mut raw = Raw::open(&rig.at);
         raw.write(&raw_header(TOKEN, "q", body.len()));
         assert_eq!(raw.value().unwrap()["event"], "ready");
         raw.write(body);
@@ -519,11 +519,12 @@ impl Handler for Plain {
 #[test]
 fn a_handler_that_does_not_stream_still_answers_through_the_default() {
     let dir = folder("plain");
-    let _server = serve_with(&dir, TOKEN.into(), Arc::new(Plain), Limits::default()).unwrap();
-    let (events, outcome) = collect(&dir, &ai("hello", 0), b"");
+    let server = serve_with(&dir, TOKEN.into(), Arc::new(Plain), Limits::default()).unwrap();
+    let at = server.client_endpoint();
+    let (events, outcome) = collect(&at, &ai("hello", 0), b"");
     assert_eq!(events, [Event::Text { text: "hello".into() }]);
     assert!(outcome.ok);
-    let (events, outcome) = collect(&dir, &ai("other", 0), b"");
+    let (events, outcome) = collect(&at, &ai("other", 0), b"");
     assert!(events.is_empty());
     assert_eq!(outcome, Outcome { ok: false, message: "no".into() });
 }
