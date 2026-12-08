@@ -1060,14 +1060,14 @@ const status=(extra='',k8s=cseg('⎈ talos-prod/kube-system'))=>`<div class="sta
 
 
 const OSK={mac:{n:'⌘',s:'⇧',a:'⌥'},win:{n:'Ctrl',s:'Shift',a:'Alt'},lin:{n:'Ctrl',s:'Shift',a:'Alt'}};
-/* The web build has the Windows and Linux labels, except where a pair has a third member for the browser: close pane, new tab and new workspace, whose Ctrl+Shift chords a browser keeps for itself (docs/design.md section 7). A chord a browser keeps and that has no third member shows a dash. */
-const WEBRESERVED=['Ctrl+W','Ctrl+T','Ctrl+N','Ctrl+Tab','Ctrl+Shift+W','Ctrl+Shift+T','Ctrl+Shift+N','Ctrl+PageUp','Ctrl+PageDown'];
+/* The web build has the Windows and Linux labels, except where a pair has a third member for the browser: close pane, new tab, new workspace and next and previous tab, whose chords a browser keeps for itself (docs/design.md section 7). A chord a browser keeps and that has no third member shows a dash. */
+const WEBRESERVED=['Ctrl+W','Ctrl+T','Ctrl+N','Ctrl+Tab','Ctrl+Shift+Tab','Ctrl+Shift+W','Ctrl+Shift+T','Ctrl+Shift+N','Ctrl+PageUp','Ctrl+PageDown'];
 function chord(os,c){ // c: mac string, win/lin string, and for the browser a third string where it differs
   const k=c[os==='mac'?0:os==='web'&&c[2]?2:1];
   return k&&!(os==='web'&&WEBRESERVED.includes(k))?k:'<span class="dim">–</span>';}
 const KEYS=[
  ['Pane',[['Split pane right','pane.split_right',['⌘D','Ctrl+Shift+D']],['Split pane down','pane.split_down',['⇧⌘D','Ctrl+Shift+O']],['Close pane','pane.close',['⌘W','Ctrl+Shift+W','Alt+Shift+W']],['Next pane','pane.focus_next',['⌘]','Ctrl+Shift+]']],['Previous pane','pane.focus_prev',['⌘[','Ctrl+Shift+[']],['Move pane to new window','pane.move_to_new_window',['','']]]],
- ['Tab',[['New tab','tab.new',['⌘T','Ctrl+Shift+T','Alt+Shift+T']],['Tab 1 to 9','tab.select_1…9',['⌘1 … ⌘9','Alt+Shift+1 … 9']],['Rename tab','tab.rename',['','']]]],
+ ['Tab',[['New tab','tab.new',['⌘T','Ctrl+Shift+T','Alt+Shift+T']],['Next tab','tab.next',['⌃⇥','Ctrl+Tab','Alt+Shift+]']],['Previous tab','tab.prev',['⌃⇧⇥','Ctrl+Shift+Tab','Alt+Shift+[']],['Tab 1 to 9','tab.select_1…9',['⌘1 … ⌘9','Alt+Shift+1 … 9']],['Rename tab','tab.rename',['','']]]],
  ['Workspace',[['New workspace','workspace.new',['⇧⌘N','Ctrl+Shift+N','Alt+Shift+N']],['Workspace 1 to 9','workspace.select_1…9',['⌥⌘1 … 9','Ctrl+Shift+1 … 9']]]],
  ['View and tools',[['Palette','palette.open',['⌘K','Ctrl+Shift+P']],['Search scrollback','search.open',['⌘F','Ctrl+Shift+F']],['Copy mode','copy_mode.enter',['⇧⌘X','Ctrl+Shift+X']],['Hints','hints.open',['⇧⌘Space','Ctrl+Shift+Space']],['History','history.open',['⇧⌘H','Ctrl+Shift+H']],['Increase font','font.increase',['⌘=','Ctrl+Shift+=']],['Settings','settings.open',['⌘,','Ctrl+Shift+,']]]],
  ['Line editing (normal screen only)',[['Word back','edit.word_back',['⌥←','']],['Line start','edit.line_start',['⌘←','']]]]
@@ -1083,7 +1083,7 @@ function keysModal(os){
    <div class="row" style="gap:8px;margin:10px 0 0" ><span class="chip">Platform: ${os==='mac'?'macOS':os==='win'?'Windows':'Linux'}</span><span class="chip w">1 conflict</span><span class="dim">Custom bindings do not travel between platforms.</span></div>
    <div class="fill" style="overflow:hidden">${rows}</div>
    <div class="float" style="padding:8px 12px;border-radius:8px;border-color:var(--warn);margin-top:8px"><span class="wa">Conflict:</span> <span class="kbd">${os==='mac'?'⇧⌘D':'Ctrl+Shift+D'}</span> is bound to <b>Split pane down</b>. <span class="btn p" style="margin-left:8px">Replace</span> <span class="btn">Cancel</span></div>
-   <div class="dim" style="margin-top:6px;font-size:11px">Fixed: ${os==='mac'?'⌘C und ⌘V':'Ctrl+Shift+C und Ctrl+Shift+V'} copy and paste. Plain Ctrl+letter belongs to the shell.</div></div></div>`;}
+   <div class="dim" style="margin-top:6px;font-size:11px">Fixed: ${os==='mac'?'⌘C and ⌘V':'Ctrl+Shift+C and Ctrl+Shift+V'} copy and paste. Plain Ctrl+letter belongs to the shell.</div></div></div>`;}
 
 const img=`<div class="fill" style="background:radial-gradient(circle at 70% 30%,#FFE6F0 0 6%,transparent 7%),linear-gradient(#3A2144,#C23B72 55%,#C98B4F 56%,#9B6534);position:relative;margin:8px;border-radius:6px"><span class="kbd" style="position:absolute;right:6px;bottom:6px;background:var(--ground)">1920×1080 · 412 KB</span></div>`;
 const pdf=`<div class="fill row" style="gap:10px;padding:8px;justify-content:center;background:var(--ground)"><div style="width:150px;background:#F6EFE6;color:#14091A;padding:10px;font:9px/1.4 var(--sans);overflow:hidden"><b style="font-size:11px">Sync format</b><br>Every file carries a version stamp. On conflict the last writer wins and the old version is kept as a backup.<div style="height:4px;background:#C23B72;margin:6px 0;width:60%"></div>Encryption: XChaCha20 with a key from the passphrase.</div><div class="col dim" style="gap:3px;font-size:10px"><span class="ro">3 / 12</span><span>▲ ▼</span><span>100 %</span><span>⌕</span></div></div>`;
