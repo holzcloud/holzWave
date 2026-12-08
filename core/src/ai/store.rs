@@ -649,7 +649,7 @@ fn sort_newest_first(chats: &mut [ConversationSummary]) {
 
 // ---- the directory store ------------------------------------------------------------------------------------------
 
-/// Chats as files in one directory: `<id>.json`, with a temporary `<id>.json.<process id>.<number>.tmp` while a write
+/// Chats as files in one directory: `<id>.json`, with a temporary `<id>.json.<process id>.<number>.hw-tmp` while a write
 /// is in flight and `<id>.json.bad` for a file that could not be used.
 ///
 /// Nothing touches the disk at construction; the directory is created, owner-only, at the first save.

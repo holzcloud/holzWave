@@ -40,8 +40,13 @@ const TEMP_MAX_AGE: Duration = Duration::from_secs(10 * 60);
 const TEMP_TRIES: u32 = 8;
 
 /// The longest part of a target's name that goes into the name of its temporary file, in bytes. The process id, the
-/// number and `.tmp` are added to it, and file systems stop at 255.
+/// number and [`TEMP_SUFFIX`] are added to it, and file systems stop at 255.
 const TEMP_STEM_MAX: usize = 200;
+
+/// The end of the name of every temporary file a write makes. Its own word and not `.tmp`, which other programs and people
+/// use too: a write also saves files in a person's folders (the editor), and the sweep of its leftovers must never take a
+/// file holzWave did not make.
+const TEMP_SUFFIX: &str = ".hw-tmp";
 
 /// Numbers the temporary files of this process.
 static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
@@ -57,25 +62,22 @@ fn temp_stem(name: &OsStr) -> OsString {
     }
 }
 
-/// The temporary file number `number` of this process for `path`: `<file name>.<process id>.<number>.tmp`.
+/// The temporary file number `number` of this process for `path`: `<file name>.<process id>.<number>.hw-tmp`.
 fn temp_path(path: &Path, number: u64) -> PathBuf {
     let mut name = temp_stem(path.file_name().unwrap_or_default());
-    name.push(format!(".{}.{number}.tmp", std::process::id()));
+    name.push(format!(".{}.{number}{TEMP_SUFFIX}", std::process::id()));
     path.with_file_name(name)
 }
 
-/// Whether `entry` is the name of a temporary file of the target called `name`: `<name>.<digits>.<digits>.tmp`, or
-/// the single `<name>.tmp` that earlier versions wrote.
+/// Whether `entry` is the name of a temporary file a write of the target called `name` makes:
+/// `<name>.<digits>.<digits>.hw-tmp`.
 fn is_temp_of(entry: &OsStr, name: &OsStr) -> bool {
-    let entry = entry.as_encoded_bytes();
-    if entry.strip_prefix(name.as_encoded_bytes()) == Some(b".tmp".as_slice()) {
-        return true;
-    }
     let stem = temp_stem(name);
     let Some(numbers) = entry
+        .as_encoded_bytes()
         .strip_prefix(stem.as_encoded_bytes())
         .and_then(|rest| rest.strip_prefix(b"."))
-        .and_then(|rest| rest.strip_suffix(b".tmp"))
+        .and_then(|rest| rest.strip_suffix(TEMP_SUFFIX.as_bytes()))
     else {
         return false;
     };
@@ -84,9 +86,16 @@ fn is_temp_of(entry: &OsStr, name: &OsStr) -> bool {
     matches!((parts.next(), parts.next(), parts.next()), (Some(pid), Some(number), None) if digits(pid) && digits(number))
 }
 
-/// Remove temporary files of `path` and say whether one was removed. With an `age`, only regular files that were
-/// last written longer ago than that; without one, everything of such a name that is not a directory. A link is never
-/// followed. One entry that cannot be removed does not keep the others; its error is returned at the end.
+/// Whether `entry` is `<name>.tmp`, the single temporary name that versions up to `0.0.1-beta3` wrote. Another program
+/// or a person may use that name as well, so only [`remove_temps`] takes it, for a file of the app's own folders.
+fn is_old_temp_of(entry: &OsStr, name: &OsStr) -> bool {
+    entry.as_encoded_bytes().strip_prefix(name.as_encoded_bytes()) == Some(b".tmp".as_slice())
+}
+
+/// Remove temporary files of `path` and say whether one was removed. With an `age`, only regular files of a write's own
+/// name that were last written longer ago than that; without one, everything of such a name or of the old single name
+/// that is not a directory. A link is never followed. One entry that cannot be removed does not keep the others; its
+/// error is returned at the end.
 fn remove_temps_older_than(path: &Path, age: Option<Duration>) -> io::Result<bool> {
     let Some(name) = path.file_name() else { return Ok(false) };
     let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
@@ -99,7 +108,8 @@ fn remove_temps_older_than(path: &Path, age: Option<Duration>) -> io::Result<boo
     let mut failed = None;
     for entry in entries {
         let outcome = entry.and_then(|entry| {
-            if !is_temp_of(&entry.file_name(), name) {
+            let entry_name = entry.file_name();
+            if !(is_temp_of(&entry_name, name) || (age.is_none() && is_old_temp_of(&entry_name, name))) {
                 return Ok(false);
             }
             // The entry's own metadata: for a link it describes the link, not what it points to.
@@ -122,10 +132,12 @@ fn remove_temps_older_than(path: &Path, age: Option<Duration>) -> io::Result<boo
     failed.map_or(Ok(removed), Err)
 }
 
-/// Remove every temporary file that writes of `path` left behind, whatever its age, and say whether one was there.
+/// Remove every temporary file that writes of `path` left behind, whatever its age, and say whether one was there. That
+/// includes the single `<name>.tmp` of versions up to `0.0.1-beta3`.
 ///
-/// For deleting a file for good: no later write of it will come to sweep them away. The caller makes sure that
-/// nothing is writing `path` at this moment.
+/// For deleting a file of the app's own folders for good: no later write of it will come to sweep them away. Never for a
+/// file in a person's folder, where `<name>.tmp` may be theirs. The caller makes sure that nothing is writing `path` at
+/// this moment.
 pub fn remove_temps(path: &Path) -> io::Result<bool> {
     remove_temps_older_than(path, None)
 }
@@ -158,9 +170,10 @@ fn create_temp(path: &Path, private: bool, mut number: impl FnMut() -> u64) -> i
 /// truncated file: the bytes go to a temporary file next to it, are flushed to disk (`sync_all`), and only then
 /// renamed over the target.
 ///
-/// Every write has a temporary file of its own (`<path>.<process id>.<number>.tmp`), so two writers of one file, two
+/// Every write has a temporary file of its own (`<path>.<process id>.<number>.hw-tmp`), so two writers of one file, two
 /// threads or two processes, do not collide: the file ends up as the whole content of one of them. A crash can leave
-/// such a file behind; a later write of the same target removes it once it is 10 minutes old.
+/// such a file behind; a later write of the same target removes it once it is 10 minutes old. No file of another name is
+/// ever removed, so a write into a person's folder leaves their own files alone, whatever they are called.
 ///
 /// Missing parent directories are created. On failure nothing is left behind and the error is returned; the
 /// caller decides whether to log it, nobody may ignore it silently.

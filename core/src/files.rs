@@ -674,6 +674,26 @@ mod tests {
     }
 
     #[test]
+    fn saving_a_file_leaves_the_persons_own_files_beside_it_alone_whatever_their_names() {
+        let d = scratch("write-siblings");
+        let p = d.join("dump");
+        fs::write(&p, "old").unwrap();
+        // Files of the person that look like temporary files of `dump`, and are older than any write takes.
+        let theirs = ["dump.tmp", "dump.2026.11.tmp", "dump.1.2.tmp"];
+        for name in theirs {
+            fs::write(d.join(name), name).unwrap();
+            let file = fs::OpenOptions::new().write(true).open(d.join(name)).unwrap();
+            file.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(60 * 60)).unwrap();
+        }
+        LocalSource::new(Some(d.clone())).write(p.to_str().unwrap(), b"new").unwrap();
+        assert_eq!(fs::read_to_string(&p).unwrap(), "new");
+        for name in theirs {
+            assert_eq!(fs::read_to_string(d.join(name)).ok().as_deref(), Some(name), "{name} is the person's");
+        }
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
     fn a_link_shows_what_it_points_to() {
         #[cfg(unix)]
         {

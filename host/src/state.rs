@@ -6702,7 +6702,8 @@ mod tests {
         let (saved, status) = Settings::load(&dir.0);
         assert_eq!(status, LoadStatus::Clean, "what the core writes loads clean");
         assert_eq!(saved.theme, "Schiefer");
-        assert!(!dir.0.join("settings.json.tmp").exists(), "the write went through a temporary file that is gone");
+        let left: Vec<_> = std::fs::read_dir(&dir.0).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        assert!(!left.iter().any(|n| n.starts_with("settings.json.") && n.ends_with("tmp")), "the write went through a temporary file that is gone: {left:?}");
         assert_eq!(rec.settings_events(), vec![view.clone()]);
         assert_eq!(core.get_settings(), view);
     }
@@ -7210,7 +7211,7 @@ mod tests {
             .unwrap()
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
             .collect();
-        assert!(!names.iter().any(|n| n.ends_with(".tmp")), "no temporary file is left: {names:?}");
+        assert!(!names.iter().any(|n| n.ends_with("tmp")), "no temporary file is left: {names:?}");
     }
 
     #[cfg(unix)]

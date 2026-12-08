@@ -14,7 +14,7 @@ use std::time::{Duration, SystemTime};
 
 use common::{scratch_dir, wait_until};
 use holzwave_core::persist::{
-    Debounced, backup_bad, bad_path, read_limited, retry_on_sharing_violation, write_atomic, write_atomic_private,
+    Debounced, backup_bad, bad_path, read_limited, remove_temps, retry_on_sharing_violation, write_atomic, write_atomic_private,
 };
 
 /// Names of everything in `dir`, sorted.
@@ -74,11 +74,33 @@ fn write_atomic_reports_failure_and_cleans_up_its_temporary_file() {
 fn write_atomic_replaces_a_stale_temporary_file() {
     let dir = scratch_dir("atomic-stale");
     let path = dir.join("layout.json");
-    std::fs::write(dir.join("layout.json.tmp"), b"half a write from a crash").unwrap();
-    age(&dir.join("layout.json.tmp"), Duration::from_secs(11 * 60));
+    std::fs::write(dir.join("layout.json.41.3.hw-tmp"), b"half a write from a crash").unwrap();
+    age(&dir.join("layout.json.41.3.hw-tmp"), Duration::from_secs(11 * 60));
     write_atomic(&path, b"fresh").unwrap();
     assert_eq!(std::fs::read(&path).unwrap(), b"fresh");
     assert_eq!(names(&dir), vec!["layout.json"]);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_write_never_removes_a_file_it_did_not_make_even_when_its_name_looks_temporary() {
+    let dir = scratch_dir("atomic-foreign");
+    let path = dir.join("dump");
+    // A person's files beside one they save, old enough for any sweep: the plain and the numbered `.tmp` of other tools.
+    let theirs = ["dump.tmp", "dump.2026.11.tmp", "dump.123.7.tmp"];
+    for name in theirs {
+        std::fs::write(dir.join(name), name).unwrap();
+        age(&dir.join(name), Duration::from_secs(60 * 60));
+    }
+    write_atomic(&path, b"saved").unwrap();
+    write_atomic_private(&path, b"saved again").unwrap();
+    let mut expected = vec!["dump"];
+    expected.extend(theirs);
+    expected.sort_unstable();
+    assert_eq!(names(&dir), expected);
+    for name in theirs {
+        assert_eq!(std::fs::read_to_string(dir.join(name)).unwrap(), name);
+    }
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -179,15 +201,18 @@ fn many_writers_of_one_file_each_write_a_whole_version() {
 fn an_old_temporary_file_of_the_target_is_removed_and_a_fresh_one_is_left_alone() {
     let dir = scratch_dir("atomic-sweep");
     let path = dir.join("layout.json");
-    let old = ["layout.json.tmp", "layout.json.123.7.tmp"];
-    // Old as well, but not temporary files of this target.
+    let old = ["layout.json.123.7.hw-tmp"];
+    // Old as well, but not temporary files of this target: a name of holzWave's shape for another target, malformed
+    // numbers, and `.tmp` names, which other programs (and a person) use too.
     let other = [
-        "layout.json.123.tmp",
-        "layout.json.a.7.tmp",
-        "layout.json.123..tmp",
-        "layout.json.1.2.3.tmp",
+        "layout.json.123.hw-tmp",
+        "layout.json.a.7.hw-tmp",
+        "layout.json.123..hw-tmp",
+        "layout.json.1.2.3.hw-tmp",
+        "layout.json.123.7.tmp",
+        "layout.json.tmp",
         "layout.json.bad",
-        "session.json.123.7.tmp",
+        "session.json.123.7.hw-tmp",
         "session.json.tmp",
     ];
     for name in old.iter().chain(&other) {
@@ -195,16 +220,32 @@ fn an_old_temporary_file_of_the_target_is_removed_and_a_fresh_one_is_left_alone(
         age(&dir.join(name), Duration::from_secs(11 * 60));
     }
     // Another writer's file that is being written right now, and one that is not quite old enough.
-    std::fs::write(dir.join("layout.json.123.8.tmp"), b"in flight").unwrap();
-    std::fs::write(dir.join("layout.json.123.9.tmp"), b"nine minutes").unwrap();
-    age(&dir.join("layout.json.123.9.tmp"), Duration::from_secs(9 * 60));
+    std::fs::write(dir.join("layout.json.123.8.hw-tmp"), b"in flight").unwrap();
+    std::fs::write(dir.join("layout.json.123.9.hw-tmp"), b"nine minutes").unwrap();
+    age(&dir.join("layout.json.123.9.hw-tmp"), Duration::from_secs(9 * 60));
 
     write_atomic(&path, b"fresh").unwrap();
 
     let mut expected: Vec<&str> = other.to_vec();
-    expected.extend(["layout.json", "layout.json.123.8.tmp", "layout.json.123.9.tmp"]);
+    expected.extend(["layout.json", "layout.json.123.8.hw-tmp", "layout.json.123.9.hw-tmp"]);
     expected.sort_unstable();
     assert_eq!(names(&dir), expected);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn deleting_a_file_of_the_app_for_good_removes_its_temporaries_of_any_age_and_the_single_name_of_older_versions() {
+    let dir = scratch_dir("atomic-remove-temps");
+    let path = dir.join("chat.json");
+    // A write in flight would not be there (the caller makes sure); a fresh name is removed like an old one.
+    let ours = ["chat.json.7.1.hw-tmp", "chat.json.tmp"];
+    let kept = ["chat.json.7.1.tmp", "other.json.7.1.hw-tmp", "other.json.tmp"];
+    for name in ours.iter().chain(&kept) {
+        std::fs::write(dir.join(name), b"left behind").unwrap();
+    }
+    assert!(remove_temps(&path).unwrap());
+    assert_eq!(names(&dir), kept);
+    assert!(!remove_temps(&path).unwrap(), "nothing left to remove");
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -217,13 +258,13 @@ fn a_link_named_like_a_temporary_file_is_neither_followed_nor_removed() {
     std::fs::write(&target, b"untouched").unwrap();
     // The target is old; the link itself is what the sweep has to look at.
     age(&target, Duration::from_secs(11 * 60));
-    std::os::unix::fs::symlink(&target, dir.join("layout.json.1.1.tmp")).unwrap();
+    std::os::unix::fs::symlink(&target, dir.join("layout.json.1.1.hw-tmp")).unwrap();
 
     write_atomic(&path, b"fresh").unwrap();
 
     assert_eq!(std::fs::read(&path).unwrap(), b"fresh");
     assert_eq!(std::fs::read(&target).unwrap(), b"untouched");
-    assert_eq!(names(&dir), vec!["elsewhere", "layout.json", "layout.json.1.1.tmp"]);
+    assert_eq!(names(&dir), vec!["elsewhere", "layout.json", "layout.json.1.1.hw-tmp"]);
     std::fs::remove_dir_all(dir).unwrap();
 }
 

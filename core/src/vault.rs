@@ -1360,7 +1360,8 @@ mod tests {
             use std::os::unix::fs::PermissionsExt;
             assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
         }
-        assert!(!dir.join("vault.bin.tmp").exists());
+        let left: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert!(!left.iter().any(|n| n.to_string_lossy().ends_with("tmp")), "no temporary file is left: {left:?}");
         drop(store);
         assert_eq!(VaultStore::open(&path, ks, clock()).get("ssh:a").unwrap().as_deref(), Some(CANARY));
         std::fs::remove_dir_all(&dir).unwrap();
