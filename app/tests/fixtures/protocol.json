@@ -2277,6 +2277,18 @@
           "title": "Focus the bar"
         },
         {
+          "action": "tab.next",
+          "chord": "Ctrl+Tab",
+          "is_default": true,
+          "title": "Next tab"
+        },
+        {
+          "action": "tab.prev",
+          "chord": "Ctrl+Shift+Tab",
+          "is_default": true,
+          "title": "Previous tab"
+        },
+        {
           "action": "edit.word_back",
           "chord": "Alt+Left",
           "is_default": true,
@@ -2912,6 +2924,18 @@
         "chord": null,
         "is_default": true,
         "title": "Focus the bar"
+      },
+      {
+        "action": "tab.next",
+        "chord": "Ctrl+Tab",
+        "is_default": true,
+        "title": "Next tab"
+      },
+      {
+        "action": "tab.prev",
+        "chord": "Ctrl+Shift+Tab",
+        "is_default": true,
+        "title": "Previous tab"
       },
       {
         "action": "edit.word_back",

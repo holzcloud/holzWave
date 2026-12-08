@@ -13,7 +13,7 @@ import { call, listen } from "./bridge.js";
 import { actionIdFor, setBindingTable, setOs } from "./chords.js";
 import { isConfirmingClose } from "./confirm.js";
 import { gridRect } from "./geometry.js";
-import { chordsOf, isComposingKey, isModifierKey, type KeyPayload, keyPayload } from "./keymap.js";
+import { chordsOf, isComposingKey, isDeadKeyChord, isModifierKey, type KeyPayload, keyPayload } from "./keymap.js";
 import { CONTROL_SELECTOR, isControlKey, isFunctionKeyChord } from "./keyroute.js";
 import {
   anySticky,
@@ -254,8 +254,9 @@ function sendKey(pane: number, e: KeyboardEvent, release: boolean, extra = 0): v
 
 function onKeyDown(e: KeyboardEvent): void {
   noteSource({ type: "keydown", key: e.key, code: e.code, keyCode: e.keyCode });
-  // A key that belongs to an input method or a dead-key sequence is the textarea's: no command, no preventDefault.
-  if (isComposingKey(e)) return;
+  // A key that belongs to an input method or a dead-key sequence is the textarea's: no command, no preventDefault. The one
+  // exception is a dead key whose physical key with Alt and Shift is a bound chord.
+  if (isComposingKey(e) && !(isDeadKeyChord(e) && chordsOf(e).some((chord) => actionIdFor(chord) !== undefined))) return;
   composing = false; // a key that is not an input method's proves no composition is running: never stay stuck
   // WebKit fires the keydown of the Enter that committed a composition after compositionend: it is not input.
   if (e.key === "Enter" && performance.now() - endedAt < ENTER_AFTER_COMPOSITION_MS) {

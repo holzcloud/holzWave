@@ -253,6 +253,8 @@ async function shortcutCase(page, url) {
     ["Meta+[", [["cycle_focus", { step: -1 }]]],
     ["Meta+1", [["select_tab", { index: 0 }]]],
     ["Meta+9", [["select_tab", { index: 8 }]]],
+    ["Control+Tab", [["cycle_tab", { step: 1 }]]],
+    ["Control+Shift+Tab", [["cycle_tab", { step: -1 }]]],
     ["Meta+Alt+2", [["select_workspace", { index: 1 }]]],
   ];
   for (const [chord, want] of cases) {

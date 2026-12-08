@@ -62,8 +62,8 @@ export function unregisterAction(id: string): boolean {
 /**
  * The actions that run on every auto-repeat of a held shortcut. Everything else runs once per press.
  *
- * These are stepping actions (the four focus and font steps and the six line-editing steps): each step is cheap, creates and destroys nothing, and is bounded (focus wraps
- * over at most 64 panes, the core clamps the font size, and the settings calls are queued in order). A person
+ * These are stepping actions (the focus, tab and font steps and the six line-editing steps): each step is cheap, creates and destroys nothing, and is bounded (focus wraps
+ * over at most 64 panes, a tab step wraps within the shown workspace, the core clamps the font size, and the settings calls are queued in order). A person
  * holding the key wants them to keep going. Create and destroy actions (split, close, new tab, new workspace),
  * toggles and openers (palette, search, copy mode, settings) and jumps (tab and workspace select, font reset, copy and
  * paste: a held paste chord pastes once) must not: a held Cmd+W would close pane after pane and end the app with all its shells, a held Cmd+D or Cmd+T
@@ -75,6 +75,8 @@ export function unregisterAction(id: string): boolean {
 const REPEATABLE: ReadonlySet<string> = new Set([
   "pane.focus_next",
   "pane.focus_prev",
+  "tab.next",
+  "tab.prev",
   "font.increase",
   "font.decrease",
   // Line editing: a step moves or deletes one word or line, so a held key keeps going like it does in any shell.

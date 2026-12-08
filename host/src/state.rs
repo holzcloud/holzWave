@@ -9253,10 +9253,11 @@ mod tests {
             (rows(Platform::MacOs), rows(Platform::Windows), rows(Platform::Linux), rows(Platform::Web));
         assert_ne!(mac, linux, "macOS has its own table");
         assert_ne!(win, linux, "Windows has its own table");
-        // The browser table is the Linux one with close pane, new tab and new workspace moved off the chords a browser keeps.
+        // The browser table is the Linux one with close pane, new tab, new workspace and the two tab steps moved off the chords
+        // a browser keeps.
         assert_ne!(web, linux, "the browser has its own table");
         let moved: Vec<&str> = web.iter().zip(&linux).filter(|(w, l)| w != l).map(|(w, _)| w.0.as_str()).collect();
-        assert_eq!(moved, ["pane.close", "tab.new", "workspace.new"]);
+        assert_eq!(moved, ["pane.close", "tab.new", "workspace.new", "tab.next", "tab.prev"]);
     }
 
     /// The sentence a refused pane carries, for the cap `n`.

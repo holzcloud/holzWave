@@ -97,7 +97,7 @@ test("an action that throws is not swallowed", () => {
 // ---- key auto-repeat -----------------------------------------------------------------------------
 
 const REPEATABLE = [
-  "pane.focus_next", "pane.focus_prev", "font.increase", "font.decrease",
+  "pane.focus_next", "pane.focus_prev", "tab.next", "tab.prev", "font.increase", "font.decrease",
   "edit.word_back", "edit.word_forward", "edit.line_start", "edit.line_end", "edit.delete_word_back", "edit.delete_to_line_start",
 ];
 
@@ -113,7 +113,7 @@ test("an action that is not allowed to repeat is consumed on a repeat and runs o
   assert.equal(runs, 2, "a press that is not a repeat runs it");
 });
 
-test("the four stepping actions run on every repeat", () => {
+test("the stepping actions run on every repeat", () => {
   for (const id of REPEATABLE) {
     let runs = 0;
     // The page registers these ids; node has no page, so the case registers its own under the real id.
@@ -153,6 +153,8 @@ const EXPECTED = {
   "Cmd+D": "pane.split_right",
   "Cmd+Shift+D": "pane.split_down",
   "Cmd+T": "tab.new",
+  "Ctrl+Tab": "tab.next",
+  "Ctrl+Shift+Tab": "tab.prev",
   "Cmd+Shift+N": "workspace.new",
   "Cmd+W": "pane.close",
   "Cmd+]": "pane.focus_next",

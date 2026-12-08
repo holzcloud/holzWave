@@ -52,6 +52,8 @@ macos|integration.profiles|
 macos|region.focus_next|F6
 macos|region.focus_prev|Shift+F6
 macos|bar.focus|
+macos|tab.next|Ctrl+Tab
+macos|tab.prev|Ctrl+Shift+Tab
 macos|edit.word_back|Alt+Left
 macos|edit.word_forward|Alt+Right
 macos|edit.line_start|Cmd+Left
@@ -112,6 +114,8 @@ windows|integration.profiles|
 windows|region.focus_next|F6
 windows|region.focus_prev|Shift+F6
 windows|bar.focus|
+windows|tab.next|Ctrl+Tab
+windows|tab.prev|Ctrl+Shift+Tab
 windows|edit.word_back|
 windows|edit.word_forward|
 windows|edit.line_start|
@@ -172,6 +176,8 @@ linux|integration.profiles|
 linux|region.focus_next|F6
 linux|region.focus_prev|Shift+F6
 linux|bar.focus|
+linux|tab.next|Ctrl+Tab
+linux|tab.prev|Ctrl+Shift+Tab
 linux|edit.word_back|Ctrl+Left
 linux|edit.word_forward|Ctrl+Right
 linux|edit.line_start|

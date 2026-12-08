@@ -91,6 +91,16 @@ async function f6Case(page, url) {
   assert.equal(await where(page), "ime", "Shift+F6 from the bar gives the keyboard back");
   assert.deepEqual(await shellCalls(page), [], "no F6 reached the terminal");
 
+  // The tab step is a shortcut on a control of the bar as well: it is not the bar's Tab and nothing reaches the terminal.
+  await page.keyboard.press("F6");
+  assert.equal(await where(page), "bar");
+  await page.evaluate(() => window.__MOCK__.reset());
+  await page.keyboard.press("Control+Tab");
+  assert.deepEqual(await callsOf(page, "cycle_tab"), [{ step: 1 }], "Ctrl+Tab steps the tab from the bar");
+  assert.deepEqual(await shellCalls(page), [], "and sends no key");
+  await page.evaluate(() => document.getElementById("term").focus());
+  await page.waitForFunction(() => document.activeElement?.id === "ime");
+
   // A held key is one press: the action is not repeatable, so the repeats are consumed and the keyboard stays in the bar.
   await page.keyboard.press("F6");
   for (let i = 0; i < 3; i += 1) await page.keyboard.down("F6");

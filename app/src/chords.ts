@@ -36,6 +36,8 @@ export const CHORDS: ReadonlyMap<string, string> = new Map([
   ["Cmd+7", "tab.select_7"],
   ["Cmd+8", "tab.select_8"],
   ["Cmd+9", "tab.select_9"],
+  ["Ctrl+Tab", "tab.next"],
+  ["Ctrl+Shift+Tab", "tab.prev"],
   ["Cmd+Shift+N", "workspace.new"],
   ["Cmd+Alt+1", "workspace.select_1"],
   ["Cmd+Alt+2", "workspace.select_2"],

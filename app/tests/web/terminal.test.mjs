@@ -154,6 +154,32 @@ await runTest("terminal", {}, async ({ engine, harness, open }) => {
   await shownTab(0, "Next tab goes from the last tab to the first");
   await runEntry(again, "Previous tab");
   await shownTab(tabsBefore, "Previous tab goes from the first tab to the last");
+  // The chords of the web table, as a US keyboard sends them: Shift turns the bracket into a brace.
+  await again.keyboard.press("Alt+Shift+BracketRight");
+  await shownTab(0, "Alt+Shift+] goes from the last tab to the first");
+  await again.keyboard.press("Alt+Shift+BracketLeft");
+  await shownTab(tabsBefore, "Alt+Shift+[ goes from the first tab to the last");
+  // The browser keeps Ctrl+Tab and the web table binds nothing to it, so a page that is handed it leaves the tabs alone.
+  await again.keyboard.press("Control+Tab");
+  await again.keyboard.press("Alt+Shift+BracketLeft");
+  await shownTab(tabsBefore - 1, "one step back after Control+Tab: Control+Tab moved nothing");
+  // The palette and the key binding editor name the chords as the server's table has them.
+  const labels = {};
+  await runEntry(again, "Edit key bindings");
+  for (const title of ["Next tab", "Previous tab"]) {
+    const row = again.locator(".kb-row").filter({ has: again.getByText(title, { exact: true }) });
+    labels[title] = await row.locator(".kb-chord").textContent();
+  }
+  equal(JSON.stringify(labels), JSON.stringify({ "Next tab": "Alt+Shift+]", "Previous tab": "Alt+Shift+[" }), "the key binding editor");
+  await again.keyboard.press("Escape");
+  await again.locator(".kb-list").waitFor({ state: "hidden" });
+  await again.keyboard.press("Control+Shift+P");
+  await again.keyboard.type("tab");
+  for (const [title, chord] of Object.entries(labels)) {
+    const row = again.locator(".palette-row").filter({ has: again.getByText(title, { exact: true }) });
+    equal(await row.locator(".palette-chord").textContent(), chord, `the palette row ${title}`);
+  }
+  await again.keyboard.press("Escape");
   await socketAgain.close();
   await socketSecond.close();
   await socketThird.close();
@@ -193,6 +219,6 @@ await runTest("terminal", {}, async ({ engine, harness, open }) => {
   console.log(
     `tracer: screens passed: set-up, authenticator, recovery, application; panes in the layout: ${panes}; ` +
       `the screen has the line hw-roundtrip; requests: ${recorder.requests}, hosts: ${[...recorder.hosts].join(", ")}; ` +
-      `sockets: ${recorder.sockets.length}; engine: ${engine}; reattach: markers in order, late line after ${lateAfter.toFixed(1)} s; second tab and second browser see the same output; chords: Control+W ignored, panes ${chordPanes}; tabs: last -> first -> last`,
+      `sockets: ${recorder.sockets.length}; engine: ${engine}; reattach: markers in order, late line after ${lateAfter.toFixed(1)} s; second tab and second browser see the same output; chords: Control+W ignored, panes ${chordPanes}; tabs: last -> first -> last by palette and by Alt+Shift+] and [, Control+Tab ignored, editor labels read`,
   );
 });

@@ -309,8 +309,10 @@ one key. The key is a single printable character (`D`, `]`, `1`, `,`) or a name:
 `Cmd+Ctrl+Alt+Shift+Key` in that modifier order with letters in upper case: `Cmd+Shift+D`.
 
 **Bindability.** The terminal owns the plain keys, so a chord must hold `Cmd`, or at least two modifiers one of which is
-`Ctrl` or `Alt`, or be a function key (`F1` to `F24`) alone or with `Shift`. `D`, `Shift+D`, `Ctrl+D`, `Alt+D` and `Escape` are
-refused; `Cmd+D`, `Ctrl+Alt+D`, `Ctrl+Shift+PageDown` and `F6` are fine. A function key types no character, but a program on the
+`Ctrl` or `Alt`, or be a function key (`F1` to `F24`) alone or with `Shift`; the navigation keys and `Ctrl+Tab` also take a
+single modifier (see below). `D`, `Shift+D`, `Ctrl+D`, `Alt+D` and `Escape` are refused; `Cmd+D`, `Ctrl+Alt+D`,
+`Ctrl+Shift+PageDown` and `F6` are fine. `Ctrl+Tab` is the default of `tab.next`: while it is bound, a program never receives
+it, as in other terminals with tabs; unbind `tab.next` to give it back to programs. `Alt+Tab` is refused. A function key types no character, but a program on the
 alternate screen (htop, mc) reads function keys itself: while one is running, the page sends a function-key chord to it and does not
 run the action, so a binding on a function key never takes a key from such a program (the palette is the way then).
 
@@ -400,17 +402,44 @@ GNOME's input method takes for emoji.
 | `region.focus_next` | `F6` | `F6` | `F6` |
 | `region.focus_prev` | `Shift+F6` | `Shift+F6` | `Shift+F6` |
 | `bar.focus` | none | none | none |
+| `tab.next` | `Ctrl+Tab` | `Ctrl+Tab` | `Ctrl+Tab` |
+| `tab.prev` | `Ctrl+Shift+Tab` | `Ctrl+Shift+Tab` | `Ctrl+Shift+Tab` |
 
 **The browser build.** A browser keeps some chords for itself and never hands them to a page: `Ctrl+W`, `Ctrl+T`, `Ctrl+N`,
-`Ctrl+Tab`, `Ctrl+PageUp` and `Ctrl+PageDown`, and the same with `Shift` for `W`, `T` and `N` (close window, reopen tab,
-private window). The browser build therefore has its own column, which is the Linux column except for three rows, with
-`Alt+Shift` and the same letter next to the tab numbers:
+`Ctrl+Tab`, `Ctrl+PageUp` and `Ctrl+PageDown`, and the same with `Shift` for `W`, `T`, `N` (close window, reopen tab,
+private window) and `Tab`. The browser build therefore has its own column, which is the Linux column except for five rows.
+Three take `Alt+Shift` and the same letter next to the tab numbers, and the two tab steps take `Alt+Shift` and the bracket
+keys:
 
 | Action id | Browser | Linux |
 |---|---|---|
 | `pane.close` | `Alt+Shift+W` | `Ctrl+Shift+W` |
 | `tab.new` | `Alt+Shift+T` | `Ctrl+Shift+T` |
 | `workspace.new` | `Alt+Shift+N` | `Ctrl+Shift+N` |
+| `tab.next` | `Alt+Shift+]` | `Ctrl+Tab` |
+| `tab.prev` | `Alt+Shift+[` | `Ctrl+Shift+Tab` |
+
+**The bracket chords.** They are matched by the position of the key, not by what it types, so they are the same two keys on
+every keyboard: the one right of `P` (previous) and the one right of that (next). On a Swiss German keyboard these are the
+`ü` key and the `¨` key, on a German keyboard `ü` and `+`. `AltGr` is not `Alt`: on Windows and Linux with a Swiss German
+keyboard, `AltGr` on these two keys still types `[` and `]`. What the chords cost:
+
+- A shell or Emacs reads these two as `M-{` and `M-}` (in Emacs: backward and forward paragraph). In the browser build the
+  page takes them, so a program in a pane does not receive them.
+- On a Mac, `Option+Shift` on these keys types a character (`”` and `’` on a US keyboard, `ÿ` and `’` on a Swiss German
+  one). Those cannot be typed that way while the actions hold the chords.
+
+To get the keys back, move or unbind the two actions in the key binding editor (palette entry `Edit key bindings`), or in
+`settings.json`, where the empty string unbinds:
+
+```json
+{
+  "keybindings": {
+    "tab.next": "Alt+Shift+PageDown",
+    "tab.prev": ""
+  }
+}
+```
 
 Every chord of the browser column can be changed in the settings like any other, and a chord that a browser keeps is not
 refused if you choose it yourself (the page may not receive it). The `keybindings` of a person who uses the browser belong to
@@ -459,12 +488,20 @@ and `cmd` bind `Ctrl+Left`, `Ctrl+Right`, `Ctrl+Backspace`, `Home` and `End` the
 | `edit.delete_to_line_start` | `Cmd+Backspace` | none | none |
 
 A single `Alt` or `Ctrl` is bindable on the navigation keys (`Left`, `Right`, `Up`, `Down`, `Home`, `End`,
-`Backspace`, `Delete`) and nowhere else, so `Option+7` on a Swiss layout still types its character.
+`Backspace`, `Delete`) and nowhere else, so `Option+7` on a Swiss layout still types its character. The one other chord
+with a single modifier is `Ctrl+Tab`, which types no character.
 
 The three rename actions start the in-place editor on the shown tab, the focused pane and the shown workspace; a double
 click on a tab, a pane header or a workspace chip does the same. A name is cut to 128 characters, loses control
 characters and blanks at both ends, and the empty name gives the automatic one back (`shell`, the program's title,
 `ws N`). Names of panes are kept in `layout.json` (`pane_names`); tabs and workspaces keep theirs in their own entry.
+
+`tab.next` and `tab.prev` (palette entries `Next tab` and `Previous tab`) show the next and the previous tab of the shown
+workspace in the order of the tab strip, from the last to the first and back. Other workspaces stay as they are, with one
+tab nothing happens, and a held chord keeps stepping. Tried: the tests of the core and the host, Playwright in WebKit and
+Chromium against a stand-in core, and the browser build against a real server with a US keyboard. Not tried: the built
+app, so it is not known whether its web views (macOS, WebView2 on Windows, WebKitGTK on Linux) hand `Ctrl+Tab` to the
+page; and no physical Swiss German, German or French keyboard.
 
 A pane is dragged by its header onto another pane: on the outer quarter of a side it splits that pane there, on the
 middle the two swap places; onto a tab it moves into that tab; onto a workspace chip it moves into that workspace, next
