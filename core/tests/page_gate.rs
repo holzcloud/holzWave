@@ -314,13 +314,14 @@ fn key_problems(sigs: &[Sig], manifest: &BTreeSet<String>) -> Vec<String> {
     let mut found = Vec::new();
     let words = ["key", "secret", "token", "password", "passphrase", "credential"];
     let named: BTreeSet<&str> = manifest.iter().map(String::as_str).filter(|n| words.iter().any(|w| n.contains(w))).collect();
+    // `host_key_answer` is a person's yes or no about a host's public key.
     let allowed: BTreeSet<&str> =
-        ["key", "ai_key_set", "ai_key_clear", "ai_has_key", "integration_secret_set", "integration_secret_clear"]
+        ["key", "ai_key_set", "ai_key_clear", "ai_has_key", "integration_secret_set", "integration_secret_clear", "host_key_answer"]
             .into_iter()
             .collect();
     for name in named.difference(&allowed) {
         found.push(format!(
-            "{name} is named for a key or a secret: only key, ai_key_set, ai_key_clear, ai_has_key, integration_secret_set and integration_secret_clear may be"
+            "{name} is named for a key or a secret: only key, ai_key_set, ai_key_clear, ai_has_key, integration_secret_set, integration_secret_clear and host_key_answer may be"
         ));
     }
     for sig in sigs {
@@ -328,7 +329,12 @@ fn key_problems(sigs: &[Sig], manifest: &BTreeSet<String>) -> Vec<String> {
         if sig.name.starts_with("integration_secret_") && sig.ret != "Result<(), IntegrationFault>" {
             found.push(format!("{} answers `{}`: a command named for a secret answers nothing", sig.name, sig.ret));
         }
-        if sig.name.contains("key") && sig.name != "key" && sig.ret != "Result<(), AiFault>" && sig.ret != "Result<bool, AiFault>" {
+        // The exception is this one shape: the question's id and a yes or no go in, and it answers only whether the question
+        // was still waiting.
+        let flag_of_a_host_key = sig.name == "host_key_answer"
+            && sig.ret == "Result<bool, String>"
+            && sig.params.iter().map(|(n, t)| (n.as_str(), t.as_str())).eq([("id", "String"), ("trust", "bool")]);
+        if sig.name.contains("key") && sig.name != "key" && !flag_of_a_host_key && sig.ret != "Result<(), AiFault>" && sig.ret != "Result<bool, AiFault>" {
             found.push(format!("{} answers `{}`: a command named for a key may answer nothing or a flag, never data", sig.name, sig.ret));
         }
         for word in ["ApiKey", "Secret", "Zeroizing", "Password", "Passphrase"] {
@@ -545,6 +551,16 @@ fn the_scanners_can_fail() {
     assert!(found.iter().any(|l| l.contains("ai_key_get") && l.contains("never data")), "{found:?}");
     assert!(found.iter().any(|l| l.contains("ai_peek") && l.contains("ApiKey")), "{found:?}");
     assert!(!found.iter().any(|l| l.starts_with("ai_key_set ")), "a setter passes: {found:?}");
+
+    // The host key answer passes as a yes or no, and no longer when it takes anything else or answers data.
+    let host_key = |params: &str, ret: &str| {
+        let source = format!("#[tauri::command]\npub fn host_key_answer({params}) -> {ret} {{\n    todo()\n}}\n");
+        key_problems(&command_signatures(&source), &names(&["host_key_answer"]))
+    };
+    assert!(host_key("id: String, trust: bool", "Result<bool, String>").is_empty());
+    assert!(!host_key("id: String, trust: bool, key: String", "Result<bool, String>").is_empty(), "a third argument");
+    assert!(!host_key("id: String, trust: String", "Result<bool, String>").is_empty(), "a decision that is not a flag");
+    assert!(!host_key("id: String, trust: bool", "Result<String, String>").is_empty(), "an answer that is data");
 
     // An extra argument named `context`, a type that carries bytes, and a command with no row.
     let source = "#[tauri::command]\npub fn ai_send(core: State<Arc<AppCore>>, conversation: String, context: String, blob: Vec<u8>, map: HashMap<String, u8>) -> Result<(), AiFault> {\n    todo()\n}\n";
