@@ -2175,6 +2175,14 @@ fn deploy_the_dockerfile_keeps_the_runtime_contract() {
     println!("Deploy (Dockerfile): final stage USER 10001:10001, a HEALTHCHECK, pinned images, one setcap with the four capabilities =p, no privileged, socket or no-new-privileges instruction");
 }
 
+/// The Dockerfile with the image of its last stage replaced by `debian:latest`. The pin is read from the text, so a newer pin
+/// needs no change here.
+fn with_latest_runtime_image(text: &str) -> String {
+    let from = text.lines().rfind(|line| line.starts_with("FROM ")).expect("a FROM instruction");
+    let image = from.split_whitespace().nth(1).expect("an image");
+    text.replacen(image, "debian:latest", 1)
+}
+
 #[test]
 fn negative_control_deploy_each_rule_of_the_dockerfile_guard_reports_its_own_mistake() {
     let good = read(&repo_root().join("packaging/docker/Dockerfile"));
@@ -2183,7 +2191,7 @@ fn negative_control_deploy_each_rule_of_the_dockerfile_guard_reports_its_own_mis
         ("root", Box::new(|t| t.replace("USER 10001:10001", "USER root")), "root"),
         ("no user", Box::new(|t| t.replace("USER 10001:10001", "")), "no USER"),
         ("no healthcheck", Box::new(|t| t.lines().filter(|l| !l.starts_with("HEALTHCHECK")).collect::<Vec<_>>().join("\n")), "HEALTHCHECK"),
-        ("latest", Box::new(|t| t.replacen("debian:trixie-20261027-slim@sha256:f6b08b09a05725f9431502d3b5714f5c4576e82c1a84fa1debe0c24a7e0c3ec4", "debian:latest", 1)), "latest"),
+        ("latest", Box::new(with_latest_runtime_image), "latest"),
         ("extra capability", Box::new(|t| t.replace("cap_setuid,cap_setgid,cap_chown,cap_kill=p", "cap_setuid,cap_setgid,cap_chown,cap_kill,cap_sys_admin=p")), "file capabilities"),
         ("a second setcap", Box::new(|t| format!("{t}\nRUN setcap cap_chown=p /usr/bin/x\n")), "setcap"),
         ("privileged", Box::new(|t| format!("{t}\nRUN docker run --privileged x\n")), "--privileged"),
@@ -2191,7 +2199,9 @@ fn negative_control_deploy_each_rule_of_the_dockerfile_guard_reports_its_own_mis
         ("socket", Box::new(|t| format!("{t}\nVOLUME /var/run/docker.sock\n")), "docker"),
     ];
     for (name, mutate, needle) in mutations {
-        let problems = dockerfile_problems(&mutate(&good));
+        let mutated = mutate(&good);
+        assert_ne!(mutated, good, "{name}: the mutation no longer finds the text it changes");
+        let problems = dockerfile_problems(&mutated);
         assert!(problems.iter().any(|p| p.contains(needle)), "{name}: reported {problems:?}, wanted a problem naming {needle:?}");
     }
     // A comment that names a forbidden option is not an instruction.
