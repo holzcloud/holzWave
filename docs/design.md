@@ -3158,6 +3158,14 @@ sends is a title or a label.
 reached with `Tab`. `Tab` and `Shift+Tab` stay in the dialog. `Escape` cancels. The dialog has `role="dialog"`,
 `aria-modal` and a label that names the title. When the dialog closes, the focus returns to where it was.
 
+**Not at once.** `Trust and connect` takes no answer for the first second of a question, so that a `Tab` and `Enter` typed
+ahead, or the second press of a double click on the question before, cannot trust a key. This holds for every question, also
+for one that waited its turn. During that second the button has the look of a disabled button (a dashed border and the dim
+colour, as `Connect` in 6.9) and says so to a screen reader with `aria-disabled`; it stays in the `Tab` order, a press on it
+does nothing, and nothing is remembered to be run later. Then it turns solid by itself, in the same place and at the same
+size. There is no countdown and no new word. A key that is held down does not count: the repeats of `Enter` or `Space` never
+press the button. `Cancel` and `Escape` work from the start.
+
 **How it ends.** `Trust and connect` remembers the key in holzWave's own known hosts and connects; nothing is written to
 `~/.ssh`. `Cancel`, `Escape` or two minutes without an answer end the connection, the dialog goes and the pane says
 `The host key was not trusted, so no connection was made. Press Enter to try again.` A file browser that asked shows the
@@ -3169,8 +3177,9 @@ and the pane says `Connection to HOST failed: its host key could not be saved, s
 `REASON` is what the system said.
 
 **Accessibility.** Hairlines use `--hw-line` and the dim text `--hw-ink-2` under `contrast-high`; the 2 px focus ring holds
-for both buttons; nothing moves; under forced colours the dialog, the block and the buttons keep their borders. The
-fingerprint is real text, not a picture. Every size is in `rem`, and each button is at least 28 px high (44 px on a phone).
+for both buttons; nothing moves; under forced colours the dialog, the block and the buttons keep their borders (the button
+that takes no answer yet is dashed, in `GrayText`). The fingerprint is real text, not a picture. Every size is in `rem`, and
+each button is at least 28 px high (44 px on a phone).
 
 ![Host key](design/host-key.png)
 
