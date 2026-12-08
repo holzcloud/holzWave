@@ -69,8 +69,10 @@ struct Account {
 
 impl Account {
     /// The identity of the target this account talks to, as the engine takes it (`<transport>:<endpoint>|<user>`; the
-    /// server has no user). The engine keeps only its SHA-256. A trailing slash of the address and, for the server, the
-    /// case of the host are not a different target.
+    /// server has no user, because the device is not told which account it signed in as). The engine binds its record to
+    /// this text and to the salt of the folder it finds there, and keeps only the SHA-256 of both: another account on the
+    /// same server is another folder with another salt, so it is a new target. A trailing slash of the address and, for the
+    /// server, the case of the host are not a different target.
     fn target(&self) -> String {
         let endpoint = self.endpoint.trim_end_matches('/');
         match self.transport {
@@ -908,6 +910,30 @@ mod tests {
             assert_eq!(&std::fs::read(dir.join(name)).unwrap(), content);
         }
         let _ = std::fs::remove_dir_all(&other_dir);
+    }
+
+    #[test]
+    fn another_account_on_the_same_server_receives_every_file_at_the_next_run() {
+        let fake = Fake::start();
+        let (rt, _server, _store, dir) = on_server("acct-change", &fake);
+        std::fs::write(dir.join("settings.json"), br#"{"font_size":14}"#).unwrap();
+        std::fs::create_dir_all(dir.join("themes")).unwrap();
+        std::fs::write(dir.join("themes/mine.json"), br#"{"name":"mine"}"#).unwrap();
+        rt.use_server("long enough pass").expect("the first account");
+        let ours = |files: &std::collections::BTreeMap<String, Vec<u8>>| files.keys().filter(|k| k.starts_with("files/")).count();
+        let sent = ours(&fake.files.lock().unwrap());
+        assert!(sent >= 2, "{sent}");
+
+        // Signed out and in as another person at the same address: the server keeps a folder per account, and the new
+        // account's folder is empty. The device sees the same origin and keeps the sync set up.
+        fake.files.lock().unwrap().clear();
+        let view = rt.run().expect("the run against the other account");
+        assert!(view.state == "idle" && view.error.is_none() && view.removed == 0, "{view:?}");
+        assert!(view.files >= sent, "every file is sent again: {view:?}");
+        let files = fake.files.lock().unwrap();
+        assert!(files.contains_key("meta.json") && ours(&files) == sent, "{:?}", files.keys().collect::<Vec<_>>());
+        drop(files);
+        assert_eq!(std::fs::read(dir.join("themes/mine.json")).unwrap(), br#"{"name":"mine"}"#, "no local file touched");
     }
 
     #[test]

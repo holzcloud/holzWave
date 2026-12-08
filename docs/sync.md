@@ -149,8 +149,9 @@ you typed it, so enter it again on another one). The three AI settings (`ai_loca
   deletions first.
 - **Adding a device:** with WebDAV, enter the endpoint, user, app password and the same passphrase; with a holzWave server,
   sign the app in to the server and enter the same passphrase. There is no QR code.
-- **Local state:** `sync_state.json` (device id; per file the counter, the ETag, the SHA-256 of the content and the SHA-256
-  of the blob that the last run left behind), `sync.json` (endpoint, user and `transport`: `webdav`, which is also what a
+- **Local state:** `sync_state.json` (device id; the target, the SHA-256 of the target's identity and of the salt of its
+  `meta.json`; per file the counter, the ETag, the SHA-256 of the content and the SHA-256 of the blob that the last run left
+  behind), `sync.json` (endpoint, user and `transport`: `webdav`, which is also what a
   file without the member means, or `server`, with the address of the server as the endpoint and no user), `sync-incoming/` (the downloads of the files the running app owns, which wait for the next start, with a
   record of the live file's hash at the time each was staged) and `sync-kept.json` (the names kept when a download replaced an edit,
   removed by the next run). The app password and the passphrase are in the OS keychain.
@@ -187,6 +188,12 @@ to be signed in to the server as a device, once, in the person's browser. The wi
   fails puts everything back. After the first successful run against the server the WebDAV app password is removed from
   the keychain. A sync that was set up with one server refuses a run against another (`The sync was set up with another
   server. Turn it on again for this one.`).
+- **Another folder behind the same address.** The record is bound to the target's identity (the WebDAV address and user, or
+  the server's address) and to the random salt of the folder's `meta.json`, and a record of another folder is dropped before
+  the run. Signing in as another person on the same server (the device is not told which account it signed in as), or a
+  folder that was deleted or restored empty and made again, has another salt, so the first run uploads every file there.
+  Signing in again as the same person finds the same folder and keeps the record. A record of an older build has no target
+  and takes the one of its next run.
 - **Signing out.** `Sign out` asks the server to end the device's sign-in, removes the token from the keychain and keeps the
   address, so the next `Sign in…` goes straight to the code. A device whose token was revoked, or ran out after 90 days
   without use (the default of the server), is treated the same way: the sync shows `signed_out` and makes no run until the person signs in again.

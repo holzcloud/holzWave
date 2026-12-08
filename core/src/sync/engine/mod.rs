@@ -922,8 +922,9 @@ fn is_false(b: &bool) -> bool {
 struct State {
     /// This device, hex of 16 random bytes.
     device: String,
-    /// The SHA-256 hex of the identity of the target this record was made against (see [`Syncer::with_target`]); never the
-    /// address or the user name itself. Absent in the record of an older build, which adopts the target of its next run.
+    /// The SHA-256 hex of the identity of the target this record was made against and of its folder's salt (see
+    /// [`Syncer::with_target`]); never the address, the user name or the salt itself. Absent in the record of an older
+    /// build, which adopts the target of its next run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     target: Option<String>,
     files: BTreeMap<String, Seen>,
@@ -1026,6 +1027,9 @@ pub struct Syncer<B: Backend, S: Source> {
     key: Key,
     dir: PathBuf,
     state: State,
+    /// The salt of the folder's `meta.json` (hex), random for every folder made: what tells one folder from another behind
+    /// the same address (two accounts on one server, or a folder deleted and made again).
+    salt: String,
     /// The directory for the copies of local versions that lost (`None`: keep none).
     conflicts_dir: Option<PathBuf>,
     /// The names whose deletion this run may send (see [`Self::plan_deletions`]).
@@ -1048,10 +1052,10 @@ impl<B: Backend, S: Source> Syncer<B, S> {
         backend.ensure(FILES)?;
         backend.ensure(BACKUPS)?;
         let state = State::load(dir)?;
-        let key = match backend.get(META)? {
+        let (key, salt) = match backend.get(META)? {
             Some((bytes, _)) => Self::open_meta(&bytes, passphrase)?,
             None => match Self::create_meta(&backend, passphrase, kdf)? {
-                Some(key) => key,
+                Some(opened) => opened,
                 // Another device made it a moment ago.
                 None => {
                     let (bytes, _) = backend.get(META)?.ok_or_else(|| err("the sync folder disappeared"))?;
@@ -1059,7 +1063,7 @@ impl<B: Backend, S: Source> Syncer<B, S> {
                 }
             },
         };
-        Ok(Self { backend, source, key, dir: dir.to_path_buf(), state, conflicts_dir: Some(dir.join("sync-conflicts")),
+        Ok(Self { backend, source, key, dir: dir.to_path_buf(), state, salt, conflicts_dir: Some(dir.join("sync-conflicts")),
             sendable: BTreeSet::new(),
             removed_now: 0,
             removal_limit_told: false,
@@ -1067,16 +1071,21 @@ impl<B: Backend, S: Source> Syncer<B, S> {
     }
 
     /// Name the target this run talks to, as the text `<transport>:<endpoint>|<user>` (the server: its origin and no user).
-    /// Only the SHA-256 of it is kept, in the record. A record made against another target is discarded before the run (see
-    /// [`State::adopt_target`]), so a person who moves the sync to another folder or to the server gets every file there.
-    /// Call it before [`Self::sync_once`]; a caller that never does keeps the record as it is.
+    /// The record is bound to that text and to the salt of the folder's `meta.json`, and only the SHA-256 of both is kept.
+    /// The salt is random for every folder made, so it tells apart what the text cannot: two accounts on one server (the
+    /// device does not know which account it signed in as), and a folder that was deleted or restored empty and made again.
+    /// The same folder keeps its salt, so the same account again keeps its record. A record made against another target is
+    /// discarded before the run (see [`State::adopt_target`]), so the new folder gets every file. Call it before
+    /// [`Self::sync_once`]; a caller that never does keeps the record as it is.
     #[must_use]
     pub fn with_target(mut self, identity: &str) -> Self {
-        self.state.adopt_target(&sha256_hex(identity.as_bytes()));
+        let folder = format!("{identity}|{}", self.salt);
+        self.state.adopt_target(&sha256_hex(folder.as_bytes()));
         self
     }
 
-    fn open_meta(bytes: &[u8], passphrase: &str) -> Result<Key> {
+    /// The key and the salt (lower-case hex) of a folder's `meta.json`.
+    fn open_meta(bytes: &[u8], passphrase: &str) -> Result<(Key, String)> {
         let meta: Meta = serde_json::from_slice(bytes).map_err(|_| err("the sync folder has no valid meta.json"))?;
         if meta.format != crypto::FORMAT {
             return Err(err("the sync folder is of a newer format; update holzWave"));
@@ -1085,20 +1094,20 @@ impl<B: Backend, S: Source> Syncer<B, S> {
         let key = Key::derive(passphrase, &salt, Kdf { m_kib: meta.m_kib, t: meta.t, p: meta.p })?;
         let check = unhex(&meta.check).ok_or_else(|| err("the sync folder has a damaged check"))?;
         match key.open(META, &check) {
-            Ok((_, plain)) if *plain == CHECK_TEXT => Ok(key),
+            Ok((_, plain)) if *plain == CHECK_TEXT => Ok((key, hex(&salt))),
             _ => Err(err("the passphrase is wrong for this sync folder")),
         }
     }
 
-    /// `None` when another device created the folder first.
-    fn create_meta(backend: &B, passphrase: &str, kdf: Kdf) -> Result<Option<Key>> {
+    /// The key and the salt of a new folder; `None` when another device created the folder first.
+    fn create_meta(backend: &B, passphrase: &str, kdf: Kdf) -> Result<Option<(Key, String)>> {
         let salt: [u8; 16] = crypto::random()?;
         let key = Key::derive(passphrase, &salt, kdf)?;
         let stamp = Stamp { counter: 0, time: now(), device: [0; 16] };
         let check = key.seal(META, stamp, CHECK_TEXT)?;
         let meta = Meta { format: crypto::FORMAT, m_kib: kdf.m_kib, t: kdf.t, p: kdf.p, salt: hex(&salt), check: hex(&check) };
         match backend.put(META, &serde_json::to_vec(&meta).unwrap_or_default(), &Cond::Absent) {
-            Ok(_) => Ok(Some(key)),
+            Ok(_) => Ok(Some((key, meta.salt))),
             Err(e) if e.to_string().contains(CONFLICT) => Ok(None),
             Err(e) => Err(e),
         }

@@ -265,7 +265,7 @@ Changed after `0.0.1-beta3`, in no release yet, and not run for real:
   test server and a mock page, never with a real host over a real network.
 - The window says so when the socket that `wsh` talks to did not open. No real failed socket was tried.
 - The desktop paces the frames of its panes. This was not watched with many busy panes in a real window.
-- A slow SSH pane now slows its host down, sync fills a new target after an account change, and a program that uses the
+- A slow SSH pane now slows its host down, sync fills a new target after an account change (also another account on the same server), and a program that uses the
   Kitty keyboard protocol gets the line-editing keys itself. These were tested with stand-ins, not with a real host, a
   real Nextcloud or a real shell that asks for that protocol. The new sign-in limits of the web build were not run behind
   a real proxy.
