@@ -28,6 +28,8 @@ use holzwave_core::ssh::{
 use russh::keys::HashAlg;
 
 const NOT_TRUSTED: &str = "The host key was not trusted, so no connection was made.";
+/// What a key that cannot be written says, up to the system's reason.
+const NOT_SAVED: &str = "its host key could not be saved, so no connection was made: ";
 
 struct Scratch(PathBuf);
 
@@ -444,9 +446,17 @@ fn a_key_that_cannot_be_saved_refuses() {
     }
 
     let error = open(&world.connection("talos")).unwrap_err();
-    assert!(error.why.contains("could not be saved"), "{error}");
+    assert!(error.why.starts_with(NOT_SAVED), "{error}");
     assert_eq!(person.rounds().len(), 1);
     assert_eq!(logins(&server), 0, "no login on a key that is not remembered");
+
+    // The pane names the host once, in front of the sentence.
+    let mut link = SshLink::attach(world.connection("talos"), 80, 24).unwrap();
+    let mut out = Out::new(link.take_reader().unwrap());
+    out.until("Press Enter to try again.", 10);
+    let said = format!("Connection to 127.0.0.1 failed: {NOT_SAVED}");
+    assert!(out.seen.contains(&said), "{:?}", out.seen);
+    Box::new(link).close().unwrap();
 }
 
 /// A write that reports success and keeps nothing: the device that discards everything.
@@ -459,6 +469,6 @@ fn a_write_that_does_not_stay_refuses() {
     target.host_key = holzwave_core::ssh::HostKeyPolicy::Ask;
     target.host_key_prompter = Some(Person::says(HostKeyAnswer::Trust));
     let error = open(&Connection::standalone("x", target).unwrap()).unwrap_err();
-    assert!(error.why.contains("could not be saved"), "{error}");
+    assert_eq!(error.why, format!("{NOT_SAVED}the file did not keep it"));
     assert_eq!(logins(&server), 0);
 }

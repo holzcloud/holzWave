@@ -1125,9 +1125,8 @@ impl Client {
         if known_key(&self.host, self.port, key, &self.known_hosts)? {
             return Ok(());
         }
-        let not_saved = |why: &dyn std::fmt::Display| {
-            format!("the host key of {} could not be saved, so no connection was made: {why}", self.host)
-        };
+        // The pane puts `Connection to HOST failed: ` in front, so the sentence does not name the host again.
+        let not_saved = |why: &dyn std::fmt::Display| format!("its host key could not be saved, so no connection was made: {why}");
         known_hosts::learn_known_hosts_path(&self.host, self.port, key, &self.known_hosts).map_err(|e| not_saved(&e))?;
         // The library drops the error of its last write, so the key is read back.
         if !known_key(&self.host, self.port, key, &self.known_hosts)? {

@@ -3154,6 +3154,10 @@ reached with `Tab`. `Tab` and `Shift+Tab` stay in the dialog. `Escape` cancels. 
 failed connection as it shows any other. A second key that arrives while one dialog is open waits and is shown after the
 first has ended.
 
+**When the key cannot be remembered.** A yes that cannot be written to holzWave's own known hosts ends the connection too,
+and the pane says `Connection to HOST failed: its host key could not be saved, so no connection was made: REASON`, where
+`REASON` is what the system said.
+
 **Accessibility.** Hairlines use `--hw-line` and the dim text `--hw-ink-2` under `contrast-high`; the 2 px focus ring holds
 for both buttons; nothing moves; under forced colours the dialog, the block and the buttons keep their borders. The
 fingerprint is real text, not a picture. Every size is in `rem`, and each button is at least 28 px high (44 px on a phone).
