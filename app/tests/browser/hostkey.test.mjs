@@ -327,6 +327,11 @@ async function words(page) {
   assert.equal(await page.locator(".hk-check").count(), 0, "a type without a known file has no check line");
   await page.keyboard.press("Escape");
   await gone(page);
+  // An IPv6 address with a port: the port stands apart from the address.
+  await open(page, { host: "2001:db8:85a3:8d3:1319:8a2e:370:7348" });
+  assert.equal(await page.locator(".hk-host").textContent(), "Host: [2001:db8:85a3:8d3:1319:8a2e:370:7348]:2222");
+  await page.keyboard.press("Escape");
+  await gone(page);
 }
 
 async function hostile(page) {

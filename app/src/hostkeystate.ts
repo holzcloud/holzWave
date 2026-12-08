@@ -24,7 +24,15 @@ export interface HostKeyPrompt {
 }
 
 export const titleLine = (connection: string): string => `Host key of ${connection}`;
-export const hostLine = (host: string, port: number): string => `Host: ${host}${port === 22 ? "" : `:${port}`}`;
+/**
+ * `Host: HOST`, with `:PORT` when the port is not 22. An IPv6 address (it holds a colon) with a port is put in brackets, as
+ * in `[2001:db8::1]:2222`, so the port cannot be read as the last group of the address.
+ */
+export function hostLine(host: string, port: number): string {
+  if (port === 22) return `Host: ${host}`;
+  const bracketed = host.includes(":") && !(host.startsWith("[") && host.endsWith("]")) ? `[${host}]` : host;
+  return `Host: ${bracketed}:${port}`;
+}
 export const NEW_KEY_LINE = "holzWave has not seen this host's key before. Check the fingerprint with the host's owner before you trust it.";
 export const BLOCK_LEGEND = "The host presents";
 export const TYPE_LABEL = "Type";

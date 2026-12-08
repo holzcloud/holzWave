@@ -109,6 +109,19 @@ test("the end of a question is read strictly", () => {
 test("the host line names a port that is not 22", () => {
   assert.equal(hostLine("talos.example", 22), "Host: talos.example");
   assert.equal(hostLine("talos.example", 2222), "Host: talos.example:2222");
+  assert.equal(hostLine("192.0.2.7", 2222), "Host: 192.0.2.7:2222");
+});
+
+test("an IPv6 address with a port is written in brackets, so the port cannot be read as part of the address", () => {
+  assert.equal(hostLine("2001:db8:85a3:8d3:1319:8a2e:370:7348", 2222), "Host: [2001:db8:85a3:8d3:1319:8a2e:370:7348]:2222");
+  assert.equal(hostLine("2001:db8::1", 2222), "Host: [2001:db8::1]:2222");
+  assert.equal(hostLine("fe80::1%en0", 2222), "Host: [fe80::1%en0]:2222");
+  assert.equal(hostLine("[2001:db8::1]", 2222), "Host: [2001:db8::1]:2222", "a host already in brackets keeps one pair");
+  // Without a port the address is shown as it was saved.
+  assert.equal(hostLine("2001:db8::1", 22), "Host: 2001:db8::1");
+  assert.equal(hostLine("[2001:db8::1]", 22), "Host: [2001:db8::1]");
+  // The record says so.
+  assert.ok(section.includes("`[ADDRESS]:PORT`"), "the record names the bracketed form");
 });
 
 test("the file to check follows the key type, and another type has none", () => {

@@ -3140,7 +3140,9 @@ pane each of these sentences stands after `Connection to HOST failed: `.
 
 **What it holds, top to bottom.**
 
-1. The title `Host key of NAME`, and under it the line `Host: HOST`, with `:PORT` after it when the port is not 22. Both come
+1. The title `Host key of NAME`, and under it the line `Host: HOST`, with `:PORT` after it when the port is not 22. An IPv6
+   address with a port is written in brackets, `[ADDRESS]:PORT` (`[2001:db8::1]:2222`), so the port cannot be read as a
+   part of the address; without a port it stands as it was saved. Both come
    from the person's own saved connection (the jump host's own saved connection when the jump host presents the key). The
    server never writes either.
 2. The fixed sentence `holzWave has not seen this host's key before. Check the fingerprint with the host's owner before you
