@@ -217,10 +217,15 @@ async function sheetCase(page, url) {
   await page.waitForFunction(() => document.querySelector("#phone-top .phone-count")?.textContent === "3/3");
   assert.deepEqual(await pageState(page), { focus: 3, panes: [3], dividers: 0 }, "the stage shows the new focus");
   const started = (await callsOf(page, "start_pane")).map((a) => a.pane);
-  assert.deepEqual(started, [2, 3], "the pane that comes into view is started at the full grid");
+  assert.deepEqual(started, [2, 3], "the pane that comes into view is started");
+  // The sheet took the focus from the terminal, so the key row went and comes back a moment after the sheet closes. The pane may
+  // be started before that, a few rows too tall, and is told the smaller grid with the next frame: as for the first pane, the
+  // size the shell was told last is the one that counts. The row measures again in the frame after it shows.
+  await page.waitForSelector("#keyrow:not([hidden])");
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
   const grid = await fullGrid(page);
-  const last = (await callsOf(page, "start_pane")).at(-1);
-  assert.deepEqual({ cols: last.cols, rows: last.rows }, grid);
+  const lastTold = (await callsOf(page, "resize")).filter((a) => a.pane === 3).at(-1) ?? (await callsOf(page, "start_pane")).at(-1);
+  assert.deepEqual({ cols: lastTold.cols, rows: lastTold.rows }, grid, "and told the full grid");
   assert.equal((await callsOf(page, "close_pane")).length, 0, "the pane that left the screen was not closed");
 
   // A bottom tab, a workspace pill, the plus of the bar and the plus of the pills send the same commands as the desktop bar.
