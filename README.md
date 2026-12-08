@@ -257,6 +257,20 @@ What has not been run:
 - Pictures and hyperlinks in the terminal were not tried with a real program that sends pictures or links, and no release
   has been signed yet (Windows and macOS stay unsigned).
 
+Changed after `0.0.1-beta3`, in no release yet, and not run for real:
+
+- On Windows the pipe that `wsh` talks over has a random name per start, admits only its own user and is checked by `wsh`
+  before it is used. This was compiled for Windows and never run there.
+- A first connection to an SSH host now shows the fingerprint of its host key and asks. The dialog was tested against a
+  test server and a mock page, never with a real host over a real network.
+- The window says so when the socket that `wsh` talks to did not open. No real failed socket was tried.
+- The desktop paces the frames of its panes. This was not watched with many busy panes in a real window.
+- A slow SSH pane now slows its host down, sync fills a new target after an account change, and a program that uses the
+  Kitty keyboard protocol gets the line-editing keys itself. These were tested with stand-ins, not with a real host, a
+  real Nextcloud or a real shell that asks for that protocol. The new sign-in limits of the web build were not run behind
+  a real proxy.
+- Android shares this code and was not built with it.
+
 ## Documentation
 
 [Architecture](docs/architecture.md) · [Design](docs/design.md) · [Building](docs/building.md) ·
