@@ -101,7 +101,8 @@ The modules of `holzwave-core` as built (`core/src/`):
 | `conn` | the `Link` trait a pane reads and writes (a PTY, an SSH shell, a session of a holzWave server, nothing for a block pane) and the connection state the page shows | ✅ |
 | `remote` | the client of a holzWave server's sessions (section 16): `proto` (the vocabulary and every bound of the device socket, shared with the server), `ws` (a bearer WebSocket over the core's own TLS stream), `hub` (the one socket of a device and the subscriptions on it) and `link` (a session as the `Link` of a pane) | built |
 | `server_link`, `server_signin` | the per-device link to a server (`server_link.json` and the keychain account `server:token`, a token type that prints only a marker) and the client of the device grant | built |
-| `ssh` | the SSH shell on a pooled connection (`SshLink`, with reconnect, and output that is taken no faster than the pane shows it), the login itself, host keys, and the exec primitive: one command on a saved connection without a terminal | ✅ |
+| `ssh` | the SSH shell on a pooled connection (`SshLink`, with reconnect, and output that is taken no faster than the pane shows it), the login itself, the host key check (section 10, "SSH host keys"), and the exec primitive: one command on a saved connection without a terminal | ✅ |
+| `known_hosts` | the read-only lookup of a presented key in the person's own `~/.ssh/known_hosts`: lines parsed by `ssh-key`, names matched by OpenSSH's rules, hashed names with HMAC-SHA1 in constant time | ✅ |
 | `pool` | one login per saved SSH connection, shared by the pane's shell and the SFTP and exec channels: single-flight logins, a wait after a failed background login, idle close, at most 16 connections | ✅ |
 | `connections` | the saved SSH, WSL and Docker connections, their secrets, and which pane runs which connection | ✅ |
 | `blocks` | panes that are not a terminal: a file browser, a preview, the system monitor and a chat | ✅ |
@@ -210,7 +211,7 @@ thread and is driven over a channel (section 5). This shapes the whole concurren
 
 ## 6. The app protocol
 
-The webview talks to the core through a deny-by-default set of 148 commands and 17 events. The tables below list the
+The webview talks to the core through a deny-by-default set of 149 commands and 19 events. The tables below list the
 commands of the terminal core, of the AI chat and of the integrations; the golden lists every command. Seven commands of the
 desktop app (`server_status`, `server_refresh`, `server_sign_in_start`, `server_sign_in_poll`, `server_sign_in_cancel`,
 `server_sign_out` and `sync_use_server`) link the app to a holzWave server, and six more (`server_sessions`,
@@ -697,7 +698,7 @@ hosts are covered; another system is shown as not supported.
 | The PTY | input injected by page content | strict CSP, no untrusted HTML in the main page, previews sandboxed |
 | Layout / settings files | corrupt or hostile file crashes the app | validated on load, fall back to a fresh state |
 | Paste | control sequences run commands | bracketed paste; warn on multi-line paste to a shell that does not support it |
-| A pooled SSH session | one login shared by a pane, the files and the commands: a command runner learns a host key, a wrong password is tried again and again, a stopped pane stalls the others, or idle logins pile up | a command runner (a monitor, the agent) never learns a host key and never waits behind the question about a new one, a person is asked before a new key is written, and a changed key, an unreadable known hosts file or a key that cannot be written is refused; a background login waits 15 s after a refused login and 3 s after a lost connection, while a person's own open is never held back; a pane that is behind holds the connection's other channels instead of losing its shell, and a pause in which it takes nothing ends after 30 s, with 16 MiB as the most that can ever wait for it; a session unused for 120 s is closed, and at most 16 connections are kept |
+| A pooled SSH session | one login shared by a pane, the files and the commands: a command runner learns a host key, a wrong password is tried again and again, a stopped pane stalls the others, or idle logins pile up | a command runner (a monitor, the agent) never learns a host key and never waits behind the question about a new one, a person is asked before a new key is written, and a changed or revoked key, an unreadable known hosts file or a key that cannot be written is refused ("SSH host keys" below); a background login waits 15 s after a refused login and 3 s after a lost connection, while a person's own open is never held back; a pane that is behind holds the connection's other channels instead of losing its shell, and a pause in which it takes nothing ends after 30 s, with 16 MiB as the most that can ever wait for it; a session unused for 120 s is closed, and at most 16 connections are kept |
 | A login prompt | the server of a connection asks a question (a one-time code, a PAM prompt) and writes the text itself, so it can imitate a holzWave question, put markup or hidden characters in it, ask without end, or be answered by a background poller that locks an account; an answer ends up in a log, a file or the keychain | the server's text is untrusted: the core removes control, direction and zero-width characters and bounds it (60, 300 and 200 characters, at most 5 questions a round, 3 rounds, 120 s), and the page sets it as text only under the fixed sentence "This text comes from the server, not from holzWave."; the title and the host of the dialog come from the person's own saved connection by its id, never from the server; an answer is moved into that one login and never stored, logged or part of a `Debug` text, and a connection of this kind cannot hold a saved secret; a background opener (a monitor, a command) never asks and never waits behind a person, so only a pane or a file browser raises the dialog, once for the pane, the files and the commands. Tested against an in-process server; not yet against a real one-time-code host |
 | wsh over an SSH tunnel | a process on a remote host asks the app for more than a preview, or another user of that host reaches the socket | one Unix socket per remote pane is forwarded in reverse over the pooled login; `sshd` creates it with an owner-only mode and its path holds 128 random bits; a per-pane token is checked first; the protocol crate's remote scope accepts `ping`, `view`, `edit` and `setmeta` only and takes the pane from the forward, never from the request; at most 4 connections per pane, 1 MiB per connection, 10 s of silence, 30 s of life and 20 requests per 10 s; opt-in per connection, no TCP fallback, a new socket path for every start of a shell, and `wsh` is put on a host only by one explicit act of the person |
 | Everything the app is | telemetry, an update channel or an account arrives through a dependency or a plugin | none exists; `core/tests/project_policy.rs` pins the dependency lists and the closure of the app, scans first-party sources and the page for network APIs and fails on a CI workflow |
@@ -722,6 +723,28 @@ hosts are covered; another system is shown as not supported.
 | A device feature that is off | a probe learns that the feature exists, or an old token keeps using it | every path of a feature that is off answers as a path that does not exist, before any credential is read; turning remote sessions off closes every device socket with 1001 (`server/tests/device_access.rs`, `server/tests/remote_sessions.rs`) |
 | Sessions on the server | one person attaches to another's session, an old number opens a new session after a restart, a flood fills the worker, terminal bytes reach a log | a session number is the worker's own and another person's answers `not_found` like one that never existed; the next number is recorded in the person's data folder before it is handed out and is never used again, so a number from before a restart of the server or of the worker answers `not_found` also after new sessions were made (`server/tests/remote_sessions.rs`, the record's edges in the unit tests of `server/src/worker/sessions.rs`); requests, input and output are bounded and a reader that falls behind gets a fresh snapshot; one writer per session, input of a watcher is dropped; no terminal byte or token reaches a log, the audit files or the database (`server/tests/remote_sessions.rs`, `server/tests/session_host.rs`) |
 | Sealed deployment | an operator weakens the pod and the server then runs without isolation | the server refuses to start when the helper lacks its capabilities, and never runs with a reduced set; `allowPrivilegeEscalation: false` and `no-new-privileges` are absent on purpose because they stop file capabilities; the checker `scripts/web-deploy-check.mjs` judges Compose and the chart (`sh scripts/web-container-test.sh image`) |
+
+### SSH host keys
+
+Every login, to the host and to each jump host on the way, checks the key the server presents:
+
+1. **holzWave's own `known_hosts`** (the configuration folder, [config.md](config.md)) comes first. It is the only known
+   hosts file holzWave writes.
+2. **The person's `~/.ssh/known_hosts`** (and `known_hosts2`) comes second and is **read only**: a key verified with
+   `ssh` needs no question. Hashed names, `*` and `?` patterns, negated patterns and `[host]:port` entries are matched as
+   OpenSSH documents them. A key marked `@revoked` there is refused even when holzWave's own file trusts it;
+   `@cert-authority` lines and lines that do not parse are passed over. A different key of the same kind there refuses a
+   host that holzWave's own file does not know; a line there that is merely old does not overrule a key confirmed in
+   holzWave.
+3. **A key neither file knows** stops a person's own open (a pane, a file browser), which asks with the key's type and
+   SHA-256 fingerprint (design 6.36) and writes the key into holzWave's file only after a yes. A command runner (a
+   monitor, the agent) never asks and never learns a key: it refuses.
+
+A changed key is refused for all of them, without a question. A known hosts file that exists and cannot be read (the
+person's too; one over 4 MiB counts) refuses the connection, because a change or a revocation in it would go unnoticed.
+The kinds of key already known for a host are asked for first, so a host with several keys presents the one that was
+verified. Not read: `/etc/ssh/ssh_known_hosts`, and a `UserKnownHostsFile` named in `~/.ssh/config`. Host certificates
+are not supported.
 
 ### AI chat
 

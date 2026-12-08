@@ -527,11 +527,15 @@ operating system's keychain under the service `ch.holzcloud.holzwave` and the ac
 A connection that does not validate is dropped when the file is loaded, with a note in the log, and the original is kept
 as `connections.json.bad`.
 
-A host key that is not in `known_hosts` is shown to the person, with its type and SHA-256 fingerprint, when a pane or a
-file browser connects, and is written to the file only after a yes; a no, or 120 s without an answer, ends the
-connection. A monitor or a command never asks and never learns a key. A key that **differs** from a known one is always
-refused without a question and the pane says so. A `known_hosts` file that exists and cannot be read, or one the new key
-cannot be written to, refuses the connection.
+A host key is checked against holzWave's `known_hosts` and then against your own `~/.ssh/known_hosts` (and
+`known_hosts2`), which holzWave reads and never writes, so a key you verified with `ssh` needs no question. Hashed names,
+patterns and `[host]:port` entries count. A key in neither is shown to the person, with its type and SHA-256 fingerprint,
+when a pane or a file browser connects, and is written to holzWave's file only after a yes; a no, or 120 s without an
+answer, ends the connection. A monitor or a command never asks and never learns a key. A key that **differs** from a
+known one, and a key your file marks `@revoked`, is always refused without a question and the pane says so. A known hosts
+file that exists and cannot be read (yours too, and one larger than 4 MiB), or a file of holzWave's the new key cannot be
+written to, refuses the connection. `/etc/ssh/ssh_known_hosts` and a `UserKnownHostsFile` set in `~/.ssh/config` are not
+read.
 
 A WSL connection is kept in the file and in the sync on every OS, so one made on Windows is still there on a Mac, but it
 opens on Windows only: elsewhere opening it is refused with "WSL connections open on Windows only." and the palette does

@@ -3126,6 +3126,16 @@ with the sentence of 6.5, `The host key is not known yet. Connect to this host o
 from a known one is never asked about: the connection is refused with the sentence the pane already shows for it, which says
 that the host key CHANGED.
 
+**Refusals without a dialog.** The person's own `~/.ssh/known_hosts` (and `known_hosts2`) is read and never written. In the
+pane each of these sentences stands after `Connection to HOST failed: `.
+
+- Another key than the known one: `the host key of HOST CHANGED (line N of FILE). Someone may be intercepting the
+  connection`. `FILE` is the path of the person's file, or `the known hosts file` for holzWave's own.
+- A key the person's file marks as revoked: `the host key of HOST is marked as revoked (line N of FILE), so no connection
+  was made`.
+- A known hosts file that is there and cannot be read: `the known hosts file could not be read: REASON`. `REASON` names
+  the person's file when it is theirs.
+
 **What it holds, top to bottom.**
 
 1. The title `Host key of NAME`, and under it the line `Host: HOST`, with `:PORT` after it when the port is not 22. Both come
