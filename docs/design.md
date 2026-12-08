@@ -191,10 +191,16 @@ AI chat, AI chat states, AI sidebar, attention marks, drag) and a platform switc
 | Sentence | When |
 |---|---|
 | `The text is larger than 16 MiB, so nothing was pasted.` | a paste over 16 MiB |
-| `The pane is busy. The text is pasted when it is free.` | the pane did not take the paste within its wait; the text still arrives |
+| `The pane is busy. The text is pasted when it is free.` | the pane did not take the paste within its wait; the text still arrives, unless it could run commands (below) |
 | `The pane is closed, so nothing was pasted.` | the pane closed before it took the paste, or its program has ended |
 | `The text could not be pasted.` | a paste failed without a sentence of its own |
 | `wsh cannot reach holzWave: its control socket did not open. Restart holzWave to try again.` | once, when a window becomes ready, if the app could not open the socket that `wsh` talks to |
+
+A paste that waited for a busy pane is checked when the pane takes it, like every paste. Text that could run commands (more
+than one line for a program that did not ask for bracketed paste) is written only after the person's yes, and by then
+nobody is left to ask: it is not written, and the pane says so on its screen, in the warn colour of its other notice lines,
+`The text was not pasted: it could run commands, and the pane was too busy to ask. Paste it again.` Pasted again, it is
+handled as any paste is, with the question when `Confirm multi-line paste` is on.
 
 ### 6.1 The window: three levels
 

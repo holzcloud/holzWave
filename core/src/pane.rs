@@ -52,7 +52,7 @@ use std::collections::VecDeque;
 use std::io::{ErrorKind, Read, Write};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -109,6 +109,10 @@ pub const PASTE_TOO_LARGE: &str = "The text is larger than 16 MiB, so nothing wa
 pub const PASTE_BUSY: &str = "The pane is busy. The text is pasted when it is free.";
 /// The pane is closed, or its program ended and nothing reads what would be pasted.
 pub const PASTE_CLOSED: &str = "The pane is closed, so nothing was pasted.";
+/// A line on the pane's screen: a paste that was [`PASTE_BUSY`] turned out, once the engine thread took it, to be text
+/// that is written only with the person's yes ([`PasteOutcome::Rejected`]), and nobody waited any more to ask for it.
+pub const PASTE_NOT_ASKED: &str =
+    "The text was not pasted: it could run commands, and the pane was too busy to ask. Paste it again.";
 
 /// The text of the [`Error::Pty`] of a request the engine thread did not answer within [`REPLY_TIMEOUT`].
 const PANE_BUSY: &str = "pane busy";
@@ -640,6 +644,22 @@ fn is_enter(key: &DomKey) -> bool {
         && !key.composing
 }
 
+/// The way back for the answer to a paste, whose caller stops waiting after [`REPLY_TIMEOUT`] and leaves the paste queued.
+/// The caller marks `gone` and the engine thread answers under the same lock, so an answer is either received or known to
+/// have nobody left to receive it: a paste that waited is never refused without a word.
+struct PasteReply {
+    tx: Sender<Result<PasteOutcome>>,
+    gone: Arc<Mutex<bool>>,
+}
+
+impl PasteReply {
+    /// Hand the answer to the caller; false when nobody waits for it any more.
+    fn send(self, outcome: Result<PasteOutcome>) -> bool {
+        let gone = self.gone.lock().unwrap_or_else(PoisonError::into_inner);
+        !*gone && self.tx.send(outcome).is_ok()
+    }
+}
+
 /// A message from the shell to the engine thread.
 enum Control {
     Key(DomKey),
@@ -648,7 +668,7 @@ enum Control {
     /// One line for the screen only (never the shell): what the app has to tell about an act of the person.
     Notice(String),
     /// The engine's answer travels back over `reply`; a dropped sender tells the caller the pane is gone.
-    Paste { text: String, allow_unsafe: bool, reply: Sender<Result<PasteOutcome>> },
+    Paste { text: String, allow_unsafe: bool, reply: PasteReply },
     /// The empty bracketed paste that tells a program something that is not text was pasted.
     PasteCue { reply: Sender<Result<PasteOutcome>> },
     Resize { cols: u16, rows: u16, cell_px: (u32, u32) },
@@ -938,12 +958,33 @@ impl PaneHandle {
     /// [`PasteOutcome::Rejected`] means the text could inject commands and nothing was written; the caller asks the
     /// user and repeats the call with `allow_unsafe`. A paste that does not happen is [`Error::Refused`] with
     /// [`PASTE_TOO_LARGE`] (text over [`MAX_PASTE_BYTES`], refused here), [`PASTE_BUSY`] (no answer in time; the
-    /// paste stays queued) or [`PASTE_CLOSED`].
+    /// paste stays queued) or [`PASTE_CLOSED`]. A queued paste that the engine thread later rejects is not written, and
+    /// the pane says so on its screen with [`PASTE_NOT_ASKED`]: nobody is left to ask the person.
     pub fn paste(&self, text: String, allow_unsafe: bool) -> Result<PasteOutcome> {
         if text.len() > MAX_PASTE_BYTES {
             return Err(Error::Refused(PASTE_TOO_LARGE.into()));
         }
-        self.request(|reply| Control::Paste { text, allow_unsafe, reply }).map_err(|error| match error {
+        let (tx, rx) = mpsc::channel();
+        let gone = Arc::new(Mutex::new(false));
+        let reply = PasteReply { tx, gone: gone.clone() };
+        let sent = self.send(Control::Paste { text, allow_unsafe, reply });
+        let answer = sent.and_then(|()| match rx.recv_timeout(REPLY_TIMEOUT) {
+            Ok(answer) => answer,
+            Err(RecvTimeoutError::Disconnected) => Err(Error::Pty(PANE_CLOSED.into())),
+            Err(RecvTimeoutError::Timeout) => {
+                // Under the lock the engine thread answers with, so an answer that comes now is taken, not lost.
+                let mut gone = gone.lock().unwrap_or_else(PoisonError::into_inner);
+                match rx.try_recv() {
+                    Ok(answer) => answer,
+                    Err(TryRecvError::Disconnected) => Err(Error::Pty(PANE_CLOSED.into())),
+                    Err(TryRecvError::Empty) => {
+                        *gone = true;
+                        Err(Error::Pty(PANE_BUSY.into()))
+                    }
+                }
+            }
+        });
+        answer.map_err(|error| match error {
             Error::Pty(why) if why == PANE_BUSY => Error::Refused(PASTE_BUSY.into()),
             Error::Pty(why) if why == PANE_CLOSED => Error::Refused(PASTE_CLOSED.into()),
             other => other,
@@ -1615,7 +1656,12 @@ impl<E: TerminalEngine, S: FnMut(PaneEvent)> Actor<E, S> {
                     // Nothing was pasted; whatever else was in the buffer is an engine reply.
                     self.writer.reply(bytes);
                 }
-                let _ = reply.send(outcome);
+                let rejected = matches!(outcome, Ok(PasteOutcome::Rejected));
+                if !reply.send(outcome) && rejected {
+                    // The caller stopped waiting (the pane was busy), so nobody asks the person for a yes: the text stays
+                    // unwritten and the screen says so, as it says what else the app has to tell about an act of the person.
+                    self.feed(&notice_line(PASTE_NOT_ASKED));
+                }
             }
             Control::PasteCue { reply } => {
                 let outcome = self.engine.paste_cue();
@@ -3297,6 +3343,54 @@ mod paste_refusal_tests {
         });
         thread::sleep(Duration::from_millis(200));
         assert_eq!(refusal(&pane, "x".into()), "The pane is busy. The text is pasted when it is free.");
+        end(&pane);
+    }
+
+    /// A pane on `cat` (echo on, no bracketed paste) whose engine thread is held past the wait of a paste by its first
+    /// frame: the sink runs on the engine thread.
+    fn busy_cat() -> PaneHandle {
+        let mut once = true;
+        let pane = start("exec cat", None, move |event| {
+            if matches!(event, PaneEvent::Frame(_)) && std::mem::take(&mut once) {
+                thread::sleep(REPLY_TIMEOUT + Duration::from_secs(1));
+            }
+        });
+        thread::sleep(Duration::from_millis(200));
+        pane
+    }
+
+    /// The screen's text once it contains `want`, or what it showed when five seconds passed.
+    fn screen_once(pane: &PaneHandle, want: &str) -> String {
+        let read = || pane.read_text(TextRegion::Screen, 64 * 1024).ok().flatten().map(|r| r.text).unwrap_or_default();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut shown = read();
+        while !shown.contains(want) && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(20));
+            shown = read();
+        }
+        shown
+    }
+
+    const NOT_ASKED: &str = "The text was not pasted: it could run commands, and the pane was too busy to ask. Paste it again.";
+
+    #[test]
+    fn a_paste_that_could_run_commands_and_waited_for_a_busy_pane_is_not_pasted_and_the_pane_says_so() {
+        let pane = busy_cat();
+        // Two lines to a program that did not ask for bracketed paste: the engine writes them only with the person's yes.
+        assert_eq!(refusal(&pane, "first\nsecond".into()), "The pane is busy. The text is pasted when it is free.");
+        let shown = screen_once(&pane, NOT_ASKED);
+        assert!(shown.contains(NOT_ASKED), "the refusal of a paste nobody waited for was said nowhere: {shown:?}");
+        assert!(!shown.contains("first") && !shown.contains("second"), "the text was written without a yes: {shown:?}");
+        end(&pane);
+    }
+
+    #[test]
+    fn a_safe_paste_that_waited_for_a_busy_pane_arrives_and_nothing_else_is_said() {
+        let pane = busy_cat();
+        assert_eq!(refusal(&pane, "hello".into()), "The pane is busy. The text is pasted when it is free.");
+        let shown = screen_once(&pane, "hello");
+        assert!(shown.contains("hello"), "the paste never arrived: {shown:?}");
+        assert!(!shown.contains("not pasted"), "{shown:?}");
         end(&pane);
     }
 }
