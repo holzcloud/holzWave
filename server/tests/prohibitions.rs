@@ -2327,7 +2327,9 @@ fn spawn_guard_a_forbidden_user_id_never_reaches_the_helper_and_a_normal_one_doe
         // The positive control: a normal account's request reaches the helper with the uid it owns, and the helper's request has
         // no path: the home is the helper's own business (`<home base>/<uid>`).
         let attached = supervisor.attach(account(10, 20008)).await;
-        assert!(attached.is_ok(), "a normal account attaches");
+        if let Err(error) = &attached {
+            panic!("a normal account attaches, got {error:?}; the fake helper received {:?}", fake.requests());
+        }
         assert_eq!(fake.spawns(), vec![(20008, holzwave_spawn_helper::protocol::Mode::Serve)], "the uid the account owns, nothing else");
         println!("Spawn guard (supervisor over the helper launcher and a recording fake helper, range 20000 to 29999): {refusals:?}; recording after the three refusals: empty; control: spawn of uid 20008 only");
 
