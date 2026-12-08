@@ -1248,6 +1248,7 @@
     ]
   },
   "app_info": {
+    "control_socket": true,
     "hostname": "holz-mac.local",
     "os": "macos",
     "version": "0.0.1-beta3"

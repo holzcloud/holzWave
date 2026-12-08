@@ -651,6 +651,7 @@ mod protocol {
                 version: "0.0.1-beta3".into(),
                 os: "macos".into(),
                 hostname: "holz-mac.local".into(),
+                control_socket: true,
             }),
             "mouse": {
                 "actions": ops(vec![MouseActionMsg::Press, MouseActionMsg::Release, MouseActionMsg::Motion]),

@@ -1072,6 +1072,8 @@ pub struct AppCore {
     /// Whether a pane that starts in a window waits for its page between two frames ([`AppCore::set_frame_acks`]); it
     /// starts `false`.
     frame_acks: AtomicBool,
+    /// The shell could not open the socket that `wsh` talks to ([`AppCore::ipc_failed`]); it starts `false`.
+    ipc_failed: AtomicBool,
     /// The `rev` of the last view built. Counted under the windows lock, so the order of the revs is the order of the
     /// states of the layouts.
     view_rev: AtomicU64,
@@ -1415,6 +1417,7 @@ impl AppCore {
                 stopping: AtomicUsize::new(0),
                 image_animation: AtomicBool::new(true),
                 frame_acks: AtomicBool::new(false),
+                ipc_failed: AtomicBool::new(false),
                 view_rev: AtomicU64::new(0),
                 outside_panes: AtomicUsize::new(0),
                 me: me.clone(),
@@ -1780,6 +1783,12 @@ impl AppCore {
     /// ([`holzwave_ipc::Server::endpoint`]).
     pub fn set_ipc(&self, dir: PathBuf, token: String, pipe: Option<String>) {
         *lock(&self.ipc) = Some((dir, token, pipe));
+    }
+
+    /// The socket for `wsh` did not open: [`AppCore::app_info`] says so from now on, so that every window can tell the
+    /// person. Call it before a window can ask.
+    pub fn ipc_failed(&self) {
+        self.ipc_failed.store(true, Ordering::Release);
     }
 
     /// A command from `wsh`, typed in `pane`: open a file beside it, or name it. The window that has the pane is told
@@ -3307,7 +3316,7 @@ impl AppCore {
         self.private_dirs().map(|dirs| dirs.home)
     }
 
-    /// The version of the app, the operating system and the name of the machine.
+    /// The version of the app, the operating system, the name of the machine and whether the socket for `wsh` is open.
     ///
     /// Runs a program on macOS, so the command is async.
     pub fn app_info(&self) -> AppInfo {
@@ -3315,6 +3324,7 @@ impl AppCore {
             version: env!("CARGO_PKG_VERSION").to_owned(),
             os: self.host.platform().as_str().to_owned(),
             hostname: read_hostname(),
+            control_socket: !self.ipc_failed.load(Ordering::Acquire),
         }
     }
 
@@ -4362,7 +4372,8 @@ fn keep_bad_copy(path: &Path) {
 
 // ---- links, paths and app info ------------------------------------------------------------------------------------
 
-/// The version, the operating system and the host name, for the about dialog and the status bar.
+/// The version, the operating system and the host name, for the about dialog and the status bar, and what the page has
+/// to say at its start.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct AppInfo {
     pub version: String,
@@ -4370,6 +4381,9 @@ pub struct AppInfo {
     pub os: String,
     /// Empty when it cannot be read.
     pub hostname: String,
+    /// `false` only when the shell tried to open the socket for `wsh` and could not; a host that has no such socket
+    /// (the browser build) leaves it `true`.
+    pub control_socket: bool,
 }
 
 /// A program of the platform to start and its arguments, one entry per argument: never a shell and never a string
@@ -9026,6 +9040,17 @@ mod tests {
         assert!(!info.hostname.is_empty(), "the host name could not be read");
         assert!(!info.hostname.chars().any(char::is_control));
         assert!(info.hostname.chars().count() <= 255);
+    }
+
+    #[test]
+    fn app_info_says_when_the_control_socket_did_not_open() {
+        let (core, _rec, _dir) = core("/bin/cat", &[]);
+        let control_socket = || serde_json::to_value(core.app_info()).unwrap()["control_socket"].clone();
+
+        assert_eq!(control_socket(), serde_json::json!(true), "nothing failed");
+        core.ipc_failed();
+        assert_eq!(control_socket(), serde_json::json!(false), "the page is told");
+        assert_eq!(control_socket(), serde_json::json!(false), "and every window that asks later");
     }
 
     #[test]

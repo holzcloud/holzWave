@@ -444,6 +444,10 @@ pub fn run() {
                 core.set_resource_dir(resources);
             }
             app.manage(core.clone());
+            // `wsh` finds the app through a socket in a folder only this user can enter; every pane started from now on
+            // gets its address and this run's secret. Without a socket the app works the same, `wsh` just has nothing to
+            // talk to, and each window says so. Before any window is built: a page asks once, when it starts.
+            start_ipc(app.handle(), &core);
             // A phone has one window that the system sizes: no frame is restored, and no second window is built.
             #[cfg(not(target_os = "android"))]
             {
@@ -469,9 +473,6 @@ pub fn run() {
                     }
                 }
             }
-            // `wsh` finds the app through a socket in a folder only this user can enter; every pane started from now on
-            // gets its address and this run's secret. Without a socket the app works the same, `wsh` just has nothing to talk to.
-            start_ipc(app.handle(), &core);
             // Android: the foreground service that keeps shells and connections alive in the background is told how many
             // there are, and its `Stop all` ends them.
             #[cfg(target_os = "android")]
@@ -559,14 +560,21 @@ fn ipc_dir(app: &tauri::AppHandle) -> Option<std::path::PathBuf> {
 
 fn start_ipc(app: &tauri::AppHandle, core: &std::sync::Arc<AppCore>) {
     let dir = ipc_dir(app);
-    let (Some(dir), Ok(token)) = (dir, holzwave_ipc::new_token()) else { return };
+    let (Some(dir), Ok(token)) = (dir, holzwave_ipc::new_token()) else {
+        eprintln!("holzwave: wsh cannot connect to this app: no folder or no secret for its socket");
+        core.ipc_failed();
+        return;
+    };
     match holzwave_ipc::serve(&dir, token.clone(), std::sync::Arc::new(holzwave_host::IpcHandler(core.clone()))) {
         Ok(server) => {
             core.set_ipc(dir, token, server.endpoint().map(str::to_owned));
             // Lives as long as the app.
             std::mem::forget(server);
         }
-        Err(e) => eprintln!("holzwave: wsh cannot connect to this app: {e}"),
+        Err(e) => {
+            eprintln!("holzwave: wsh cannot connect to this app: {e}");
+            core.ipc_failed();
+        }
     }
 }
 

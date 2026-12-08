@@ -152,8 +152,9 @@ test("the settings view has exactly the documented keys at every level and the s
 });
 
 test("the app info and the pointer commands are pinned", () => {
-  assert.deepEqual(keys(golden.app_info), ["hostname", "os", "version"]);
-  for (const value of Object.values(golden.app_info)) assert.equal(typeof value, "string");
+  assert.deepEqual(keys(golden.app_info), ["control_socket", "hostname", "os", "version"]);
+  for (const name of ["hostname", "os", "version"]) assert.equal(typeof golden.app_info[name], "string");
+  assert.equal(typeof golden.app_info.control_socket, "boolean", "whether the socket for wsh is open");
   assert.deepEqual(golden.mouse.actions, ["press", "release", "motion"]);
   assert.deepEqual(golden.mouse.buttons, ["left", "middle", "right", "none"]);
   assert.deepEqual(golden.commands.app_info, []);
