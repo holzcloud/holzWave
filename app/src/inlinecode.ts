@@ -10,7 +10,7 @@ import type { ReplyHandle } from "./chat.js";
 import { el } from "./dom.js";
 import { MAX_BUTTONS, WORDS, commandVerdict, insertRefusal, insertedWords } from "./inlinestate.js";
 import type { InsertTarget } from "./inlinestate.js";
-import { focusInput } from "./keyboard.js";
+import { focusInput, pasteOnPrompt } from "./keyboard.js";
 import { applyView } from "./scene.js";
 import { state } from "./state.js";
 import type { View } from "./types.js";
@@ -80,12 +80,8 @@ export async function insertCommand(command: string, reply: ReplyHandle): Promis
     reply.say(refusal ?? WORDS.noTerminal, "error");
     return;
   }
-  let outcome: unknown = null;
-  try {
-    outcome = await call<unknown>("paste", { pane, text: verdict.text, allow_unsafe: false });
-  } catch {
-    // a refused or failed paste is told below, in words
-  }
+  // Behind a paste that is still on its way into the pane, as every paste; a refused or failed one is told below, in words.
+  const outcome = await pasteOnPrompt(pane, verdict.text);
   if (outcome !== "written") {
     reply.say(WORDS.refused, "error");
     return;

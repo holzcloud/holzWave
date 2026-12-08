@@ -27,6 +27,8 @@ let side: HTMLElement | null = null;
 let button: HTMLButtonElement | null = null;
 let shown = false;
 let focusInput: () => void = () => {};
+/** Puts a text on a prompt in the order of the pane's pastes and keys (keyboard.ts, loaded with the sidebar). */
+let pasteOnPrompt: (pane: number, text: string) => Promise<unknown> = () => Promise.resolve(null);
 let timers: ReturnType<typeof setInterval>[] = [];
 let hostsBox: HTMLElement | null = null;
 let widgetsBox: HTMLElement | null = null;
@@ -49,10 +51,13 @@ function remember(on: boolean): void {
   }
 }
 
-/** Put `text` on the prompt of the focused pane. Never runs it: no newline goes with it. */
+/**
+ * Put `text` on the prompt of the focused pane. Never runs it: no newline goes with it. It takes its place among the pastes and
+ * keys of the pane, so a key typed right after it cannot reach the program first.
+ */
 function toPrompt(text: string): void {
   const pane = state.view?.focus;
-  if (pane !== undefined) void call("paste", { pane, text, allow_unsafe: false }).catch(() => {});
+  if (pane !== undefined) void pasteOnPrompt(pane, text);
   focusInput();
 }
 
@@ -301,7 +306,7 @@ export function toggleSidebar(): void {
 export async function initSidebar(): Promise<void> {
   side = document.getElementById("sidebar");
   if (!side) return;
-  ({ focusInput } = await import("./keyboard.js"));
+  ({ focusInput, pasteOnPrompt } = await import("./keyboard.js"));
   try {
     const { loadStyles } = await import("./dom.js");
     await loadStyles("./sidebar.css");

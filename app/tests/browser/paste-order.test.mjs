@@ -85,6 +85,54 @@ export default async function ({ page, url }) {
   await confirmCase(page, url);
   await refusalCase(page, url);
   await boundCase(page, url);
+  await historyCase(page, url);
+  // Last: the sidebar remembers that it was shown, for every page of this browser context.
+  await sidebarCase(page, url);
+}
+
+/** What the history answers: one command, so Enter takes it. */
+const oneHit = (page, cmd) =>
+  page.evaluate((c) => window.__MOCK__.on("history_search", () => [{ cmd: c, cwd: "/", host: "local", last: 1, count: 1, exit: 0, marks: [] }]), cmd);
+
+/** The keys and the paste calls in the order they went out, without the release of the key that chose the command. */
+const ordered = async (page, n) => (await inputsAfter(page, n)).filter((i) => i !== "key 2 Enter up");
+
+/** A command the history list puts on the prompt goes the way of every paste: a key typed right after it waits for it. */
+async function historyCase(page, url) {
+  await open(page, url);
+  await oneHit(page, "ls -la");
+  await holdPaste(page);
+  await page.keyboard.press("Meta+Shift+H");
+  await page.waitForSelector(".history .history-row");
+  await page.keyboard.press("Enter");
+  await page.waitForSelector(".history", { state: "detached" });
+  await page.keyboard.press("a");
+  assert.deepEqual(await ordered(page, 1), ["paste 2 ls -la"], "the key waits for the paste");
+  await settle(page);
+  assert.deepEqual(await ordered(page, 3), ["paste 2 ls -la", "key 2 a down", "key 2 a up"]);
+  const pasted = await page.evaluate(() => window.__MOCK__.callsOf("paste").at(-1));
+  assert.equal(pasted.allow_unsafe, false, "on the prompt, never run");
+}
+
+/** The same for a command of the sidebar's history and of a list widget, and a refusal still says nothing. */
+async function sidebarCase(page, url) {
+  await open(page, url);
+  await oneHit(page, "grep kube");
+  await holdPaste(page);
+  await page.keyboard.press("Meta+b");
+  await page.waitForSelector("#sidebar:not([hidden])");
+  await page.locator(".sb-input").fill("kube");
+  await page.waitForFunction(() => document.querySelector(".sb-row .sb-cmd")?.textContent === "grep kube");
+  await page.locator(".sb-input").press("Enter");
+  await page.waitForFunction(() => document.activeElement?.id === "ime");
+  await page.keyboard.press("b");
+  assert.deepEqual(await ordered(page, 1), ["paste 2 grep kube"], "the key waits for the paste");
+  await settle(page, { reason: "The pane is closed, so nothing was pasted." });
+  assert.deepEqual(await ordered(page, 3), ["paste 2 grep kube", "key 2 b down", "key 2 b up"]);
+  assert.equal(await notice(page), "", "a command the sidebar could not put on the prompt is not said, as before");
+  assert.equal((await page.evaluate(() => window.__MOCK__.callsOf("paste").at(-1))).allow_unsafe, false);
+  await page.keyboard.press("Meta+b");
+  await page.waitForSelector("#sidebar", { state: "hidden" });
 }
 
 /** A paste whose answer takes 300 ms: Enter, committed text and a line-editing step go out after it, in order. */

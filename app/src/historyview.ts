@@ -33,7 +33,7 @@ async function show(target?: number): Promise<void> {
   } catch {
     // the dialog still works without its style sheets
   }
-  const { focusInput } = await import("./keyboard.js");
+  const { focusInput, pasteOnPrompt } = await import("./keyboard.js");
   return new Promise<void>((resolve) => {
     const backdrop = el("div", "palette-backdrop open history-backdrop", document.body);
     const box = el("div", "palette history", backdrop);
@@ -121,8 +121,9 @@ async function show(target?: number): Promise<void> {
       const hit = hits[at];
       const pane = target ?? state.view?.focus;
       finish();
-      // On the prompt, never run: no newline goes with it, and the core brackets it when the program asked.
-      if (hit && pane !== undefined) void call("paste", { pane, text: hit.cmd, allow_unsafe: false }).catch(() => {});
+      // On the prompt, never run: no newline goes with it, and the core brackets it when the program asked. It takes its place
+      // among the pastes and keys of the pane, so a key typed right after it cannot reach the program first.
+      if (hit && pane !== undefined) void pasteOnPrompt(pane, hit.cmd);
     };
 
     const forget = async (at: number): Promise<void> => {

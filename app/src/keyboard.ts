@@ -112,8 +112,8 @@ function createInput(): HTMLTextAreaElement {
 // The host runs a paste beside the keys, so a key sent while a paste call is still open could reach the program first and an
 // Enter would run the line without the pasted text. What is typed or pasted for that pane in the meantime waits here.
 
-/** One thing that waits behind a paste: an input call, or a further paste with the promise its caller waits on. */
-type Held = { send: () => void } | { text: string; done: () => void };
+/** One thing that waits behind a paste: an input call, or a further paste (its calls) with the promise its caller waits on. */
+type Held = { send: () => void } | { paste: () => Promise<void>; done: () => void };
 
 /** By pane with a paste call on its way: what came for it since, in order. A pane without a paste has no entry. */
 const pasteQueue = new Map<number, Held[]>();
@@ -524,22 +524,25 @@ async function sendPaste(pane: number, text: string): Promise<void> {
   }
 }
 
-/** Paste into `pane`, behind a paste that is already on its way into it; the input that follows waits for this one. */
-function pasteInto(pane: number, text: string): Promise<void> {
+/**
+ * Run `paste` (the calls of one paste into `pane`) behind a paste that is already on its way into it; the input that follows
+ * waits for this one. The queue is taken before this returns, so a key handled after it waits.
+ */
+function pasteInto(pane: number, paste: () => Promise<void>): Promise<void> {
   const waiting = pasteQueue.get(pane);
   if (waiting) {
     return new Promise((done) => {
-      if (!hold(waiting, { text, done })) done();
+      if (!hold(waiting, { paste, done })) done();
     });
   }
   pasteQueue.set(pane, []);
-  return runPaste(pane, text);
+  return runPaste(pane, paste);
 }
 
-/** One paste of a pane that has its queue; what waited goes out when the call settled, whatever its answer. */
-async function runPaste(pane: number, text: string): Promise<void> {
+/** One paste of a pane that has its queue; what waited goes out when its calls settled, whatever their answer. */
+async function runPaste(pane: number, paste: () => Promise<void>): Promise<void> {
   try {
-    await sendPaste(pane, text);
+    await paste();
   } finally {
     release(pane);
   }
@@ -550,8 +553,8 @@ function release(pane: number): void {
   const waiting = pasteQueue.get(pane);
   if (!waiting) return;
   for (let next = waiting.shift(); next; next = waiting.shift()) {
-    if ("text" in next) {
-      void runPaste(pane, next.text).then(next.done);
+    if ("paste" in next) {
+      void runPaste(pane, next.paste).then(next.done);
       return;
     }
     next.send();
@@ -561,7 +564,24 @@ function release(pane: number): void {
 
 /** Paste `text` into `pane` through the one paste path: the core decides, the person is asked where it says so. */
 export function pasteText(pane: number, text: string): Promise<void> {
-  return pasteInto(pane, text);
+  return pasteInto(pane, () => sendPaste(pane, text));
+}
+
+/**
+ * Put `text` on the prompt of `pane` with the unsafe flag off, in the same order as every other paste and key of the pane, and
+ * never ask: a text the core finds unsafe is not written. The answer of the core, or null when the call failed or found no room
+ * in the queue. The caller says what it means (the history list and the sidebar say nothing, the chat says it in words).
+ */
+export function pasteOnPrompt(pane: number, text: string): Promise<unknown> {
+  let answer: unknown = null;
+  const once = async (): Promise<void> => {
+    try {
+      answer = await call<unknown>("paste", { pane, text, allow_unsafe: false });
+    } catch {
+      answer = null;
+    }
+  };
+  return pasteInto(pane, once).then(() => answer);
 }
 
 /** Whether the clipboard data of a paste event holds an image (a file of an `image/` type), whatever else it holds. */
@@ -599,7 +619,7 @@ function onPaste(e: ClipboardEvent): void {
     if (holdsImage(e.clipboardData)) sendPasteCue(pane);
     return;
   }
-  void pasteInto(pane, text);
+  void pasteText(pane, text);
 }
 
 // A paste chord is the page's on every platform (Cmd+V on macOS, where the Edit menu is a second route to the same
@@ -668,7 +688,7 @@ async function pasteFromClipboard(): Promise<void> {
     if (state.os === "macos") sendPasteCue(pane);
     return;
   }
-  await pasteInto(pane, text);
+  await pasteText(pane, text);
 }
 
 /** The actions whose chord a text field of the page leaves to the field. */
