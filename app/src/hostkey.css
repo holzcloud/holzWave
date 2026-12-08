@@ -24,6 +24,14 @@
 .hostkey .dlg-actions { flex-wrap: wrap; gap: .667rem; margin-top: 1.167rem; }
 .dlg.hostkey button { display: inline-flex; align-items: center; justify-content: center; min-height: max(28px, calc(28rem / 12));
                       padding: 0 1rem; border-radius: .5rem; font-size: calc(11rem / 12); }
+/* The yes before it takes an answer: the look of a disabled button, a dashed border besides the dim colour. Only paint changes
+   when it turns solid, so nothing moves. */
+.dlg.hostkey button[aria-disabled="true"],
+.dlg.hostkey button[aria-disabled="true"]:hover { color: var(--hw-dim); background: none; border: 1px dashed var(--hw-line);
+                                                  cursor: default; }
+@media (forced-colors: active) {
+  :root .dlg.hostkey button[aria-disabled="true"] { color: GrayText; border-color: GrayText; }
+}
 /* `:focus` and not only `:focus-visible`: `Cancel` is focused when the question opens, whatever opened it, and keeps its ring. */
 .dlg.hostkey button:focus { outline: 2px solid var(--hw-ink); outline-offset: 2px; }
 /* A finger presses these on a phone and a tablet, so each is a 44 px target. */

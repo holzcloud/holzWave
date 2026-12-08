@@ -5,7 +5,9 @@
 //
 // The title and the host line are the person's own saved connection (the core looks them up by id); the type and the
 // fingerprint come from the network. All of it is set with `textContent` only. The focus starts on `Cancel`, so no stray
-// `Enter` trusts a key. While it is open the dialog consumes the keys (the key handler stack).
+// `Enter` trusts a key, and the yes takes no answer for the first second of every question, so that neither typing nor a double
+// click carried over from the question before can trust one. While it is open the dialog consumes the keys (the key handler
+// stack).
 import { call, listen } from "./bridge.js";
 import { el, loadStyles } from "./dom.js";
 import {
@@ -14,6 +16,9 @@ import {
 } from "./hostkeystate.js";
 import type { HostKeyPrompt } from "./hostkeystate.js";
 import { pushKeyHandler } from "./keystack.js";
+
+/** How long the yes of a question takes no answer. */
+const TRUST_AFTER_MS = 1000;
 
 const queue = new HostKeyQueue();
 /** Takes the dialog that is on screen away, without a call. */
@@ -86,10 +91,18 @@ async function show(prompt: HostKeyPrompt): Promise<void> {
   const trust = el("button", "dlg-open", actions);
   trust.type = "button";
   trust.textContent = TRUST;
+  // `aria-disabled`, not `disabled`: the button keeps its place in the Tab order and a screen reader finds it.
+  trust.setAttribute("aria-disabled", "true");
+  let armed = false;
+  const arming = setTimeout(() => {
+    armed = true;
+    trust.removeAttribute("aria-disabled");
+  }, TRUST_AFTER_MS);
 
   let pop: () => void = () => {};
   const close = (): void => {
     pop();
+    clearTimeout(arming);
     // The focus is moved back only when it is still here (or nowhere): another dialog on top keeps it.
     const here = box.contains(document.activeElement) || document.activeElement === document.body;
     backdrop.remove();
@@ -109,7 +122,9 @@ async function show(prompt: HostKeyPrompt): Promise<void> {
     if (next !== null) void show(next);
   };
   cancel.addEventListener("click", () => answer(false));
-  trust.addEventListener("click", () => answer(true));
+  trust.addEventListener("click", () => {
+    if (armed) answer(true);
+  });
   // A press on the backdrop does nothing: it is neither a yes nor a no.
 
   pop = pushKeyHandler((e) => {
@@ -120,6 +135,9 @@ async function show(prompt: HostKeyPrompt): Promise<void> {
       e.preventDefault();
       const to = document.activeElement === cancel ? trust : document.activeElement === trust ? cancel : e.shiftKey ? trust : cancel;
       to.focus();
+    } else if (e.repeat && e.target === trust && (e.key === "Enter" || e.key === " ")) {
+      // A key held down since before the yes took an answer is not a decision.
+      e.preventDefault();
     } else if (!box.contains(e.target as Node)) {
       // The focus left the dialog (a press on the backdrop): the key reaches nothing behind it.
       e.preventDefault();

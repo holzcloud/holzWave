@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // The question about a host key seen for the first time (design.md 6.36): the core sends `host-key-prompt`, the page draws a
 // dialog with the type and the fingerprint, the focus starts on `Cancel`, `Trust and connect` answers `host_key_answer` with
-// yes, `Cancel` and Escape with no, and `host-key-prompt-end` takes the dialog away. The stub plays the core.
+// yes, `Cancel` and Escape with no, and `host-key-prompt-end` takes the dialog away. The yes takes no answer for the first
+// second of a question. The stub plays the core.
 import assert from "node:assert/strict";
 import { callsOf, emit, listenerCount } from "./lib.mjs";
 
@@ -31,6 +32,8 @@ export default async function ({ page, url, errors }) {
   assert.equal(await listenerCount(page, "host-key-prompt-end"), 1);
 
   await openAndTrust(page);
+  await notAtOnce(page);
+  await carriedOver(page);
   await refusals(page);
   await keysStay(page);
   await endCase(page);
@@ -73,9 +76,10 @@ async function openAndTrust(page) {
   assert.deepEqual(await box.locator("button").allTextContents(), ["Cancel", "Trust and connect"]);
   assert.equal(await focused(page), "Cancel", "the focus starts on Cancel");
 
-  // Tab reaches the yes, Enter takes it.
+  // Tab reaches the yes, Enter takes it once it takes an answer.
   await page.keyboard.press("Tab");
   assert.equal(await focused(page), "Trust and connect");
+  await ready(page);
   assert.equal((await callsOf(page, "host_key_answer")).length, 0, "nothing is answered yet");
   await page.keyboard.press("Enter");
   await page.waitForSelector(".dlg.hostkey", { state: "detached" });
@@ -90,6 +94,121 @@ async function openAndTrust(page) {
 const gone = (page) => page.waitForSelector(".dlg.hostkey", { state: "detached" });
 const frames = (page) => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true)))));
 const answers = (page) => callsOf(page, "host_key_answer");
+const titled = (page, name) => page.waitForFunction((t) => document.querySelector("#hk-title")?.textContent === t, `Host key of ${name}`);
+/** Wait until the yes of the question on screen takes an answer. */
+const ready = (page) => page.waitForSelector('.dlg.hostkey .dlg-open:not([aria-disabled="true"])');
+const waiting = (page) => dialog(page).locator(".dlg-open").getAttribute("aria-disabled");
+
+/** How the two buttons look and where they are. */
+const buttons = (page) => page.evaluate(() => Array.from(document.querySelectorAll(".dlg.hostkey button"), (b) => {
+  const s = getComputedStyle(b);
+  const r = b.getBoundingClientRect();
+  return { text: b.textContent, disabled: b.disabled, border: s.borderTopStyle, color: s.color, fill: s.backgroundColor,
+    place: [r.x, r.y, r.width, r.height] };
+}));
+const middle = ([x, y, width, height]) => [x + width / 2, y + height / 2];
+
+async function notAtOnce(page) {
+  const before = (await answers(page)).length;
+  // The time from the question on screen to the yes that takes an answer, measured in the page.
+  await page.evaluate(() => {
+    window.__ARMED = {};
+    const watch = new MutationObserver(() => {
+      const yes = document.querySelector(".dlg.hostkey .dlg-open");
+      if (!yes) return;
+      window.__ARMED.shown ??= performance.now();
+      if (yes.getAttribute("aria-disabled") === "true") return;
+      window.__ARMED.ready = performance.now();
+      watch.disconnect();
+    });
+    watch.observe(document.body, { subtree: true, childList: true, attributes: true });
+  });
+  await open(page);
+  assert.equal(await focused(page), "Cancel");
+  assert.equal(await waiting(page), "true", "the yes takes no answer at once");
+  const [cancelThen, yesThen] = await buttons(page);
+  assert.equal(yesThen.border, "dashed", "the second cue besides the colour");
+  assert.equal(yesThen.disabled, false, "it stays in the focus order");
+  assert.equal(cancelThen.border, "solid");
+  assert.deepEqual(await dialog(page).locator("button").allTextContents(), ["Cancel", "Trust and connect"], "no countdown");
+  // Typed ahead and pressed early: Tab, Enter, Space and a click do nothing.
+  await page.keyboard.press("Tab");
+  assert.equal(await focused(page), "Trust and connect");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Space");
+  await page.mouse.click(...middle(yesThen.place));
+  await frames(page);
+  assert.equal(await dialog(page).count(), 1);
+  assert.equal((await answers(page)).length, before);
+  assert.equal(await waiting(page), "true", "the presses were made in the first second");
+
+  await ready(page);
+  const { shown, ready: armed } = await page.evaluate(() => window.__ARMED);
+  assert.ok(armed - shown >= 900 && armed - shown < 2500, `about a second, not ${armed - shown} ms`);
+  const [cancelNow, yesNow] = await buttons(page);
+  assert.equal(yesNow.border, "solid");
+  assert.notEqual(yesNow.color, yesThen.color);
+  assert.notEqual(yesNow.fill, yesThen.fill);
+  assert.deepEqual([cancelNow.place, yesNow.place], [cancelThen.place, yesThen.place], "nothing moved");
+  // Nothing pressed before is run now.
+  await frames(page);
+  assert.equal((await answers(page)).length, before);
+  await page.mouse.click(...middle(yesNow.place));
+  await gone(page);
+  assert.deepEqual((await answers(page)).slice(before), [{ id: ID, trust: true }]);
+}
+
+async function carriedOver(page) {
+  const next = { id: ID2, connection: "Basti", host: "talos-2.example.net" };
+  let before = (await answers(page)).length;
+  // The second press of a double click on the question before.
+  await open(page);
+  await emit(page, "host-key-prompt", question(next));
+  await ready(page);
+  const at = middle((await buttons(page))[1].place);
+  await page.mouse.click(...at);
+  await titled(page, "Basti");
+  assert.equal(await waiting(page), "true", "a question that waited starts its own second");
+  assert.equal(await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.textContent, at), "Trust and connect",
+    "the second press lands on the yes of the next question");
+  await page.mouse.click(...at);
+  // The same with the keys.
+  await page.evaluate(() => document.querySelector(".dlg.hostkey button").focus());
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await frames(page);
+  assert.deepEqual((await answers(page)).slice(before), [{ id: ID, trust: true }]);
+  await page.keyboard.press("Escape");
+  await gone(page);
+  assert.deepEqual((await answers(page)).slice(before), [{ id: ID, trust: true }, { id: ID2, trust: false }], "Escape works at once");
+
+  // The question before ends elsewhere after its second: the next one waits again, and Cancel works at once.
+  before = (await answers(page)).length;
+  await open(page);
+  await emit(page, "host-key-prompt", question(next));
+  await ready(page);
+  await emit(page, "host-key-prompt-end", { id: ID, outcome: "answered" });
+  await titled(page, "Basti");
+  assert.equal(await waiting(page), "true");
+  await dialog(page).getByRole("button", { name: "Cancel" }).click();
+  await gone(page);
+  assert.deepEqual((await answers(page)).slice(before), [{ id: ID2, trust: false }]);
+
+  // A key held down repeats; no repeat presses the yes, not even after the second.
+  before = (await answers(page)).length;
+  await open(page);
+  await page.keyboard.press("Tab");
+  await page.keyboard.down("Enter");
+  await ready(page);
+  await page.keyboard.down("Enter");
+  await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+  await frames(page);
+  assert.equal((await answers(page)).length, before, "a held Enter trusted a key");
+  await page.keyboard.press("Enter");
+  await gone(page);
+  assert.deepEqual((await answers(page)).slice(before), [{ id: ID, trust: true }]);
+}
 
 async function refusals(page) {
   const before = (await answers(page)).length;
@@ -171,7 +290,6 @@ async function endCase(page) {
 }
 
 async function queueCase(page) {
-  const titled = (name) => page.waitForFunction((t) => document.querySelector("#hk-title")?.textContent === t, `Host key of ${name}`);
   await open(page);
   await emit(page, "host-key-prompt", question({ id: ID2, connection: "Bastion", host: "bastion.example", port: 22 }));
   await frames(page);
@@ -179,8 +297,9 @@ async function queueCase(page) {
   assert.equal(await page.locator("#hk-title").textContent(), "Host key of Talos");
   // The first is answered here: the second follows, with the focus on Cancel again.
   await page.keyboard.press("Tab");
+  await ready(page);
   await page.keyboard.press("Enter");
-  await titled("Bastion");
+  await titled(page, "Bastion");
   assert.equal(await focused(page), "Cancel");
   assert.equal(await page.locator(".hk-host").textContent(), "Host: bastion.example", "port 22 is not named");
   await page.keyboard.press("Enter");
@@ -190,7 +309,7 @@ async function queueCase(page) {
   await open(page);
   await emit(page, "host-key-prompt", question({ id: ID2, connection: "Bastion" }));
   await emit(page, "host-key-prompt-end", { id: ID, outcome: "answered" });
-  await titled("Bastion");
+  await titled(page, "Bastion");
   await emit(page, "host-key-prompt-end", { id: ID2, outcome: "timed_out" });
   await gone(page);
   assert.ok(await inTerminal(page));
@@ -228,6 +347,16 @@ async function hostile(page) {
 
 async function presentation(page) {
   await open(page, { host: `${"very-long-host-name.".repeat(14)}example` });
+  // The yes before it takes an answer: dashed, and dashed still under forced colours.
+  const early = () => page.evaluate(() => {
+    const s = getComputedStyle(document.querySelector(".dlg.hostkey .dlg-open"));
+    return [s.borderTopStyle, parseFloat(s.borderTopWidth)];
+  });
+  assert.deepEqual(await early(), ["dashed", 1]);
+  await page.emulateMedia({ forcedColors: "active" });
+  assert.deepEqual(await early(), ["dashed", 1], "forced colours");
+  await page.emulateMedia({ forcedColors: null });
+  await ready(page);
   const measure = () => page.evaluate(() => {
     const box = document.querySelector(".dlg.hostkey");
     const border = (node) => {
