@@ -362,7 +362,8 @@ async fn a_second_person_sees_only_their_own_sessions_and_files(
         let name = op.name();
         assert_eq!(socket.err(op).await, ErrorWord::NotFound, "{name} of another person's session");
     }
-    socket.type_into(session, b"echo hw-bob-$((5+5))\r").await;
+    // A frame for a session this socket was never attached to: the epoch and the number of a first writer, made up.
+    socket.type_numbered(session, 1, 1, b"echo hw-bob-$((5+5))\r").await;
     tokio::time::sleep(Duration::from_millis(500)).await;
     d1.typed(p1, "echo hw-mark-$((2+2))\r");
     d1.until_line(p1, "hw-mark-4").await;
