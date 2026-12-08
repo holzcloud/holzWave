@@ -244,13 +244,13 @@ fn get_layout_for_a_window_that_does_not_exist_answers_the_core_error() {
 }
 
 #[test]
-fn paste_to_a_pane_that_does_not_exist_answers_the_error_of_the_core() {
+fn paste_to_a_pane_that_does_not_exist_says_that_the_pane_is_closed() {
     let world = World::new("paste-error");
-    let own = world.core.paste(4711, "x".into(), false).expect_err("no such pane");
 
     let outcome = world.call("paste", r#"{"pane":4711,"text":"x","allow_unsafe":false}"#);
 
-    assert_eq!(outcome, Outcome::Err(json_string(&own)));
+    // Unlike the other commands, a paste that does not happen speaks to the person and not in the core's words.
+    assert_eq!(outcome, Outcome::Err(json_string(holzwave_core::pane::PASTE_CLOSED)));
 }
 
 #[test]
