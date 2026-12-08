@@ -553,7 +553,7 @@ mod protocol {
                 connection: "Talos".into(),
                 host: "talos.example".into(),
                 port: 22,
-                key_type: "ssh-ed25519".into(),
+                algorithm: "ssh-ed25519".into(),
                 fingerprint: "SHA256:uNiVztksCsDhcc0u9e8BujQXVUpKZIDTMczCvj3tD2s".into(),
             },
             Out::HostKeyPromptEnd { id: "0123456789abcdef0123456789abcdef".into(), outcome: PromptEnd::Answered },

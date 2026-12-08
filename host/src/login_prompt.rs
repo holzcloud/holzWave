@@ -209,7 +209,7 @@ impl Prompter for PromptHost {
                 connection,
                 host,
                 port: round.port,
-                key_type: round.key_type,
+                algorithm: round.key_type,
                 fingerprint: round.fingerprint,
             },
         );
@@ -499,7 +499,7 @@ mod tests {
                 connection: "Talos".into(),
                 host: "talos.example".into(),
                 port: 2222,
-                key_type: "ssh-ed25519".into(),
+                algorithm: "ssh-ed25519".into(),
                 fingerprint: FINGERPRINT.into(),
             }
         );
