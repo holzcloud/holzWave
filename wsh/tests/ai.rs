@@ -4,7 +4,7 @@
 //! The real `wsh` binary against a real `holzwave_ipc` server with a test handler.
 
 use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::mpsc::Sender;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use holzwave_ipc::{Cmd, Gone, Handler, Server, Sink, serve};
+use holzwave_ipc::{Cmd, Endpoint, Gone, Handler, Server, Sink, serve};
 
 const TOKEN: &str = "test-token";
 
@@ -96,7 +96,7 @@ impl Handler for Script {
 
 /// A running server and its handler.
 struct Rig {
-    dir: PathBuf,
+    at: Endpoint,
     script: Arc<Script>,
     _server: Server,
 }
@@ -105,7 +105,7 @@ fn rig(tag: &str, script: Script) -> Rig {
     let dir = folder(tag);
     let script = Arc::new(script);
     let server = serve(&dir, TOKEN.into(), script.clone()).unwrap();
-    Rig { dir, script, _server: server }
+    Rig { at: server.client_endpoint(), script, _server: server }
 }
 
 /// What a run of the binary left.
@@ -122,10 +122,14 @@ impl Run {
 }
 
 /// The binary with the variables of a holzWave terminal (each one that is `None` is removed).
-fn wsh(dir: &Path, token: Option<&str>, pane: Option<&str>, args: &[&str]) -> Command {
+fn wsh(at: &Endpoint, token: Option<&str>, pane: Option<&str>, args: &[&str]) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_wsh"));
-    command.args(args).env_remove("HOLZWAVE_IPC").env_remove("HOLZWAVE_TOKEN").env_remove("HOLZWAVE_PANE");
-    command.env("HOLZWAVE_IPC", dir);
+    command.args(args).env_remove("HOLZWAVE_IPC").env_remove("HOLZWAVE_SOCKET").env_remove("HOLZWAVE_TOKEN").env_remove("HOLZWAVE_PANE");
+    // The server is named the way the app names itself to a pane: by its folder, on Windows by its pipe.
+    match at {
+        Endpoint::Dir(dir) => command.env("HOLZWAVE_IPC", dir),
+        Endpoint::Socket(pipe) => command.env("HOLZWAVE_SOCKET", pipe),
+    };
     if let Some(t) = token {
         command.env("HOLZWAVE_TOKEN", t);
     }
@@ -174,7 +178,7 @@ fn run(mut command: Command, stdin: Option<Vec<u8>>) -> Run {
 fn wsh_ai_sends_the_prompt_and_the_piped_text_and_prints_the_streamed_answer() {
     let rig = rig("tr", Script::chunks(&["alpha ", "beta ", "gamma"]));
     let input = "first line\nzweite Zeile \u{e4}\nthird\n";
-    let r = run(wsh(&rig.dir, Some(TOKEN), Some("7"), &["ai", "why", "is", "it", "slow"]), Some(input.as_bytes().to_vec()));
+    let r = run(wsh(&rig.at, Some(TOKEN), Some("7"), &["ai", "why", "is", "it", "slow"]), Some(input.as_bytes().to_vec()));
     assert_eq!(r.out(), "alpha beta gamma\n");
     assert_eq!(r.status, 0, "{}", r.stderr);
     assert_eq!(r.stderr, "");
@@ -189,7 +193,7 @@ fn has_escape_material(text: &str) -> bool {
 fn ask(rig: &Rig, words: &[&str], stdin: &[u8]) -> Run {
     let mut args = vec!["ai"];
     args.extend_from_slice(words);
-    run(wsh(&rig.dir, Some(TOKEN), Some("7"), &args), Some(stdin.to_vec()))
+    run(wsh(&rig.at, Some(TOKEN), Some("7"), &args), Some(stdin.to_vec()))
 }
 
 #[test]
@@ -232,7 +236,7 @@ fn a_refusal_is_printed_on_standard_error_with_status_1() {
 #[test]
 fn without_the_token_nothing_is_read_and_nothing_is_sent() {
     let rig = rig("notoken", Script::chunks(&["never"]));
-    let mut command = wsh(&rig.dir, None, None, &["ai", "q"]);
+    let mut command = wsh(&rig.at, None, None, &["ai", "q"]);
     command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = command.spawn().unwrap();
     // The pipe stays open and silent: a binary that read it would wait here.
@@ -258,7 +262,7 @@ fn without_the_token_nothing_is_read_and_nothing_is_sent() {
 #[test]
 fn a_wrong_token_is_refused() {
     let rig = rig("guess", Script::chunks(&["never"]));
-    let r = run(wsh(&rig.dir, Some("guess"), Some("7"), &["ai", "q"]), Some(Vec::new()));
+    let r = run(wsh(&rig.at, Some("guess"), Some("7"), &["ai", "q"]), Some(Vec::new()));
     assert_eq!(r.status, 1);
     assert!(r.stderr.contains("refused"), "{}", r.stderr);
     assert_eq!(r.out(), "");
@@ -309,7 +313,7 @@ fn a_prompt_that_starts_with_a_dash_needs_the_double_dash() {
 fn closing_standard_output_ends_the_request() {
     let (tx, rx) = std::sync::mpsc::channel::<String>();
     let rig = rig("close", Script { keep_writing: Some(Mutex::new(tx)), ..Script::default() });
-    let mut command = wsh(&rig.dir, Some(TOKEN), Some("7"), &["ai", "q"]);
+    let mut command = wsh(&rig.at, Some(TOKEN), Some("7"), &["ai", "q"]);
     command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = command.spawn().unwrap();
     let mut stdout = child.stdout.take().unwrap();
@@ -338,11 +342,11 @@ fn closing_standard_output_ends_the_request() {
 #[test]
 fn messages_of_the_old_commands_are_cleaned_too() {
     let first = rig("old1", Script { old: Some(Err("bad \u{1b}]0;x\u{7} file".into())), ..Script::default() });
-    let r = run(wsh(&first.dir, Some(TOKEN), Some("7"), &["ping"]), None);
+    let r = run(wsh(&first.at, Some(TOKEN), Some("7"), &["ping"]), None);
     assert_eq!(r.status, 1);
     assert_eq!(r.stderr, "wsh: bad ]0;x file\n");
     let rig = rig("old2", Script { old: Some(Ok("fine\u{1b}[2J".into())), ..Script::default() });
-    let r = run(wsh(&rig.dir, Some(TOKEN), Some("7"), &["ping"]), None);
+    let r = run(wsh(&rig.at, Some(TOKEN), Some("7"), &["ping"]), None);
     assert_eq!((r.status, r.out().as_str()), (0, "fine[2J\n"));
 }
 
