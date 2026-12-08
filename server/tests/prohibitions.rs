@@ -866,7 +866,11 @@ impl Rig {
     /// Everything a refused change must leave alone: the audit, the list the administrator sees, the person's own page, the
     /// store state, the uploads.
     async fn fingerprint(&self, watch: &Watch) -> String {
-        let mut text = self.env.audit_text();
+        // The server writes a `secrets.lock` line when its own re-check finds a session that an earlier row's clock ran past, or
+        // an account that an earlier row disabled: at any moment, whatever the call in between. What a lock does to the person
+        // who is watched is in their own page and store state below.
+        let audit = self.env.audit_text();
+        let mut text: String = audit.lines().filter(|line| !line.contains(r#""action":"secrets.lock""#)).collect::<Vec<_>>().join("\n");
         if let Some(admin) = &watch.admin {
             text.push_str(&self.send(&self.page(Some(admin), "GET", "/api/admin/accounts", None)).await.text());
             if watch.switches {
@@ -1226,6 +1230,13 @@ fn unchanged(before: &str, after: &str) -> bool {
     before == after
 }
 
+/// Where two states part, with what stands around that place: a changed state is only explained by what changed.
+fn first_difference(before: &str, after: &str) -> String {
+    let common = before.bytes().zip(after.bytes()).take_while(|(a, b)| a == b).count();
+    let around = |text: &str| String::from_utf8_lossy(&text.as_bytes()[common.saturating_sub(200)..text.len().min(common + 400)]).into_owned();
+    format!("\nbefore: {}\nafter: {}", around(before), around(after))
+}
+
 #[test]
 fn negative_control_matrix_a_success_a_wrong_class_a_cookie_and_a_changed_state_are_reported() {
     let reply = |status: u16, body: &str, headers: Vec<(&str, &str)>| Reply {
@@ -1267,7 +1278,8 @@ impl Rig {
             (variation.alter)(&mut parts);
             let reply = self.send(&parts).await;
             assert_refused(&label, variation.name, &reply, status, code);
-            assert!(unchanged(&before, &self.fingerprint(&case.watch).await), "{label} with {}: the target is unchanged", variation.name);
+            let after = self.fingerprint(&case.watch).await;
+            assert!(unchanged(&before, &after), "{label} with {}: the target is unchanged: {}", variation.name, first_difference(&before, &after));
             tally.ran(variation.name, &label, reply.status);
         }
         // The other methods on the same path.
