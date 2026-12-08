@@ -164,8 +164,17 @@ fn run() -> Result<String, (u8, String)> {
     let cmd = parse(&args, &cwd).map_err(|e| (2, e))?;
     let (endpoint, token, pane) = app_env()?;
     let answer = holzwave_ipc::request_at(&endpoint, &Request { token, pane, cmd })
-        .map_err(|e| (1, format!("wsh: holzWave does not answer ({e}); is it still running?")))?;
+        .map_err(|e| (1, no_answer(&e)))?;
     printable(answer)
+}
+
+/// The line of an error that stands in the way of an answer. A pipe that belongs to someone else is not an app that does
+/// not answer, so that refusal is said by itself.
+fn no_answer(error: &std::io::Error) -> String {
+    if error.to_string() == holzwave_ipc::FOREIGN_SERVER {
+        return format!("wsh: {error}");
+    }
+    format!("wsh: holzWave does not answer ({error}); is it still running?")
 }
 
 /// What `wsh` prints of an answer of the app: the message with everything a terminal could act on removed (a file name with
@@ -203,6 +212,15 @@ mod tests {
 
     fn args(s: &[&str]) -> Vec<String> {
         s.iter().map(|a| (*a).to_owned()).collect()
+    }
+
+    #[test]
+    fn a_pipe_served_by_another_user_is_said_as_such_and_not_as_a_silent_app() {
+        use std::io::{Error, ErrorKind};
+        let foreign = Error::new(ErrorKind::PermissionDenied, holzwave_ipc::FOREIGN_SERVER);
+        assert_eq!(no_answer(&foreign), "wsh: the program serving this pipe is not yours");
+        let denied = Error::new(ErrorKind::PermissionDenied, "access is denied");
+        assert_eq!(no_answer(&denied), "wsh: holzWave does not answer (access is denied); is it still running?");
     }
 
     #[test]

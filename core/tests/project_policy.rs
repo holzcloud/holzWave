@@ -206,6 +206,18 @@ const WORKSPACE_ALLOWLIST: &[(&str, &[Dependency])] = &[
             ("interprocess", "local sockets: a Unix socket or a named pipe, no TCP"),
             ("serde", "the request and answer lines"),
             ("serde_json", "the request and answer lines"),
+            (
+                "widestring",
+                "the UTF-16 strings of Windows: interprocess takes the security descriptor of the pipe as one, and the user \
+                 id comes back as one (winpipe.rs). Exact version, already in the lock through interprocess, Windows target \
+                 table only",
+            ),
+            (
+                "windows-sys",
+                "Microsoft's declarations of the calls that read which user a process runs as, for the owner-only pipe and \
+                 the check of its server (winpipe.rs); neither std nor interprocess reads a user. Exact version, already in \
+                 the lock through interprocess, Windows target table only, three feature groups",
+            ),
         ],
     ),
     (

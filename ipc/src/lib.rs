@@ -14,8 +14,10 @@
 //! | `HOLZWAVE_PANE` | the pane | the same | the same |
 //!
 //! The pipes of Windows share one namespace for the whole machine, so the name of the pipe is new with every run and
-//! carries 128 random bits: another user cannot create it before the app does. It is not a secret once the pipe exists.
-//! The Windows side has been compiled, not run.
+//! carries 128 random bits: another user cannot create it before the app does. It is not a secret once the pipe exists,
+//! so two more things guard it: the pipe is created with a security descriptor that admits only the user of the app and
+//! denies network logons (remote clients are refused as well), and a client goes on only when the process that serves the
+//! pipe runs as its own user ([`FOREIGN_SERVER`]). The Windows side has been compiled, not run.
 //!
 //! A request is one line of JSON and so is the answer. A request without the token is refused before anything is read from
 //! it, so only a process that was started inside a pane (or that can read its environment, which is the same user) can
@@ -65,6 +67,8 @@ use interprocess::local_socket::{GenericFilePath, GenericNamespaced, ListenerOpt
 use serde::{Deserialize, Serialize};
 
 mod stream;
+#[cfg(any(windows, test))]
+mod winpipe;
 pub use stream::{Event, Gone, Outcome, Sink, stream_request, stream_request_at};
 pub use stream::{MAX_CHUNK, MAX_NOTE, MAX_OUTPUT, MAX_REPLY};
 
@@ -93,6 +97,10 @@ pub const REMOTE_REFUSED: &str = "not available over a remote connection";
 pub const REMOTE_REQUESTS: usize = 20;
 /// The window of [`REMOTE_REQUESTS`].
 pub const REMOTE_WINDOW: Duration = Duration::from_secs(10);
+
+/// What a Windows client says when the program at the other end of the pipe does not run as the client's own user, or
+/// when that cannot be found out. Nothing has been sent to it then.
+pub const FOREIGN_SERVER: &str = "the program serving this pipe is not yours";
 
 /// Refusal texts that tests and clients rely on.
 const PROMPT_TOO_LONG: &str = "the prompt is longer than 16384 bytes or has a NUL";
@@ -560,7 +568,15 @@ pub fn serve_with(dir: &Path, token: String, handler: Arc<dyn Handler>, limits: 
         let _ = std::fs::remove_file(&socket);
     }
     let address = Address::listen(cfg!(windows), dir)?;
-    let listener = ListenerOptions::new().name(address.name()?).create_sync()?;
+    // A named pipe turns remote clients away unless it is asked to take them, which is never done here.
+    let options = ListenerOptions::new().name(address.name()?);
+    // Without the descriptor the pipe would get the default one of Windows, so a failure to build it stops the server.
+    #[cfg(windows)]
+    let options = {
+        use interprocess::os::windows::local_socket::ListenerOptionsExt as _;
+        options.security_descriptor(winpipe::owner_only()?)
+    };
+    let listener = options.create_sync()?;
     let stop = Arc::new(AtomicBool::new(false));
     let flag = stop.clone();
     let active = Arc::new(AtomicUsize::new(0));
@@ -610,9 +626,14 @@ pub fn connect(dir: &Path) -> io::Result<Stream> {
     connect_endpoint(&Endpoint::from(dir))
 }
 
-/// Connect to the app at `endpoint`.
+/// Connect to the app at `endpoint`. On Windows a pipe that is served by another user is refused ([`FOREIGN_SERVER`]).
 pub fn connect_endpoint(endpoint: &Endpoint) -> io::Result<Stream> {
-    Stream::connect(Address::of(cfg!(windows), endpoint)?.name()?)
+    let stream = Stream::connect(Address::of(cfg!(windows), endpoint)?.name()?)?;
+    // Before the caller can write a byte: a request carries the token, and a server that has read from a pipe may act in
+    // the name of its client.
+    #[cfg(windows)]
+    winpipe::check_server_owner(&stream)?;
+    Ok(stream)
 }
 
 /// Send one request and read the answer. A command that streams needs [`stream_request`].
