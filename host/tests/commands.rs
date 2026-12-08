@@ -1500,9 +1500,12 @@ fn app_info_names_the_version_the_platform_and_the_host() {
 
     assert_eq!(info["version"], env!("CARGO_PKG_VERSION"));
     assert_eq!(info["os"], std::env::consts::OS);
+    assert_eq!(info["control_socket"], true, "nothing said that the socket for wsh did not open");
     assert_eq!(world.call("app_info", "{}"), same_ok(world.core.app_info()));
     let web = World::hosted("app-info-web", elsewhere(false));
-    assert_eq!(answer(web.call("app_info", "{}"))["os"], "web", "the platform is the host's");
+    let info = answer(web.call("app_info", "{}"));
+    assert_eq!(info["os"], "web", "the platform is the host's");
+    assert_eq!(info["control_socket"], true, "the browser build opens no socket and never reports one as failed");
 }
 
 // ---- the commands that start programs or read the desktop's permission are not available in the browser ----------------
