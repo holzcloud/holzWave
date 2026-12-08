@@ -1013,8 +1013,8 @@ pub struct AppCore {
     /// The panes that hold their tool's last words on the screen until the person presses Enter, with the status of the
     /// tool when there was one ([`PaneEvent::Held`]). Cleared by `pane_gone`.
     held: Mutex<BTreeMap<PaneId, Option<u32>>>,
-    /// Where `wsh` finds the app, set once the socket listens: the folder and the secret of this run.
-    /// The folder of the socket of `wsh`, the token of this run and, on Windows, the name of the pipe.
+    /// Where `wsh` finds the app, set once the socket listens: the folder, the secret of this run and, on Windows, the name
+    /// of the pipe.
     ipc: Mutex<Option<(PathBuf, String, Option<String>)>>,
     /// Where the saved SSH connection of each running pane pointed when the pane started, so that a connection edited
     /// afterwards to another host is never answered for as the old one (see [`crate::wsh_tunnel::Target`]).
