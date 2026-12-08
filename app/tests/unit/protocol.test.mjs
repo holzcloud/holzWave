@@ -1102,7 +1102,7 @@ test("the two image commands are pinned: a pixel read by pane, image, generation
   assert.ok(!golden.commands.set_image_animation.includes("pane"));
   // The golden has every command once: 124, the six that drive the vault of a phone make 130, the two that hand a file
   // over on a phone make 132, the two that carry the window frame choices make 134, the seven of the link to a server
-  // make 141, the six that run the sessions of that server as panes make 147, and the page's acknowledgement of a frame
-  // makes 148.
-  assert.equal(Object.keys(golden.commands).length, 149);
+  // make 141, the six that run the sessions of that server as panes make 147, the page's acknowledgement of a frame
+  // makes 148, the answer to the host key question 149, and the step to the next or previous tab 150.
+  assert.equal(Object.keys(golden.commands).length, 150);
 });

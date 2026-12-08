@@ -215,6 +215,12 @@ macro_rules! host_commands {
                 run: layout::cycle_focus, web: same
             }
             {
+                name: cycle_tab, shell: generated, group: layout, scope: window, mode: sync, cap: CAP_DEFAULT,
+                args: [step: i32],
+                answers: View, fails: String,
+                run: layout::cycle_tab, web: same
+            }
+            {
                 name: select_tab, shell: generated, group: layout, scope: window, mode: sync, cap: CAP_DEFAULT,
                 args: [index: usize],
                 answers: View, fails: String,

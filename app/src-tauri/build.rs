@@ -68,6 +68,7 @@ fn main() {
     "close_workspace",
     "focus_pane",
     "cycle_focus",
+    "cycle_tab",
     "select_tab",
     "select_workspace",
     "rename_pane",

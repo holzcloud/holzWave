@@ -53,6 +53,10 @@ pub fn cycle_focus(core: &AppCore, window: &str, step: i32) -> Result<View, Stri
     core.cycle_focus_in(window, step)
 }
 
+pub fn cycle_tab(core: &AppCore, window: &str, step: i32) -> Result<View, String> {
+    core.cycle_tab_in(window, step)
+}
+
 pub fn select_tab(core: &AppCore, window: &str, index: usize) -> Result<View, String> {
     core.select_tab_in(window, index)
 }

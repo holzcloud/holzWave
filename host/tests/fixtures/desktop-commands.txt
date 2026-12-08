@@ -26,6 +26,7 @@ close_tab|window|async|index|View|String
 close_workspace|window|async|index|View|String
 focus_pane|window|sync|pane|View|String
 cycle_focus|window|sync|step|View|String
+cycle_tab|window|sync|step|View|String
 select_tab|window|sync|index|View|String
 select_workspace|window|sync|index|View|String
 rename_pane|window|sync|pane,name|View|String

@@ -926,6 +926,18 @@ impl Layout {
         tab.focus = panes[(i + step).rem_euclid(panes.len() as isize) as usize];
     }
 
+    /// Show the next (`+1`) or previous (`-1`) tab of the shown workspace in the order of the tab strip, wrapping
+    /// around. Other workspaces, the workspace selection and each tab's focused pane stay; with one tab nothing changes.
+    pub fn cycle_tab(&mut self, step: isize) {
+        let w = self.workspace_mut();
+        let count = w.tabs.len();
+        if count < 2 {
+            return;
+        }
+        // The step comes from the page: it is reduced to `0..count` before the addition, so no value can overflow.
+        w.active = (w.active + step.rem_euclid(count as isize) as usize) % count;
+    }
+
     pub fn select_tab(&mut self, index: usize) {
         let w = self.workspace_mut();
         if index < w.tabs.len() {
@@ -1033,6 +1045,72 @@ mod tests {
         assert_eq!(l.tab().focus, a);
         l.cycle_focus(-1);
         assert_eq!(l.tab().focus, b);
+    }
+
+    /// Three tabs of one workspace, the third shown.
+    fn three_tab_layout() -> Layout {
+        let (mut l, _) = Layout::new();
+        l.new_tab().unwrap();
+        l.new_tab().unwrap();
+        l
+    }
+
+    #[test]
+    fn tab_steps_wrap_at_both_ends() {
+        let mut l = three_tab_layout();
+        assert_eq!(l.workspace().active, 2);
+        for (step, shown) in [(1, 0), (1, 1), (-1, 0), (-1, 2)] {
+            l.cycle_tab(step);
+            assert_eq!(l.workspace().active, shown, "after a step of {step}");
+        }
+    }
+
+    #[test]
+    fn a_tab_step_with_one_tab_changes_nothing() {
+        let (mut l, _) = Layout::new();
+        let before = l.clone();
+        l.cycle_tab(1);
+        l.cycle_tab(-1);
+        assert_eq!(l, before);
+    }
+
+    #[test]
+    fn a_tab_step_stays_in_the_shown_workspace_and_keeps_each_tabs_focus() {
+        let (mut l, _) = Layout::new();
+        let focused = l.split_focused(Axis::Row).unwrap();
+        l.new_tab().unwrap();
+        l.new_workspace("two").unwrap();
+        l.new_tab().unwrap();
+        l.select_workspace(0);
+        l.cycle_tab(1);
+        assert_eq!(l.active, 0, "the workspace selection stays");
+        assert_eq!(l.workspaces[0].active, 0);
+        assert_eq!(l.workspaces[1].active, 1, "the other workspace keeps its shown tab");
+        assert_eq!(l.tab().focus, focused, "the tab keeps its focused pane");
+    }
+
+    #[test]
+    fn a_tab_step_follows_the_order_of_the_strip() {
+        let mut l = three_tab_layout();
+        let ids: Vec<u64> = l.workspace().tabs.iter().map(|t| t.id).collect();
+        l.select_tab(0);
+        // The strip now reads first, third, second.
+        assert!(l.move_tab(2, 1));
+        l.cycle_tab(1);
+        assert_eq!(l.tab().id, ids[2], "the neighbour in the strip, not the one made next");
+    }
+
+    #[test]
+    fn a_tab_step_of_any_size_lands_where_the_remainder_says() {
+        for step in [isize::MAX, isize::MIN, i32::MAX as isize, i32::MIN as isize] {
+            for start in 0..3 {
+                let mut l = three_tab_layout();
+                l.select_tab(start);
+                l.cycle_tab(step);
+                let wanted = (start as isize + step.rem_euclid(3)) % 3;
+                assert_eq!(l.workspace().active as isize, wanted, "step {step} from tab {start}");
+            }
+        }
     }
 
     #[test]
@@ -1874,9 +1952,13 @@ mod tests {
                         }
                         "set_ratio"
                     }
-                    93..=96 => {
+                    93..=94 => {
                         l.select_tab(rng.below(80));
                         "select_tab"
+                    }
+                    95..=96 => {
+                        l.cycle_tab([1, -1, isize::MAX, isize::MIN][rng.below(4)]);
+                        "cycle_tab"
                     }
                     _ => {
                         l.select_workspace(rng.below(80));

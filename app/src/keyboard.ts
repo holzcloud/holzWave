@@ -728,6 +728,9 @@ function registerLayoutActions(apply: (v: View) => void): void {
   });
   registerAction({ id: "pane.focus_next", title: "Focus next pane", run: () => show(call("cycle_focus", { step: 1 })) });
   registerAction({ id: "pane.focus_prev", title: "Focus previous pane", run: () => show(call("cycle_focus", { step: -1 })) });
+  // The core steps, so presses that arrive before the answer to the first one still count.
+  registerAction({ id: "tab.next", title: "Next tab", run: () => show(call("cycle_tab", { step: 1 })) });
+  registerAction({ id: "tab.prev", title: "Previous tab", run: () => show(call("cycle_tab", { step: -1 })) });
   registerAction({ id: "tab.new", title: "New tab", run: () => show(call("new_tab")) });
   registerAction({
     id: "workspace.new",

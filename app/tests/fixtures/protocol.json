@@ -1382,6 +1382,9 @@
     "cycle_focus": [
       "step"
     ],
+    "cycle_tab": [
+      "step"
+    ],
     "drag_end": [],
     "drag_over": [
       "pane",

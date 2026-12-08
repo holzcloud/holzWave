@@ -2546,6 +2546,10 @@ impl AppCore {
         self.change_in(label, |l| l.cycle_focus(step as isize))
     }
 
+    pub fn cycle_tab_in(&self, label: &str, step: i32) -> Result<View, String> {
+        self.change_in(label, |l| l.cycle_tab(step as isize))
+    }
+
     pub fn select_tab_in(&self, label: &str, index: usize) -> Result<View, String> {
         self.change_in(label, |l| l.select_tab(index))
     }
@@ -5236,6 +5240,10 @@ mod tests {
 
         fn cycle_focus(&self, step: i32) -> View {
             self.cycle_focus_in(MAIN_WINDOW, step).expect("main")
+        }
+
+        fn cycle_tab(&self, step: i32) -> View {
+            self.cycle_tab_in(MAIN_WINDOW, step).expect("main")
         }
 
         fn select_tab(&self, index: usize) -> View {
@@ -9784,6 +9792,26 @@ mod tests {
     }
 
     #[test]
+    fn cycle_tab_shows_the_next_and_previous_tab_and_wraps() {
+        let (core, _rec, _dir) = core("/bin/cat", &[]);
+        core.new_tab();
+        core.new_tab();
+        let shown = |view: View| {
+            let active: Vec<usize> = view.tabs.iter().enumerate().filter(|(_, t)| t.active).map(|(i, _)| i).collect();
+            assert_eq!(active.len(), 1, "exactly one tab is shown");
+            active[0]
+        };
+        assert_eq!(shown(core.view()), 2);
+        assert_eq!(shown(core.cycle_tab(1)), 0, "from the last to the first");
+        assert_eq!(shown(core.cycle_tab(1)), 1);
+        assert_eq!(shown(core.cycle_tab(-1)), 0);
+        assert_eq!(shown(core.cycle_tab(-1)), 2, "from the first to the last");
+        // i32::MIN is 1 modulo 3 and i32::MAX is 1 modulo 3.
+        assert_eq!(shown(core.cycle_tab(i32::MIN)), 0);
+        assert_eq!(shown(core.cycle_tab(i32::MAX)), 1);
+    }
+
+    #[test]
     fn a_label_that_is_no_window_is_an_error_and_changes_nothing() {
         let (core, rec, _dir) = core("/bin/cat", &[]);
         let before = core.view();
@@ -9795,6 +9823,7 @@ mod tests {
             assert!(core.new_workspace_in(label, "x").is_err());
             assert!(core.focus_pane_in(label, before.focus).is_err());
             assert!(core.cycle_focus_in(label, 1).is_err());
+            assert!(core.cycle_tab_in(label, 1).is_err());
             assert!(core.select_tab_in(label, 0).is_err());
             assert!(core.select_workspace_in(label, 0).is_err());
             assert!(core.rename_pane_in(label, before.focus, "x").is_err());
