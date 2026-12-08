@@ -97,12 +97,14 @@ fn host_of(platform: Platform) -> Arc<dyn Host> {
 }
 
 #[test]
-fn web_chords_a_web_host_shows_the_three_browser_chords_in_its_settings() {
+fn web_chords_a_web_host_shows_the_five_browser_chords_in_its_settings() {
     let world = World::new("web", host_of(Platform::Web));
     assert_eq!(world.core.app_info().os, "web");
     assert_eq!(world.chord("pane.close").as_deref(), Some("Alt+Shift+W"));
     assert_eq!(world.chord("tab.new").as_deref(), Some("Alt+Shift+T"));
     assert_eq!(world.chord("workspace.new").as_deref(), Some("Alt+Shift+N"));
+    assert_eq!(world.chord("tab.next").as_deref(), Some("Alt+Shift+]"));
+    assert_eq!(world.chord("tab.prev").as_deref(), Some("Alt+Shift+["));
     assert_eq!(world.chord("palette.open").as_deref(), Some("Ctrl+Shift+P"));
 }
 
@@ -120,7 +122,7 @@ fn web_chords_a_web_host_keeps_the_linux_default_in_every_other_row() {
             different.push(row.action.clone());
         }
     }
-    assert_eq!(different, ["pane.close", "tab.new", "workspace.new"]);
+    assert_eq!(different, ["pane.close", "tab.new", "workspace.new", "tab.next", "tab.prev"]);
 }
 
 #[test]
@@ -143,4 +145,6 @@ fn web_chords_a_linux_host_is_unchanged() {
     assert_eq!(world.chord("pane.close").as_deref(), Some("Ctrl+Shift+W"));
     assert_eq!(world.chord("tab.new").as_deref(), Some("Ctrl+Shift+T"));
     assert_eq!(world.chord("workspace.new").as_deref(), Some("Ctrl+Shift+N"));
+    assert_eq!(world.chord("tab.next").as_deref(), Some("Ctrl+Tab"));
+    assert_eq!(world.chord("tab.prev").as_deref(), Some("Ctrl+Shift+Tab"));
 }
