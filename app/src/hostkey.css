@@ -7,7 +7,8 @@
    backdrop, box and buttons it uses (the solid rose button is the one of the link question). Every colour is a `--hw-*` token,
    so `contrast-high` reaches it, and every size is in rem; a pixel value appears only for the hairline, the 2 px focus ring and
    the floor of a target. Nothing here moves. */
-.dlg.hostkey { width: min(34rem, calc(100vw - 4rem)); max-height: calc(100vh - 4rem); padding: 1.333rem; border-radius: .667rem;
+/* 45 rem is the width of the picture: the whole fingerprint stands on one line where the window has room for it. */
+.dlg.hostkey { width: min(45rem, calc(100vw - 4rem)); max-height: calc(100vh - 4rem); padding: 1.333rem; border-radius: .667rem;
                font-size: 1rem; line-height: 1.4; }
 .hostkey .set-title { margin: 0 0 .25rem; font-size: 1rem; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
 .hostkey .hk-host { margin: 0 0 .5rem; color: var(--hw-dim); overflow-wrap: anywhere; }

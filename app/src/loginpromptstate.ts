@@ -42,7 +42,7 @@ const HIDDEN = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b
 const TAGS = /[\u{e0000}-\u{e007f}]/gu;
 
 /** `text` without the characters nobody can see, cut to `max` characters (code points). */
-function clean(text: string, max: number): string {
+export function clean(text: string, max: number): string {
   return Array.from(text.replace(HIDDEN, "").replace(TAGS, "")).slice(0, max).join("").trim();
 }
 
@@ -88,17 +88,17 @@ export function readEnd(raw: unknown): string | null {
 }
 
 /** The questions that wait for their turn: one is shown at a time, the others queue (at most 16, an id once). */
-export class PromptQueue {
-  private shown: LoginPrompt | null = null;
-  private waiting: LoginPrompt[] = [];
+export class PromptQueue<Question extends { id: string } = LoginPrompt> {
+  private shown: Question | null = null;
+  private waiting: Question[] = [];
 
   /** The question on screen now. */
-  get current(): LoginPrompt | null {
+  get current(): Question | null {
     return this.shown;
   }
 
   /** A question arrived. Returns it when it is to be shown now; null when it waits or is dropped. */
-  push(prompt: LoginPrompt): LoginPrompt | null {
+  push(prompt: Question): Question | null {
     if (this.shown?.id === prompt.id || this.waiting.some((p) => p.id === prompt.id)) return null;
     if (this.shown === null) {
       this.shown = prompt;
@@ -112,7 +112,7 @@ export class PromptQueue {
    * The question `id` is over, here (answered or cancelled) or in the core (answered elsewhere, cancelled or timed out).
    * `closed` is true when it was the one on screen; `next` is then the question to show now, if one waited.
    */
-  end(id: string): { closed: boolean; next: LoginPrompt | null } {
+  end(id: string): { closed: boolean; next: Question | null } {
     if (this.shown?.id === id) {
       this.shown = this.waiting.shift() ?? null;
       return { closed: true, next: this.shown };

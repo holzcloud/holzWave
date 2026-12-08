@@ -8,33 +8,33 @@
 // `Enter` trusts a key. While it is open the dialog consumes the keys (the key handler stack).
 import { call, listen } from "./bridge.js";
 import { el, loadStyles } from "./dom.js";
+import {
+  BLOCK_LEGEND, CANCEL, CHECK_AFTER, CHECK_BEFORE, FINGERPRINT_LABEL, HostKeyQueue, NEW_KEY_LINE, TRUST, TYPE_LABEL, checkCommand,
+  hostLine, readEnd, readHostKeyPrompt, titleLine,
+} from "./hostkeystate.js";
+import type { HostKeyPrompt } from "./hostkeystate.js";
 import { pushKeyHandler } from "./keystack.js";
 
-interface HostKeyPrompt {
-  id: string;
-  connection: string;
-  host: string;
-  port: number;
-  key_type: string;
-  fingerprint: string;
-}
-
+const queue = new HostKeyQueue();
 /** Takes the dialog that is on screen away, without a call. */
-let shown: { id: string; close: () => void } | null = null;
+let closeShown: (() => void) | null = null;
 
 /** Register the two listeners. Call once at start-up. */
 export function initHostKey(): void {
-  void listen<HostKeyPrompt>("host-key-prompt", (prompt) => void show(prompt)).catch(() => {});
-  void listen<{ id: string }>("host-key-prompt-end", (end) => {
-    if (shown?.id === end.id) shown.close();
+  void listen<unknown>("host-key-prompt", (payload) => {
+    const prompt = readHostKeyPrompt(payload);
+    if (prompt === null) return;
+    const now = queue.push(prompt);
+    if (now !== null) void show(now);
   }).catch(() => {});
-}
-
-/** The file of the host's own public key, by the key type. Another type has none that is known. */
-function hostKeyFile(type: string): string | null {
-  if (type === "ssh-ed25519") return "ssh_host_ed25519_key.pub";
-  if (type === "ssh-rsa") return "ssh_host_rsa_key.pub";
-  return type.startsWith("ecdsa-sha2-") ? "ssh_host_ecdsa_key.pub" : null;
+  void listen<unknown>("host-key-prompt-end", (payload) => {
+    const id = readEnd(payload);
+    if (id === null) return;
+    // Answered in another window, or cancelled or timed out in the core: the dialog goes without a call.
+    const ended = queue.end(id);
+    if (ended.closed) closeShown?.();
+    if (ended.next !== null) void show(ended.next);
+  }).catch(() => {});
 }
 
 async function show(prompt: HostKeyPrompt): Promise<void> {
@@ -46,6 +46,8 @@ async function show(prompt: HostKeyPrompt): Promise<void> {
     // the dialog still works without its style sheets
   }
   const { focusInput } = await import("./keyboard.js");
+  // A question that ended while the sheets loaded is not shown.
+  if (queue.current?.id !== prompt.id) return;
 
   /** Where the focus was, so it can go back there. */
   const was = document.activeElement;
@@ -57,34 +59,33 @@ async function show(prompt: HostKeyPrompt): Promise<void> {
 
   const title = el("h2", "set-title", box);
   title.id = "hk-title";
-  title.textContent = `Host key of ${prompt.connection}`;
-  el("p", "hk-host", box).textContent = `Host: ${prompt.host}${prompt.port === 22 ? "" : `:${prompt.port}`}`;
-  el("p", "hk-new", box).textContent =
-    "holzWave has not seen this host's key before. Check the fingerprint with the host's owner before you trust it.";
+  title.textContent = titleLine(prompt.connection);
+  el("p", "hk-host", box).textContent = hostLine(prompt.host, prompt.port);
+  el("p", "hk-new", box).textContent = NEW_KEY_LINE;
 
   const block = el("fieldset", "hk-block", box);
-  el("legend", "hk-legend", block).textContent = "The host presents";
+  el("legend", "hk-legend", block).textContent = BLOCK_LEGEND;
   const rows = el("dl", "hk-rows", block);
-  for (const [name, value] of [["Type", prompt.key_type], ["Fingerprint", prompt.fingerprint]] as const) {
+  for (const [name, value] of [[TYPE_LABEL, prompt.key_type], [FINGERPRINT_LABEL, prompt.fingerprint]] as const) {
     el("dt", "", rows).textContent = name;
     el("dd", "", rows).textContent = value;
   }
 
-  const file = hostKeyFile(prompt.key_type);
-  if (file !== null) {
+  const command = checkCommand(prompt.key_type);
+  if (command !== null) {
     const check = el("p", "hk-check", box);
-    check.append("On the host, ");
-    el("span", "hk-command", check).textContent = `ssh-keygen -lf /etc/ssh/${file}`;
-    check.append(" prints the same fingerprint.");
+    check.append(CHECK_BEFORE);
+    el("span", "hk-command", check).textContent = command;
+    check.append(CHECK_AFTER);
   }
 
   const actions = el("div", "dlg-actions", box);
   const cancel = el("button", "", actions);
   cancel.type = "button";
-  cancel.textContent = "Cancel";
+  cancel.textContent = CANCEL;
   const trust = el("button", "dlg-open", actions);
   trust.type = "button";
-  trust.textContent = "Trust and connect";
+  trust.textContent = TRUST;
 
   let pop: () => void = () => {};
   const close = (): void => {
@@ -92,17 +93,20 @@ async function show(prompt: HostKeyPrompt): Promise<void> {
     // The focus is moved back only when it is still here (or nowhere): another dialog on top keeps it.
     const here = box.contains(document.activeElement) || document.activeElement === document.body;
     backdrop.remove();
-    shown = null;
+    closeShown = null;
     if (!here) return;
     if (was instanceof HTMLElement && was !== document.body && was.isConnected) was.focus({ preventScroll: true });
     else focusInput();
   };
-  shown = { id: prompt.id, close };
+  closeShown = close;
 
   const answer = (yes: boolean): void => {
     close();
     // An answer the core refuses (the question is over) needs nothing more: the dialog is gone either way.
     void call<boolean>("host_key_answer", { id: prompt.id, trust: yes }).catch(() => false);
+    // This question is over here; the one that waited, if any, is shown.
+    const next = queue.end(prompt.id).next;
+    if (next !== null) void show(next);
   };
   cancel.addEventListener("click", () => answer(false));
   trust.addEventListener("click", () => answer(true));

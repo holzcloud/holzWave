@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { callsOf, emit, listenerCount } from "./lib.mjs";
 
 const ID = "0123456789abcdef0123456789abcdef";
+const ID2 = "fedcba9876543210fedcba9876543210";
 const FINGERPRINT = "SHA256:dcBupk3+TiTcXOkJgLPpae9AYpELMZxSSkqQtOP5QMU";
 const question = (over = {}) => ({
   id: ID,
@@ -30,6 +31,13 @@ export default async function ({ page, url, errors }) {
   assert.equal(await listenerCount(page, "host-key-prompt-end"), 1);
 
   await openAndTrust(page);
+  await refusals(page);
+  await keysStay(page);
+  await endCase(page);
+  await queueCase(page);
+  await words(page);
+  await hostile(page);
+  await presentation(page);
   assert.deepEqual(errors, [], "the page reported errors");
 }
 
@@ -77,4 +85,202 @@ async function openAndTrust(page) {
   assert.ok(await inTerminal(page), "the focus returned to the terminal input");
   assert.equal(await dialog(page).count(), 0);
   assert.equal((await callsOf(page, "host_key_answer")).length, 1);
+}
+
+const gone = (page) => page.waitForSelector(".dlg.hostkey", { state: "detached" });
+const frames = (page) => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true)))));
+const answers = (page) => callsOf(page, "host_key_answer");
+
+async function refusals(page) {
+  const before = (await answers(page)).length;
+  // Enter right after the question opens presses Cancel, never the yes.
+  await open(page);
+  await page.keyboard.press("Enter");
+  await gone(page);
+  await open(page);
+  await page.keyboard.press("Escape");
+  await gone(page);
+  await open(page);
+  await dialog(page).getByRole("button", { name: "Cancel" }).click();
+  await gone(page);
+  // Escape cancels from the yes too.
+  await open(page);
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Escape");
+  await gone(page);
+  assert.deepEqual((await answers(page)).slice(before), Array(4).fill({ id: ID, trust: false }));
+  // A click on the yes answers yes.
+  await open(page);
+  await dialog(page).getByRole("button", { name: "Trust and connect" }).click();
+  await gone(page);
+  assert.deepEqual((await answers(page)).at(-1), { id: ID, trust: true });
+
+  // The focus goes back where it was, not always to the terminal.
+  await page.evaluate(() => document.querySelector("#bar button").focus());
+  assert.equal(await inTerminal(page), false);
+  await open(page);
+  assert.equal(await focused(page), "Cancel");
+  await page.keyboard.press("Escape");
+  await gone(page);
+  assert.equal(await page.evaluate(() => document.activeElement === document.querySelector("#bar button")), true);
+  await page.evaluate(() => document.querySelector("textarea").focus());
+}
+
+async function keysStay(page) {
+  const before = (await answers(page)).length;
+  const typed = (await callsOf(page, "key")).length + (await callsOf(page, "text")).length;
+  await open(page);
+  const order = [];
+  for (let i = 0; i < 3; i += 1) {
+    order.push(await focused(page));
+    await page.keyboard.press("Tab");
+  }
+  assert.deepEqual(order, ["Cancel", "Trust and connect", "Cancel"], "Tab stays in the dialog and wraps");
+  await page.keyboard.press("Shift+Tab");
+  assert.equal(await focused(page), "Cancel");
+  // A press on the backdrop answers nothing, and no key after it reaches the terminal behind.
+  await page.mouse.click(5, 5);
+  await page.keyboard.press("a");
+  await page.keyboard.press("Enter");
+  await frames(page);
+  assert.equal(await dialog(page).count(), 1);
+  assert.equal((await answers(page)).length, before);
+  assert.equal((await callsOf(page, "key")).length + (await callsOf(page, "text")).length, typed);
+  await page.keyboard.press("Tab");
+  assert.equal(await focused(page), "Cancel", "Tab comes back to the dialog");
+  await page.keyboard.press("Escape");
+  await gone(page);
+}
+
+async function endCase(page) {
+  const before = (await answers(page)).length;
+  for (const outcome of ["timed_out", "answered", "cancelled"]) {
+    await open(page);
+    await emit(page, "host-key-prompt-end", { id: ID, outcome });
+    await gone(page);
+    assert.ok(await inTerminal(page), "the focus returned");
+  }
+  assert.equal((await answers(page)).length, before, "an end closes without an answer");
+  await open(page);
+  await emit(page, "host-key-prompt-end", { id: ID2, outcome: "timed_out" });
+  await emit(page, "host-key-prompt-end", { id: "nope", outcome: "timed_out" });
+  await frames(page);
+  assert.equal(await dialog(page).count(), 1, "an end for another question changes nothing");
+  await emit(page, "host-key-prompt-end", { id: ID, outcome: "timed_out" });
+  await gone(page);
+}
+
+async function queueCase(page) {
+  const titled = (name) => page.waitForFunction((t) => document.querySelector("#hk-title")?.textContent === t, `Host key of ${name}`);
+  await open(page);
+  await emit(page, "host-key-prompt", question({ id: ID2, connection: "Bastion", host: "bastion.example", port: 22 }));
+  await frames(page);
+  assert.equal(await dialog(page).count(), 1, "the second waits");
+  assert.equal(await page.locator("#hk-title").textContent(), "Host key of Talos");
+  // The first is answered here: the second follows, with the focus on Cancel again.
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await titled("Bastion");
+  assert.equal(await focused(page), "Cancel");
+  assert.equal(await page.locator(".hk-host").textContent(), "Host: bastion.example", "port 22 is not named");
+  await page.keyboard.press("Enter");
+  await gone(page);
+  assert.deepEqual((await answers(page)).slice(-2), [{ id: ID, trust: true }, { id: ID2, trust: false }]);
+  // The first ends elsewhere: the second follows, and the focus ends where it was before both.
+  await open(page);
+  await emit(page, "host-key-prompt", question({ id: ID2, connection: "Bastion" }));
+  await emit(page, "host-key-prompt-end", { id: ID, outcome: "answered" });
+  await titled("Bastion");
+  await emit(page, "host-key-prompt-end", { id: ID2, outcome: "timed_out" });
+  await gone(page);
+  assert.ok(await inTerminal(page));
+}
+
+async function words(page) {
+  for (const [key_type, file] of [["ecdsa-sha2-nistp256", "ssh_host_ecdsa_key.pub"], ["ssh-rsa", "ssh_host_rsa_key.pub"]]) {
+    await open(page, { key_type });
+    assert.match(await page.locator(".hk-check").textContent(), new RegExp(file.replaceAll(".", "\\.")));
+    await page.keyboard.press("Escape");
+    await gone(page);
+  }
+  await open(page, { key_type: "sk-ssh-ed25519@openssh.com" });
+  assert.equal(await page.locator(".hk-check").count(), 0, "a type without a known file has no check line");
+  await page.keyboard.press("Escape");
+  await gone(page);
+}
+
+async function hostile(page) {
+  const name = '<img src=x onerror="window.__PWNED=1">';
+  await open(page, { connection: name, host: name });
+  const box = dialog(page);
+  assert.equal(await page.locator("#hk-title").textContent(), `Host key of ${name}`);
+  assert.equal(await box.locator(".hk-host").textContent(), `Host: ${name}:2222`);
+  assert.equal(await box.locator("img, script").count(), 0, "the text made no element");
+  assert.equal(await page.evaluate(() => window.__PWNED), undefined);
+  await page.keyboard.press("Escape");
+  await gone(page);
+  for (const over of [{ fingerprint: "<b>x</b>" }, { key_type: "<b>" }, { host: "h".repeat(301) }, { port: "22" }, { id: "short" }]) {
+    await emit(page, "host-key-prompt", question(over));
+    await frames(page);
+    assert.equal(await dialog(page).count(), 0, `${JSON.stringify(over)} opened the dialog`);
+  }
+}
+
+async function presentation(page) {
+  await open(page, { host: `${"very-long-host-name.".repeat(14)}example` });
+  const measure = () => page.evaluate(() => {
+    const box = document.querySelector(".dlg.hostkey");
+    const border = (node) => {
+      const s = getComputedStyle(node);
+      return { width: parseFloat(s.borderTopWidth), style: s.borderTopStyle, color: s.borderTopColor };
+    };
+    const ring = getComputedStyle(document.activeElement);
+    return {
+      borders: [box, box.querySelector(".hk-block"), ...box.querySelectorAll("button")].map(border),
+      heights: Array.from(box.querySelectorAll("button"), (b) => b.getBoundingClientRect().height),
+      ring: [ring.outlineStyle, ring.outlineWidth],
+      moving: document.getAnimations().filter((a) => box.contains(a.effect?.target)).length + [box, ...box.querySelectorAll("*")]
+        .filter((n) => getComputedStyle(n).transitionDuration !== "0s" || getComputedStyle(n).animationName !== "none").length,
+      fits: box.getBoundingClientRect().right <= window.innerWidth && box.getBoundingClientRect().bottom <= window.innerHeight
+        && box.scrollWidth <= box.clientWidth,
+      select: getComputedStyle(box.querySelectorAll("dd")[1]).userSelect || getComputedStyle(box.querySelectorAll("dd")[1]).webkitUserSelect,
+    };
+  });
+  const visible = (found, when) => {
+    for (const b of found.borders) {
+      assert.ok(b.width >= 1 && b.style === "solid" && !/rgba\(.*, 0\)|transparent/.test(b.color), `${when}: a border is gone`);
+    }
+    assert.deepEqual(found.ring, ["solid", "2px"], `${when}: the focus ring`);
+    assert.equal(found.moving, 0, `${when}: something moves`);
+  };
+  const plain = await measure();
+  visible(plain, "as it is");
+  assert.ok(plain.fits, "the dialog fits the window");
+  assert.equal(plain.select, "text", "the fingerprint can be selected");
+  assert.ok(plain.heights.every((h) => h >= 28), `targets of 28 px: ${plain.heights}`);
+
+  await page.evaluate(() => document.documentElement.classList.add("contrast-high"));
+  const high = await measure();
+  visible(high, "contrast-high");
+  assert.notEqual(high.borders[1].color, plain.borders[1].color, "the hairline is stronger");
+  await page.evaluate(() => document.documentElement.classList.remove("contrast-high"));
+
+  await page.emulateMedia({ forcedColors: "active" });
+  visible(await measure(), "forced colours");
+  await page.emulateMedia({ forcedColors: null });
+
+  await page.evaluate(() => document.documentElement.classList.add("layout-phone"));
+  assert.ok((await measure()).heights.every((h) => h >= 44), "targets of 44 px on a phone");
+  await page.evaluate(() => document.documentElement.classList.remove("layout-phone"));
+
+  // Tokens and rem only; a pixel is the hairline, the ring and the floor of a target.
+  const css = await page.evaluate(() => Array.from(document.styleSheets)
+    .filter((s) => s.href?.endsWith("/hostkey.css"))
+    .flatMap((s) => Array.from(s.cssRules, (r) => r.cssText)).join("\n"));
+  assert.ok(css.length > 0, "the sheet of the dialog is loaded");
+  assert.ok(!/#[0-9a-f]{3,8}\b|rgb|gradient|blur/i.test(css), "no literal colour");
+  // The engines write a zero as `0px`.
+  assert.deepEqual([...new Set(css.match(/[\d.]+px/g))].filter((size) => size !== "0px").sort(), ["1px", "28px", "2px", "44px"]);
+  await page.keyboard.press("Escape");
+  await gone(page);
 }
