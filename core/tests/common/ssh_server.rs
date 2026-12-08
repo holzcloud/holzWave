@@ -109,6 +109,8 @@ pub struct Options {
     pub stale_sockets: bool,
     /// The rounds of the keyboard-interactive login; empty refuses that method.
     pub kbd: Vec<KbdRound>,
+    /// Host keys of other kinds the server has beside its Ed25519 key.
+    pub more_host_keys: Vec<PrivateKey>,
 }
 
 /// One round of a keyboard-interactive login: the name, the instructions, the prompts with their echo flag, and the answers
@@ -156,6 +158,7 @@ impl Options {
             sftp_deny_upload: false,
             stale_sockets: false,
             kbd: Vec::new(),
+            more_host_keys: Vec::new(),
         }
     }
 
@@ -368,7 +371,7 @@ impl Drop for PinnedDir {
 pub fn start(options: Options) -> Server {
     let host = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap();
     let config = Arc::new(server::Config {
-        keys: vec![host.clone()],
+        keys: std::iter::once(host.clone()).chain(options.more_host_keys.iter().cloned()).collect(),
         // A refusal is quick, so a test of a refused login does not wait.
         auth_rejection_time: Duration::from_millis(0),
         auth_rejection_time_initial: Some(Duration::from_millis(0)),

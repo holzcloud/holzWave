@@ -27,9 +27,10 @@
 //! the sink, so a slow or hostile peer cannot hold up the other channels of the login.
 //!
 //! Secrets (a key's passphrase, a password) are given by the caller in [`SshAuth`] and are never written to disk or
-//! to the screen here. Host keys are checked against a `known_hosts` file ([`HostKeyPolicy`]). A key the file does not
-//! know is shown to the person ([`Prompter::confirm_host_key`]) and remembered only after their yes; a changed key, and a
-//! file that cannot be read or written, end the login.
+//! to the screen here. Host keys are checked against holzWave's own `known_hosts` file and then against the person's
+//! `~/.ssh/known_hosts`, which is only read ([`HostKeyPolicy`]). A key neither knows is shown to the person
+//! ([`Prompter::confirm_host_key`]) and remembered in holzWave's file only after their yes; a changed or revoked key, and
+//! a file that cannot be read or written, end the login.
 //!
 //! A third way to log in is the user's ssh-agent ([`SshAuth::Agent`]): the agent signs the server's challenge, so the
 //! private key never enters this program and agent forwarding is never offered to the host. It is an explicit choice
@@ -54,7 +55,7 @@ use std::time::Duration;
 use russh::client::{self, Handle};
 use russh::keys::agent::AgentIdentity;
 use russh::keys::agent::client::{AgentClient, AgentStream};
-use russh::keys::{HashAlg, PrivateKeyWithHashAlg, PublicKey, PublicKeyOrCertificate, known_hosts, load_secret_key};
+use russh::keys::{Algorithm, HashAlg, PrivateKeyWithHashAlg, PublicKey, PublicKeyOrCertificate, known_hosts, load_secret_key};
 use russh::{Channel, ChannelMsg, ChannelOpenFailure, ChannelReadHalf, ChannelWriteHalf, Sig};
 use tokio::sync::{Notify, mpsc as tmpsc, watch};
 
@@ -321,8 +322,8 @@ fn clean_line(text: &str, max_chars: usize) -> String {
     clean_server_text(text, max_chars).replace('\n', " ")
 }
 
-/// What to do with a host key the `known_hosts` file does not know. No policy skips the check: a key that differs from a
-/// known one is refused under each of them.
+/// What to do with a host key that no known hosts file knows. No policy skips the check: a key that differs from a known
+/// one, and a revoked key, are refused under each of them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum HostKeyPolicy {
     /// Show it to the person through [`SshTarget::host_key_prompter`] and remember it only when they trust it. With
@@ -362,6 +363,9 @@ pub struct SshTarget {
     pub reconnect: Reconnect,
     /// The file that holds the known host keys. Every connection checks the server's key against it.
     pub known_hosts: PathBuf,
+    /// The person's own known hosts files, as OpenSSH keeps them. They are only ever read: a key in one of them needs no
+    /// question, and their changed and revoked keys are refused.
+    pub person_known_hosts: Vec<PathBuf>,
     pub host_key: HostKeyPolicy,
     /// Who is asked about a new key of this host under [`HostKeyPolicy::Ask`], whatever the login method. A profile's
     /// target has none until [`crate::connections::Connections::set_prompter`] put one in.
@@ -395,6 +399,7 @@ impl SshTarget {
             startup: None,
             reconnect: Reconnect::default(),
             known_hosts: known_hosts.into(),
+            person_known_hosts: Vec::new(),
             host_key: HostKeyPolicy::default(),
             host_key_prompter: None,
             term: "xterm-256color".into(),
@@ -1021,22 +1026,51 @@ pub(crate) fn host_key_unknown(host: &str) -> String {
     format!("the host key of {host} is not known")
 }
 
+/// What a login says about a key that differs from the one in a known hosts file.
+fn host_key_changed(host: &str, line: impl std::fmt::Display, file: impl std::fmt::Display) -> String {
+    format!("the host key of {host} CHANGED (line {line} of {file}). Someone may be intercepting the connection")
+}
+
+/// What a login says when a known hosts file cannot be used.
+fn known_hosts_unreadable(why: impl std::fmt::Display) -> String {
+    format!("the known hosts file could not be read: {why}")
+}
+
 /// Whether the known hosts file at `path` vouches for `key`: `Ok(false)` when it says nothing about this host, and the
 /// reason of a refusal when the key changed or the file cannot be read. A file that does not exist yet says nothing; one
 /// that exists and cannot be opened must not pass for an empty one, which is what the library's own check makes of it.
 fn known_key(host: &str, port: u16, key: &PublicKey, path: &Path) -> std::result::Result<bool, String> {
-    let unreadable = |e: &dyn std::fmt::Display| format!("the known hosts file could not be read: {e}");
     if let Err(e) = std::fs::File::open(path)
         && e.kind() != io::ErrorKind::NotFound
     {
-        return Err(unreadable(&e));
+        return Err(known_hosts_unreadable(e));
     }
     match known_hosts::check_known_hosts_path(host, port, key, path) {
         Ok(known) => Ok(known),
-        Err(russh::keys::Error::KeyChanged { line }) => Err(format!(
-            "the host key of {host} CHANGED (line {line} of the known hosts file). Someone may be intercepting the connection"
-        )),
-        Err(e) => Err(unreadable(&e)),
+        Err(russh::keys::Error::KeyChanged { line }) => Err(host_key_changed(host, line, "the known hosts file")),
+        Err(e) => Err(known_hosts_unreadable(e)),
+    }
+}
+
+/// The order in which the kinds of host key are asked for: those already known for the host first, as `ssh` does, so
+/// that a host the person trusted by one kind is not met with another one it also has. The SHA-1 form of RSA is never
+/// moved up.
+fn known_first(order: &[Algorithm], known: &[Algorithm]) -> Vec<Algorithm> {
+    // A line of a file says `ssh-rsa` for every RSA key, whichever hash the login then uses.
+    let rsa = |a: &Algorithm| matches!(a, Algorithm::Rsa { .. });
+    let up = |a: &&Algorithm| {
+        !matches!(a, Algorithm::Rsa { hash: None }) && known.iter().any(|k| k == *a || (rsa(k) && rsa(a)))
+    };
+    order.iter().filter(up).chain(order.iter().filter(|a| !up(a))).cloned().collect()
+}
+
+/// The kinds of key known for the host of `target`: those of holzWave's own file, or else those of the person's files.
+fn known_algorithms(target: &SshTarget) -> Vec<Algorithm> {
+    let own = known_hosts::known_host_keys_path(&target.host, target.port, &target.known_hosts).unwrap_or_default();
+    if own.is_empty() {
+        crate::known_hosts::algorithms(&target.host, target.port, &target.person_known_hosts)
+    } else {
+        own.iter().map(|(_, key)| key.algorithm()).collect()
     }
 }
 
@@ -1045,6 +1079,8 @@ pub(crate) struct Client {
     host: String,
     port: u16,
     known_hosts: PathBuf,
+    /// The person's own files, only read.
+    person_known_hosts: Vec<PathBuf>,
     policy: HostKeyPolicy,
     /// Who is asked about a new key, and how long they have.
     prompter: Option<Arc<dyn Prompter>>,
@@ -1084,7 +1120,7 @@ impl client::Handler for Client {
         let PublicKeyOrCertificate::PublicKey { key, .. } = key else {
             return refuse("the server offered a certificate, which is not supported".into());
         };
-        match known_key(&self.host, self.port, key, &self.known_hosts) {
+        match self.vouched(key) {
             Ok(true) => Ok(true),
             Ok(false) => match self.policy {
                 HostKeyPolicy::Strict => refuse(host_key_unknown(&self.host)),
@@ -1099,6 +1135,26 @@ impl client::Handler for Client {
 }
 
 impl Client {
+    /// Whether a known hosts file vouches for `key`: holzWave's own, and the person's, which is only read. `Ok(false)`
+    /// when neither says anything about it, and the reason of a refusal otherwise. A revocation of the person outweighs
+    /// everything; a different key in their file does not outweigh holzWave's own, which they confirmed here.
+    fn vouched(&self, key: &PublicKey) -> std::result::Result<bool, String> {
+        use crate::known_hosts::Verdict;
+        let own = known_key(&self.host, self.port, key, &self.known_hosts)?;
+        let theirs = crate::known_hosts::lookup(&self.host, self.port, key, &self.person_known_hosts)
+            .map_err(known_hosts_unreadable)?;
+        match theirs {
+            Verdict::Revoked { file, line } => Err(format!(
+                "the host key of {} is marked as revoked (line {line} of {}), so no connection was made",
+                self.host,
+                file.display()
+            )),
+            Verdict::Changed { file, line } if !own => Err(host_key_changed(&self.host, line, file.display())),
+            Verdict::Known => Ok(true),
+            Verdict::Changed { .. } | Verdict::Unknown => Ok(own),
+        }
+    }
+
     /// Ask the person about a key the file does not know, and remember it when they trust it. `Err` is the reason there is
     /// no connection: nothing is written without a yes, and no login follows a key that could not be written.
     async fn ask_and_learn(&self, key: &PublicKey) -> std::result::Result<(), String> {
@@ -1121,8 +1177,8 @@ impl Client {
         if !matches!(answer, Ok(Ok(HostKeyAnswer::Trust))) {
             return Err(not_trusted());
         }
-        // The file may have changed while the person decided: another key for this host is a change, not a second key.
-        if known_key(&self.host, self.port, key, &self.known_hosts)? {
+        // The files may have changed while the person decided: another key for this host is a change, not a second key.
+        if self.vouched(key)? {
             return Ok(());
         }
         // The pane puts `Connection to HOST failed: ` in front, so the sentence does not name the host again.
@@ -1150,17 +1206,20 @@ pub(crate) async fn open_waiting(
     wait: Duration,
     asking: &Arc<HostKeyAsking>,
 ) -> std::result::Result<Handle<Client>, Outcome> {
-    let config = Arc::new(client::Config {
+    let mut config = client::Config {
         keepalive_interval: Some(Duration::from_secs(15)),
         keepalive_max: 3,
         nodelay: true,
         ..Default::default()
-    });
+    };
+    config.preferred.key = known_first(&config.preferred.key, &known_algorithms(target)).into();
+    let config = Arc::new(config);
     let refused = Arc::new(Mutex::new(None));
     let handler = |t: &SshTarget| Client {
         host: t.host.clone(),
         port: t.port,
         known_hosts: t.known_hosts.clone(),
+        person_known_hosts: t.person_known_hosts.clone(),
         policy: t.host_key,
         prompter: t.host_key_prompter.clone(),
         wait,

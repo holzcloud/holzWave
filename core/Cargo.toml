@@ -66,6 +66,11 @@ csv = "=1.4.0"
 # security: the TLS is not tungstenite's but the core's own rustls stream with the platform verifier, so none of its TLS
 # features is on. It was already in the lock as the parent of the server's test client.
 tungstenite = { version = "=0.30.0", default-features = false, features = ["handshake"] }
+# The hashed host names of the person's own known hosts (core/src/known_hosts.rs) are HMAC-SHA1, which OpenSSH's file format
+# fixes; RustCrypto's crates, compared in constant time, and never written by hand. Exact versions, the ones russh's key
+# handling and tungstenite already put in the lock.
+hmac = { version = "=0.13.0", default-features = false }
+sha1 = { version = "=0.11.0", default-features = false }
 
 [dev-dependencies]
 rand = { version = "0.10", features = ["thread_rng"] }

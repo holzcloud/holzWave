@@ -6,6 +6,8 @@
 //!
 //! Every case starts from saved connections and a scripted person, the way the program does it, so the question carries
 //! the id of the connection that was saved and never anything the server says.
+//!
+//! The person's own `~/.ssh/known_hosts` is a file in a home folder of the test's own: no test reads the real one.
 
 mod common;
 
@@ -25,7 +27,10 @@ use holzwave_core::secrets::MemoryStore;
 use holzwave_core::ssh::{
     ExecCancel, ExecLimits, HostKeyAnswer, HostKeyRound, PromptAnswer, PromptRound, Prompter, SshExec, SshLink, learn_host_key,
 };
-use russh::keys::HashAlg;
+use hmac::{Hmac, KeyInit, Mac};
+use russh::keys::ssh_key::known_hosts::HostPatterns;
+use russh::keys::{Algorithm, EcdsaCurve, HashAlg, PrivateKey, PublicKey};
+use sha1::Sha1;
 
 const NOT_TRUSTED: &str = "The host key was not trusted, so no connection was made.";
 /// What a key that cannot be written says, up to the system's reason.
@@ -87,9 +92,16 @@ struct World {
 impl World {
     fn new(tag: &str, person: Arc<Person>) -> Self {
         let dir = Scratch::new(tag);
-        let (connections, _) = Connections::load(&dir.0, Arc::new(MemoryStore::default()), None, &[]);
+        let home = dir.0.join("home");
+        std::fs::create_dir_all(home.join(".ssh")).unwrap();
+        let (connections, _) = Connections::load(&dir.0, Arc::new(MemoryStore::default()), Some(home), &[]);
         connections.set_prompter(person);
         World { dir, connections }
+    }
+
+    /// The person's own file in their `~/.ssh`.
+    fn theirs(&self) -> PathBuf {
+        self.dir.0.join("home/.ssh/known_hosts")
     }
 
     fn save(&self, id: &str, server: &Server, jump: Option<&str>) {
@@ -471,4 +483,310 @@ fn a_write_that_does_not_stay_refuses() {
     let error = open(&Connection::standalone("x", target).unwrap()).unwrap_err();
     assert_eq!(error.why, format!("{NOT_SAVED}the file did not keep it"));
     assert_eq!(logins(&server), 0);
+}
+
+// ---- the person's own known hosts, which are only ever read ------------------------------------------------------
+
+/// The name a server on a loopback port has in a known hosts file.
+fn named(server: &Server) -> String {
+    format!("[127.0.0.1]:{}", server.addr.port())
+}
+
+/// A line of a known hosts file: the names, then the key as OpenSSH writes it.
+fn line(names: &str, key: &PublicKey) -> String {
+    format!("{names} {}\n", key.to_openssh().unwrap())
+}
+
+/// `name` hashed as `ssh-keygen -H` hashes it.
+fn hashed(name: &str) -> String {
+    let salt = b"holzwave-test-salt-1".to_vec();
+    let mut mac = Hmac::<Sha1>::new_from_slice(&salt).unwrap();
+    mac.update(name.as_bytes());
+    let hash: [u8; 20] = mac.finalize().into_bytes().into();
+    HostPatterns::HashedName { salt, hash }.to_string()
+}
+
+/// What happened when a person opened the saved connection of a new server over a file of their own.
+struct Met {
+    result: Result<(), OpenError>,
+    asked: usize,
+    server: Server,
+    world: World,
+}
+
+/// Open a new server with `text(server)` as the person's own file, and check what must hold for every case: the file is
+/// byte for byte as it was, and a key that counts from it is not copied into holzWave's own. The person says no.
+fn meet(tag: &str, text: impl FnOnce(&Server) -> String) -> Met {
+    let server = ssh_server::start(Options::password());
+    let person = Person::says(HostKeyAnswer::Refuse);
+    let world = World::new(tag, person.clone());
+    world.save("talos", &server, None);
+    let text = text(&server);
+    std::fs::write(world.theirs(), &text).unwrap();
+
+    let result = open(&world.connection("talos"));
+
+    assert_eq!(std::fs::read(world.theirs()).unwrap(), text.as_bytes(), "the person's file is only read");
+    assert!(!world.known().exists(), "nothing is written without a yes");
+    Met { result, asked: person.rounds().len(), server, world }
+}
+
+/// Connected, and nobody was asked.
+fn counts(met: Met) {
+    met.result.unwrap();
+    assert_eq!(met.asked, 0, "no question");
+    assert_eq!(logins(&met.server), 1);
+}
+
+/// The person was asked (and said no): the file said nothing about this key.
+fn says_nothing(met: Met) {
+    assert_eq!(met.result.unwrap_err().why, NOT_TRUSTED);
+    assert_eq!(met.asked, 1);
+    assert_eq!(logins(&met.server), 0);
+}
+
+/// Refused without a question, for a person's own open and for a background one. The reason of the first.
+fn refused(met: Met) -> String {
+    let error = met.result.unwrap_err();
+    assert!(error.fatal, "{error:?}");
+    let background = open_pinned(&met.world.connection("talos")).unwrap_err();
+    assert!(!background.why.contains("is not known"), "{background}");
+    assert_eq!(met.asked, 0, "nobody is asked");
+    assert_eq!(logins(&met.server), 0);
+    error.why
+}
+
+#[test]
+fn a_key_in_the_persons_own_file_connects_without_a_question() {
+    counts(meet("theirs-plain", |s| line(&format!("nas.example.org,{}", named(s)), &s.host_key)));
+}
+
+#[test]
+fn a_key_with_a_comment_and_untidy_spacing_counts() {
+    counts(meet("theirs-spacing", |s| {
+        let key = s.host_key.to_openssh().unwrap().replacen(' ', "\t", 1);
+        format!("# my hosts\r\n\r\n  {}   {key}  holz@laptop # the NAS\r\n", named(s))
+    }));
+}
+
+#[test]
+fn a_hashed_name_counts() {
+    counts(meet("theirs-hashed", |s| line(&hashed(&named(s)), &s.host_key)));
+}
+
+#[test]
+fn a_hashed_name_of_another_host_says_nothing() {
+    says_nothing(meet("theirs-hashed-other", |s| line(&hashed("127.0.0.1"), &s.host_key)));
+}
+
+#[test]
+fn a_pattern_counts() {
+    counts(meet("theirs-pattern", |s| line(&format!("[127.0.0.?]:{}", s.addr.port()), &s.host_key)));
+}
+
+#[test]
+fn a_name_without_the_port_says_nothing_about_another_port() {
+    says_nothing(meet("theirs-portless", |s| line("127.0.0.1", &s.host_key)));
+}
+
+#[test]
+fn a_negated_pattern_excludes_the_host() {
+    says_nothing(meet("theirs-negated", |s| line(&format!("*,!{}", named(s)), &s.host_key)));
+}
+
+#[test]
+fn lines_that_do_not_parse_and_certificate_authorities_are_passed_over() {
+    counts(meet("theirs-garbage", |s| {
+        let other = ssh_server::ed25519().public_key().clone();
+        format!(
+            "{name} ssh-ed25519 not-base64!\nnonsense\n@unknown-marker * x y\n|1|broken {name}\n{authority}{right}",
+            name = named(s),
+            authority = line(&format!("@cert-authority {}", named(s)), &other),
+            right = line(&named(s), &s.host_key),
+        )
+    }));
+}
+
+#[test]
+fn a_certificate_authority_with_the_hosts_key_does_not_vouch_for_it() {
+    says_nothing(meet("theirs-authority", |s| line("@cert-authority *", &s.host_key)));
+}
+
+#[test]
+fn a_different_key_in_the_persons_file_is_a_changed_key() {
+    let met = meet("theirs-changed", |s| format!("# hosts\n{}", line(&named(s), ssh_server::ed25519().public_key())));
+    let theirs = met.world.theirs();
+    let why = refused(met);
+    assert_eq!(
+        why,
+        format!(
+            "the host key of 127.0.0.1 CHANGED (line 2 of {}). Someone may be intercepting the connection",
+            theirs.display()
+        )
+    );
+}
+
+#[test]
+fn one_matching_line_is_enough_beside_an_old_one() {
+    counts(meet("theirs-two", |s| {
+        format!("{}{}", line(&named(s), ssh_server::ed25519().public_key()), line(&named(s), &s.host_key))
+    }));
+}
+
+#[test]
+fn a_key_of_another_kind_is_not_a_change() {
+    let ecdsa = PrivateKey::random(&mut rand::rng(), Algorithm::Ecdsa { curve: EcdsaCurve::NistP256 }).unwrap();
+    says_nothing(meet("theirs-kind", |s| line(&named(s), ecdsa.public_key())));
+}
+
+#[test]
+fn a_revoked_key_is_refused_even_beside_a_line_that_trusts_it() {
+    for (tag, names) in [("revoked-any", "*".to_owned()), ("revoked-hashed", String::new())] {
+        let met = meet(tag, |s| {
+            let names = if names.is_empty() { hashed(&named(s)) } else { names.clone() };
+            format!("{}{}", line(&named(s), &s.host_key), line(&format!("@revoked {names}"), &s.host_key))
+        });
+        let theirs = met.world.theirs();
+        let why = refused(met);
+        assert_eq!(
+            why,
+            format!("the host key of 127.0.0.1 is marked as revoked (line 2 of {}), so no connection was made", theirs.display())
+        );
+    }
+}
+
+#[test]
+fn a_revocation_of_another_key_changes_nothing() {
+    says_nothing(meet("theirs-revoked-other", |_| line("@revoked *", ssh_server::ed25519().public_key())));
+}
+
+#[test]
+fn the_second_file_of_openssh_counts_too() {
+    let server = ssh_server::start(Options::password());
+    let person = Person::says(HostKeyAnswer::Refuse);
+    let world = World::new("theirs-second", person.clone());
+    world.save("talos", &server, None);
+    let second = world.theirs().with_file_name("known_hosts2");
+    std::fs::write(&second, line(&named(&server), &server.host_key)).unwrap();
+    open(&world.connection("talos")).unwrap();
+    assert!(person.rounds().is_empty());
+}
+
+#[test]
+fn a_command_runner_runs_on_a_host_the_person_knows() {
+    let server = ssh_server::start(Options::password());
+    let person = Person::says(HostKeyAnswer::Refuse);
+    let world = World::new("theirs-runner", person.clone());
+    world.save("talos", &server, None);
+    std::fs::write(world.theirs(), line(&named(&server), &server.host_key)).unwrap();
+    let exec = SshExec::on(world.connection("talos")).unwrap();
+    exec.exec("echo hi", &ExecLimits::default(), &ExecCancel::new()).unwrap();
+    assert!(person.rounds().is_empty());
+    assert!(!world.known().exists(), "a command runner never learns");
+}
+
+#[test]
+fn a_stale_line_of_the_person_does_not_overrule_holzwaves_own_but_a_revocation_does() {
+    let server = ssh_server::start(Options::password());
+    let world = World::new("theirs-stale", Person::says(HostKeyAnswer::Refuse));
+    world.save("talos", &server, None);
+    server.trust(&world.known());
+    std::fs::write(world.theirs(), line(&named(&server), ssh_server::ed25519().public_key())).unwrap();
+    open(&world.connection("talos")).unwrap();
+
+    std::fs::write(world.theirs(), line("@revoked *", &server.host_key)).unwrap();
+    world.save("talos", &server, None);
+    let error = open(&world.connection("talos")).unwrap_err();
+    assert!(error.why.contains("is marked as revoked"), "{error}");
+}
+
+/// A host with keys of two kinds is asked for the one the person already knows, as `ssh` does.
+#[test]
+fn the_kind_of_key_the_person_knows_is_the_one_asked_for() {
+    for algorithm in [Algorithm::Ecdsa { curve: EcdsaCurve::NistP256 }, Algorithm::Rsa { hash: None }] {
+        let other = match algorithm {
+            Algorithm::Rsa { .. } => ssh_server::rsa(2048),
+            _ => PrivateKey::random(&mut rand::rng(), algorithm.clone()).unwrap(),
+        };
+        let mut options = Options::password();
+        options.more_host_keys = vec![other.clone()];
+        let server = ssh_server::start(options);
+        let person = Person::says(HostKeyAnswer::Refuse);
+        let world = World::new("theirs-prefer", person.clone());
+        world.save("talos", &server, None);
+        std::fs::write(world.theirs(), line(&named(&server), other.public_key())).unwrap();
+        open(&world.connection("talos")).unwrap();
+        assert!(person.rounds().is_empty(), "{algorithm:?}");
+    }
+}
+
+#[test]
+fn a_jump_host_the_person_knows_is_not_asked_about() {
+    let jump = ssh_server::start(Options::password().jump());
+    let target = ssh_server::start(Options::password());
+    let person = Person::says(HostKeyAnswer::Refuse);
+    let world = World::new("theirs-jump", person.clone());
+    world.save("hop", &jump, None);
+    world.save("inner", &target, Some("hop"));
+    let text = format!("{}{}", line(&named(&jump), &jump.host_key), line(&named(&target), &target.host_key));
+    std::fs::write(world.theirs(), text).unwrap();
+    open(&world.connection("inner")).unwrap();
+    assert!(person.rounds().is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_of_the_person_that_cannot_be_read_refuses() {
+    use std::os::unix::fs::PermissionsExt;
+    let server = ssh_server::start(Options::password());
+    let person = Person::says(HostKeyAnswer::Trust);
+    let world = World::new("theirs-unreadable", person.clone());
+    world.save("talos", &server, None);
+    // The file revokes this key and holzWave's own trusts it: a check that took the file for empty would connect.
+    server.trust(&world.known());
+    std::fs::write(world.theirs(), line("@revoked *", &server.host_key)).unwrap();
+    std::fs::set_permissions(world.theirs(), std::fs::Permissions::from_mode(0o000)).unwrap();
+    if permissions_do_not_bind(&world.theirs()) {
+        return;
+    }
+
+    let conn = world.connection("talos");
+    for error in [open(&conn).unwrap_err(), open_pinned(&conn).unwrap_err()] {
+        let said = format!("the known hosts file could not be read: {}: ", world.theirs().display());
+        assert!(error.why.starts_with(&said), "{error}");
+    }
+    assert!(person.rounds().is_empty());
+    assert_eq!(logins(&server), 0);
+}
+
+#[test]
+fn a_file_of_the_person_that_is_not_a_file_or_is_far_too_large_refuses() {
+    let server = ssh_server::start(Options::password());
+    let person = Person::says(HostKeyAnswer::Trust);
+    let world = World::new("theirs-odd", person.clone());
+    world.save("talos", &server, None);
+
+    std::fs::create_dir(world.theirs()).unwrap();
+    let error = open(&world.connection("talos")).unwrap_err();
+    assert!(error.why.contains("is not a regular file"), "{error}");
+
+    std::fs::remove_dir(world.theirs()).unwrap();
+    std::fs::File::create(world.theirs()).unwrap().set_len(4 * 1024 * 1024 + 1).unwrap();
+    world.save("talos", &server, None);
+    let error = open(&world.connection("talos")).unwrap_err();
+    assert!(error.why.contains("is larger than the limit"), "{error}");
+    assert!(person.rounds().is_empty());
+    assert_eq!(logins(&server), 0);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_of_the_person_linked_to_the_null_device_says_nothing() {
+    let server = ssh_server::start(Options::password());
+    let person = Person::says(HostKeyAnswer::Trust);
+    let world = World::new("theirs-null", person.clone());
+    world.save("talos", &server, None);
+    std::os::unix::fs::symlink("/dev/null", world.theirs()).unwrap();
+    open(&world.connection("talos")).unwrap();
+    assert_eq!(person.rounds().len(), 1);
 }

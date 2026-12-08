@@ -89,6 +89,12 @@ const WORKSPACE_ALLOWLIST: &[(&str, &[Dependency])] = &[
                  connections, which the ssh-agent tests of tests/ssh_agent.rs cannot name without a direct entry; the \
                  crate is already in the lock through russh and reaches no shipped build",
             ),
+            (
+                "hmac",
+                "HMAC-SHA1 of the hashed host names in the person's own known hosts, compared in constant time \
+                 (known_hosts.rs); the format is OpenSSH's and the primitive is not written by hand. Exact version, already \
+                 in the lock through russh's key handling",
+            ),
             ("infer", "content type of a file by its magic bytes (preview.rs)"),
             ("keyring", "OS keychain backend of SecretStore, optional through the keyring feature (secrets.rs)"),
             (
@@ -125,6 +131,11 @@ const WORKSPACE_ALLOWLIST: &[(&str, &[Dependency])] = &[
             ),
             ("serde", "derive of every file format and wire type the user or the page can send"),
             ("serde_json", "JSON of every file format the user can edit and of the wire to the page"),
+            (
+                "sha1",
+                "the hash under that HMAC (known_hosts.rs), for reading hashed host names only: nothing holzWave writes or \
+                 trusts is made with SHA-1. Exact version, already in the lock through russh's key handling and tungstenite",
+            ),
             ("sha2", "SHA-256 content hashes of the sync engine (sync/engine)"),
             ("sysinfo", "the numbers of the local system monitor (monitor.rs)"),
             ("tokio", "runtime of the SSH and SFTP connections (ssh.rs, files.rs)"),
