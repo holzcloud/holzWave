@@ -41,6 +41,7 @@ export default async function ({ page, url, errors }) {
   await words(page);
   await hostile(page);
   await presentation(page);
+  await copyFingerprint(page);
   assert.deepEqual(errors, [], "the page reported errors");
 }
 
@@ -412,4 +413,72 @@ async function presentation(page) {
   assert.deepEqual([...new Set(css.match(/[\d.]+px/g))].filter((size) => size !== "0px").sort(), ["1px", "28px", "2px", "44px"]);
   await page.keyboard.press("Escape");
   await gone(page);
+}
+
+/** A frame of pane 2 (the focused one of the stub) with the selection spans `selection`. */
+const paneFrame = (seq, selection, full = false) => ({
+  pane: 2, seq, full, cols: 20, rows: 4, fg: 0xf6efe6, bg: 0x14091a, cursor: null, scrollbar: [0, 4, 4], selection, matches: [],
+  search: null, copy_cursor: null, modes: { alt: false, bracketed_paste: false, mouse: false }, changed: [],
+});
+
+/**
+ * The fingerprint, selected with the mouse, is copied with the copy chord (6.36: it can be selected so that the person can
+ * compare it): the fingerprint is what is copied, not the terminal's own selection behind the dialog, and no key of it, nor
+ * any other key typed while the selection stands, reaches the terminal or answers the question.
+ */
+async function copyFingerprint(page) {
+  // The terminal behind the dialog has a selection of its own, cached for a copy.
+  await page.evaluate(() => window.__MOCK__.on("selection_text", () => "terminal text"));
+  await emit(page, "frame", paneFrame(1, [], true));
+  await emit(page, "frame", paneFrame(2, [[1, 0, 3]]));
+  await page.waitForFunction(() => window.__MOCK__.callsOf("selection_text").length >= 1);
+  await frames(page);
+  await page.evaluate(() => {
+    window.__COPIED = [];
+    // What a copy puts on the clipboard: the text a handler set, or the page's selection when nobody took the copy over.
+    window.addEventListener("copy", (e) => {
+      window.__COPIED.push(e.defaultPrevented ? e.clipboardData.getData("text/plain") : String(getSelection()));
+    });
+  });
+  const before = (await answers(page)).length;
+  const typed = async () => (await callsOf(page, "key")).length + (await callsOf(page, "text")).length;
+  const typedBefore = await typed();
+
+  await open(page);
+  assert.equal(await focused(page), "Cancel");
+  const fingerprint = await dialog(page).locator(".hk-block dd").nth(1).boundingBox();
+  const y = fingerprint.y + fingerprint.height / 2;
+  await page.mouse.move(fingerprint.x + 1, y);
+  await page.mouse.down();
+  await page.mouse.move(fingerprint.x + fingerprint.width / 2, y);
+  await page.mouse.move(fingerprint.x + fingerprint.width - 1, y);
+  await page.mouse.up();
+  assert.equal(await page.evaluate(() => String(getSelection())), FINGERPRINT, "the drag selected the whole fingerprint");
+
+  for (const chord of ["Meta+c", "Control+c"]) {
+    await page.evaluate(() => { window.__COPIED.length = 0; });
+    await page.keyboard.press(chord);
+    await frames(page);
+    assert.deepEqual(await page.evaluate(() => window.__COPIED), [FINGERPRINT], `${chord} copies the fingerprint`);
+  }
+  // The other keys still reach nothing behind the dialog.
+  await page.keyboard.press("a");
+  await page.keyboard.press("Enter");
+  await frames(page);
+  assert.equal(await typed(), typedBefore, "no key reached the terminal");
+  assert.equal(await dialog(page).count(), 1, "the copy answered nothing");
+  assert.equal((await answers(page)).length, before);
+  // Without a selection in the dialog the copy chord copies nothing of it and still reaches nothing.
+  await page.evaluate(() => {
+    getSelection().removeAllRanges();
+    window.__COPIED.length = 0;
+  });
+  await page.keyboard.press("Meta+c");
+  await frames(page);
+  assert.ok(!(await page.evaluate(() => window.__COPIED)).includes(FINGERPRINT));
+  assert.equal(await typed(), typedBefore);
+  await page.keyboard.press("Escape");
+  await gone(page);
+  assert.deepEqual((await answers(page)).slice(before), [{ id: ID, trust: false }]);
+  await emit(page, "frame", paneFrame(3, []));
 }

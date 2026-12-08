@@ -7,18 +7,34 @@
 // fingerprint come from the network. All of it is set with `textContent` only. The focus starts on `Cancel`, so no stray
 // `Enter` trusts a key, and the yes takes no answer for the first second of every question, so that neither typing nor a double
 // click carried over from the question before can trust one. While it is open the dialog consumes the keys (the key handler
-// stack).
+// stack); the copy chord copies text the person selected in it, such as the fingerprint.
 import { call, listen } from "./bridge.js";
+import { actionIdFor } from "./chords.js";
 import { el, loadStyles } from "./dom.js";
 import {
   BLOCK_LEGEND, CANCEL, CHECK_AFTER, CHECK_BEFORE, FINGERPRINT_LABEL, HostKeyQueue, NEW_KEY_LINE, TRUST, TYPE_LABEL, checkCommand,
   hostLine, readEnd, readHostKeyPrompt, titleLine,
 } from "./hostkeystate.js";
 import type { HostKeyPrompt } from "./hostkeystate.js";
+import { chordsOf } from "./keymap.js";
 import { pushKeyHandler } from "./keystack.js";
 
 /** How long the yes of a question takes no answer. */
 const TRUST_AFTER_MS = 1000;
+
+/**
+ * The chords that copy text selected in the dialog: the person's own copy shortcut, and `Cmd+C` and `Ctrl+C` on every
+ * platform, which reach no terminal while the dialog is open.
+ */
+const COPY_CHORDS: ReadonlySet<string> = new Set(["Cmd+C", "Ctrl+C"]);
+const isCopy = (e: KeyboardEvent): boolean => chordsOf(e).some((c) => COPY_CHORDS.has(c) || actionIdFor(c) === "edit.copy");
+
+/** The text the person selected inside `box` (the fingerprint, the command), or "" when the selection is elsewhere or empty. */
+function selectedIn(box: HTMLElement): string {
+  const s = getSelection();
+  if (s === null || s.isCollapsed || s.rangeCount === 0 || !box.contains(s.getRangeAt(0).commonAncestorContainer)) return "";
+  return s.toString();
+}
 
 const queue = new HostKeyQueue();
 /** Takes the dialog that is on screen away, without a call. */
@@ -138,6 +154,20 @@ async function show(prompt: HostKeyPrompt): Promise<void> {
     } else if (e.repeat && e.target === trust && (e.key === "Enter" || e.key === " ")) {
       // A key held down since before the yes took an answer is not a decision.
       e.preventDefault();
+    } else if (isCopy(e) && selectedIn(box) !== "") {
+      // The fingerprint selected with the mouse, copied to compare it. A drag leaves the focus on the page, not in the dialog,
+      // so the dialog copies it itself, the same on every platform; the key goes nowhere else and answers nothing.
+      e.preventDefault();
+      if (!e.repeat) {
+        const text = selectedIn(box);
+        let copied = false;
+        try {
+          copied = document.execCommand("copy");
+        } catch {
+          // some engines refuse; the async API below is the second try
+        }
+        if (!copied) void navigator.clipboard?.writeText(text).catch(() => {});
+      }
     } else if (!box.contains(e.target as Node)) {
       // The focus left the dialog (a press on the backdrop): the key reaches nothing behind it.
       e.preventDefault();

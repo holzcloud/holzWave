@@ -3157,7 +3157,10 @@ pane each of these sentences stands after `Connection to HOST failed: `.
 sends is a title or a label.
 
 **Keys.** The focus starts on `Cancel`, so `Enter` right after the dialog opens never trusts a key; `Trust and connect` is
-reached with `Tab`. `Tab` and `Shift+Tab` stay in the dialog. `Escape` cancels. The dialog has `role="dialog"`,
+reached with `Tab`. `Tab` and `Shift+Tab` stay in the dialog. `Escape` cancels. A fingerprint selected with the mouse is
+copied with `Cmd+C` or `Ctrl+C` (or the copy shortcut of the keymap) on every platform; it is the fingerprint that is
+copied, never the terminal's selection behind the dialog, and the copy answers nothing. No other key reaches the terminal
+while the dialog is open. The dialog has `role="dialog"`,
 `aria-modal` and a label that names the title. When the dialog closes, the focus returns to where it was.
 
 **Not at once.** `Trust and connect` takes no answer for the first second of a question, so that a `Tab` and `Enter` typed
