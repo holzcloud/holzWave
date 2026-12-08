@@ -532,7 +532,10 @@ A host key is checked against holzWave's `known_hosts` and then against your own
 patterns and `[host]:port` entries count. A key in neither is shown to the person, with its type and SHA-256 fingerprint,
 when a pane or a file browser connects, and is written to holzWave's file only after a yes; a no, or 120 s without an
 answer, ends the connection. A monitor or a command never asks and never learns a key. A key that **differs** from a
-known one, and a key your file marks `@revoked`, is always refused without a question and the pane says so. A known hosts
+known one of the same kind, in either file, is always refused without a question, also when the other file has it (an
+older version learned first keys without asking); the pane names the file and the line of the known key and the
+fingerprint of the new one, and when the host's owner confirms that fingerprint you delete that line yourself. A key your
+file marks `@revoked` is always refused too. A known hosts
 file that exists and cannot be read (yours too, and one larger than 4 MiB), or a file of holzWave's the new key cannot be
 written to, refuses the connection. `/etc/ssh/ssh_known_hosts` and a `UserKnownHostsFile` set in `~/.ssh/config` are not
 read.

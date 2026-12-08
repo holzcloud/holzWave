@@ -324,10 +324,21 @@ fn a_changed_key_is_never_asked_about() {
     let before = read(&world.known());
 
     let error = open(&world.connection("talos")).unwrap_err();
-    assert!(error.why.contains("CHANGED"), "{error}");
+    // The sentence names holzWave's own file by its path, so the person can find the line it tells them to delete.
+    assert_eq!(error.why, changed(&server, 2, &world.known()));
     assert!(person.rounds().is_empty(), "nobody is asked about a changed key");
     assert_eq!(read(&world.known()), before);
     assert_eq!(logins(&server), 0);
+}
+
+/// What a login says about a key that differs from line `line` of `file`: the change, and what the person can do.
+fn changed(server: &Server, line: usize, file: &Path) -> String {
+    let file = file.display();
+    format!(
+        "the host key of 127.0.0.1 CHANGED (line {line} of {file}). Someone may be intercepting the connection. If the \
+         host's owner says its key is now {}, delete line {line} of {file} and connect again",
+        fingerprint(server)
+    )
 }
 
 #[test]
@@ -616,14 +627,8 @@ fn a_certificate_authority_with_the_hosts_key_does_not_vouch_for_it() {
 fn a_different_key_in_the_persons_file_is_a_changed_key() {
     let met = meet("theirs-changed", |s| format!("# hosts\n{}", line(&named(s), ssh_server::ed25519().public_key())));
     let theirs = met.world.theirs();
-    let why = refused(met);
-    assert_eq!(
-        why,
-        format!(
-            "the host key of 127.0.0.1 CHANGED (line 2 of {}). Someone may be intercepting the connection",
-            theirs.display()
-        )
-    );
+    let expected = changed(&met.server, 2, &theirs);
+    assert_eq!(refused(met), expected);
 }
 
 #[test]
@@ -686,18 +691,69 @@ fn a_command_runner_runs_on_a_host_the_person_knows() {
 }
 
 #[test]
-fn a_stale_line_of_the_person_does_not_overrule_holzwaves_own_but_a_revocation_does() {
+fn a_key_the_persons_file_contradicts_is_refused_even_when_holzwaves_own_has_it() {
+    // An earlier version learned the presented key without asking; the person verified another one with `ssh`.
     let server = ssh_server::start(Options::password());
-    let world = World::new("theirs-stale", Person::says(HostKeyAnswer::Refuse));
+    let person = Person::says(HostKeyAnswer::Trust);
+    let world = World::new("theirs-conflict", person.clone());
     world.save("talos", &server, None);
     server.trust(&world.known());
-    std::fs::write(world.theirs(), line(&named(&server), ssh_server::ed25519().public_key())).unwrap();
-    open(&world.connection("talos")).unwrap();
+    let ours = read(&world.known());
+    let theirs = format!("# verified with ssh\n{}", line(&named(&server), ssh_server::ed25519().public_key()));
+    std::fs::write(world.theirs(), &theirs).unwrap();
 
-    std::fs::write(world.theirs(), line("@revoked *", &server.host_key)).unwrap();
+    let conn = world.connection("talos");
+    for error in [open(&conn).unwrap_err(), open_pinned(&conn).unwrap_err()] {
+        assert!(error.fatal, "{error:?}");
+        assert_eq!(error.why, changed(&server, 2, &world.theirs()));
+    }
+    assert!(person.rounds().is_empty(), "nobody is asked about a changed key");
+    assert_eq!(logins(&server), 0);
+    assert_eq!(read(&world.theirs()), theirs, "the person's file is only read");
+    assert_eq!(read(&world.known()), ours, "holzWave's own file is as it was");
+
+    // The person checked with the host's owner and deleted their old line, as the sentence says: the key connects.
+    std::fs::write(world.theirs(), "# verified with ssh\n").unwrap();
     world.save("talos", &server, None);
+    open(&world.connection("talos")).unwrap();
+    assert!(person.rounds().is_empty());
+}
+
+#[test]
+fn a_revocation_in_the_persons_file_outweighs_holzwaves_own() {
+    let server = ssh_server::start(Options::password());
+    let world = World::new("theirs-revoked-own", Person::says(HostKeyAnswer::Trust));
+    world.save("talos", &server, None);
+    server.trust(&world.known());
+    std::fs::write(world.theirs(), line("@revoked *", &server.host_key)).unwrap();
     let error = open(&world.connection("talos")).unwrap_err();
     assert!(error.why.contains("is marked as revoked"), "{error}");
+    assert_eq!(logins(&server), 0);
+}
+
+/// A host with keys of several kinds: holzWave's own file has one kind, the person's another, and neither contradicts the
+/// other. The key the host presents is of the kind holzWave knows, and it connects without a question.
+#[test]
+fn a_host_with_keys_of_several_kinds_known_one_in_each_file_connects() {
+    let ecdsa = PrivateKey::random(&mut rand::rng(), Algorithm::Ecdsa { curve: EcdsaCurve::NistP256 }).unwrap();
+    let mut options = Options::password();
+    options.more_host_keys = vec![ecdsa.clone()];
+    let server = ssh_server::start(options);
+    let person = Person::says(HostKeyAnswer::Refuse);
+    let world = World::new("theirs-several", person.clone());
+    world.save("talos", &server, None);
+    server.trust(&world.known());
+    std::fs::write(world.theirs(), line(&named(&server), ecdsa.public_key())).unwrap();
+    open(&world.connection("talos")).unwrap();
+
+    // The person's file has both kinds of the host, holzWave's none: the known kinds are asked for and count.
+    std::fs::remove_file(world.known()).unwrap();
+    std::fs::write(world.theirs(), format!("{}{}", line(&named(&server), ecdsa.public_key()), line(&named(&server), &server.host_key)))
+        .unwrap();
+    world.save("talos", &server, None);
+    open(&world.connection("talos")).unwrap();
+    assert!(person.rounds().is_empty(), "{:?}", person.rounds());
+    assert_eq!(logins(&server), 2);
 }
 
 /// A host with keys of two kinds is asked for the one the person already knows, as `ssh` does.

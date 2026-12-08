@@ -3123,14 +3123,16 @@ Settings dialog, the buttons of every dialog and one hairline block.
 neither holzWave's own known hosts nor the person's `~/.ssh/known_hosts`. A jump host is checked the same way. A monitor, a
 command of the assistant or any other background use of the connection never raises it and never learns a key: it refuses
 with the sentence of 6.5, `The host key is not known yet. Connect to this host once, then try again.` A key that differs
-from a known one is never asked about: the connection is refused with the sentence the pane already shows for it, which says
-that the host key CHANGED.
+from a known one of the same kind, in either file, is never asked about, also when the other file holds it: the connection
+is refused with the sentence the pane already shows for it, which says that the host key CHANGED and what to do.
 
 **Refusals without a dialog.** The person's own `~/.ssh/known_hosts` (and `known_hosts2`) is read and never written. In the
 pane each of these sentences stands after `Connection to HOST failed: `.
 
 - Another key than the known one: `the host key of HOST CHANGED (line N of FILE). Someone may be intercepting the
-  connection`. `FILE` is the path of the person's file, or `the known hosts file` for holzWave's own.
+  connection. If the host's owner says its key is now FINGERPRINT, delete line N of FILE and connect again`. `FILE` is the
+  path of the file that holds the known key, the person's or holzWave's own; `FINGERPRINT` is `SHA256:` and the digest of
+  the key the host presents. holzWave deletes no line itself.
 - A key the person's file marks as revoked: `the host key of HOST is marked as revoked (line N of FILE), so no connection
   was made`.
 - A known hosts file that is there and cannot be read: `the known hosts file could not be read: REASON`. `REASON` names

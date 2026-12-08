@@ -733,14 +733,17 @@ Every login, to the host and to each jump host on the way, checks the key the se
 2. **The person's `~/.ssh/known_hosts`** (and `known_hosts2`) comes second and is **read only**: a key verified with
    `ssh` needs no question. Hashed names, `*` and `?` patterns, negated patterns and `[host]:port` entries are matched as
    OpenSSH documents them. A key marked `@revoked` there is refused even when holzWave's own file trusts it;
-   `@cert-authority` lines and lines that do not parse are passed over. A different key of the same kind there refuses a
-   host that holzWave's own file does not know; a line there that is merely old does not overrule a key confirmed in
-   holzWave.
+   `@cert-authority` lines and lines that do not parse are passed over. A different key of the same kind there refuses
+   the host, also when holzWave's own file has the presented key: versions up to `0.0.1-beta3` wrote every first key into
+   that file without asking, so it does not outweigh a key the person verified with `ssh`. Keys of other kinds are no
+   conflict, so a host with several keys (one kind in each file) still connects.
 3. **A key neither file knows** stops a person's own open (a pane, a file browser), which asks with the key's type and
    SHA-256 fingerprint (design 6.36) and writes the key into holzWave's file only after a yes. A command runner (a
    monitor, the agent) never asks and never learns a key: it refuses.
 
-A changed key is refused for all of them, without a question. A known hosts file that exists and cannot be read (the
+A changed key is refused for all of them, without a question. The refusal names the file and the line of the other key
+and the SHA-256 fingerprint of the presented one, and tells the person to delete that line when the host's owner confirms
+the fingerprint; holzWave deletes nothing, in either file. A known hosts file that exists and cannot be read (the
 person's too; one over 4 MiB counts) refuses the connection, because a change or a revocation in it would go unnoticed.
 The kinds of key already known for a host are asked for first, so a host with several keys presents the one that was
 verified. Not read: `/etc/ssh/ssh_known_hosts`, and a `UserKnownHostsFile` named in `~/.ssh/config`. Host certificates

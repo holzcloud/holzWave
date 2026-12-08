@@ -1026,9 +1026,15 @@ pub(crate) fn host_key_unknown(host: &str) -> String {
     format!("the host key of {host} is not known")
 }
 
-/// What a login says about a key that differs from the one in a known hosts file.
-fn host_key_changed(host: &str, line: impl std::fmt::Display, file: impl std::fmt::Display) -> String {
-    format!("the host key of {host} CHANGED (line {line} of {file}). Someone may be intercepting the connection")
+/// What a login says about a `key` that differs from the one on `line` of the known hosts `file`, and what the person can
+/// do: when the host's owner confirms the fingerprint, the old line goes. holzWave never deletes it, in either file: the
+/// person's own is only read, and in its own a refusal must not undo itself.
+fn host_key_changed(host: &str, key: &PublicKey, line: usize, file: &Path) -> String {
+    let (file, fingerprint) = (file.display(), key.fingerprint(HashAlg::Sha256));
+    format!(
+        "the host key of {host} CHANGED (line {line} of {file}). Someone may be intercepting the connection. If the host's \
+         owner says its key is now {fingerprint}, delete line {line} of {file} and connect again"
+    )
 }
 
 /// What a login says when a known hosts file cannot be used.
@@ -1047,7 +1053,7 @@ fn known_key(host: &str, port: u16, key: &PublicKey, path: &Path) -> std::result
     }
     match known_hosts::check_known_hosts_path(host, port, key, path) {
         Ok(known) => Ok(known),
-        Err(russh::keys::Error::KeyChanged { line }) => Err(host_key_changed(host, line, "the known hosts file")),
+        Err(russh::keys::Error::KeyChanged { line }) => Err(host_key_changed(host, key, line, path)),
         Err(e) => Err(known_hosts_unreadable(e)),
     }
 }
@@ -1137,7 +1143,9 @@ impl client::Handler for Client {
 impl Client {
     /// Whether a known hosts file vouches for `key`: holzWave's own, and the person's, which is only read. `Ok(false)`
     /// when neither says anything about it, and the reason of a refusal otherwise. A revocation of the person outweighs
-    /// everything; a different key in their file does not outweigh holzWave's own, which they confirmed here.
+    /// everything, and a key that differs from one of the same kind in either file is refused, also when the other file
+    /// has it: holzWave's own may hold a key an earlier version learned without asking, so it does not outweigh a key the
+    /// person verified with `ssh`. Keys of other kinds are no conflict, so a host with several keys still connects.
     fn vouched(&self, key: &PublicKey) -> std::result::Result<bool, String> {
         use crate::known_hosts::Verdict;
         let own = known_key(&self.host, self.port, key, &self.known_hosts)?;
@@ -1149,9 +1157,9 @@ impl Client {
                 self.host,
                 file.display()
             )),
-            Verdict::Changed { file, line } if !own => Err(host_key_changed(&self.host, line, file.display())),
+            Verdict::Changed { file, line } => Err(host_key_changed(&self.host, key, line, &file)),
             Verdict::Known => Ok(true),
-            Verdict::Changed { .. } | Verdict::Unknown => Ok(own),
+            Verdict::Unknown => Ok(own),
         }
     }
 

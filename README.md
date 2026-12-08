@@ -261,8 +261,9 @@ Changed after `0.0.1-beta3`, in no release yet, and not run for real:
 
 - On Windows the pipe that `wsh` talks over has a random name per start, admits only its own user and is checked by `wsh`
   before it is used. This was compiled for Windows and never run there.
-- A first connection to an SSH host now shows the fingerprint of its host key and asks. The dialog was tested against a
-  test server and a mock page, never with a real host over a real network.
+- A first connection to an SSH host now shows the fingerprint of its host key and asks, and a key that differs from one
+  in `~/.ssh/known_hosts` is refused even when an earlier version learned it. The dialog was tested against a test server
+  and a mock page, never with a real host over a real network.
 - The window says so when the socket that `wsh` talks to did not open. No real failed socket was tried.
 - The desktop paces the frames of its panes. This was not watched with many busy panes in a real window.
 - A slow SSH pane now slows its host down, sync fills a new target after an account change (also another account on the same server), and a program that uses the
