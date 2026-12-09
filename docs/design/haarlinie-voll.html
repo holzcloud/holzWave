@@ -35,7 +35,7 @@ p.lead{margin:6px 0 0;color:var(--ink2);max-width:70ch}
 #fit{width:100%;border:1px solid var(--edge);border-radius:10px;overflow:hidden;background:var(--ground)}
 #stage{width:1120px;height:680px;transform-origin:0 0;position:relative}
 
-/* ---------- Fenster ---------- */
+/* ---------- Window ---------- */
 .m{position:absolute;inset:0;display:flex;flex-direction:column;font:400 12px/1.55 var(--mono);color:var(--ink);background:var(--ground);overflow:hidden}
 .m *{min-width:0}
 .dim{color:var(--ink3)}.up{color:var(--ink2)}.ro{color:var(--rose)}.ok{color:var(--ok)}.wa{color:var(--warn)}.er{color:var(--danger)}.in{color:var(--info)}.cy{color:var(--cyan)}.wd{color:var(--wood)}
@@ -131,10 +131,11 @@ p.lead{margin:6px 0 0;color:var(--ink2);max-width:70ch}
 .term{padding:8px 10px;flex:1;min-height:0}
 .side{width:216px;background:var(--ground2);border-left:1px solid var(--edge);flex:none;display:flex;flex-direction:column;overflow:hidden}
 .sec{border-bottom:1px solid var(--edge);padding:8px 0}
-.sec .h{padding:0 12px 4px;display:flex;justify-content:space-between;color:var(--ink3)}
-.sec .i{padding:2px 12px;display:flex;gap:8px;align-items:center;color:var(--ink2);white-space:nowrap}
+.sec .h{padding:0 12px 4px;display:flex;justify-content:space-between;align-items:center;min-height:var(--hit);color:var(--ink3)}
+.sec .i{padding:2px 12px;min-height:var(--hit);display:flex;gap:8px;align-items:center;color:var(--ink2);white-space:nowrap}
 .sec .i.on{background:var(--wash);color:var(--rose);box-shadow:inset 2px 0 var(--rose)}
 .input{margin:4px 12px;border:1px solid var(--edge);border-radius:6px;padding:2px 8px;color:var(--ink3)}
+.sec .input{display:flex;align-items:center;min-height:var(--hit)}
 .status{height:var(--hit);background:var(--ground2);border-top:1px solid var(--edge);flex:none;font-size:10px}
 .status span{padding:0 10px;height:100%;display:flex;align-items:center;gap:5px;color:var(--ink3);letter-spacing:.08em;text-transform:uppercase;border-right:1px solid var(--edge);white-space:nowrap}
 .status span:last-child{border:0}
@@ -144,7 +145,7 @@ p.lead{margin:6px 0 0;color:var(--ink2);max-width:70ch}
 .hint{background:var(--rose);color:#14091A;font-weight:700;padding:0 3px;border-radius:2px;margin-right:2px}
 .md{font-family:var(--sans);font-size:13px;line-height:1.55;padding:8px 12px}.md b{color:var(--rose)}
 .ed{display:flex;font-size:11.5px}.ed .g{color:var(--ink3);text-align:right;padding-right:10px;border-right:1px solid var(--edge);margin-right:10px;opacity:.7;user-select:none}
-/* Überlagerungen */
+/* Overlays */
 .ov{position:absolute;z-index:6}
 .scrim{position:absolute;inset:0;background:rgba(20,9,26,.55);z-index:5}
 .float{background:var(--ground2);border:1px solid var(--edge);box-shadow:0 18px 48px rgba(0,0,0,.6);border-radius:10px}
@@ -155,9 +156,12 @@ p.lead{margin:6px 0 0;color:var(--ink2);max-width:70ch}
 .field{display:grid;grid-template-columns:110px 1fr;gap:8px;align-items:center;padding:4px 0}
 .field .v{border:1px solid var(--edge);border-radius:6px;padding:3px 9px;background:var(--pane)}
 .btn{border:1px solid var(--edge);border-radius:8px;padding:4px 12px;color:var(--ink2)}
+/* Every button of the windows is at least the floor high; the phone rows keep their own half-scale sizes. */
+.m .btn{display:inline-flex;align-items:center;justify-content:center;min-height:var(--hit)}
 .btn.p{background:var(--rose-deep);border-color:var(--rose-deep);color:#fff;font-weight:700}
 .sw{display:flex;gap:3px}.sw i{width:14px;height:14px;border-radius:3px;display:block}
-.kr{display:grid;grid-template-columns:210px 1fr 170px;gap:12px;padding:3px 8px;align-items:center}.kr.on{background:var(--wash);box-shadow:inset 2px 0 var(--rose)}.kr .kc{text-align:right}
+.kr{display:grid;grid-template-columns:210px 1fr 170px;gap:12px;padding:3px 8px;min-height:var(--hit);align-items:center}
+.kr .kc{display:flex;justify-content:flex-end}.kr .kbd{display:inline-flex;align-items:center;min-height:var(--hit);padding:0 8px}.kr.on{background:var(--wash);box-shadow:inset 2px 0 var(--rose)}.kr .kc{text-align:right}
 .drop{position:absolute;background:var(--wash);border:2px dashed var(--rose);z-index:5;display:grid;place-items:center;color:var(--rose);font-weight:700}
 /* AI chat pane (docs/design.md 6.12): the same parts as the page's chat, drawn with the variables above */
 .c-chat{display:flex;flex-direction:column;flex:1;min-height:0;position:relative}
@@ -339,23 +343,23 @@ p.lead{margin:6px 0 0;color:var(--ink2);max-width:70ch}
 .ph1 .c-foot{gap:6px;font-size:8px}
 .ph1 .c-send{min-height:22px;min-width:22px;padding:0 8px;font-size:8px}
 .ph1 .c-row{height:22px;padding:0 8px;font-size:9px;gap:6px}
-/* AI chat in the sidebar (docs/design.md 6.18): the column in its AI form. Flat, hairline, no shadow; the rose marks the chat on screen only. */
+/* AI chat in the sidebar (docs/design.md 6.18): the column in its AI form. Flat, hairline, no shadow; rose marks the chat on screen (a wash, a 2 px bar and the mark ●) and the hover wash, as rule 4 of docs/design.md section 6 says. */
 .sa-side{overflow:hidden}
-.sa-head{display:flex;align-items:center;justify-content:space-between;flex:none;min-height:28px;padding:3px 12px;border-bottom:1px solid var(--edge);color:var(--ink3)}
+.sa-head{display:flex;align-items:center;justify-content:space-between;flex:none;min-height:var(--hit);padding:3px 12px;border-bottom:1px solid var(--edge);color:var(--ink3)}
 .sa-back{color:var(--ink3)}
 .sa-bar{display:flex;align-items:center;gap:6px;flex:none;padding:6px 12px;border-bottom:1px solid var(--edge)}
-.sa-title{flex:1;min-width:0;display:flex;align-items:center;gap:6px;min-height:24px;padding:0 8px;border:1px solid var(--edge);border-radius:5px;color:var(--ink);white-space:nowrap;overflow:hidden}
+.sa-title{flex:1;min-width:0;display:flex;align-items:center;gap:6px;min-height:var(--hit);padding:0 8px;border:1px solid var(--edge);border-radius:5px;color:var(--ink);white-space:nowrap;overflow:hidden}
 .sa-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}.sa-caret{flex:none;color:var(--ink3)}
-.sa-new{flex:none;display:inline-flex;align-items:center;min-height:24px;padding:0 8px;border:1px solid var(--edge);border-radius:5px;color:var(--ink);white-space:nowrap}
+.sa-new{flex:none;display:inline-flex;align-items:center;min-height:var(--hit);padding:0 8px;border:1px solid var(--edge);border-radius:5px;color:var(--ink);white-space:nowrap}
 .sa-status{flex:none;padding:3px 12px;border-bottom:1px solid var(--edge);color:var(--ink3);font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sa-list{flex:none;border-bottom:1px solid var(--edge)}
 .sa-note{padding:3px 12px 0;color:var(--ink3);font-size:10px}
 .sa-row{display:flex;align-items:stretch;border-left:2px solid transparent}.sa-row.on{background:var(--wash);border-left-color:var(--rose)}
-.sa-pick{flex:1;min-width:0;display:grid;grid-template-columns:12px minmax(0,1fr);column-gap:6px;align-items:center;min-height:28px;padding:3px 8px}
+.sa-pick{flex:1;min-width:0;display:grid;grid-template-columns:12px minmax(0,1fr);column-gap:6px;align-items:center;min-height:var(--hit);padding:3px 8px}
 .sa-mk{grid-column:1;grid-row:1/3;align-self:start}
 .sa-nm{grid-column:2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sa-mt{grid-column:2;color:var(--ink3);font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.sa-del{align-self:center;flex:none;display:inline-flex;align-items:center;justify-content:center;min-height:24px;min-width:24px;margin-right:8px;padding:0 7px;border:1px solid var(--edge);border-radius:5px;color:var(--ink3);font-size:10px;white-space:nowrap}
+.sa-del{align-self:center;flex:none;display:inline-flex;align-items:center;justify-content:center;min-height:var(--hit);min-width:var(--hit);margin-right:8px;padding:0 7px;border:1px solid var(--edge);border-radius:5px;color:var(--ink3);font-size:10px;white-space:nowrap}
 .sa-del.arm{border-color:var(--danger);color:var(--danger);text-decoration:underline}
 .sa-chat{flex:1;min-height:0;display:flex;flex-direction:column;border-top:1px solid var(--edge)}
 .sa-side .c-bar{min-height:30px;padding:3px 12px}
@@ -404,7 +408,7 @@ p.lead{margin:6px 0 0;color:var(--ink2);max-width:70ch}
 .aw-foot{color:var(--ink3)}
 .aw-fault{color:var(--warn);text-decoration:underline}
 .aw-acts{display:flex;justify-content:space-between;gap:8px}
-.aw-acts .btn{display:inline-flex;align-items:center;min-height:28px;padding:0 10px;border-radius:5px;font:500 10px var(--mono);letter-spacing:.1em;text-transform:uppercase}
+.aw-acts .btn{display:inline-flex;align-items:center;min-height:var(--hit);padding:0 10px;border-radius:5px;font:500 10px var(--mono);letter-spacing:.1em;text-transform:uppercase}
 .aw-acts .btn.p.off{background:none;border-color:var(--edge);color:var(--ink3);font-weight:500}
 .aw-acts .btn.off{color:var(--ink3)}
 .aw-grid{display:grid;grid-template-columns:repeat(4,264px);gap:16px;justify-content:center;align-content:start;padding:18px 12px;flex:1;background:var(--ground)}
@@ -478,7 +482,7 @@ p.lead{margin:6px 0 0;color:var(--ink2);max-width:70ch}
 .wb-host{margin-left:auto}
 .wb-title{font-size:1.2em;font-weight:700;margin:0 0 .35rem;display:flex;align-items:center;gap:.6rem}
 .wb-lead{margin:0 0 .8rem;color:var(--ink3)}
-.wb-box .btn{display:flex;align-items:center;justify-content:center;min-height:1.75rem;white-space:nowrap}
+.wb-box .btn{display:flex;align-items:center;justify-content:center;min-height:var(--hit);white-space:nowrap}
 .wb-box .btn.full{width:100%;margin:0 0 .5rem}
 .wb-box .btn.off{color:var(--ink3)}
 .wb-box .btn.fo,.wb-in.fo{outline:2px solid var(--rose);outline-offset:1px}
@@ -511,7 +515,7 @@ p.lead{margin:6px 0 0;color:var(--ink2);max-width:70ch}
 .wb-r{display:flex;align-items:center;gap:.6rem;min-height:1.5rem}
 .wb-r .nm{color:var(--ink)}.wb-r .mt{color:var(--ink3)}.wb-r .st{margin-left:auto;color:var(--ink3)}
 .wb-r .st.ok{color:var(--ok)}
-.wb-r .btn{min-height:1.5rem;padding:0 .6rem;font-size:.85em;font-weight:500;letter-spacing:.1em;text-transform:uppercase}
+.wb-r .btn{min-height:var(--hit);padding:0 .6rem;font-size:.85em;font-weight:500;letter-spacing:.1em;text-transform:uppercase}
 .wb-r .cur-s{color:var(--ink)}
 .wb-r .cur-s::before{content:"\25CF  "}
 .wb-acts{display:flex;justify-content:flex-end;gap:.5rem;margin:.6rem 0 0}
@@ -541,7 +545,7 @@ p.lead{margin:6px 0 0;color:var(--ink2);max-width:70ch}
 .wb-notif .ap{padding:0}
 /* The monitor of another computer (docs/design.md 6.5, On another computer). `kimon` is the monitor of a Linux host beside its shell; `kimonstates` is the ground only: the
    line above the bars while the pane connects, when the host does not answer (the last numbers stay, dimmed), when it is not Linux and when its key is not known yet.
-   The warn line has the words, an underline and the mark ! besides its colour; rose is only the focus line of the focused pane. */
+   The warn line has the words, an underline and the mark ! besides its colour; rose is the focus line of the focused pane, as rule 4 of docs/design.md section 6 says. */
 .mo-mon{padding:8px 10px;flex:1;min-height:0;overflow:hidden;font:400 12px/1.5 var(--mono);color:var(--ink)}
 .mo-note{margin:0 0 8px;white-space:normal;overflow-wrap:anywhere;color:var(--ink3)}
 .mo-note[data-tone=warn]{color:var(--warn);text-decoration:underline}
@@ -561,7 +565,7 @@ p.lead{margin:6px 0 0;color:var(--ink2);max-width:70ch}
 .mo-frame .ph{height:24px}
 /* The integration block (docs/design.md 6.25). `kint` is a Kubernetes pods block beside its shell; `kintstates` is the ground only: reading, the tool not found
    (the places looked in, a path field, two buttons), an error that keeps the last rows dimmed, and a list that was cut. The classes and the words are those of
-   app/src/integrate.css. Status is a word, a mark ! and an underline besides its colour; rose is the focus line of the pane and the selected row only. */
+   app/src/integrate.css. Status is a word, a mark ! and an underline besides its colour; rose is the focus line of the pane and the chosen row (a wash and a 2 px bar), as rule 4 of docs/design.md section 6 says. */
 .ig-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-height:36px;padding:4px 10px;border-bottom:1px solid var(--edge);color:var(--ink2);flex:none}
 .ig-chip{display:inline-flex;align-items:center;min-height:28px;padding:0 10px;border:1px solid var(--edge);border-radius:999px;color:var(--ink);white-space:nowrap}
 .ig-prod{color:var(--warn);text-decoration:underline;white-space:nowrap}.ig-prod::before{content:"! ";font-weight:700}
@@ -591,7 +595,7 @@ p.lead{margin:6px 0 0;color:var(--ink2);max-width:70ch}
 .ig-frame .ph .ctx{flex:1;overflow:hidden;text-overflow:ellipsis;direction:rtl;text-align:right}.ig-frame .ph .ctx>span{direction:ltr;unicode-bidi:isolate}
 /* The Context section of the sidebar, the status line segments and the chip of a pane (docs/design.md 6.11). The classes and the words are those of
    app/src/sidebar.css and chrome.css. Production, not found and signed out are a word, an underline and the mark ! besides their colour; rose is the
-   current value of the open list and the focus only. A name is shown as it is (a name is not a label), so the segments are not set in capitals. */
+   chosen value of the open list (a wash and the mark ●) and the focus, as rule 4 of docs/design.md section 6 says. A name is shown as it is (a name is not a label), so the segments are not set in capitals. */
 .cx-row{padding:3px 12px 6px}
 .cx-head{display:flex;align-items:center;gap:6px;min-width:0}
 .cx-mark{flex:none;min-width:18px;color:var(--ink2)}
@@ -628,7 +632,7 @@ p.lead{margin:6px 0 0;color:var(--ink2);max-width:70ch}
 .phchip>span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis}.phchip .pw{flex:none;color:var(--warn);text-decoration:underline}.phchip .pw::before{content:"! ";font-weight:700}
 /* The card of an integration action (docs/design.md 6.26). The classes and the words are those of app/src/integrate.css. A 2 px bar runs along the left edge (warn while a decision
    is needed, danger when armed or when the card can only be denied, a hairline after); the guard line, the armed line and the fault line are a word, an underline and the mark !
-   besides their colour; rose is the solid Allow once only. The floating layer is the only shadow. */
+   besides their colour; the one rose fill is the solid Allow once button, and an armed confirm is never rose (docs/design.md section 6 rule 4). The floating layer is the only shadow. */
 .ic-card{width:288px;box-sizing:border-box;padding:10px;border-radius:8px;border-left:2px solid var(--warn);color:var(--ink);font:400 12px/1.4 var(--mono);text-align:left}
 .ic-card[data-mode=armed],.ic-card[data-mode=cannot]{border-left-color:var(--danger)}
 .ic-card[data-mode=sending],.ic-card[data-mode=done],.ic-card[data-mode=ended]{border-left-color:var(--edge)}
@@ -652,7 +656,7 @@ p.lead{margin:6px 0 0;color:var(--ink2);max-width:70ch}
 .ic-fault{color:var(--danger);text-decoration:underline}.ic-fault::before{content:"!";margin-right:.6ch;font-weight:700;display:inline-block}
 .ic-foot{color:var(--ink3);font-size:11px}
 .ic-acts{display:flex;flex-direction:row-reverse;justify-content:space-between;gap:8px;margin:0 0 6px}
-.ic-acts .btn{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-height:28px;padding:0 10px;border-radius:5px;font:500 10px var(--mono);letter-spacing:.1em;text-transform:uppercase;text-align:center}
+.ic-acts .btn{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-height:var(--hit);padding:0 10px;border-radius:5px;font:500 10px var(--mono);letter-spacing:.1em;text-transform:uppercase;text-align:center}
 .ic-acts .btn.p.arm{background:var(--danger);border-color:var(--danger);color:var(--ground)}
 .ic-acts .btn.off,.ic-acts .btn.p.off{background:none;border-color:var(--edge);color:var(--ink3);font-weight:500}
 .ic-grid{display:grid;grid-template-columns:repeat(4,264px);gap:16px;justify-content:center;align-content:start;padding:10px 12px;flex:1;background:var(--ground);overflow:hidden}
@@ -662,7 +666,7 @@ p.lead{margin:6px 0 0;color:var(--ink2);max-width:70ch}
 .dot.ex{box-sizing:border-box;background:none;border:1px solid var(--ink3);position:relative}
 .dot.ex::after{content:"";position:absolute;left:-4px;right:-4px;top:calc(50% - .5px);height:1px;background:var(--ink3)}
 .ig-frame .ph .ctx.ic-exited{color:var(--warn);text-decoration:underline}.ic-exited>span::before{content:"! ";font-weight:700}
-/* Handys */
+/* Phones */
 .phones{display:flex;gap:16px;flex-wrap:wrap;width:fit-content;max-width:100%}
 .ph1{width:200px;height:400px;border:1px solid var(--edge);border-radius:22px;overflow:hidden;background:var(--ground);display:flex;flex-direction:column;font:400 10px/1.5 var(--mono);position:relative}
 .ph1 .t{height:30px;background:var(--ground2);border-bottom:1px solid var(--edge);display:flex;align-items:center;gap:6px;padding:0 10px;flex:none}
@@ -836,7 +840,7 @@ td:first-child{color:var(--ink);font-weight:600;white-space:nowrap}
 .dv-box .wb-f{margin:0 0 .45rem}
 .dv-box .wb-lead{margin:0 0 .5rem}
 .dv-box .wb-acts{margin:.3rem 0 0}
-.dv-box .btn{display:flex;align-items:center;justify-content:center;min-height:1.75rem;white-space:nowrap}
+.dv-box .btn{display:flex;align-items:center;justify-content:center;min-height:var(--hit);white-space:nowrap}
 .dv-code{margin:0 0 .5rem;padding:.5rem .6rem;border:1px solid var(--edge);border-radius:6px;background:var(--ground);text-align:center;color:var(--ink);font:700 22px/1.25 var(--mono);letter-spacing:.14em}
 .dv-kv{display:grid;grid-template-columns:5.5rem 1fr;gap:.15rem .6rem;margin:0 0 .5rem}
 .dv-kv .k{color:var(--ink3)}.dv-kv .v{color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -859,7 +863,7 @@ td:first-child{color:var(--ink);font-weight:600;white-space:nowrap}
 .dv-tbl th{padding:.3rem .4rem;font-size:9px}
 .dv-tbl td{padding:.3rem .4rem;color:var(--ink2);white-space:nowrap}
 .dv-tbl td:first-child{color:var(--ink);font-weight:500}
-.dv-tbl .btn{display:inline-flex;align-items:center;min-height:1.5rem;padding:0 .5rem;font-size:.85em;font-weight:500;letter-spacing:.1em;text-transform:uppercase}
+.dv-tbl .btn{display:inline-flex;align-items:center;min-height:var(--hit);padding:0 .5rem;font-size:.85em;font-weight:500;letter-spacing:.1em;text-transform:uppercase}
 .dv-sw{display:flex;align-items:center;gap:.6rem;min-height:1.75rem}
 .dv-sw .nm{color:var(--ink)}
 .dv-sw .sv-sw{margin-left:auto}
@@ -2008,7 +2012,7 @@ document.querySelectorAll('#os button').forEach(b=>b.onclick=()=>{$('#root').dat
 function fit(){const f=$('#fit'),s=Math.min(1,f.clientWidth/1120);$('#stage').style.width=(f.clientWidth/s)+'px';$('#stage').style.transform=`scale(${s})`;f.style.height=(680*s)+'px'}
 addEventListener('resize',fit);
 
-/* Handys */
+/* Phones */
 const ph=(top,body,bot,o={})=>`<div><div class="ph1"><div class="t">${top}</div><div class="fill ${o.raw?'col':'pre'}" style="${o.raw?'overflow:hidden':'padding:8px 10px;overflow:hidden'}">${body}</div>${bot}${o.over||''}</div></div>`;
 $('#phones').innerHTML=
  ph('<span class="wd">◆</span> main <span class="dim">· 1 shell</span>',`<span class="ro">❯</span> cargo test

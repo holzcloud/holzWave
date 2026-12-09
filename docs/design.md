@@ -18,7 +18,7 @@ own accent. holzWave's is **rose on aubergine**.
 1. **The terminal is the product.** Chrome is quiet; the content has the highest contrast on screen.
 2. **Mono means literal.** Anything a machine wrote (output, paths, versions, status keys) is JetBrains Mono. Anything
    addressed to a person is Manrope.
-3. **One accent.** Rose marks focus and action. It is never used for decoration next to a status colour.
+3. **One accent.** Rose marks focus, action and the chosen state. It is never used for decoration next to a status colour.
 4. **Warm, not cold.** Greys lean towards the aubergine; there is no neutral grey.
 5. **The plank is fixed.** The wooden plank from the logo appears the same everywhere it appears.
 6. **Reduced motion is a first-class mode**, and every state has a non-colour cue.
@@ -100,7 +100,7 @@ default.
 | Overlays | command palette, theme picker, connection manager, and the request card of `wsh ai` (6.20): 24 px radius, the only elements with a shadow; the request card has no backdrop and never takes the keyboard |
 | Empty state | the logo's plank with one line of text; no illustrations |
 | Chat pane | a pane of its own kind (6.12): header `chat`, a bar with the provider chip, a transcript, a status line and a composer; flat and hairline, the only shadow is the provider sheet on a phone |
-| AI providers dialog | the box of the Settings dialog (6.13): groups under `.label` legends, a list of providers as a radio group, a form with a write-only key field, a disclosure card for a gateway or a server of the user's own; on a phone it is the screen |
+| AI providers dialog | the box of the Settings dialog (6.13): groups under `.label` legends, a list of providers as a radio group, a form with a write-only key field, a disclosure card for a gateway or a server of the user's own; buttons and rows are at least `--hw-hit` high; on a phone it is the screen |
 | Context card | a flat strip in the chat pane (6.14): a 2 px bar on its left, native checkboxes, one solid action, hairlines above and below, no shadow; it names the pane, the destination and every item that would go out |
 | Approval card | a flat strip entry in the chat pane (6.15): a 2 px bar on its left, mono payload rows, one solid action, hairlines above and below, no shadow; it shows every field of a tool call, where the result goes and what untrusted text is in the turn |
 | Chat list | a flat list inside the sidebar column (6.18): one row per stored chat with a mark (`●` on screen, `○`), a title and a mono line with the model and the age, the chat on screen with the rose wash and a 2 px rose bar, a delete button that asks twice (`×`, then `Delete?`); hairlines above and below, scrolls inside, no shadow |
@@ -108,7 +108,7 @@ default.
 | Diff box | a hairline box in mono inside an approval card (6.16): a head line with the kind, the counts and the sizes, then the changed lines with their line numbers and a `+` or `-` sign as the cue; no fill, wraps and scrolls inside, at most 16 rem high |
 | Shell request card | a floating layer without a backdrop (6.20): the prompt of a `wsh ai` request in full, the piped text by counts and findings, the destination and whether it leaves this computer, `Don't send` and `Send once`; it never takes the keyboard, and only a real press after half a second can send |
 | On-device row | a read-only group row in the providers dialog (6.21): the name `Apple on-device`, a state word, one sentence of advice and, when the model cannot answer, a hairline `Check again`; in the chat picker it is an ordinary row with no host; shown only on a Mac, flat and hairline, no shadow |
-| Sign-in box and web dialogs | the box of the Settings dialog centred on the ground before sign-in (6.28), and the account and people dialogs and the layer `Confirm it is you` (6.29): hairline, 8 px radius, the one shadow, labels above fields, one solid button, errors with `!` and an underline; the browser build only |
+| Sign-in box and web dialogs | the box of the Settings dialog centred on the ground before sign-in (6.28), and the account and people dialogs and the layer `Confirm it is you` (6.29): hairline, 8 px radius, the one shadow, labels above fields, one solid button, errors with `!` and an underline; every button and row is at least `--hw-hit` high; the browser build only |
 | Key row | the six keys `esc tab ctrl alt ↑ ↓` in one strip above the on-screen keyboard (6.6): 44 px high and wide, hairline keys with a 6 px gap; `ctrl` and `alt` are sticky, told apart by shape (idle, armed with an underline, locked with a filled square and an underline), never by colour alone; not drawn with a hardware keyboard |
 | Selection handles and menu | two 44 px handles drawn as a small rose teardrop on a 2 px stem at both ends of a selection on a touch layout, and a floating layer with `Copy` and `Paste`, and `Open` before them on a link (6.6): 8 px radius, the one shadow rule, 44 px buttons |
 | Local network notice and row | a text-only floating layer on the first start of a Mac (6.24): the reason, `Not now` and `Allow`; and a read-only group row `Local network` in the Settings dialog with the state in words, one sentence of advice and the buttons `Open System Settings`, `Allow` and `Check again`; macOS 15 or later only, flat and hairline, the one shadow is the layer's |
@@ -170,13 +170,14 @@ AI chat, AI chat states, AI sidebar, attention marks, drag) and a platform switc
    previews. Labels are uppercase and tracked, as in the holzcloud family.
 3. **Flat and hairline.** No shadows between panes, no gradients, no blur. Panes are separated by a 1 px
    `--hw-edge` line. Only floating layers (command palette) have a shadow and a 8 px radius.
-4. **Rose is rationed.** It is state, never decoration: it says where the user is and what the pointer is about to
-   act on. It appears for the prompt chevron, the cursor, text selection, the pane focus line (the focused pane's top
+4. **Rose is rationed.** It is state, never decoration: it says where the user is, what the pointer is about to
+   act on and what is chosen. It appears for the prompt chevron, the cursor, text selection, the pane focus line (the focused pane's top
    line), the active tab marker (wash, underline and the workspace diamond),
    divider hover, button hover wash (bar, dialog and search buttons), the selected palette row (wash and left bar),
+   the chosen state of a choice (the selected segment of a segmented choice: wash, a 2 px underline and a filled mark; the selected row of the Settings rail: wash and a 2 px left bar; the highlighted row of a menu: wash and a 2 px left bar),
    the focus ring of the palette and search inputs, the link underline (a link under the pointer with the modifier
    held, a printed address and a link the program marked alike), the `Open` button of the link dialog (6.31), hint labels, the key binding capture row, and the accent colour of settings checkboxes and radios.
-   Everything else is warm grey.
+   Everything else is warm grey. Every chosen or highlighted state carries a second cue besides colour, and rose never marks a warning, a failure or an armed confirm: those use `--hw-warn` and `--hw-danger`.
 5. **tmux-style status line.** A bottom strip of segments (the pane count, the SSH connection count while there is one, renderer, encoding, version), with the mode word,
    the notice and the target of a link under the pointer (6.31) taking a segment while they last, and the Kubernetes context and the Azure subscription when the core has
    one (6.11; each is a button and ends with `▾`). It does not repeat the workspaces (they are the pills of the title bar), the tabs, a git branch or the sync state (the sync state is the title-bar button, 6.9). On a phone, which draws no status line, a notice is a line over the top of the stage (6.6).
@@ -340,7 +341,7 @@ The editor lists every action grouped as in the palette (pane, tab, workspace, v
 the action's name, its action id in mono, and the chord of the **running platform**; a row without a chord shows `–`.
 Selecting a row starts the capture (`Press a key …`); a chord that is taken shows the conflict with the action that owns
 it and offers *Replace* or *Cancel*. The footer names the fixed shortcuts. The tables in [config.md](config.md) are the
-defaults; the editor never shows another platform's keys, because custom bindings do not travel between platforms.
+defaults; the editor never shows another platform's keys, because custom bindings do not travel between platforms. Every row and every button of the editor (the chord of a row included) is at least `--hw-hit` high.
 
 ### 6.5 Previews
 
@@ -618,7 +619,7 @@ the shell, as section 7 requires, unless the binding is installed. The sidebar's
 
 `Cmd+B` (`Ctrl+Shift+B`), the title bar button `▥ Sidebar` or the palette shows a column 18 rem wide (216 px at the base
 size) at the right of the stage, with a hairline on its left; the stage gets narrower and the grid is measured again. It is
-hidden at first and remembers whether it was shown. Sections, each under a `.label` and separated by hairlines:
+hidden at first and remembers whether it was shown. Every row and button of the column is at least `--hw-hit` high. Sections, each under a `.label` and separated by hairlines:
 
 - **Hosts:** the saved connections. A state dot with a word: connected (filled), reconnecting (dotted ring, `⟳ 2/5`), failed
   (square, `failed`), not running (empty ring, the kind). A click connects.
