@@ -430,3 +430,40 @@ fn the_files_are_where_the_tests_expect_them() {
         assert!(root.join(file).is_file(), "{file} is missing");
     }
 }
+
+/// A file of `packaging/release/`: the template of the release notes, or the release text of one version.
+fn release_file(name: &str) -> String {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("packaging").join("release").join(name);
+    std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+}
+
+/// What `scripts/release-notes.sh` fills into the template.
+const NOTES_MARKERS: [&str; 6] = ["@VERSION@", "@COMMIT@", "@RUN_URL@", "@CHECKSUMS@", "@IMAGE@", "@TEXT@"];
+
+#[test]
+fn the_release_notes_template_is_a_draft_and_says_what_is_unsigned() {
+    let notes = release_file("notes.md");
+    for marker in NOTES_MARKERS {
+        assert!(notes.contains(marker), "the template has no {marker}");
+    }
+    assert!(notes.lines().any(|line| line.starts_with("DRAFT:")), "the template has no DRAFT line for the owner to replace");
+    assert_eq!(
+        says_unsigned(&notes),
+        says_unsigned(README),
+        "the release notes and the README disagree on whether any release has been signed"
+    );
+    for word in ["Authenticode", "notarized", "minisign", "attestation"] {
+        assert!(notes.contains(word), "the template does not name {word}");
+    }
+}
+
+#[test]
+fn the_release_text_of_this_version_says_what_changed_and_what_was_not_tested() {
+    let version = env!("CARGO_PKG_VERSION");
+    let text = release_file(&format!("{version}.md"));
+    assert!(text.lines().any(|line| line.starts_with("## Changes since ")), "{version}: no list of changes");
+    assert!(text.lines().any(|line| line == "## Not tested"), "{version}: no list of what was not tested");
+    for phrase in ["stays trusted", "calculated, not measured"] {
+        assert!(flat(&text).contains(phrase), "{version}: the release text does not say {phrase:?}");
+    }
+}

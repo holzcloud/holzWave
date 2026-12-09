@@ -108,6 +108,52 @@ fn the_release_notes_say_the_same_facts() {
     assert!(script.contains("Published by holzcloud.ch"), "the release notes do not name the publisher");
 }
 
+/// The squashed text of the block of the release script that writes the notes of a published release.
+fn publish_notes() -> String {
+    let start = RELEASE_SCRIPT.find("notes=$(mktemp)").expect("the script writes its notes into a temporary file");
+    let end = RELEASE_SCRIPT[start..].find("gh release create").expect("the script creates the release after the notes");
+    squash(&RELEASE_SCRIPT[start..start + end])
+}
+
+#[test]
+fn the_publish_notes_keep_the_facts_and_claim_only_what_is_attached() {
+    let notes = publish_notes();
+    for phrase in [
+        "signed ad hoc only",
+        "is not notarized by Apple",
+        "the cask removes the quarantine attribute, a bypass of a macOS protection",
+        "Published by holzcloud.ch",
+        "SHA-256",
+        "packaging/release/$version.md",
+    ] {
+        assert!(notes.contains(phrase), "the notes block does not contain {phrase:?}");
+    }
+    let only = "Attached: the DMG for Apple Silicon and its .sha256 file, nothing else; this release has no Windows or Linux package.";
+    assert!(notes.contains(only), "the notes do not say what is attached");
+    // Beside that sentence, nothing of the notes speaks of another system, its packages or its release scripts.
+    let rest = notes.replace(only, "");
+    for word in ["Windows", "Linux", "release-windows", "release-linux", ".exe", ".deb", ".rpm", "AppImage"] {
+        assert!(!rest.contains(word), "the notes of the macOS route name {word:?}, which it does not attach");
+    }
+}
+
+#[test]
+fn the_publish_step_makes_a_draft() {
+    let start = RELEASE_SCRIPT.find("gh release create").expect("the script creates a release");
+    let end = RELEASE_SCRIPT[start..].find("|| exit 1").expect("a failed create stops the script");
+    let command = squash(&RELEASE_SCRIPT[start..start + end]);
+    assert!(command.split(' ').any(|word| word == "--draft"), "the release is not created as a draft: {command}");
+}
+
+#[test]
+fn a_publish_without_a_release_text_stops_before_the_build() {
+    let check = RELEASE_SCRIPT
+        .find("[ -s \"packaging/release/$version.md\" ]")
+        .expect("the script checks that the release text of the version exists and is not empty");
+    let build = RELEASE_SCRIPT.find("npm --prefix app ci").expect("the script builds the page");
+    assert!(check < build, "the release text must be checked before the build starts");
+}
+
 #[test]
 fn the_committed_cask_keeps_its_release_fields() {
     // This channel text is not a release: the fields that make one stay as they are, and the structured postflight stays.
