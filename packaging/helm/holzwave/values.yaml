@@ -25,7 +25,8 @@ nameOverride: ""
 fullnameOverride: ""
 
 image:
-  # Build the image from packaging/docker/Dockerfile, push it to a registry you control and name it here.
+  # The published image is ghcr.io/holzcloud/holzwave-server (from 0.0.1-beta4 on; set it here). Building your own from
+  # packaging/docker/Dockerfile and pushing it to a registry you control works as before; name that repository here.
   repository: holzwave-server
   # Defaults to the application version of the chart. `latest` is refused.
   tag: ""

@@ -1,12 +1,14 @@
 #!/bin/sh
 # SPDX-FileCopyrightText: 2026 holzcloud.ch
 # SPDX-License-Identifier: GPL-3.0-only
-# Build the macOS app locally, pack it as a DMG, and optionally publish it as a GitHub release and bump the Homebrew
-# cask. Everything runs on this machine; there is no CI (owner rule).
+# Build the macOS app, pack it as a DMG, and optionally draft a GitHub release for it and bump the Homebrew cask.
 #
 #   sh scripts/release-macos.sh <version>                       build and pack only, print the cask fields
-#   sh scripts/release-macos.sh <version> --publish             also create the GitHub release
+#   sh scripts/release-macos.sh <version> --publish             also create a draft GitHub release with the DMG
 #   sh scripts/release-macos.sh <version> --publish --casks     also write the casks into Casks/ of this repo
+#
+# --publish publishes nothing by itself: it makes a draft that the owner reads and publishes by hand. The draft holds the
+# DMG and its .sha256 file only, and it needs the release text of the version, packaging/release/<version>.md.
 #
 # <version> must equal the version in app/src-tauri/tauri.conf.json (the tag is v<version>). A version with a
 # hyphen (0.0.1-alpha1, 0.0.1-beta1) is a GitHub prerelease and goes to the preview cask `holzwave@preview`; a
@@ -40,6 +42,10 @@ done
 
 conf=$(sed -n 's/^ *"version": "\(.*\)",/\1/p' app/src-tauri/tauri.conf.json | head -1)
 [ "$conf" = "$version" ] || { echo "version $version is not the version of tauri.conf.json ($conf)" >&2; exit 1; }
+# The release text is looked for before the build: without it there is nothing to publish.
+if [ "$publish" = 1 ]; then
+  [ -s "packaging/release/$version.md" ] || { echo "no release text: packaging/release/$version.md" >&2; exit 1; }
+fi
 [ "$(git rev-parse --abbrev-ref HEAD)" = main ] || { echo "release from main only" >&2; exit 1; }
 [ -z "$(git status --porcelain)" ] || { echo "the working tree is not clean" >&2; exit 1; }
 git fetch -q origin main && [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] \
@@ -93,11 +99,15 @@ if [ "$publish" = 1 ]; then
     echo "- Or open the DMG, drag holzWave to Applications, then right-click and Open once."
     echo "- Published by holzcloud.ch."
     echo "- SHA-256: \`$sum\`"
-    echo "- Windows and Linux packages are built and attached by scripts/release-windows-cross.sh and scripts/release-linux-container.sh."
+    echo "- Attached: the DMG for Apple Silicon and its .sha256 file, nothing else; this release has no Windows or Linux package."
+    echo
+    # The release text of the version, without its header comment.
+    awk 'NR == 1 && /^<!--/ { comment = 1 } comment { if (/-->/) comment = 0; next } { print }' "packaging/release/$version.md"
   } > "$notes"
-  gh release create "$tag" "$dmg" "$out/release/$name.dmg.sha256" --target "$(git rev-parse HEAD)" \
+  gh release create "$tag" "$dmg" "$out/release/$name.dmg.sha256" --draft --target "$(git rev-parse HEAD)" \
     --title "holzWave $version" --notes-file "$notes" $flag || exit 1
   rm -f "$notes"
+  echo "draft release created: read it and publish it by hand"
 fi
 
 if [ "$casks" = 1 ]; then

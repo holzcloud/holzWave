@@ -8,7 +8,7 @@
 
 <br>
 
-[![Status](https://img.shields.io/badge/status-0.0.1--beta3%20in%20development-FF8FB8?style=for-the-badge)](#status)
+[![Status](https://img.shields.io/badge/status-0.0.1--beta4%20in%20development-FF8FB8?style=for-the-badge)](#status)
 [![License](https://img.shields.io/github/license/holzcloud/holzwave?style=for-the-badge&color=4B5563)](LICENSE)
 [![Rust](https://img.shields.io/badge/core-Rust-8D3F63?style=for-the-badge&logo=rust&logoColor=white)](docs/architecture.md)
 
@@ -21,16 +21,18 @@ Nextcloud or your own holzWave server, and an AI chat that sees your terminal on
 **completely offline**, on the device, with no account and no key. Website: [holzcloud.ch/holzwave](https://holzcloud.ch/holzwave).
 
 > [!WARNING]
-> **Beta preview.** holzWave is at `0.0.1-beta3`: a preview build. The Windows installer and the macOS app are unsigned (no Authenticode, no
+> **Beta preview.** holzWave is at `0.0.1-beta4`: a preview build. The Windows installer and the macOS app are unsigned (no Authenticode, no
 > Developer ID, no notarisation). The Linux packages can carry a minisign signature, but none of the releases made so far carries one
 > ([what is signed and what is not](docs/signing.md)).
-> The author has run it on macOS (Apple Silicon) and Windows. The Linux x86_64 packages of `0.0.1-beta3` were built on a GitHub
-> runner, its first Linux arm64 packages in an arm64 container on the Mac; none of them was started on a Linux desktop or on ARM
-> hardware by the author (earlier alphas and betas were run on Linux). The window in the images below is the
+> The author has run earlier versions on macOS (Apple Silicon) and Windows, and had not tried `0.0.1-beta4` in the built app on any
+> system when this was written. Its packages are built by a workflow on GitHub-hosted runners that had not been run then, and the
+> Windows installer is built there with MSVC for the first time. None of the Linux packages was started on a Linux desktop or on ARM hardware by the author (earlier alphas and betas
+> were run on Linux). The window in the images below is the
 > design for the release; the table [What works today](#what-works-today) says what is built and what is tested.
 > The own window bar of Windows and Linux has never been seen on a real Windows or Linux window.
 >
-> **Where to get it.** Two ways are available today: the downloads on the releases page and the Homebrew tap, both below.
+> **Where to get it.** Three ways, from `0.0.1-beta4` on: the downloads on the releases page, the Homebrew tap and, for the
+> server, the container image on ghcr.io, all below and in the [installation guide](docs/install.md).
 > Every other channel (Flathub, the Microsoft Store, Obtainium, F-Droid) is not available: the state of each, with one
 > word, is on the [distribution page](docs/distribution.md), together with the builds that were never run (Linux desktops,
 > Linux aarch64, Windows ARM64, the Flatpak and the Microsoft Store package on any machine, Android).
@@ -49,28 +51,36 @@ brew install --cask holzcloud/holzwave/holzwave@preview
 ```
 
 `brew trust` is needed once per cask. Or take the DMG from the [releases](https://github.com/holzcloud/holzWave/releases)
-(right-click, Open, once). The cask removes the quarantine attribute so the unsigned app opens.
+(right-click, Open, once). The cask removes the quarantine attribute so the unsigned app opens. Update with
+`brew upgrade --cask holzcloud/holzwave/holzwave@preview`. The cask of a version is added by a pull request after the release
+is published; until then it still names the previous version. All steps, and what was not tried, are in the
+[installation guide](docs/install.md).
 
 ## Install (Windows and Linux)
 
 Every [release](https://github.com/holzcloud/holzWave/releases) carries the packages, each with a `.sha256` file:
 
 - **Windows (x64):** `holzWave_<version>_x64-setup.exe`, per user, unsigned (SmartScreen: More info, Run anyway).
-- **Linux (x86_64):** `.deb`, `.rpm` and `.AppImage`; they need glibc 2.39 or newer and WebKitGTK 4.1 (Ubuntu 24.04+,
-  Debian 13+, Fedora 40+).
+- **Linux (x86_64 and aarch64):** `.deb`, `.rpm` and `.AppImage` for each; they need glibc 2.39 or newer and WebKitGTK 4.1
+  (Ubuntu 24.04+, Debian 13+, Fedora 40+).
 - **Check a Linux package:** a release that carries `.minisig` files can be checked with
   `minisign -Vm <file> -p holzwave.pub` and `sha256sum -c SHA256SUMS --ignore-missing`, or with `sh scripts/verify-release.sh <directory>`;
   the steps and the public key are in [docs/signing.md](docs/signing.md). No release has been signed with the real key yet, and nobody has
   checked a signature on a real distribution; the scripts were tested with stand-ins and once with a throwaway key in a container.
 
-The Windows installer is built on a Mac as a GNU-ABI cross build (not the MSVC build); the author ran earlier ones, not the one of
-`0.0.1-beta3`. The Linux x86_64 packages of `0.0.1-beta2` and `0.0.1-beta3` were built on a GitHub runner (Ubuntu 24.04, amd64, in the repository's build container; a manual workflow) because Zig 0.17
-crashes in the Mac's emulated container; they were not started on a Linux desktop. Reports of what breaks are the point of the preview.
+From `0.0.1-beta4` on, the release workflow (`.github/workflows/release.yml`, started by hand) builds the Windows installer on a
+GitHub-hosted Windows runner with MSVC, the Linux packages on Ubuntu 24.04 runners (amd64 and arm64, in the repository's build
+container), the macOS DMG on a macOS runner and the server image, and attaches a build provenance attestation to each file. Earlier
+Windows installers were GNU-ABI cross builds made on a Mac, which the author ran; the MSVC installer was never run by the author. The
+Linux packages were not started on a Linux desktop, and the arm64 ones never on ARM hardware. Reports of what breaks are the point of
+the preview. How to install each file and check it is in the [installation guide](docs/install.md).
 
 ## Install (server, Docker or Kubernetes)
 
 The web build runs holzWave in a browser from one container: people sign in, and each person's terminals run as a user of their
-own on the server. There is no published image; you build it from this repository and run it with Docker Compose or with the
+own on the server. From `0.0.1-beta4` on, each release names the image `ghcr.io/holzcloud/holzwave-server:<version>` (linux/amd64
+and linux/arm64, with an attestation); the author has not pulled it from the registry, and its package is private until the
+owner makes it public after the release. You can also build it from this repository. Run it with Docker Compose or with the
 Helm chart in `packaging/helm/holzwave`. The steps, the three TLS modes, single sign-on, backup and the sentences the server
 prints when it refuses to start are in the [Server guide](docs/server.md). Built and tested against a test identity provider, virtual authenticators, the container tests and a Pebble certificate authority on the author's machines; not yet run against a real cluster, a real identity provider, hardware authenticators or real networks. A restart ends every pane and every remote session. The server can also be the target of the apps' sync and
 keep terminal sessions for them; both are off until an administrator turns them on.
@@ -230,10 +240,12 @@ More in [docs/building.md](docs/building.md).
 
 ## Status
 
-Versions go `0.0.1-alpha3`, `0.0.1-beta1`, `0.0.1-beta2`, `0.0.1-beta3` (now), `0.0.1`. `0.0.1-beta2` added the native
+Versions go `0.0.1-alpha3`, `0.0.1-beta1`, `0.0.1-beta2`, `0.0.1-beta3`, `0.0.1-beta4` (now), `0.0.1`. `0.0.1-beta2` added the native
 integrations, the web build and libghostty on Ghostty 1.4 (Zig 0.17) with a fix for the scrollback limit. `0.0.1-beta3`
 adds the Android app (run on emulators only), the server as a sync target with remote sessions, pictures and hyperlinks
-in the terminal, and the app's own window frame.
+in the terminal, and the app's own window frame. `0.0.1-beta4` fixes defects found before the release candidate (SSH host
+keys, frame pacing, paste, sync after an account change, the `wsh` pipe on Windows), adds next and previous tab, puts the licence
+notices in every package, and is the first release built by a workflow on GitHub with the server image on ghcr.io.
 
 Built: the desktop app (the Windows and Linux versions were run by the author up to `0.0.1-beta1`), SSH, WSL, Docker and
 the connection manager, the file browser, previews and the editor, the encrypted sync and the `wsh` CLI, the system
@@ -247,7 +259,7 @@ What has not been run:
 - The own window bar of Windows and Linux has never been seen on a real Windows or Linux window, and the Windows 11 snap
   layouts are not built.
 - Android was run on arm64 emulators only, never on a phone or a tablet.
-- The `0.0.1-beta3` Linux packages were not started on a Linux desktop. The Linux desktops (GNOME, KDE Plasma, Xfce,
+- The `0.0.1-beta4` Linux packages were not started on a Linux desktop. The Linux desktops (GNOME, KDE Plasma, Xfce,
   Cinnamon, MATE, Sway, Hyprland, i3), Linux aarch64 on real hardware, Windows ARM64, the Flatpak and the Microsoft Store
   package were never run.
 - The AI chat waits for real provider accounts, and the on-device model for other Macs.
@@ -257,7 +269,8 @@ What has not been run:
 - Pictures and hyperlinks in the terminal were not tried with a real program that sends pictures or links, and no release
   has been signed yet (Windows and macOS stay unsigned).
 
-Changed after `0.0.1-beta3`, in no release yet, and not run for real:
+Changed in `0.0.1-beta4` (since `0.0.1-beta3`), and not run for real: the author had not tried this version in the built app on any
+system when this was written.
 
 - On Windows the pipe that `wsh` talks over has a random name per start, admits only its own user and is checked by `wsh`
   before it is used. This was compiled for Windows and never run there.
@@ -293,7 +306,7 @@ Changed after `0.0.1-beta3`, in no release yet, and not run for real:
 
 [Architecture](docs/architecture.md) · [Design](docs/design.md) · [Building](docs/building.md) ·
 [Sync format](docs/sync.md) · [Configuration files](docs/config.md) · [Server guide](docs/server.md) ·
-[Distribution channels](docs/distribution.md) · [Privacy statement](PRIVACY.md) ·
+[Installation](docs/install.md) · [Distribution channels](docs/distribution.md) · [Privacy statement](PRIVACY.md) ·
 [Profile schema](docs/integrations.schema.json) · [View schema](docs/integration-view.schema.json)
 
 Questions and bug reports go to [GitHub Issues](https://github.com/holzcloud/holzWave/issues).
@@ -310,7 +323,9 @@ not under the GPL: see [the brand licence](LICENSES/LicenseRef-holzcloud-Brand.t
 [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) lists the licences and copyright notices of everything holzWave
 ships: the Rust crates, the Ghostty engine and the Zig code compiled into it, SQLite, the page's libraries and fonts and
 the Android libraries. Every package carries it next to LICENSE (how and where: [docs/building.md](docs/building.md),
-Third-party licences). No package has been built to check this yet; the section says what is still untested.
+Third-party licences). The release workflow of `0.0.1-beta4` checks this in every deb, rpm, AppImage and installer, and the
+app inside the DMG, before it makes a draft; it had not run when this was written, so no built package was seen to carry them. The
+section says what is still untested.
 
 - [Wave Terminal](https://github.com/wavetermdev/waveterm) for the idea and the interaction model. Please consider
   [sponsoring Wave](https://github.com/sponsors/wavetermdev).

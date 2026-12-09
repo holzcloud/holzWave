@@ -2392,7 +2392,7 @@ dependencies = [
 
 [[package]]
 name = "holzwave-app"
-version = "0.0.1-beta3"
+version = "0.0.1-beta4"
 dependencies = [
  "holzwave-apple-ai",
  "holzwave-core",
@@ -2413,7 +2413,7 @@ dependencies = [
 
 [[package]]
 name = "holzwave-apple-ai"
-version = "0.0.1-beta3"
+version = "0.0.1-beta4"
 dependencies = [
  "holzwave-core",
  "swift-rs",
@@ -2421,7 +2421,7 @@ dependencies = [
 
 [[package]]
 name = "holzwave-core"
-version = "0.0.1-beta3"
+version = "0.0.1-beta4"
 dependencies = [
  "allocator-api2",
  "ammonia",
@@ -2459,7 +2459,7 @@ dependencies = [
 
 [[package]]
 name = "holzwave-host"
-version = "0.0.1-beta3"
+version = "0.0.1-beta4"
 dependencies = [
  "holzwave-core",
  "holzwave-ipc",
@@ -2469,7 +2469,7 @@ dependencies = [
 
 [[package]]
 name = "holzwave-ipc"
-version = "0.0.1-beta3"
+version = "0.0.1-beta4"
 dependencies = [
  "getrandom 0.4.4",
  "interprocess",
@@ -2481,14 +2481,14 @@ dependencies = [
 
 [[package]]
 name = "holzwave-local-network"
-version = "0.0.1-beta3"
+version = "0.0.1-beta4"
 dependencies = [
  "swift-rs",
 ]
 
 [[package]]
 name = "holzwave-server"
-version = "0.0.1-beta3"
+version = "0.0.1-beta4"
 dependencies = [
  "argon2",
  "axum",
@@ -2532,7 +2532,7 @@ dependencies = [
 
 [[package]]
 name = "holzwave-spawn-helper"
-version = "0.0.1-beta3"
+version = "0.0.1-beta4"
 dependencies = [
  "rustix",
  "serde",
@@ -7987,7 +7987,7 @@ dependencies = [
 
 [[package]]
 name = "wsh"
-version = "0.0.1-beta3"
+version = "0.0.1-beta4"
 dependencies = [
  "holzwave-ipc",
 ]

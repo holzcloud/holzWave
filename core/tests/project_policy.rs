@@ -1518,9 +1518,11 @@ fn no_ci_workflows_exist() {
 }
 
 /// The workflows that may exist, each with the one trigger it may have. The Linux packages are built on a native amd64
-/// runner, started by hand. The checks run on a pull request and never on a push, a schedule or the fork-trusting
+/// runner, started by hand. The release builds every package on GitHub-hosted runners, also started by hand, and only
+/// ever makes a draft. The checks run on a pull request and never on a push, a schedule or the fork-trusting
 /// `pull_request_target`.
-const WORKFLOWS: [(&str, &str); 2] = [("checks.yml", "pull_request:"), ("linux-packages.yml", "workflow_dispatch:")];
+const WORKFLOWS: [(&str, &str); 3] =
+    [("checks.yml", "pull_request:"), ("linux-packages.yml", "workflow_dispatch:"), ("release.yml", "workflow_dispatch:")];
 
 fn workflow_triggers(source: &str) -> Vec<String> {
     let on = source.split("\non:\n").nth(1).expect("the workflow has an `on:` block");
@@ -1555,6 +1557,87 @@ fn only_the_named_workflows_exist_and_start_the_way_they_may() {
             assert!(id.len() == 40, "{name}: an action is not pinned to a commit id: {}", line.trim());
         }
     }
+}
+
+/// The text of one job of a workflow: from its `  <name>:` line to the next job.
+fn workflow_job<'a>(source: &'a str, name: &str) -> &'a str {
+    let head = format!("\n  {name}:\n");
+    let start = source.find(&head).unwrap_or_else(|| panic!("the workflow has no job {name}")) + 1;
+    let rest = &source[start..];
+    let mut end = rest.len();
+    let mut offset = 0;
+    for (index, line) in rest.split_inclusive('\n').enumerate() {
+        let is_job = line.starts_with("  ") && !line.starts_with("   ") && line.trim_end().ends_with(':') && !line.trim().starts_with('#');
+        if index > 0 && is_job {
+            end = offset;
+            break;
+        }
+        offset += line.len();
+    }
+    &rest[..end]
+}
+
+#[test]
+fn the_release_workflow_holds_each_elevated_permission_in_one_job_and_never_publishes() {
+    let source = read(".github/workflows/release.yml");
+
+    // Each elevated permission is written once, and sits in the one job that needs it (which runs no code of the build).
+    let holders: [(&str, &str); 4] = [
+        ("id-token: write", "attest"),
+        ("attestations: write", "attest"),
+        ("contents: write", "release"),
+        ("packages: write", "image-push"),
+    ];
+    for (permission, job) in holders {
+        assert_eq!(source.matches(permission).count(), 1, "release.yml must write `{permission}` exactly once");
+        assert!(workflow_job(&source, job).contains(permission), "`{permission}` belongs to the job {job}");
+    }
+    for job in ["attest", "release", "image-push"] {
+        assert!(!workflow_job(&source, job).contains("actions/setup-node"), "the job {job} runs no build");
+    }
+    for job in ["attest", "image-push"] {
+        assert!(
+            !workflow_job(&source, job).contains("actions/checkout"),
+            "the job {job} checks out no code: it only handles files and images that earlier jobs built"
+        );
+    }
+    // The image is pushed by version tag after the packages passed, and never as a floating tag.
+    let push = workflow_job(&source, "image-push");
+    assert!(push.contains("needs: [preflight, image, notices, macos]"), "the image is pushed only after every build and check");
+    assert!(push.contains("docker push \"$IMAGE:$VERSION-$arch\""), "the image of each architecture is pushed by version tag");
+    assert!(push.contains("--password-stdin"), "the registry token goes in through standard input");
+    assert_eq!(source.matches("docker push").count(), 1, "one command pushes an image");
+
+    // Nothing in it starts on its own, publishes, signs with a stored key or names a floating image.
+    for forbidden in
+        ["schedule:", "workflow_run", "pull_request", "\n  push:", "gh release edit", "draft=false", "secrets.", ":latest", "--clobber"]
+    {
+        assert!(!source.contains(forbidden), "release.yml contains `{forbidden}`");
+    }
+    assert!(workflow_job(&source, "release").contains("gh release create"), "the release job creates the release");
+    assert!(workflow_job(&source, "release").contains("--draft"), "the release job makes a draft and nothing else");
+    assert_eq!(source.matches("gh release create").count(), 1, "one command creates a release");
+
+    // Only actions that GitHub owns.
+    for line in source.lines().filter(|l| l.trim_start().trim_start_matches("- ").starts_with("uses:")) {
+        let reference = line.split("uses:").nth(1).unwrap_or("").trim();
+        assert!(reference.starts_with("actions/"), "release.yml uses an action that GitHub does not own: {}", line.trim());
+    }
+
+    // The scripts the workflow stands on are the ones it names.
+    for script in [
+        "release-preflight.sh",
+        "release-notes.sh",
+        "release-macos.sh",
+        "release-windows.ps1",
+        "check-package-notices.sh",
+        "install-zig.sh",
+    ] {
+        assert!(source.contains(script), "release.yml does not call scripts/{script}");
+        assert!(root().join("scripts").join(script).exists(), "scripts/{script} is missing");
+    }
+    assert!(!source.contains("--publish"), "release.yml must not make the macOS script publish");
+    assert!(!source.contains("-Upload"), "release.yml must not make the Windows script upload");
 }
 
 // ---- first-party sources ----------------------------------------------------------------------------------

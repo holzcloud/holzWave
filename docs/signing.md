@@ -25,6 +25,20 @@ A signature on a Linux package says that the file was made by whoever holds the 
 does not say the code is safe, and it does not say the key is the author's if the key came from a place an attacker also
 controls (see [Check a Linux package](#check-a-linux-package)).
 
+## Build provenance, which is not a signature
+
+From `0.0.1-beta4` on, the release workflow (`.github/workflows/release.yml`) makes a build provenance attestation for each package,
+for the list of checksums and for the server image. It is a statement, signed through GitHub for that one workflow run, that names
+the repository, the workflow, the run and the commit that built the file. `gh attestation verify <file> --repo holzcloud/holzWave`
+checks it; for the image, `gh attestation verify oci://ghcr.io/holzcloud/holzwave-server:<version> --repo holzcloud/holzWave`.
+
+It says that the file is the one that run produced. It does not say that the code is safe, and it does not say that everything the
+build downloaded was clean: the AppImage tools, for example, are not pinned. No key of the author stands behind it, so it
+replaces no signature: Windows and macOS do not trust a file because it has one, and a Linux package is not minisign-signed by it.
+The workflow checks the attestations of the files itself, offline, before it makes the draft; it does not check the one of the
+image, which the owner checks by hand after the run (see [building.md](building.md#the-release-run)). None of this was seen on a
+real release when this was written.
+
 ## Why Windows and macOS are not signed
 
 **Windows.** The route this project looked at is Microsoft's Azure Artifact Signing (earlier called Trusted Signing). Its set-up
@@ -96,7 +110,8 @@ copy the author published elsewhere. No such second path exists yet.
 
 ## For the owner: sign a release
 
-Everything is local. There is no CI and nothing is uploaded by a script.
+The build runs on GitHub from `0.0.1-beta4` on (`release.yml`, which holds no key and never signs); signing stays on the owner's
+machine. No signing script uploads anything.
 
 1. Install minisign (`brew install minisign` on a Mac) and create the key pair **outside** the repository. The command asks for
    the password twice; the public half goes into the repository, the secret half stays in `$HOME/.minisign`:
@@ -142,7 +157,8 @@ can no longer be trusted by its signature alone; say so in the notes of that rel
 - **The hardened runtime** is not switched on for the macOS app (`hardenedRuntime` is false in `tauri.conf.json`). With an ad hoc
   signature, WebKit, the Swift bridges and the programs in the panes it has not been tried.
 - **A signed apt or rpm repository** is not done; there is no repository.
-- **An automatic release build** is not done; releases are built and signed by the owner on the owner's machines.
+- **Signing in the release workflow** is not done: it builds on GitHub and holds no key. The files of `0.0.1-beta4` carry no
+  signature of the author's key, only the attestation above; a signature would be made by the owner on the owner's machine.
 
 ## Untested
 

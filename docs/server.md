@@ -14,6 +14,7 @@ about that thing as written from the code and the tests, not as seen working.
 
 - [What it is and what it is not](#what-it-is-and-what-it-is-not)
 - [Requirements](#requirements)
+- [Get the image](#get-the-image)
 - [The server key](#the-server-key)
 - [Run it with Compose](#run-it-with-compose)
 - [Run it on Kubernetes with Helm](#run-it-on-kubernetes-with-helm)
@@ -55,14 +56,39 @@ run elsewhere, but the isolation of people from each other is the container's, a
 
 ## Requirements
 
-- A Linux host with Docker (Compose v2), or a Kubernetes cluster with Helm 3, on amd64 or arm64. The image is not
-  published: you build it from this repository, which takes about five minutes and needs Docker with BuildKit and Internet
-  access for the base images and the packages.
+- A Linux host with Docker (Compose v2), or a Kubernetes cluster with Helm 3, on amd64 or arm64. The image comes from the
+  registry of the project ([Get the image](#get-the-image)), or you build it from this repository, which takes about five
+  minutes and needs Docker with BuildKit and Internet access for the base images and the packages.
 - A name that points at the server, such as `holzwave.example.net`. Passkeys need a host name, not an IP address, and TLS 1.3
   needs a certificate for that name.
 - For the namespace of a cluster: the Pod Security level `baseline` (see [Run it on Kubernetes with
   Helm](#run-it-on-kubernetes-with-helm)).
 - Memory and CPU for the people you expect: not measured yet; measure it with your own people.
+
+## Get the image
+
+From `0.0.1-beta4` on, each release publishes the server image on the GitHub container registry, for linux/amd64 and
+linux/arm64, with a build provenance attestation. The tag is the version of the release; there is no `latest` tag, and the
+chart refuses one.
+
+```sh
+docker pull ghcr.io/holzcloud/holzwave-server:<version>
+gh attestation verify oci://ghcr.io/holzcloud/holzwave-server:<version> --repo holzcloud/holzWave
+```
+
+The attestation says which workflow run, on which commit, built the image. It does not say that the code is safe, and it does
+not say that everything the build downloaded was clean. The image was built and tested on a Docker host from this Dockerfile
+(`sh scripts/web-container-test.sh image`); the author has not pulled it from the registry, and has not run it on a cluster.
+The package may be private until the owner of the project makes it public after the release is published; if the pull is
+refused, that has not happened yet.
+
+Building the image yourself stays supported and is the way to run a change of your own:
+
+```sh
+docker build -f packaging/docker/Dockerfile -t holzwave-server .
+```
+
+Wherever this guide says `holzwave-server`, the image you pulled has the longer name `ghcr.io/holzcloud/holzwave-server:<version>`.
 
 ## The server key
 
@@ -71,7 +97,7 @@ password and a code, binds the anti-forgery token to a session, and seals the ce
 server never makes a key; you make it with keygen and back it up apart from the data volume. Without the same key a restored
 volume cannot read the authenticator secrets it holds, and the server refuses to start without it.
 
-Make it once, on your side, with the image you built:
+Make it once, on your side, with the image you pulled or built (here the one built as `holzwave-server`):
 
 ```sh
 docker build -f packaging/docker/Dockerfile -t holzwave-server .
@@ -84,16 +110,18 @@ backup). The Compose file makes the key in a volume of its own, and you copy it 
 
 ## Run it with Compose
 
-The Compose file builds the image itself, runs it as user 10001 with a read-only root file system, drops every capability
+The Compose file builds the image itself (or runs the published one, when `HOLZWAVE_IMAGE` names it), runs it as user 10001 with a read-only root file system, drops every capability
 and adds exactly four (CHOWN, KILL, SETGID, SETUID), keeps the data in a named volume and publishes one port.
 
 1. `cd packaging/compose`
 2. `cp server.files.example.json server.json`, and set `public_url` in it to your address.
 3. Make a folder `tls` with your certificate chain as `tls.crt` and the private key as `tls.key`, both owned by user 10001
    (`chown 10001:10001 tls/tls.crt tls/tls.key`), the key with mode 0600. The folder is read-only inside the container.
-4. `docker compose build`
+4. `docker compose build`, or, with the published image, nothing to build: `export HOLZWAVE_IMAGE=ghcr.io/holzcloud/holzwave-server:<version>`
+   and `docker compose pull`.
 5. `docker compose --profile setup run --rm keygen` makes the key in its own volume. Copy it out and keep it, as above.
-6. `docker compose up -d --wait` starts the server and waits for its health check.
+6. `docker compose up -d --wait` starts the server and waits for its health check (add `--no-build` with the published image,
+   so that nothing is built by mistake).
 7. `docker compose logs holzwave | grep hwb_` prints the setup token for the [first
    administrator](#the-first-administrator).
 
@@ -118,7 +146,8 @@ secrets of single sign-on providers are Secrets that exist already.
    kubectl label namespace holzwave pod-security.kubernetes.io/enforce=baseline
    ```
 
-2. Build the image, push it to a registry you control, and make the two Secrets (the key as above, then):
+2. Use the published image, or build the image and push it to a registry you control, and make the two Secrets (the key as
+   above, then):
 
    ```sh
    kubectl -n holzwave create secret generic holzwave-server-key --from-file=server.key=./server.key
@@ -131,6 +160,15 @@ secrets of single sign-on providers are Secrets that exist already.
    helm install holzwave packaging/helm/holzwave -n holzwave \
      -f packaging/helm/holzwave/ci/files-values.yaml \
      --set image.repository=<registry>/holzwave-server --set config.public_url=https://holzwave.example.net
+   ```
+
+   With the published image the repository is `ghcr.io/holzcloud/holzwave-server`, and the tag defaults to the version of the chart,
+   which is the version of the release:
+
+   ```sh
+   helm install holzwave packaging/helm/holzwave -n holzwave \
+     -f packaging/helm/holzwave/ci/files-values.yaml \
+     --set image.repository=ghcr.io/holzcloud/holzwave-server --set config.public_url=https://holzwave.example.net
    ```
 
 4. Read the setup token: `kubectl -n holzwave logs deployment/holzwave | grep hwb_`.
@@ -535,7 +573,8 @@ who use a password and a code. These commands have not been run by the author on
 
 ## Updates
 
-Build the new image from the new source, back up as above, then `docker compose up -d --build` or `helm upgrade`. An upgrade
+Pull the image of the new version (or build the new image from the new source), back up as above, then `docker compose up -d`
+(`--build` when you build) or `helm upgrade`. An upgrade
 stops the old server before it starts the new one, and a restart ends every pane and every remote session. Read the release
 notes first; the guide for
 a version states what changed in the files and the keys.

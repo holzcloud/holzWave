@@ -20,12 +20,13 @@ const SIGNING: &str = include_str!("../../docs/signing.md");
 const STATUS_WORDS: [&str; 6] = ["not built", "not submitted", "in review", "available", "on hold", "refused"];
 
 /// The channels of the page, by the text its table row starts with after the first bold mark.
-const CHANNELS: [&str; 6] = ["GitHub downloads", "Homebrew", "Flathub", "Microsoft Store", "Obtainium", "F-Droid"];
+const CHANNELS: [&str; 7] = ["GitHub downloads", "Homebrew", "Container image", "Flathub", "Microsoft Store", "Obtainium", "F-Droid"];
 
 /// For each channel, the lower-case text that names it as a way to install in the README.
-const ROUTE_KEYS: [(&str, &[&str]); 6] = [
+const ROUTE_KEYS: [(&str, &[&str]); 7] = [
     ("GitHub downloads", &["github.com/holzcloud/holzwave/releases"]),
     ("Homebrew", &["brew "]),
+    ("Container image", &["ghcr.io/holzcloud"]),
     ("Flathub", &["flathub", "flatpak install", "flatpak remote"]),
     ("Microsoft Store", &["microsoft store", "apps.microsoft.com", "ms-windows-store"]),
     ("Obtainium", &["obtainium"]),
@@ -272,7 +273,7 @@ fn every_channel_has_one_status_word_from_the_closed_set() {
     for channel in CHANNELS {
         assert!(status_of(&found, channel).is_some(), "the page has no row for {channel}");
     }
-    assert_eq!(found.len(), CHANNELS.len(), "the page has a row that is not one of the six channels: {found:?}");
+    assert_eq!(found.len(), CHANNELS.len(), "the page has a row that is not one of the known channels: {found:?}");
     // The words are defined once, in a table of the page.
     let flat_page = flat(PAGE);
     for word in STATUS_WORDS {
@@ -294,6 +295,7 @@ fn the_readme_names_a_channel_as_a_way_to_install_only_when_the_page_says_availa
     assert_eq!(routes("## Other\n\n[Obtainium](https://obtainium.imranr.dev)\n"), ["Obtainium"]);
     assert_eq!(routes("## Install\n\nOn the Microsoft Store.\n"), ["Microsoft Store"]);
     assert_eq!(routes("## Install\n\nSearch F-Droid.\n"), ["F-Droid"]);
+    assert_eq!(routes("## Install\n\n```sh\ndocker pull ghcr.io/holzcloud/holzwave-server:1\n```\n"), ["Container image"]);
     assert_eq!(routes("## Install\n\n```sh\nbrew install --cask x\n```\n"), ["Homebrew"]);
     assert_eq!(routes("## Install\n\n[releases](https://github.com/holzcloud/holzWave/releases)\n"), ["GitHub downloads"]);
     assert!(routes("## Built with AI help\n\nThe Flathub manifest is written by hand. See [the page](docs/distribution.md).\n").is_empty());
@@ -428,5 +430,42 @@ fn the_files_are_where_the_tests_expect_them() {
     let root: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     for file in ["docs/distribution.md", "README.md", "docs/signing.md", "docs/homebrew.md"] {
         assert!(root.join(file).is_file(), "{file} is missing");
+    }
+}
+
+/// A file of `packaging/release/`: the template of the release notes, or the release text of one version.
+fn release_file(name: &str) -> String {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("packaging").join("release").join(name);
+    std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+}
+
+/// What `scripts/release-notes.sh` fills into the template.
+const NOTES_MARKERS: [&str; 6] = ["@VERSION@", "@COMMIT@", "@RUN_URL@", "@CHECKSUMS@", "@IMAGE@", "@TEXT@"];
+
+#[test]
+fn the_release_notes_template_is_a_draft_and_says_what_is_unsigned() {
+    let notes = release_file("notes.md");
+    for marker in NOTES_MARKERS {
+        assert!(notes.contains(marker), "the template has no {marker}");
+    }
+    assert!(notes.lines().any(|line| line.starts_with("DRAFT:")), "the template has no DRAFT line for the owner to replace");
+    assert_eq!(
+        says_unsigned(&notes),
+        says_unsigned(README),
+        "the release notes and the README disagree on whether any release has been signed"
+    );
+    for word in ["Authenticode", "notarized", "minisign", "attestation"] {
+        assert!(notes.contains(word), "the template does not name {word}");
+    }
+}
+
+#[test]
+fn the_release_text_of_this_version_says_what_changed_and_what_was_not_tested() {
+    let version = env!("CARGO_PKG_VERSION");
+    let text = release_file(&format!("{version}.md"));
+    assert!(text.lines().any(|line| line.starts_with("## Changes since ")), "{version}: no list of changes");
+    assert!(text.lines().any(|line| line == "## Not tested"), "{version}: no list of what was not tested");
+    for phrase in ["stays trusted", "calculated, not measured"] {
+        assert!(flat(&text).contains(phrase), "{version}: the release text does not say {phrase:?}");
     }
 }

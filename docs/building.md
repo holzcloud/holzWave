@@ -125,7 +125,7 @@ other licence fails the gate and the generator. A new licence is a decision that
 | Flatpak | `/app/share/licenses/ch.holzcloud.holzwave/` (the folder Flathub documents) |
 | Server image | `/usr/share/doc/holzwave/` (`scripts/web-container-test.sh` checks both files in the running image) |
 
-What is not checked: no package was built in this change, so none of the placements above was seen in a built package.
+What is not checked: no package was built in this change, so none of the placements above was seen in a built package. The release workflow of `0.0.1-beta4` checks the two files in every deb, rpm, AppImage and installer (`scripts/check-package-notices.sh`) and in the app inside the DMG, and the two images; it had not been run when this was written.
 The Android placement comes from Tauri's documentation (resources are stored as assets in the APK) and has not been
 checked on a built APK. The Flatpak and the Linux bundles were not built. The Rust standard library crates addr2line,
 adler2, compiler_builtins, miniz_oxide and object are named in the notices without a text, because the toolchain's own
@@ -138,11 +138,17 @@ file in it) and `option-ext` (its file is the standard text byte for byte).
 
 ## Releases
 
-Releases are built on this machine, not in CI; the one exception is the Linux packages of `0.0.1-beta2`, which the manual workflow `.github/workflows/linux-packages.yml` builds on an amd64 runner (Zig 0.17 crashes in the Mac's emulated container) and the owner attaches to the release by hand. `sh scripts/release-macos.sh <version> --publish --casks` builds the app, packs the DMG, creates the GitHub release (a version with a hyphen is a
-prerelease) and writes the casks into `Casks/` of this repository (`holzwave@preview` for every release, `holzwave` for releases
-without a hyphen); commit and push them afterwards. The repository is its own Homebrew tap, like holzBar. `.\scripts\release-windows.ps1 -Version <version> -Upload` on Windows builds the
-NSIS installer and attaches it to the same release. Both scripts refuse a dirty tree or a `main` that differs from
-`origin/main`.
+From `0.0.1-beta4` on, a release is built by the manual workflow `.github/workflows/release.yml` on GitHub-hosted runners: the
+Windows x64 installer (MSVC), the Linux x86_64 and aarch64 deb, rpm and AppImage, the macOS DMG for Apple Silicon and the server
+image for linux/amd64 and linux/arm64. It never publishes and never signs; with `release=true` it pushes the image, attests every
+file and the image (build provenance) and makes a **draft** pre-release that the owner publishes by hand. The steps are in
+[The release run](#the-release-run). The scripts on this machine stay as the fallback, and the workflow runs the same scripts.
+`sh scripts/release-macos.sh <version> --publish --casks` builds the app, packs the DMG, creates a draft GitHub release with the
+DMG and the release text of the version (`packaging/release/<version>.md`; a version with a hyphen is a prerelease) and writes the
+casks into `Casks/` of this repository (`holzwave@preview` for every release, `holzwave` for releases without a hyphen); commit and
+push them afterwards. The repository is its own Homebrew tap, like holzBar. `.\scripts\release-windows.ps1 -Version <version> -Upload` on
+Windows builds the NSIS installer and attaches it to the same release. Both scripts refuse a dirty tree or a `main` that differs from
+`origin/main`. `.github/workflows/linux-packages.yml` still exists and builds only the Linux x86_64 packages, by hand.
 
 **`wsh` in the packages.** Every release script builds `wsh` for its target and hands the Tauri bundler the overlay
 `app/src-tauri/tauri.wsh.conf.json` with `--config`: `bundle.externalBin` names the sidecar `binaries/wsh`, and the two static
@@ -202,3 +208,65 @@ Windows host; the Linux packages come from an emulated amd64 container (Ubuntu 2
 on Windows and on Linux by hand; the limits are in
 [build-windows.md](build-windows.md) and [build-linux.md](build-linux.md).
 
+### The release run
+
+What `release.yml` does and what it never does is in its header. Its inputs are `version` (the version of the tree, for example
+`0.0.1-beta4`) and `release` (`false` is the dry run, `true` also pushes the image, attests and makes the draft). It runs only
+from `main`, and the preflight job stops it unless every version of the tree is that version and the tag `v<version>` does not
+exist. The owner does the steps by hand, in this order:
+
+1. **The gate on this machine**, before the pull request:
+
+   ```sh
+   sh scripts/release-preflight.sh <version>
+   sh scripts/test-release-scripts.sh && sh scripts/test-check-package-notices.sh
+   sh scripts/third-party-notices.sh --check
+   cargo test --workspace
+   npm --prefix app test && npm --prefix app run test:browser
+   sh scripts/web-container-test.sh image                  # once: builds the image and proves it in containers
+   actionlint .github/workflows/release.yml && zizmor --offline .github/workflows/release.yml
+   ```
+
+2. **The pull request.** Its checks are green and the owner merges it. The organisation must allow public container packages
+   (github.com/organizations/holzcloud/settings/packages) before the release run, or the image cannot be made public later.
+3. **The dry run (optional, recommended for the first release).** `gh workflow run release.yml --ref main -f version=<version> -f release=false`.
+   It builds and checks everything, keeps the packages and the two image tars for 7 days as artifacts of the run, and creates no
+   tag, no attestation, no draft and pushes nothing. It does not run the three jobs that need `release=true` (the image push, the
+   attestation and the draft), so those run for the first time in the release run.
+4. **The release run.** `gh workflow run release.yml --ref main -f version=<version> -f release=true`. Do not start it again
+   without a reason: when a job fails, read it and use "Re-run failed jobs" of the same run, which keeps the same commit. Only one
+   run goes at a time (`concurrency`).
+5. **Read the draft.** The step summary of the run names it. The draft carries eight packages and eight `.sha256` files, the list
+   `holzWave_<version>_SHA256SUMS.txt` and `holzWave_<version>_attestation.jsonl`. Check: the notes (the checksums block matches the list);
+   `gh attestation verify <file> --repo holzcloud/holzWave` on a package of each system; the same for the image,
+   `gh attestation verify oci://ghcr.io/holzcloud/holzwave-server:<version> --repo holzcloud/holzWave` (the workflow does not check
+   the image attestation, because that needs a registry login in a job that must not hold the right to write packages; while the
+   package is private it needs `docker login ghcr.io` with a token that may read packages); and `git ls-remote --tags origin`
+   shows **no** tag `v<version>`. A tag at this point means that a draft does create one, which the workflow assumes it does not
+   (that was not run when this was written): stop there and read what GitHub did before anything is published.
+6. **Try what can be tried** and replace the `DRAFT:` line of the notes, in the draft's editor in the web interface, with what was
+   really installed and run on which system. Nothing that was not run is claimed.
+7. **Publish the draft by hand.** This creates the tag `v<version>` at the commit of the run and locks the files.
+8. **The container package.** The first push makes a private package. After publishing: github.com/orgs/holzcloud/packages/container/holzwave-server/settings,
+   Change visibility, Public; and under Manage Actions access the repository `holzcloud/holzWave` keeps the Write role. If the draft
+   is discarded instead, delete the pushed tags `<version>`, `<version>-amd64` and `<version>-arm64` of the package by hand.
+9. **The cask pull request.** The macos job made the casks for the DMG it built, and the run kept them for 7 days as the artifact `cask`:
+
+   ```sh
+   gh run download <run-id> --name cask
+   gh release download v<version> --pattern 'holzWave_*_aarch64.dmg*'
+   shasum -a 256 holzWave_<version>_aarch64.dmg      # equals the sha256 of the cask and the text of the .sha256 file
+   gh attestation verify holzWave_<version>_aarch64.dmg --repo holzcloud/holzWave
+   ```
+
+   Copy `holzwave@preview.rb` (and `holzwave.rb`, for a version without a hyphen) into `Casks/`, run `ruby -c` on them and
+   `cargo test -p holzwave-app --test homebrew`, then a signed-off commit and a pull request. The same pull request corrects the
+   date of the release entry in `packaging/flatpak/ch.holzcloud.holzwave.metainfo.xml` if the release was published on another day.
+10. **A mistake after publication means a new version.** The tag and the files are locked.
+
+**What no run has proven yet.** The workflow was written without being run on GitHub. These are untested until the first run: the
+Windows build with MSVC, on the runner image `windows-2025`, which is a Visual Studio 2026 image that Zig's MSVC detection was
+never tried with; `rustup toolchain uninstall stable` on a runner; the deb, rpm, AppImage and installer branches of
+`scripts/check-package-notices.sh` on a real package; mounting the DMG and the bundle check on it; the image push with the run's
+token and the link of the package to the repository; the attestation of the image; and that a draft makes no tag. The two image
+builds are the arm64 one on `ubuntu-24.04-arm` and the amd64 one on `ubuntu-24.04`, and nothing was pulled from the registry.

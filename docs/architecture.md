@@ -1075,17 +1075,19 @@ All of it runs locally; GitHub builds only on request.
   the frontend. `libghostty-rs` is pinned by git revision. On a Mac the Swift toolchain (Xcode or the Command Line Tools)
   builds the Apple bridge crate with the workspace; the Foundation Models code is compiled only when the installed SDK has
   the framework (Xcode 26 or newer), and an older SDK builds the app without the model ([building.md](building.md)).
-- Versions `0.0.1-alpha1` to `0.0.1-alpha3`, `0.0.1-beta1`, `0.0.1-beta2` (now), then `0.0.1`. Alpha and beta are GitHub prereleases.
-- Local build and signing first; one GitHub build only when asked.
+- Versions `0.0.1-alpha1` to `0.0.1-alpha3`, `0.0.1-beta1`, `0.0.1-beta2`, `0.0.1-beta3`, `0.0.1-beta4` (now), then `0.0.1`. Alpha and beta are GitHub prereleases.
+- Local build and signing first; GitHub builds only on request. The release build is the manual workflow `release.yml` (see below).
 - Windows builds an unsigned per-user NSIS installer, Linux a deb, an rpm and an AppImage (`scripts/sign-linux.sh` signs the
   three with minisign and `scripts/verify-release.sh` checks them; see [signing.md](signing.md)), each on the owner's own machine
   ([build-windows.md](build-windows.md), [build-linux.md](build-linux.md)); Zig is exactly 0.17.1 and `scripts/env.sh` and
-  `scripts/env.ps1` find it. No guide builds on GitHub, and no tag or release is made by them; the one GitHub build is the manual `linux-packages.yml` workflow for the Linux packages of `0.0.1-beta2`.
+  `scripts/env.ps1` find it. No guide builds on GitHub, and no tag or release is made by them. From `0.0.1-beta4` on the release build is the manual workflow `release.yml`: it builds the Windows installer (MSVC), the Linux x86_64 and aarch64 packages, the macOS DMG and the server image on GitHub-hosted runners, never signs and never publishes, and with `release=true` makes a draft pre-release with a build provenance attestation for each file and the image, which the owner publishes by hand ([building.md](building.md#the-release-run)). The manual `linux-packages.yml` workflow (Linux x86_64 only) built the Linux packages of `0.0.1-beta2` and still exists. `release.yml` was written without being run on GitHub; the first run proves it.
 - The server is one image built from `packaging/docker/Dockerfile` in three stages (the page with Node, the binaries with
   Zig and Rust, a slim runtime with `tini`), pinned by tag and digest. It runs as 10001 with a read-only root file system,
   drops every capability and adds CHOWN, KILL, SETGID and SETUID. `packaging/compose/` and `packaging/helm/holzwave/` are the
-  two supported ways to run it ([server.md](server.md)). No registry image is published: you build it. The image is built and
-  tested on a Docker host; nothing about it was run on a cluster.
+  two supported ways to run it ([server.md](server.md)). From `0.0.1-beta4` on, each release publishes the image on ghcr.io
+  (`ghcr.io/holzcloud/holzwave-server:<version>`, linux/amd64 and linux/arm64, built from this Dockerfile by `release.yml` and
+  attested), and building it yourself stays supported. The image is built and tested on a Docker host; nothing about it was run
+  on a cluster, and the author has not pulled it from the registry.
 - `scripts/web-container-test.sh` (modes `caps`, `isolation`, `image`, `multiarch`, `acme`, `all`) proves the image in
   containers, and `scripts/web-deploy-check.mjs` judges the Compose file and the chart against the rules with a self-test that
   breaks one rule at a time. `scripts/test-names.sh` proves that the desktop's test list only grew while the host crate was
@@ -1129,7 +1131,7 @@ All of it runs locally; GitHub builds only on request.
 | A32 | The WebSocket sits behind a `Transport` trait; compression is off | the measured library saved 79 to 94 percent of the bytes and refused bombs but left 18 Autobahn cases unimplemented, which the adoption rule does not allow; one file changes if that changes |
 | A33 | The single sign-on cookie is `SameSite=Lax`, single use and bound to the browser; every other cookie is `Strict` | the identity provider's redirect back is a cross-site navigation that a `Strict` cookie would not survive |
 | A34 | The server never makes its own key: `keygen` writes it and the operator keeps a copy apart from the volume | a key made at first start would sit in the volume it protects, in an image layer or in a log |
-| A35 | The image is built by the operator from the Dockerfile; no registry image is published | the project runs no registry, and the same Dockerfile builds for amd64 and arm64 |
+| A35 | The project publishes the image with every release on ghcr.io (a version tag, never `latest`), built from the Dockerfile by `release.yml` and attested; operators may still build it themselves | GitHub's registry costs nothing and needs no server of the project, and the same Dockerfile builds for amd64 and arm64 |
 
 ## 15. Open questions
 
