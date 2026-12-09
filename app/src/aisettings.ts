@@ -326,7 +326,19 @@ async function show(focus: string | undefined): Promise<void> {
     const lanHint = el("p", "aiset-hint", lanWrap);
     lanHint.id = "aiset-lan-hint";
     lanHint.textContent = "Only for a server on your own network. Never for the internet.";
-    lanInput.setAttribute("aria-describedby", lanHint.id);
+    // While the box is ticked: the warning that plain http is readable by anyone on the network. It describes the box
+    // only while it shows, so a reader does not hear a warning for a choice that is not made.
+    const lanWarn = el("p", "aiset-hint aiset-lan-warn", lanWrap);
+    lanWarn.id = "aiset-lan-warn";
+    lanWarn.textContent =
+      "Plain http is unencrypted: the API key and the whole conversation, with any terminal text you share, cross your " +
+      "network as readable text, and anyone on your network can read or change them.";
+    const drawLan = (): void => {
+      lanWarn.hidden = !lanInput.checked;
+      lanInput.setAttribute("aria-describedby", lanInput.checked ? `${lanHint.id} ${lanWarn.id}` : lanHint.id);
+    };
+    lanInput.addEventListener("change", drawLan);
+    drawLan();
 
     const modelWrap = field("aiset-model", "Model");
     const modelInput = el("input", "", modelWrap);
@@ -550,6 +562,7 @@ async function show(focus: string | undefined): Promise<void> {
       drawWires(draft.preset, draft.wire);
       addressInput.value = draft.base_url;
       lanInput.checked = draft.allow_lan_http;
+      drawLan();
       modelInput.value = draft.model;
       // A key typed is read once, when it is saved; it is never put back into a field, only taken out of it.
       if (!keepKeys) {

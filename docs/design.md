@@ -822,7 +822,11 @@ list says "No provider yet."
 - `Address`, a text field. The hint reads "Leave empty to use the address of this type." or, for a type with no default,
   "Required: the address of your gateway or server." The core's refusal appears under the field in the danger colour,
   underlined and with a `!` mark; the field is `aria-invalid`. The page checks nothing itself: the address goes as typed.
-- A checkbox `Plain http on my local network` ("Only for a server on your own network. Never for the internet.").
+- A checkbox `Plain http on my local network` ("Only for a server on your own network. Never for the internet."). While it
+  is ticked, a second line under the hint warns in the warn colour with the mark `!`: "Plain http is unencrypted: the API
+  key and the whole conversation, with any terminal text you share, cross your network as readable text, and anyone on
+  your network can read or change them." It shows for a saved provider with the option on as soon as the form opens, and
+  the checkbox is `aria-describedby` the warning only while it shows.
 - `Model`, a text field. "Type the model name the provider uses. holzWave does not ask the provider for a list."
 - `API key`, a password field that is never filled in. Beside it the key word, below it the advice for that state, and
   `Remove key` when a key state other than `no key` exists. A saved key is replaced by entering a new one.
@@ -867,6 +871,7 @@ word never appears in this dialog: where a request goes is told by the chat afte
 | review pending | warn | the word `review` underlined with a `!` before it, the card in the form |
 | refused field | danger | words under the field, underlined, `!` mark, `aria-invalid` |
 | key needs attention | warn | the key word, underlined |
+| plain http ticked | warn | the warning in words under the checkbox, `!` mark |
 | armed removal | danger border | the text `Click again to remove` |
 
 **Narrow screens (640 px and narrower).** The dialog is the screen: full width and height, no radius, no shadow. The

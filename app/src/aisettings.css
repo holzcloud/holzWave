@@ -73,6 +73,11 @@
 .ai-settings .aiset-error::before { content: "! "; font-weight: 700; }
 .ai-settings .aiset-error[hidden] { display: none; }
 .ai-settings .aiset-presets .aiset-error, .ai-settings .aiset-wires .aiset-error { grid-column: auto; }
+
+/* Plain http to the local network is ticked: the warning under its hint. The words are the first cue, the warn colour and
+   the mark the second. */
+.ai-settings .aiset-check > .aiset-lan-warn { color: var(--hw-warn); }
+.ai-settings .aiset-lan-warn::before { content: "! "; font-weight: 700; }
 .ai-settings input[aria-invalid="true"] { border-color: var(--hw-danger); }
 
 /* A key: the field, the state in words beside it and the advice below. The word is the first cue, the tone the second. */
