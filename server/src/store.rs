@@ -2411,8 +2411,9 @@ pub struct NewGrant<'a> {
     pub install_hash: Option<TokenHash>,
 }
 
-/// One device grant. It carries neither code, only what the person is asked to approve.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// One device grant. It carries neither code, only what the person is asked to approve. Its `Debug` text does not print the
+/// installation hash, only whether there is one.
+#[derive(Clone, PartialEq, Eq)]
 pub struct Grant {
     /// The id of the row.
     pub id: i64,
@@ -2436,6 +2437,24 @@ pub struct Grant {
     pub denied: bool,
     /// The SHA-256 of the installation value the app sent with the start, if it sent one.
     pub install_hash: Option<TokenHash>,
+}
+
+impl fmt::Debug for Grant {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Grant")
+            .field("id", &self.id)
+            .field("name", &self.name)
+            .field("platform", &self.platform)
+            .field("addr", &self.addr)
+            .field("created_at", &self.created_at)
+            .field("expires_at", &self.expires_at)
+            .field("last_poll", &self.last_poll)
+            .field("poll_interval", &self.poll_interval)
+            .field("approved_by", &self.approved_by)
+            .field("denied", &self.denied)
+            .field("names_an_installation", &self.install_hash.is_some())
+            .finish()
+    }
 }
 
 /// How many grants are open.
