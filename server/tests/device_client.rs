@@ -28,9 +28,11 @@ use api_env::ApiEnv;
 use device_env::{
     account_of, approve, deny, devices_of, grant_rows, open, serve_loopback, turn_on,
 };
-use holzwave_core::server_link::{Fault, Token};
+use holzwave_core::server_install::{self, InstallValue};
+use holzwave_core::server_link::{Fault, Origin, Token};
 use holzwave_core::server_signin::{
-    Client, Grant, Me, Poll, SignInError, me, revoke_self, start,
+    Client, Confirmation, Grant, Me, Poll, SignInError, kept, me, revoke_self, start,
+    start_with_install,
 };
 use holzwave_server::device::{GRANT_TTL, POLL_INTERVAL};
 use holzwave_server::http::features::Feature;
@@ -186,6 +188,154 @@ async fn tracer_the_client_signs_in_at_the_real_server_reads_who_it_is_and_signs
         .await
     };
     assert_eq!(after.expect_err("refused"), SignInError::Fault(Fault::SignedOut));
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The same installation
+// ---------------------------------------------------------------------------------------------------------------------
+
+/// One whole sign-in of the client at the real server with an install value: the start, the person's approval, the poll that
+/// hands the token over. Nothing is confirmed here.
+async fn sign_in_as(
+    env: &ApiEnv,
+    who: &edge::Signed,
+    origin: &str,
+    name: &str,
+    install: &InstallValue,
+) -> (Token, String) {
+    let t0 = Instant::now();
+    let grant = {
+        let (origin, name) = (origin.to_owned(), name.to_owned());
+        let install = InstallValue::parse(install.as_str()).expect("a value");
+        client(move || start_with_install(&origin, &name, "macos", Some(&install))).await
+    }
+    .expect("a grant");
+    let user_code = grant.user_code().to_owned();
+    assert_eq!(approve(env, who, &user_code).await.status, 204);
+    env.clock.advance(POLL_INTERVAL);
+    let (_grant, answer) = poll_after(origin, grant, t0, 6).await;
+    match answer.expect("a poll") {
+        Poll::Granted {
+            token, device_id, ..
+        } => (token, device_id),
+        other => panic!("the grant was approved: {other:?}"),
+    }
+}
+
+async fn who_is(origin: &str, token: Token) -> (Token, Result<Me, SignInError>) {
+    let origin = origin.to_owned();
+    client(move || {
+        let result = me(&origin, &token);
+        (token, result)
+    })
+    .await
+}
+
+async fn confirm(origin: &str, token: Token) -> (Token, Result<Confirmation, SignInError>) {
+    let origin = origin.to_owned();
+    client(move || {
+        let result = kept(&origin, &token);
+        (token, result)
+    })
+    .await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn two_sign_ins_of_one_installation_leave_one_device_once_the_second_is_confirmed() {
+    let env = ApiEnv::new();
+    open(&env);
+    let alice = env.member("alice");
+    let account = account_of(&env, "alice");
+    let lb = serve_loopback(&env).await;
+    let origin = lb.origin.clone();
+
+    // The installation: its seed is in a data directory of its own, and the value is for this server.
+    let data = env.scratch.path().join("client-data");
+    let value =
+        server_install::value_for(&data, &Origin::parse(&origin).expect("an origin")).expect("a value");
+    assert!(data.join(server_install::FILE).exists());
+
+    // Two sign-ins from the one installation, neither confirmed yet: both devices and both tokens work.
+    let (first, first_id) = sign_in_as(&env, &alice, &origin, "Holz's laptop", &value).await;
+    let (second, second_id) = sign_in_as(&env, &alice, &origin, "Holz's laptop", &value).await;
+    assert_ne!(first_id, second_id);
+    assert_eq!(devices_of(&env, account).len(), 2, "nothing is replaced before a confirmation");
+    let (first, answer) = who_is(&origin, first).await;
+    assert_eq!(answer.expect("the first still works").device_id, first_id);
+    let (second, answer) = who_is(&origin, second).await;
+    assert_eq!(answer.expect("the second works").device_id, second_id);
+
+    // Another installation of the same person (another data directory, so another seed) is a device of its own.
+    let other = env.scratch.path().join("other-data");
+    let other_value =
+        server_install::value_for(&other, &Origin::parse(&origin).expect("an origin")).expect("a value");
+    assert_ne!(value.as_str(), other_value.as_str());
+    let (third, third_id) = sign_in_as(&env, &alice, &origin, "Holz's desktop", &other_value).await;
+    assert_eq!(devices_of(&env, account).len(), 3);
+
+    // The app has kept the second token and says so: the earlier device of this installation is gone, and only that one.
+    let (second, confirmed) = confirm(&origin, second).await;
+    assert_eq!(confirmed.expect("confirmed"), Confirmation::Confirmed);
+    let ids: Vec<String> = devices_of(&env, account)
+        .iter()
+        .map(|d| d.id.to_string())
+        .collect();
+    assert_eq!(ids.len(), 2, "one device for this installation, one for the other: {ids:?}");
+    assert!(ids.contains(&second_id) && ids.contains(&third_id) && !ids.contains(&first_id));
+    let (first, answer) = who_is(&origin, first).await;
+    assert_eq!(
+        answer.expect_err("the first token is refused"),
+        SignInError::Fault(Fault::SignedOut)
+    );
+    let (_second, answer) = who_is(&origin, second).await;
+    assert!(answer.is_ok(), "the confirmed one goes on");
+    let (_third, answer) = who_is(&origin, third).await;
+    assert!(answer.is_ok(), "the other installation is untouched");
+
+    // A confirmation with a token the server ended is an error of its own, not a confirmation.
+    let (_first, late) = confirm(&origin, first).await;
+    assert_eq!(late.expect_err("ended"), SignInError::Fault(Fault::SignedOut));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_start_without_a_value_and_the_value_of_another_server_replace_nothing() {
+    let env = ApiEnv::new();
+    open(&env);
+    let alice = env.member("alice");
+    let account = account_of(&env, "alice");
+    let lb = serve_loopback(&env).await;
+    let origin = lb.origin.clone();
+    let data = env.scratch.path().join("client-data");
+    let here = server_install::value_for(&data, &Origin::parse(&origin).unwrap()).unwrap();
+    // The value this installation would send to a server somewhere else is another value.
+    let elsewhere =
+        server_install::value_for(&data, &Origin::parse("https://hw.example.test").unwrap()).unwrap();
+    assert_ne!(here.as_str(), elsewhere.as_str());
+
+    let (kept_one, _) = sign_in_as(&env, &alice, &origin, "Holz's laptop", &elsewhere).await;
+    let (kept_two, _) = sign_in_as(&env, &alice, &origin, "Holz's laptop", &here).await;
+    // A device that was started without a value.
+    let t0 = Instant::now();
+    let grant = {
+        let origin = origin.clone();
+        client(move || start(&origin, "Holz's laptop", "macos")).await
+    }
+    .expect("a grant");
+    let user_code = grant.user_code().to_owned();
+    assert_eq!(approve(&env, &alice, &user_code).await.status, 204);
+    env.clock.advance(POLL_INTERVAL);
+    let (_grant, answer) = poll_after(&origin, grant, t0, 6).await;
+    let Poll::Granted { token: plain, .. } = answer.expect("a poll") else {
+        panic!("approved")
+    };
+    // The confirmations replace nothing that carries another value or none.
+    let (_plain, answer) = confirm(&origin, plain).await;
+    assert_eq!(answer.expect("confirmed"), Confirmation::Confirmed);
+    let (_kept_two, answer) = confirm(&origin, kept_two).await;
+    assert_eq!(answer.expect("confirmed"), Confirmation::Confirmed);
+    assert_eq!(devices_of(&env, account).len(), 3);
+    let (_kept_one, answer) = who_is(&origin, kept_one).await;
+    assert!(answer.is_ok(), "a value for another server matches nothing here");
 }
 
 /// The time the server writes for a unix second.
