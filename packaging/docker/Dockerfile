@@ -16,7 +16,8 @@
 #
 # Build arguments: ZIG_VERSION (the terminal engine needs this exact version of Zig), RUSTUP_VERSION and RUST_VERSION,
 # EXTRA_PACKAGES (Debian packages to add to the runtime image, for the tools people want in their terminals, for example
-# "git vim-tiny curl"), VERSION and REVISION (the labels).
+# "git vim-tiny curl"), PERSON_UID_MIN and PERSON_UID_MAX (the first and the last user id that get a name in the image; the same
+# two numbers as workers.uid_min and workers.uid_max, 20000 and 29999 by default), VERSION and REVISION (the labels).
 #
 # Every base image is named by tag and digest. Zig and rustup are checked against a published checksum before they are used,
 # the crates and the npm packages come from the lock files (`cargo --locked`, `npm ci`), and the Debian packages come from the
@@ -122,6 +123,41 @@ RUN set -eu; \
     install -d -o 10001 -g 10001 -m 0700 /etc/holzwave/key /run/holzwave; \
     install -d -o 10001 -g 10001 -m 0711 /data /data/homes; \
     install -d -o root -g root -m 0755 /usr/share/doc/holzwave
+
+# A name for every user id a person's worker can run as. The spawn helper picks the id from a range (workers.uid_min to
+# workers.uid_max, 20000 to 29999 by default), sets USER to u<id> and the group id to the same number, and puts the home in
+# /data/homes/<id>. Bash, whoami, id and other tools look the id up, and with no entry bash prints "I have no name!". The root
+# file system is read-only while the container runs, so the entries cannot be written at start, and the set of ids is known
+# before the first start, so they are written here, once, into the two files that belong to root and stay mode 0644. An
+# entry has the password field x and there is no shadow line, so it is not a login and holds nothing secret. No library is
+# preloaded and no program runs at start. An operator whose range is another one builds the image again with
+# --build-arg PERSON_UID_MIN=<first> --build-arg PERSON_UID_MAX=<last>, the same two numbers as in the configuration. The
+# build refuses a range that is not whole numbers, that starts below 1000 (the system's ids), that runs the wrong way, that
+# is larger than 100000 ids (every program that looks a name up reads these files from the top), that holds 10001 (the
+# server's own id) or that holds an id any entry of the image already has.
+ARG PERSON_UID_MIN=20000
+ARG PERSON_UID_MAX=29999
+RUN set -eu; \
+    lo="$PERSON_UID_MIN"; hi="$PERSON_UID_MAX"; \
+    for v in "$lo" "$hi"; do \
+        case "$v" in \
+            ''|*[!0-9]*|???????????*) echo "PERSON_UID_MIN and PERSON_UID_MAX must be whole numbers of at most 10 digits, not '$v'" >&2; exit 1;; \
+        esac; \
+    done; \
+    [ "$lo" -ge 1000 ] || { echo "PERSON_UID_MIN $lo is below 1000, the ids that belong to the system" >&2; exit 1; }; \
+    [ "$lo" -le "$hi" ] || { echo "PERSON_UID_MIN $lo is above PERSON_UID_MAX $hi" >&2; exit 1; }; \
+    [ "$hi" -le 4294967294 ] || { echo "PERSON_UID_MAX $hi is above 4294967294, the largest id a user can have" >&2; exit 1; }; \
+    [ $((hi - lo)) -lt 100000 ] || { echo "the range $lo to $hi holds more than 100000 ids" >&2; exit 1; }; \
+    if [ "$lo" -le 10001 ] && [ "$hi" -ge 10001 ]; then echo "the range $lo to $hi holds 10001, the id of the server itself" >&2; exit 1; fi; \
+    clash=$(awk -F: -v lo="$lo" -v hi="$hi" '$3 + 0 >= lo && $3 + 0 <= hi { print $1; exit }' /etc/passwd /etc/group); \
+    [ -z "$clash" ] || { echo "the range $lo to $hi holds the id of the existing entry '$clash'" >&2; exit 1; }; \
+    awk -v lo="$lo" -v hi="$hi" 'BEGIN { for (u = lo; u <= hi; u++) printf "u%d:x:%d:%d::/data/homes/%d:/bin/bash\n", u, u, u, u }' >> /etc/passwd; \
+    awk -v lo="$lo" -v hi="$hi" 'BEGIN { for (u = lo; u <= hi; u++) printf "u%d:x:%d:\n", u, u }' >> /etc/group; \
+    for u in "$lo" "$hi"; do \
+        test "$(getent passwd "$u" | cut -d: -f1,3,4,6,7)" = "u$u:$u:$u:/data/homes/$u:/bin/bash"; \
+        test "$(getent group "$u" | cut -d: -f1,3)" = "u$u:$u"; \
+    done; \
+    test "$(stat -c '%U:%G:%a' /etc/passwd /etc/group | sort -u)" = "root:root:644"
 
 # The server is world-executable (the workers of the people run it); the helper is not: root and group 10001 only, so that a
 # person cannot execute it. The paths are the defaults of workers.helper_path and workers.worker_path.

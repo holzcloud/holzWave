@@ -963,7 +963,23 @@ img_check_person_view() {
             img_fail "uid 20001 can list or read /data/$entry"
         fi
     done
-    img_ok "person view (uid 20001): $(tr '\n' ';' <"$IMG_SCRATCH/person.txt"); can walk through /data and /data/homes, cannot list or read any of: $(echo "$entries" | tr '\n' ' ')"
+    # The name of the user id: the image carries an entry for every id of the default range, so id, whoami and the prompt of a
+    # shell agree. The root file system is read-only, so nothing here is written at start. An id outside the range has no name,
+    # which documents the limit (docs/server.md says how to build the image for another range).
+    docker exec --user 20001:20001 "$IMG_SERVER" id >"$IMG_SCRATCH/person.id" 2>&1 || img_fail "uid 20001 cannot run id"
+    case "$(cat "$IMG_SCRATCH/person.id")" in
+    "uid=20001(u20001) gid=20001(u20001)"*) ;;
+    *) img_fail "id of uid 20001 does not name u20001: $(cat "$IMG_SCRATCH/person.id")" ;;
+    esac
+    whoami=$(docker exec --user 20001:20001 "$IMG_SERVER" whoami 2>&1) || img_fail "whoami as uid 20001 failed: $whoami"
+    [ "$whoami" = u20001 ] || img_fail "whoami as uid 20001 prints '$whoami', not u20001"
+    # The prompt expansion of \u is what a shell shows (no 'I have no name!').
+    prompt=$(docker exec --user 20001:20001 "$IMG_SERVER" bash -c 'p="\u"; echo "${p@P}"' 2>&1) || img_fail "bash as uid 20001 failed: $prompt"
+    [ "$prompt" = u20001 ] || img_fail "the bash prompt of uid 20001 expands \\u to '$prompt', not u20001"
+    if docker exec --user 31000:31000 "$IMG_SERVER" whoami >/dev/null 2>&1; then
+        img_fail "uid 31000 (outside the default range) has a name: the limit in docs/server.md is wrong"
+    fi
+    img_ok "person view (uid 20001): $(tr '\n' ';' <"$IMG_SCRATCH/person.txt"); can walk through /data and /data/homes, cannot list or read any of: $(echo "$entries" | tr '\n' ' '); id, whoami and the bash prompt say u20001; uid 31000 outside the range has no name"
 }
 
 # The Compose example: valid, judged by the checker, and brought up for real with an override that points the configuration and
