@@ -59,6 +59,11 @@
   -->
   <!-- Every release so far is a pre-release, so each one is marked as a development release. -->
   <releases>
+    <release version="0.0.1-beta4" date="2026-12-09" type="development">
+      <description>
+        <p>Preview release. It fixes defects found before the release candidate (SSH host keys, frame pacing, paste, sync target changes, the wsh pipe on Windows) and adds next and previous tab and the license notices in every package. The author had not started its packages when this entry was written.</p>
+      </description>
+    </release>
     <release version="0.0.1-beta3" date="2026-11-21" type="development">
       <description>
         <p>Preview release. It adds the server as a sync target with remote sessions, pictures and hyperlinks in the terminal and the app's own window frame. The Linux packages of this release have not been started on a desktop.</p>
