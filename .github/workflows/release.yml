@@ -1,0 +1,473 @@
+# SPDX-FileCopyrightText: 2026 holzcloud.ch
+# SPDX-License-Identifier: GPL-3.0-only
+# Builds every package of a release on GitHub-hosted runners: the Windows x64 installer, the Linux x86_64 and aarch64
+# deb, rpm and AppImage, and the macOS DMG for Apple Silicon. Manual start only: the owner starts it from main with
+# `gh workflow run release.yml --ref main -f version=<version> -f release=<true|false>`. It never publishes (a release
+# is published by hand, which makes its tag and locks its files), never signs (no key exists in this repository or in
+# GitHub) and never runs on a push or a pull request.
+#
+# release=false is the dry run: it builds and checks everything, keeps the files for 7 days as artifacts of the run, and
+# creates no attestation and no draft. release=true builds the same and then also attests every file (build provenance)
+# and creates a DRAFT pre-release for the tag v<version> that the owner reads and publishes by hand. The tag is
+# checked absent first, and the notes of the draft come from packaging/release/notes.md and packaging/release/<version>.md.
+#
+# The token of every job reads only. The three elevated permissions (the OIDC token and attestations for the one job that
+# attests, contents for the one job that drafts) each sit in exactly one job, and neither of those jobs runs code of the
+# build. Every action is owned by GitHub and pinned to a commit; no cache is restored, so a poisoned cache cannot
+# reach a release build. Every value of a context reaches a shell through `env:` only.
+#
+# This workflow was written without being run on GitHub: the dry run shows which job does not work.
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to release, equal to the version of the tree (for example 0.0.1-beta4)
+        required: true
+        type: string
+      release:
+        description: false builds and checks only (the dry run, no attestation and no draft); true also attests and creates the DRAFT pre-release
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  RUST_VERSION: 1.100.1
+  NODE_VERSION: 26.14.0
+  ZIG_VERSION: 0.17.1
+
+jobs:
+  preflight:
+    name: Preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      expected: ${{ steps.expected.outputs.expected }}
+    env:
+      VERSION: ${{ inputs.version }}
+      REF: ${{ github.ref }}
+    steps:
+      - name: The run starts from main and the version is a version
+        run: |
+          [ "$REF" = "refs/heads/main" ] || { echo "::error::this workflow runs from main only, not from $REF"; exit 1; }
+          case "$VERSION" in
+            '' | *[!0-9a-z.-]*) echo "::error::that is not a version"; exit 1 ;;
+          esac
+          grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)[0-9]+)?$' <<<"$VERSION" || { echo "::error::that is not a version"; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Every version of the tree is this version
+        run: |
+          git rev-parse --abbrev-ref HEAD
+          sh scripts/release-preflight.sh "$VERSION"
+      - name: The tag does not exist yet
+        run: |
+          found=$(git ls-remote --tags origin "refs/tags/v$VERSION")
+          [ -z "$found" ] || { echo "::error::the tag v$VERSION exists already: $found"; exit 1; }
+      - name: The release notes render (a missing release text fails here, before any build)
+        run: |
+          sums=$(mktemp)
+          printf '%s\n' "0000000000000000000000000000000000000000000000000000000000000000  holzWave_${VERSION}_example" >"$sums"
+          sh scripts/release-notes.sh "$VERSION" 0000000000000000000000000000000000000000 https://example.invalid/run "$sums" "ghcr.io/holzcloud/holzwave-server:$VERSION" >/dev/null
+      - name: Install the pinned Rust toolchain
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --no-self-update
+          rustup default "$RUST_VERSION"
+          [ "$(rustc --version | awk '{print $2}')" = "$RUST_VERSION" ] || { echo "::error::rustc is not $RUST_VERSION"; exit 1; }
+      - name: Install cargo-about, the notices tool the repository pins
+        run: cargo install --locked cargo-about --version 0.9.3
+      - name: The committed THIRD-PARTY-NOTICES.txt is what a fresh run writes
+        run: |
+          cargo fetch --locked
+          sh scripts/third-party-notices.sh --check
+      - name: The names of the eight packages
+        id: expected
+        run: |
+          {
+            printf 'expected='
+            printf '%s ' \
+              "holzWave_${VERSION}_amd64.deb" "holzWave_${VERSION}_x86_64.rpm" "holzWave_${VERSION}_x86_64.AppImage" \
+              "holzWave_${VERSION}_arm64.deb" "holzWave_${VERSION}_aarch64.rpm" "holzWave_${VERSION}_aarch64.AppImage" \
+              "holzWave_${VERSION}_aarch64.dmg" "holzWave_${VERSION}_x64-setup.exe"
+            printf '\n'
+          } >>"$GITHUB_OUTPUT"
+
+  wsh-linux:
+    name: Static Linux wsh builds
+    needs: preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # env.sh puts a rustup directory called stable-* first on the PATH, which would hide a pinned toolchain: the pin is made
+      # the default and the stable toolchain is removed, so that there is one Rust and it is the pinned one.
+      - name: Install the pinned Rust toolchain and the two musl targets
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --no-self-update --target x86_64-unknown-linux-musl --target aarch64-unknown-linux-musl
+          rustup default "$RUST_VERSION"
+          toolchains=$(rustup toolchain list)
+          if grep -q '^stable' <<<"$toolchains"; then rustup toolchain uninstall stable; fi
+      - name: Install Zig 0.17.1, checked against the published index
+        run: sh scripts/install-zig.sh "$ZIG_VERSION"
+      - name: Build the two static wsh binaries
+        run: |
+          . scripts/env.sh
+          [ "$(rustc --version | awk '{print $2}')" = "$RUST_VERSION" ] || { echo "::error::rustc is not $RUST_VERSION"; exit 1; }
+          [ "$(zig version)" = "$ZIG_VERSION" ] || { echo "::error::zig is not $ZIG_VERSION"; exit 1; }
+          sh scripts/wsh-linux.sh all
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wsh-linux
+          path: app/src-tauri/binaries/wsh-linux-*
+          if-no-files-found: error
+          retention-days: 7
+
+  linux:
+    name: Linux ${{ matrix.arch }} packages
+    needs: preflight
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+            script: release-linux-container.sh
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+            script: release-linux-arm64.sh
+    env:
+      VERSION: ${{ inputs.version }}
+      SCRIPT: ${{ matrix.script }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - name: The tools the release script uses are on the runner
+        run: |
+          for tool in docker git npm shasum; do
+            command -v "$tool" >/dev/null || { echo "::error::$tool is missing on this runner"; exit 1; }
+          done
+          docker info >/dev/null
+          uname -m
+          df -h /
+      - name: Install the page's build tools from the lock file
+        run: npm --prefix app ci --ignore-scripts
+      - name: Build, inspect and checksum the packages
+        run: sh "scripts/$SCRIPT" "$VERSION"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-linux-${{ matrix.arch }}
+          path: target/release-cross/holzWave_*
+          if-no-files-found: error
+          retention-days: 7
+
+  macos:
+    name: macOS arm64 package
+    needs: preflight
+    runs-on: macos-26
+    timeout-minutes: 120
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      # See the same step of the wsh-linux job: one Rust, the pinned one.
+      - name: Install the pinned Rust toolchain and the two musl targets
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --no-self-update --target x86_64-unknown-linux-musl --target aarch64-unknown-linux-musl
+          rustup default "$RUST_VERSION"
+          toolchains=$(rustup toolchain list)
+          if grep -q '^stable' <<<"$toolchains"; then rustup toolchain uninstall stable; fi
+      - name: Install Zig 0.17.1, checked against the published index
+        run: sh scripts/install-zig.sh "$ZIG_VERSION"
+      - name: The toolchain is the pinned one and the SDK has the Foundation Models framework
+        run: |
+          . scripts/env.sh
+          [ "$(rustc --version | awk '{print $2}')" = "$RUST_VERSION" ] || { echo "::error::rustc is not $RUST_VERSION"; exit 1; }
+          [ "$(cargo --version | awk '{print $2}')" = "$RUST_VERSION" ] || { echo "::error::cargo is not $RUST_VERSION"; exit 1; }
+          [ "$(zig version)" = "$ZIG_VERSION" ] || { echo "::error::zig is not $ZIG_VERSION"; exit 1; }
+          xcodebuild -version
+          sdk=$(xcrun --sdk macosx --show-sdk-path)
+          echo "SDK: $sdk"
+          # The build script of the Apple AI crate makes the same test and would otherwise ship the app without the on-device model.
+          [ -d "$sdk/System/Library/Frameworks/FoundationModels.framework" ] || { echo "::error::the macOS SDK has no FoundationModels framework"; exit 1; }
+      - name: Build, sign ad hoc, inspect and pack the app, and write the cask
+        run: sh scripts/release-macos.sh "$VERSION" --casks
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-macos-arm64
+          path: target/release/bundle/release/holzWave_*
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cask
+          path: Casks/*.rb
+          if-no-files-found: error
+          retention-days: 7
+      # The file that is shipped, not the build folder: the app inside the DMG is checked for the notices, the signatures and wsh.
+      - name: The app inside the DMG passes the bundle check
+        run: |
+          mnt=$(mktemp -d)
+          trap 'hdiutil detach "$mnt" -quiet || true' EXIT
+          hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "target/release/bundle/release/holzWave_${VERSION}_aarch64.dmg"
+          sh scripts/bundle-check-macos.sh "$mnt/holzWave.app"
+
+  windows:
+    name: Windows x64 package
+    needs: [preflight, wsh-linux]
+    runs-on: windows-2025
+    timeout-minutes: 120
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      # Git for Windows converts line endings by default: before the checkout, so that the installer carries the notices as they
+      # are in the repository (the notices job compares bytes).
+      - name: Check out without line-ending conversion
+        shell: bash
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - name: Install the pinned Rust toolchain
+        shell: bash
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --no-self-update
+          rustup default "$RUST_VERSION"
+          [ "$(rustc --version | awk '{print $2}')" = "$RUST_VERSION" ] || { echo "::error::rustc is not $RUST_VERSION"; exit 1; }
+          rustc -vV
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: wsh-linux
+          path: wsh-linux
+      - name: Install Zig 0.17.1, checked against the published index, and check the toolchain
+        shell: pwsh
+        run: |
+          .\scripts\env.ps1 -InstallZig
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build, inspect and checksum the installer
+        shell: pwsh
+        run: |
+          .\scripts\release-windows.ps1 -Version $env:VERSION -LinuxWsh wsh-linux
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      # PowerShell writes its checksum file with Windows line endings, which sha256sum would read as part of the file name.
+      - name: Write the checksum file with Unix line endings
+        shell: bash
+        run: |
+          sed -i 's/\r$//' target/release/bundle/release/*.sha256
+          if grep -q "$(printf '\r')" target/release/bundle/release/*.sha256; then echo "::error::a checksum file still has a carriage return"; exit 1; fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-windows-x64
+          path: target/release/bundle/release/holzWave_*
+          if-no-files-found: error
+          retention-days: 7
+
+  notices:
+    name: Notices of every package
+    needs: [preflight, linux, windows]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      EXPECTED: ${{ needs.preflight.outputs.expected }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: package-*
+          merge-multiple: true
+          path: dist
+      # Inspection tools only: nothing installed here is shipped, and no package is ever run.
+      - name: Install the tools that open the packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends rpm cpio squashfs-tools 7zip binutils
+      # The macOS app is checked inside its DMG by the macos job; here are the seven packages of the other two systems.
+      - name: Each package carries LICENSE and THIRD-PARTY-NOTICES.txt unchanged
+        run: |
+          read -r -a names <<<"$EXPECTED"
+          [ "${#names[@]}" -eq 8 ] || { echo "::error::the expected list does not name eight packages"; exit 1; }
+          packages=()
+          for name in "${names[@]}"; do
+            case "$name" in
+              *.dmg) continue ;;
+            esac
+            [ -f "dist/$name" ] || { echo "::error::$name is missing from the build artifacts"; exit 1; }
+            packages+=("dist/$name")
+          done
+          [ "${#packages[@]}" -eq 7 ] || { echo "::error::${#packages[@]} packages to check, not seven"; exit 1; }
+          sh scripts/check-package-notices.sh "${packages[@]}"
+
+  attest:
+    name: Checksums and build provenance
+    if: ${{ inputs.release }}
+    needs: [preflight, notices, macos]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # The only job that may ask for the OIDC token and write attestations. It checks out nothing and runs no code of this
+    # repository: it handles files that earlier jobs built.
+    permissions:
+      contents: read
+      id-token: write # the OIDC token that the signing certificate of the attestation is issued for
+      attestations: write # the attestation records are stored with the repository
+    env:
+      VERSION: ${{ inputs.version }}
+      EXPECTED: ${{ needs.preflight.outputs.expected }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: package-*
+          merge-multiple: true
+          path: dist
+      - name: Exactly the eight packages and their checksum files are there, and each file is whole
+        run: |
+          read -r -a names <<<"$EXPECTED"
+          [ "${#names[@]}" -eq 8 ] || { echo "::error::the expected list does not name eight packages"; exit 1; }
+          want=$(for name in "${names[@]}"; do printf '%s\n%s\n' "$name" "$name.sha256"; done | LC_ALL=C sort)
+          have=$(find dist -mindepth 1 -maxdepth 1 -printf '%f\n' | LC_ALL=C sort)
+          if [ "$want" != "$have" ]; then
+            echo "::error::the files are not the expected set"
+            diff <(printf '%s\n' "$want") <(printf '%s\n' "$have") || true
+            exit 1
+          fi
+          cd dist
+          for name in "${names[@]}"; do
+            [ "$(awk '{print $2}' "$name.sha256")" = "$name" ] || { echo "::error::$name.sha256 names another file"; exit 1; }
+            sha256sum -c "$name.sha256"
+          done
+          for name in "${names[@]}"; do cat "$name.sha256"; done | LC_ALL=C sort -k2 >"holzWave_${VERSION}_SHA256SUMS.txt"
+          cat "holzWave_${VERSION}_SHA256SUMS.txt"
+      - name: Attest the packages and the checksum list
+        id: attest
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/holzWave_${{ inputs.version }}_amd64.deb
+            dist/holzWave_${{ inputs.version }}_x86_64.rpm
+            dist/holzWave_${{ inputs.version }}_x86_64.AppImage
+            dist/holzWave_${{ inputs.version }}_arm64.deb
+            dist/holzWave_${{ inputs.version }}_aarch64.rpm
+            dist/holzWave_${{ inputs.version }}_aarch64.AppImage
+            dist/holzWave_${{ inputs.version }}_aarch64.dmg
+            dist/holzWave_${{ inputs.version }}_x64-setup.exe
+            dist/holzWave_${{ inputs.version }}_SHA256SUMS.txt
+      - name: Name the attestation bundle for the release
+        env:
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          [ -f "$BUNDLE" ] || { echo "::error::the attestation bundle is not a file: $BUNDLE"; exit 1; }
+          cp "$BUNDLE" "holzWave_${VERSION}_attestation.jsonl"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: checksums
+          path: dist/holzWave_${{ inputs.version }}_SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: attestation
+          path: holzWave_${{ inputs.version }}_attestation.jsonl
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: Draft pre-release
+    if: ${{ inputs.release }}
+    needs: [preflight, attest]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # The only job that may write to the repository. It creates a draft and nothing else: publishing is the owner's.
+    permissions:
+      contents: write # create the draft release and attach the files to it
+    env:
+      VERSION: ${{ inputs.version }}
+      EXPECTED: ${{ needs.preflight.outputs.expected }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: package-*
+          merge-multiple: true
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: checksums
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: attestation
+          path: dist
+      - name: The files are the ones that were attested
+        run: |
+          read -r -a names <<<"$EXPECTED"
+          [ "${#names[@]}" -eq 8 ] || { echo "::error::the expected list does not name eight packages"; exit 1; }
+          want=$(for name in "${names[@]}"; do printf '%s\n%s\n' "$name" "$name.sha256"; done; printf '%s\n' "holzWave_${VERSION}_SHA256SUMS.txt" "holzWave_${VERSION}_attestation.jsonl" | LC_ALL=C sort)
+          have=$(find dist -mindepth 1 -maxdepth 1 -printf '%f\n' | LC_ALL=C sort)
+          [ "$(printf '%s\n' "$want" | LC_ALL=C sort)" = "$have" ] || { echo "::error::the files are not the expected set"; printf '%s\n' "$have"; exit 1; }
+          cd dist
+          sha256sum -c "holzWave_${VERSION}_SHA256SUMS.txt"
+          for name in "${names[@]}" "holzWave_${VERSION}_SHA256SUMS.txt"; do
+            gh attestation verify "$name" --bundle "holzWave_${VERSION}_attestation.jsonl" --repo "$GH_REPO" \
+              --signer-workflow "$GH_REPO/.github/workflows/release.yml" --source-digest "$GITHUB_SHA" --deny-self-hosted-runners
+          done
+      - name: Neither a release nor a draft exists for this tag
+        run: |
+          tags=$(gh release list --limit 1000 --json tagName --jq '.[].tagName')
+          if grep -Fxq "v$VERSION" <<<"$tags"; then
+            echo "::error::a release or draft for v$VERSION exists already"
+            exit 1
+          fi
+      - name: Create the draft
+        run: |
+          notes=$(mktemp)
+          sh scripts/release-notes.sh "$VERSION" "$GITHUB_SHA" "$RUN_URL" "dist/holzWave_${VERSION}_SHA256SUMS.txt" "ghcr.io/holzcloud/holzwave-server:$VERSION" >"$notes"
+          flag=
+          case "$VERSION" in
+            *-* | 0.0.*) flag=--prerelease ;;
+          esac
+          # shellcheck disable=SC2086 # $flag is empty or one word
+          gh release create "v$VERSION" dist/* --draft $flag --target "$GITHUB_SHA" --title "holzWave $VERSION" --notes-file "$notes"
+          {
+            echo "### Draft release v$VERSION"
+            echo
+            echo "A draft was created for the commit $GITHUB_SHA. Nothing is published."
+            echo
+            echo "Next, by hand: read the draft, check that no tag exists yet (\`git ls-remote --tags origin\`), install and try the packages,"
+            echo "replace the DRAFT line of the notes with what was really run, then publish the draft in the web interface."
+            echo "Publishing makes the tag and locks the files; a mistake after that means a new version."
+          } >>"$GITHUB_STEP_SUMMARY"
