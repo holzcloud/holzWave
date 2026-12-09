@@ -893,6 +893,203 @@ fn keys_kept_during_the_first_attach_are_not_sent_when_the_pane_comes_back_watch
     }
 }
 
+/// What the scripted server received as typed bytes, joined in the order it got them.
+fn typed(got: &[Got]) -> Vec<u8> {
+    got.iter()
+        .filter_map(|g| if let Got::Input { bytes, .. } = g { Some(bytes.clone()) } else { None })
+        .flatten()
+        .collect()
+}
+
+#[test]
+fn the_first_attach_keeps_four_kib_and_a_write_that_does_not_fit_whole_is_refused_and_the_keep_stays_full_until_the_attach() {
+    let device = FakeDevice::start();
+    let hub = hub_with(&device, fast());
+    let (pane, _probe) = start_pane(&hub, 4, (80, 24), None);
+    wait_text(&pane, NOTICE_ATTACHING);
+    // 4096 bytes, in pieces, fit exactly.
+    pane.text("a".repeat(1000)).unwrap();
+    pane.text("b".repeat(3000)).unwrap();
+    pane.text("c".repeat(96)).unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(!not_sent(&pane), "it all fits");
+    assert_eq!(dropped(&pane), 0);
+    // One more byte does not fit: it is refused and counted, the header says so, and the keep is full: a later small write is
+    // refused too, so that what is sent is the start of what was typed and never what came after a part that was left out.
+    pane.text("d".into()).unwrap();
+    wait_for("the state", || not_sent(&pane));
+    assert_eq!(dropped(&pane), 1);
+    pane.text("e\r".into()).unwrap();
+    wait_for("the count", || dropped(&pane) == 3);
+    assert_eq!(hub.stats().kept_input_bytes, 0, "the link keeps it, not the hub");
+
+    let mut session = Session::new(80, 24);
+    session.print("ready$ ");
+    let mut conn = device.accept();
+    let request = conn.request();
+    session.serve(&mut conn, &request, WriterView::Writing, 100);
+    wait_text(&pane, "ready$");
+    let got = conn.drain(Duration::from_millis(500));
+    let mut want = "a".repeat(1000).into_bytes();
+    want.extend("b".repeat(3000).bytes());
+    want.extend("c".repeat(96).bytes());
+    assert_eq!(typed(&got), want, "exactly the 4096 kept bytes, in order, and none of what was refused");
+    assert_eq!(dropped(&pane), 3);
+    assert!(not_sent(&pane), "part of what was typed was not sent, and the state stays until a key is sent");
+
+    // A key typed now goes through the hub and ends the state.
+    pane.text("ls\r".into()).unwrap();
+    assert_eq!(typed(&conn.drain(Duration::from_millis(500))), b"ls\r");
+    wait_for("the state to end", || !not_sent(&pane));
+
+    // One write of 4097 bytes is refused whole: the start of a paste is never sent without its end.
+    let device = FakeDevice::start();
+    let hub = hub_with(&device, fast());
+    let (pane, _probe) = start_pane(&hub, 4, (80, 24), None);
+    wait_text(&pane, NOTICE_ATTACHING);
+    pane.text("x".repeat(4097)).unwrap();
+    wait_for("the state", || not_sent(&pane));
+    assert_eq!(dropped(&pane), 4097);
+    let mut conn = device.accept();
+    let request = conn.request();
+    session.serve(&mut conn, &request, WriterView::Writing, 100);
+    wait_state(&pane, |s| *s == ConnState::Connected);
+    assert!(typed(&conn.drain(Duration::from_millis(300))).is_empty(), "nothing of it was sent");
+}
+
+#[test]
+fn when_the_tries_of_the_first_attach_are_used_the_kept_keys_are_wiped_and_the_pane_says_not_sent_and_nothing_old_is_sent_later() {
+    let device = FakeDevice::start();
+    let hub = hub_with(&device, |o| o.reconnect = Reconnect { attempts: 3, delay: Duration::from_millis(300) });
+    // The server is there and does not speak: every try fails, for a while.
+    let quiet = std::thread::scope(|scope| {
+        let window = scope.spawn(|| device.drop_connections_for(Duration::from_millis(1400)));
+        let (pane, _probe) = start_pane(&hub, 4, (80, 24), None);
+        wait_text(&pane, NOTICE_ATTACHING);
+        pane.text("secret".into()).unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(!matches!(pane.conn_state(), ConnState::Failed), "the tries are not used yet");
+        assert!(!not_sent(&pane), "it is kept while a try may still come");
+        wait_state(&pane, |s| *s == ConnState::Failed);
+        wait_for("the state", || not_sent(&pane));
+        assert_eq!(dropped(&pane), 6, "the kept bytes are counted when they are wiped");
+        window.join().unwrap();
+        pane
+    });
+
+    // Enter is one fresh try; the server answers and writes: nothing old is sent, only what is typed now.
+    enter(&quiet);
+    let mut session = Session::new(80, 24);
+    session.print("back$ ");
+    let mut conn = device.accept();
+    let request = conn.request();
+    session.serve(&mut conn, &request, WriterView::Writing, 100);
+    wait_text(&quiet, "back$");
+    wait_state(&quiet, |s| *s == ConnState::Connected);
+    assert!(typed(&conn.drain(Duration::from_millis(300))).is_empty(), "the wiped keys never come back");
+    quiet.text("ls\r".into()).unwrap();
+    assert_eq!(typed(&conn.drain(Duration::from_millis(500))), b"ls\r");
+}
+
+#[test]
+fn a_session_that_is_not_there_or_a_token_the_server_refuses_wipes_the_keys_kept_during_the_first_attach() {
+    // The session is not there: the pane ends with its sentence.
+    let device = FakeDevice::start();
+    let hub = hub_with(&device, fast());
+    let (pane, probe) = start_pane(&hub, 4, (80, 24), None);
+    wait_text(&pane, NOTICE_ATTACHING);
+    pane.text("secret".into()).unwrap();
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(!not_sent(&pane));
+    let mut conn = device.accept();
+    let request = conn.request();
+    conn.error(request.id, holzwave_core::remote::proto::ErrorWord::NotFound);
+    wait_text(&pane, "That session is not on the server any more.");
+    wait_for("the state", || not_sent(&pane));
+    assert_eq!(dropped(&pane), 6);
+    assert!(typed(&conn.drain(Duration::from_millis(300))).is_empty());
+    assert_eq!(probe.end(&pane), vec![Some(EXIT_GAVE_UP)]);
+
+    // The server refuses the token of the first connection: the pane waits for a new sign-in, and Enter attaches again; what was
+    // typed before is not sent to that session.
+    let device = FakeDevice::start();
+    let hub = hub_with(&device, fast());
+    let (pane, _probe) = start_pane(&hub, 4, (80, 24), None);
+    wait_text(&pane, NOTICE_ATTACHING);
+    pane.text("secret".into()).unwrap();
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(!not_sent(&pane), "the upgrade is pending: it is kept");
+    device.refuse(401);
+    wait_state(&pane, |s| *s == ConnState::Failed);
+    wait_text(&pane, Fault::SignedOut.sentence());
+    wait_for("the state", || not_sent(&pane));
+    assert_eq!(dropped(&pane), 6);
+    enter(&pane);
+    let mut session = Session::new(80, 24);
+    session.print("signed in again$ ");
+    let mut conn = device.accept();
+    let request = conn.request();
+    session.serve(&mut conn, &request, WriterView::Writing, 100);
+    wait_text(&pane, "signed in again$");
+    wait_state(&pane, |s| *s == ConnState::Connected);
+    assert!(typed(&conn.drain(Duration::from_millis(300))).is_empty(), "nothing typed before the sign-in ended reaches the new session");
+}
+
+#[test]
+fn closing_the_pane_before_the_first_attach_is_answered_drops_the_kept_keys_without_a_word_and_sends_nothing() {
+    let device = FakeDevice::start();
+    let hub = hub_with(&device, fast());
+    let (pane, _probe) = start_pane(&hub, 4, (80, 24), None);
+    wait_text(&pane, NOTICE_ATTACHING);
+    let mut conn = device.accept();
+    let _request = conn.request();
+    pane.text("secret".into()).unwrap();
+    std::thread::sleep(Duration::from_millis(100));
+    pane.close();
+    assert!(pane.join(PATIENCE), "the pane ends");
+    assert!(typed(&conn.drain(Duration::from_millis(300))).is_empty(), "nothing reached the server");
+    assert!(!screen(&pane).contains("secret") && !screen(&pane).contains("Not sent"), "no word on the screen");
+}
+
+#[test]
+fn keys_typed_by_a_second_thread_while_the_attach_is_answered_arrive_once_and_in_the_order_typed() {
+    for round in 0..8 {
+        let device = FakeDevice::start();
+        let hub = hub_with(&device, fast());
+        let (pane, _probe) = start_pane(&hub, 4, (80, 24), None);
+        wait_text(&pane, NOTICE_ATTACHING);
+        let mut conn = device.accept();
+        let request = conn.request();
+        // 200 numbered keys, each a write of its own, typed from a second thread while the attach is answered.
+        let typist = {
+            let pane = pane.clone();
+            std::thread::spawn(move || {
+                for n in 0..200u32 {
+                    pane.text(format!("{:03};", n)).unwrap();
+                    if n % 16 == 0 {
+                        std::thread::yield_now();
+                    }
+                }
+            })
+        };
+        std::thread::sleep(Duration::from_millis(round * 3));
+        let mut session = Session::new(80, 24);
+        session.print("ready$ ");
+        session.serve(&mut conn, &request, WriterView::Writing, 100);
+        typist.join().unwrap();
+        let mut got = Vec::new();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let want: Vec<u8> = (0..200u32).flat_map(|n| format!("{n:03};").into_bytes()).collect();
+        while got.len() < want.len() && Instant::now() < deadline {
+            got.extend(typed(&conn.drain(Duration::from_millis(100))));
+        }
+        got.extend(typed(&conn.drain(Duration::from_millis(200))));
+        assert_eq!(got, want, "round {round}: every key arrived once, in the order typed");
+        assert!(!not_sent(&pane), "round {round}");
+        assert_eq!(dropped(&pane), 0);
+    }
+}
+
 #[test]
 fn keys_typed_while_reconnecting_after_writing_are_kept_and_sent_once_after_a_resumed_attach_that_says_writing_with_the_same_epoch() {
     let device = FakeDevice::start();

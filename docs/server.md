@@ -488,7 +488,8 @@ keeps no input for this: a frame that is not applied is dropped, not stored. The
 reconnects: at most 64 KiB of typed bytes and nothing older than 30 seconds per pane, wiped when it is dropped and never written to a file or a
 log. A frame the server reports as a gap is sent again, once for each report. When the connection is made again and the answer to the new
 `attach` says that the pane writes with the same `epoch`, the app drops the frames below the `next` of the answer and sends the others in order; in
-any other case (another epoch, a pane that only watches, a right that ran out) it drops them and the pane says `Not sent`. It is bounded: 4 KiB for a request, 64 KiB of bytes in a frame, 32 requests waiting
+any other case (another epoch, a pane that only watches, a right that ran out) it drops them and the pane says `Not sent`. A first attach has no
+earlier right to come back to, so the server's hub does not keep keys for it; the app's link keeps them itself, as described below. It is bounded: 4 KiB for a request, 64 KiB of bytes in a frame, 32 requests waiting
 for an answer and 16 sessions attached at once, with the rate, silence and violation limits of the `limits` section that the
 page's socket has. A person reaches only their own sessions: another person's session answers `not_found` exactly as one that
 never existed. The close codes: 4401 the token was revoked or ran out or the account ended (at once when it is announced, and
@@ -504,7 +505,12 @@ twice the ping time and the 10 seconds of its beat) treats it as broken too. The
 `Reconnecting…`, then `Server unreachable. Press Enter to try again.` when the tries are used, once for the failure however often Enter is pressed
 on a server that still does not answer. A pane that writes keeps what it types while it
 attaches again or reconnects, and what the server did not acknowledge before the connection broke, and sends it once when the same writer is
-back (see above for the bounds). A pane that watches, a pane nobody writes in, a first attach and a pane with no try left keep nothing, and a
+back (see above for the bounds). A first attach keeps what is typed while it is on its way: at most 4 KiB for at most 30 seconds, in memory
+only, set to zero when it is dropped, and sent once, in order, before any later key, when the server answers the attach with a pane that writes.
+A write that does not fit whole in what is left is not kept, and nothing typed after it either, so what is sent is always the start of what was
+typed. If the 4 KiB were full, the pane comes back watching or free, the 30 seconds pass, the tries are used, the server says the session is not
+there or refuses the token, those keys are not sent and the header says `Attaching… · Not sent`; closing the pane drops them without a word. A
+pane that watches, a pane nobody writes in and a pane with no try left keep nothing, and a
 kept key that cannot be sent in the end (the right moved, the 30 seconds or the 64 KiB passed) is dropped: the header says `Not sent` from the
 first such key until the pane sends typed bytes again. On its side the server
 closes a socket that was silent for `limits.ws_silence` with the close code 1001. When the app is back within the 30 seconds, the pane

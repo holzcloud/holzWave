@@ -15,7 +15,7 @@
 //!   once, what it types goes to the hub, which keeps it (at most 64 KiB and 30 seconds, in memory, wiped when dropped) and sends
 //!   it once when the same writer is back, or refuses it with [`SubEvent::NotSent`] when it cannot be sent (a pane that watches,
 //!   the bounds, the right gone). A first attach has no earlier right for the hub to keep keys under, so this link keeps what is
-//!   typed meanwhile: at most [`FIRST_KEEP_BYTES`] (4 KiB) for at most [`super::hub::KEEP_AGE`] (30 seconds), only in memory, in a buffer
+//!   typed meanwhile: at most [`FIRST_KEEP_BYTES`] (4 KiB) for at most [`KEEP_AGE`] (30 seconds), only in memory, in a buffer
 //!   that is set to zero when it is dropped. A write that does not fit whole in what is left is not kept, and nothing typed after
 //!   it either, so that what is sent is always the start of what was typed. The kept bytes are sent once, in order and before
 //!   any later key, when the server answers the attach with a pane that writes; for any other answer, the 30 seconds, the tries
@@ -40,7 +40,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use super::hub::{Cause, Hub, HubError, SubEvent, SubHandle, Subscription};
+use super::hub::{Cause, Hub, HubError, KEEP_AGE, SubEvent, SubHandle, Subscription};
 use super::proto::{MAX_TAIL, WriterView};
 use crate::Result;
 use crate::server_link::Fault;
@@ -136,6 +136,11 @@ impl FirstKeep {
         true
     }
 
+    /// Whether the first byte was typed more than [`KEEP_AGE`] before `now`: at exactly that age it is not old yet.
+    fn is_old(&self, now: Instant) -> bool {
+        self.since.is_some_and(|since| now.saturating_duration_since(since) > KEEP_AGE)
+    }
+
     /// Takes everything out, in the order it was typed, and leaves the keep empty and not full.
     fn take(&mut self) -> Zeroizing<Vec<u8>> {
         self.since = None;
@@ -184,6 +189,40 @@ struct Shared {
 }
 
 impl Shared {
+    /// The state of a pane whose first attach is on its way.
+    fn new(handle: SubHandle, renew: Renew, session: u32, size: (u16, u16), tail: Option<u32>) -> Arc<Shared> {
+        let view = RemoteView {
+            session,
+            writer: WriterView::Free,
+            cols: size.0,
+            rows: size.1,
+            more: false,
+            state: RemoteState::Attaching,
+            dropped_input: 0,
+            not_sent: false,
+        };
+        Arc::new(Shared {
+            handle: Mutex::new(handle),
+            renew,
+            signed_out: AtomicBool::new(false),
+            attached_once: AtomicBool::new(false),
+            first_keep: Mutex::new(FirstKeep::default()),
+            again: AtomicBool::new(false),
+            state: SharedState::new(ConnState::Connecting),
+            inner: Mutex::new(Inner {
+                view,
+                tile: size,
+                tail: tail.unwrap_or(DEFAULT_TAIL),
+                snapshot: 0,
+                older: false,
+                exit: None,
+                dropped_until: None,
+            }),
+            dropped: AtomicU64::new(0),
+            closed: AtomicBool::new(false),
+        })
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
         self.inner.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -206,6 +245,27 @@ impl Shared {
         drop(inner);
         view.dropped_input = self.dropped.load(Ordering::Relaxed);
         view
+    }
+
+    /// The keys kept during the first attach are wiped (set to zero as they are dropped). When `say` and something was kept, the pane
+    /// says it was not sent; a close says nothing. Returns how many bytes there were.
+    fn wipe_first_keep(&self, say: bool) -> usize {
+        let mut keep = self.first_keep();
+        let wiped = keep.take().len();
+        if say && wiped > 0 {
+            self.not_sent(wiped);
+        }
+        wiped
+    }
+
+    /// The keys kept during the first attach are older than [`KEEP_AGE`] at `now`: they are wiped and the pane says it. The reader
+    /// calls this every time it looks again, so a key never waits much longer than its bound.
+    fn expire_first_keep(&self, now: Instant) {
+        let mut keep = self.first_keep();
+        if keep.is_old(now) {
+            let wiped = keep.take().len();
+            self.not_sent(wiped);
+        }
     }
 
     /// Typed bytes that were not sent and are not kept: counted, and the view says so until this pane sends a key again.
@@ -281,38 +341,7 @@ pub struct ServerLink {
 impl ServerLink {
     /// A link that shows `session` for a pane of `size` cells, on `sub`. Returns at once.
     pub fn new(sub: Subscription, tail: Option<u32>, size: (u16, u16), sink: PaneSink, renew: Renew) -> ServerLink {
-        let session = sub.session();
-        let state = SharedState::new(ConnState::Connecting);
-        let view = RemoteView {
-            session,
-            writer: WriterView::Free,
-            cols: size.0,
-            rows: size.1,
-            more: false,
-            state: RemoteState::Attaching,
-            dropped_input: 0,
-            not_sent: false,
-        };
-        let shared = Arc::new(Shared {
-            handle: Mutex::new(sub.handle()),
-            renew,
-            signed_out: AtomicBool::new(false),
-            attached_once: AtomicBool::new(false),
-            first_keep: Mutex::new(FirstKeep::default()),
-            again: AtomicBool::new(false),
-            state,
-            inner: Mutex::new(Inner {
-                view,
-                tile: size,
-                tail: tail.unwrap_or(DEFAULT_TAIL),
-                snapshot: 0,
-                older: false,
-                exit: None,
-                dropped_until: None,
-            }),
-            dropped: AtomicU64::new(0),
-            closed: AtomicBool::new(false),
-        });
+        let shared = Shared::new(sub.handle(), renew, sub.session(), size, tail);
         let reader = ServerReader {
             sub,
             shared: shared.clone(),
@@ -369,6 +398,8 @@ impl ServerReader {
 
     /// Enter in the signed-out state: attach again on a new subscription.
     fn renew(&mut self) {
+        // Nothing is kept while signed out; whatever is left of an earlier try goes before a new attach starts.
+        self.shared.wipe_first_keep(true);
         self.shared.signed_out.store(false, Ordering::SeqCst);
         let sub = (self.shared.renew)();
         *self.shared.handle.lock().unwrap_or_else(PoisonError::into_inner) = sub.handle();
@@ -405,11 +436,13 @@ impl ServerReader {
                 self.snapshot_left = snapshot;
                 self.restore = std::mem::take(&mut self.restore_after_attach);
                 self.pending.extend_from_slice(RESET_BEFORE_SNAPSHOT);
+                // A key that waited longer than its bound is not sent, however late the answer came.
+                let old = keep.is_old(Instant::now());
                 let kept = keep.take();
                 if writer == WriterView::Writing {
                     self.shared.send_tile_if_needed();
                     // What was typed during the first attach goes first, once, in one frame; the zeroed copy is dropped here.
-                    if !kept.is_empty() && self.shared.handle().input(&kept).is_err() {
+                    if !kept.is_empty() && (old || self.shared.handle().input(&kept).is_err()) {
                         self.shared.not_sent(kept.len());
                     }
                 } else if !kept.is_empty() {
@@ -471,6 +504,8 @@ impl ServerReader {
                 }
             }
             SubEvent::GaveUp => {
+                // The tries are used: what was typed during the first attach is not sent, and the header says so.
+                self.shared.wipe_first_keep(true);
                 self.shared.older_not_coming();
                 self.shared.state.set(ConnState::Failed);
                 // Once per failure: the header shows each try, and a column of the same line says nothing more.
@@ -484,16 +519,21 @@ impl ServerReader {
             // The hub kept what was typed and could not send it in the end, or could not keep it: the header says so, the screen
             // does not.
             SubEvent::NotSent { bytes } => self.shared.not_sent(bytes),
-            SubEvent::Lost(HubError::Closed) => self.ending = Some(Ending::Closed),
+            SubEvent::Lost(HubError::Closed) => {
+                self.shared.wipe_first_keep(false);
+                self.ending = Some(Ending::Closed);
+            }
             SubEvent::Lost(error @ HubError::Fault(Fault::SignedOut)) => {
                 // The server does not take the token any more. The pane stays and says so; after a new sign-in Enter attaches
                 // again, with the token the endpoint has then.
+                self.shared.wipe_first_keep(true);
                 self.say(error.sentence());
                 self.shared.older_not_coming();
                 self.shared.state.set(ConnState::Failed);
                 self.shared.signed_out.store(true, Ordering::SeqCst);
             }
             SubEvent::Lost(error) => {
+                self.shared.wipe_first_keep(true);
                 self.say(error.sentence());
                 self.ending = Some(Ending::GaveUp);
             }
@@ -518,6 +558,8 @@ impl Read for ServerReader {
                 self.sink.restore_scroll();
             }
             if let Some(ending) = self.ending.take() {
+                // Nothing typed outlives the pane.
+                self.shared.wipe_first_keep(false);
                 // The pane has every byte there is to show; now it may end.
                 let code = match ending {
                     Ending::Exited(code) => code.unwrap_or(0),
@@ -532,6 +574,7 @@ impl Read for ServerReader {
             match self.sub.recv(if signed_out { Duration::from_millis(50) } else { READ_WAIT }) {
                 Some(event) => self.event(event),
                 None => {
+                    self.shared.expire_first_keep(Instant::now());
                     if self.shared.closed.load(Ordering::SeqCst) {
                         self.ending = Some(Ending::Closed);
                     } else if signed_out && self.shared.again.swap(false, Ordering::SeqCst) {
@@ -600,8 +643,14 @@ impl Write for ServerWriter {
                             self.dropped(buf.len());
                         }
                     } else {
-                        let kept = keep.push(Instant::now(), buf);
+                        let now = Instant::now();
+                        // Keys that waited longer than their bound are wiped before new ones are kept.
+                        let old = if keep.is_old(now) { keep.take().len() } else { 0 };
+                        let kept = keep.push(now, buf);
                         drop(keep);
+                        if old > 0 {
+                            self.shared.not_sent(old);
+                        }
                         if !kept {
                             self.dropped(buf.len());
                         }
@@ -653,6 +702,7 @@ impl Link for ServerLink {
     fn close(self: Box<Self>) -> Result<u32> {
         // Detaches; the session goes on. The reader that waits is woken and ends.
         self.shared.closed.store(true, Ordering::SeqCst);
+        self.shared.wipe_first_keep(false);
         self.shared.handle().close();
         let code = self.shared.lock().exit.unwrap_or(0);
         self.shared.state.set(ConnState::Closed);
@@ -688,6 +738,8 @@ impl RemoteAttach for Hub {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::remote::hub::{Endpoint, HubOptions};
+    use crate::server_link::{Origin, Token};
 
     fn at() -> Instant {
         Instant::now()
@@ -721,5 +773,105 @@ mod tests {
         assert!(keep.push(at(), &[b'a'; FIRST_KEEP_BYTES - 7]));
         assert_eq!(keep.bytes.as_ptr(), first);
         assert_eq!(keep.bytes.len(), FIRST_KEEP_BYTES);
+    }
+
+    #[test]
+    fn four_kib_in_pieces_fit_the_next_byte_is_refused_and_the_keep_stays_full_until_it_is_taken() {
+        assert_eq!(FIRST_KEEP_BYTES, 4096);
+        let mut keep = FirstKeep::default();
+        for _ in 0..4 {
+            assert!(keep.push(at(), &[b'k'; 1000]));
+        }
+        assert!(keep.push(at(), &[b'k'; 96]));
+        assert_eq!(keep.bytes.len(), 4096);
+        assert!(!keep.push(at(), b"x"), "the 4097th byte is refused");
+        assert!(keep.full);
+        assert_eq!(keep.bytes.len(), 4096, "a refused write adds nothing");
+        // Full until it is emptied, so a small write that would have fitted is refused too: what is sent is the start of what was typed.
+        let mut small = FirstKeep::default();
+        assert!(small.push(at(), &[b'k'; 4000]));
+        assert!(!small.push(at(), &[b'k'; 97]));
+        assert!(!small.push(at(), b"y"), "96 bytes are left, and it is still refused");
+        assert_eq!(small.bytes.len(), 4000);
+        assert_eq!(small.take().len(), 4000);
+        assert!(small.push(at(), b"y"), "emptied: it keeps again");
+        // One write of 4097 bytes is refused whole.
+        let mut whole = FirstKeep::default();
+        assert!(!whole.push(at(), &[b'k'; 4097]));
+        assert!(whole.bytes.is_empty() && whole.since.is_none());
+        // Nothing is not a write.
+        assert!(whole.push(at(), b""));
+    }
+
+    #[test]
+    fn a_keep_is_old_thirty_seconds_and_a_millisecond_after_its_first_byte_and_not_before() {
+        let mut keep = FirstKeep::default();
+        let t0 = at();
+        assert!(!keep.is_old(t0 + Duration::from_secs(3600)), "an empty keep is never old");
+        assert!(keep.push(t0, b"a"));
+        // The age counts from the first byte, not from the last.
+        assert!(keep.push(t0 + Duration::from_secs(20), b"b"));
+        assert_eq!(KEEP_AGE, Duration::from_secs(30));
+        assert!(!keep.is_old(t0 + Duration::from_secs(30) - Duration::from_millis(1)));
+        assert!(!keep.is_old(t0 + Duration::from_secs(30)), "exactly 30 seconds is not older");
+        assert!(keep.is_old(t0 + Duration::from_secs(30) + Duration::from_millis(1)));
+        // A time before the first byte is not an age.
+        assert!(!keep.is_old(t0.checked_sub(Duration::from_secs(1)).unwrap_or(t0)));
+    }
+
+    /// An endpoint of a device that is signed out: the hub never connects, which is all the glue below needs.
+    struct NoServer;
+
+    impl Endpoint for NoServer {
+        fn origin(&self) -> Option<Origin> {
+            None
+        }
+
+        fn token(&self) -> std::result::Result<Token, Fault> {
+            Err(Fault::SignedOut)
+        }
+    }
+
+    fn shared() -> Arc<Shared> {
+        let hub = Hub::new(Arc::new(NoServer), HubOptions::default());
+        let renew_hub = hub.clone();
+        let renew: Renew = Arc::new(move || renew_hub.attach(7, None));
+        Shared::new(hub.attach(7, None).handle(), renew, 7, (80, 24), None)
+    }
+
+    fn view_says_not_sent(shared: &Shared) -> (bool, u64) {
+        let view = shared.view();
+        (view.not_sent, view.dropped_input)
+    }
+
+    #[test]
+    fn the_age_tick_wipes_a_keep_older_than_its_bound_says_so_and_leaves_a_younger_one_alone() {
+        let shared = shared();
+        let t0 = at();
+        assert!(shared.first_keep().push(t0, b"secret"));
+        shared.expire_first_keep(t0 + Duration::from_secs(30));
+        assert_eq!(view_says_not_sent(&shared), (false, 0), "not old yet");
+        assert_eq!(shared.first_keep().bytes.len(), 6);
+        shared.expire_first_keep(t0 + Duration::from_secs(30) + Duration::from_millis(1));
+        assert_eq!(view_says_not_sent(&shared), (true, 6), "wiped, counted and said");
+        assert_eq!(shared.first_keep().bytes.len(), 0);
+        // An empty keep ticks without a word.
+        let quiet = self::shared();
+        quiet.expire_first_keep(t0 + Duration::from_secs(3600));
+        assert_eq!(view_says_not_sent(&quiet), (false, 0));
+    }
+
+    #[test]
+    fn a_wipe_says_not_sent_only_when_something_was_kept_and_a_close_says_nothing() {
+        let shared = shared();
+        assert_eq!(shared.wipe_first_keep(true), 0);
+        assert_eq!(view_says_not_sent(&shared), (false, 0), "nothing was kept: nothing to say");
+        assert!(shared.first_keep().push(at(), b"abc"));
+        assert_eq!(shared.wipe_first_keep(false), 3);
+        assert_eq!(view_says_not_sent(&shared), (false, 0), "a close drops them without a word");
+        assert!(shared.first_keep().push(at(), b"abcd"));
+        assert_eq!(shared.wipe_first_keep(true), 4);
+        assert_eq!(view_says_not_sent(&shared), (true, 4));
+        assert_eq!(shared.first_keep().bytes.len(), 0, "wiped");
     }
 }
