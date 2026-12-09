@@ -208,10 +208,27 @@ The server speaks TLS 1.3 only, with HTTP/2 for the page and HTTP/1.1 for the We
 - `proxy`: the server listens for plain HTTP from the addresses in `tls.trusted_proxies` only, and a reverse proxy or ingress
   controller ends TLS. The server believes `X-Forwarded-For` and `X-Forwarded-Proto` from those addresses and from no one else,
   and the proxy must pass the WebSocket upgrades for `/ws` (the page) and `/ws/device` (the apps' remote sessions) and keep
-  them open. No real proxy of yours was tried. The device socket was run through a proxy once: Caddy 2 on one computer, with a private
-  certificate authority, which found the two faults described under "The device socket" (a network that goes silent, and a
-  proxy that answers for a server that is gone). After the fix it was tested against a scripted server only: never again
-  through a proxy, never over a real network and never with a certificate of a public authority.
+  them open. **No real proxy of yours was tried.** On 9 December 2026 the device socket and three network cases were run through
+  a stand-in, not a public proxy or CA: `sh scripts/server-standin.sh up` builds the server image from the committed tree and puts
+  Caddy 2 in front of it on one computer, on Docker's network, with a certificate authority that is made for the run, may name
+  one host only and is thrown away with it; `sh scripts/server-standin.sh drive <row>` runs the app's own core as a headless
+  desktop on Linux (no window, the secrets in memory, the platform's certificate check of Linux) against it, and `sh
+  scripts/server-standin.sh selftest` shows that each control works through the proxy. The rows `frozen-proxy`, `server-gone`,
+  `restart-under-load` and `phase-checks` all found what this guide says. The proxy was frozen (connections open, nothing
+  answered): the pane said `Reconnecting…` after 19.7 and 16.7 seconds; a line typed during a 26-second cut arrived once and the pane
+  wrote again without `Take over`; after a 90-second cut the line typed during it did not arrive, the header said `Not sent`, the
+  pane said `Server unreachable. Press Enter to try again.` once, Enter attached it again as `FREE`, and `Take over` gave it the
+  right back. The server was stopped behind the proxy (Caddy answers 502, and was told to answer 503 and 504): the pane said
+  `Reconnecting…` and after 15 seconds `Server unreachable. Press Enter to try again.` once (also after Enter while the server
+  was still gone), never the refusal and never an end; when the server was back, Enter ended the pane with `That session is not
+  on the server any more.` and status 255, as a stop ends every session; the start of a sign-in said `The server cannot be
+  reached.` for 502, 503 and 504 and `Too many devices or requests. Try again later.` for 429. The container was restarted
+  under two desktops and a browser tab on one session: both desktops said `Reconnecting…` and then the sentence with status 255
+  within 3 seconds of the restart returning, no pane became a shell, both lists were empty, the tab said `Session ended` 1.4
+  seconds after the restart returned, without a reload, and the next session had a higher number than every earlier one. **Never tried:** a real
+  proxy of yours (nginx, Traefik, the ingress of a cluster, whose timeouts may differ from Caddy's), a certificate of a public
+  authority, a real network that drops, delays or reorders packets, two real computers, and the certificate check of macOS or
+  Windows. The stand-in needs Docker, Chromium and some minutes the first time; everything it makes is removed with `down`.
 
 ## Sign-in methods and single sign-on
 
@@ -576,7 +593,8 @@ an app:
 - When its session ends, the pane stays and its header says `Session ended · exit N` until you close it; it never becomes a
   shell of the worker. The pane lives in the worker, so a reload shows the same pane. A server restart ends the worker's panes
   with the sessions, so the window comes back without them. The header state is tested on the page; a reload after a session
-  ended and a restart with a browser tab open were never run in a real browser.
+  ended was never run in a real browser, and a restart with a browser tab open ran once in headless Chromium behind the stand-in
+  described under the `proxy` mode, never in a browser that a person uses.
 
 The worker renders a browser pane of a session with an engine of its own beside the session's, so such a session costs two
 engines in the worker; that cost was not measured.
@@ -591,9 +609,9 @@ panes (`server/tests/session_local.rs`, `server/tests/session_web.rs`) and a rea
 real network, a real reverse proxy in front of the device socket after the two faults it found were fixed (the one run, through
 Caddy 2 on one computer with a private certificate authority, is described under the `proxy` mode), two real people, Android
 with the hand-back from its system browser and its secret vault, Android's Doze or the end of a background app, and a server restart under a real workload. That session numbers go on
-across a restart was tested with the real server restarted inside one test process (`server/tests/remote_sessions.rs`); the
-restart in Docker on one computer that found numbers starting at 1 again was not repeated after the change, and a restart under
-a real workload over a real network was never run.
+across a restart was tested with the real server restarted inside one test process (`server/tests/remote_sessions.rs`) and again
+with the container restarted in Docker on one computer behind the stand-in (the next session had a higher number than every earlier
+one); a restart under a real workload over a real network was never run.
 
 ## The audit log
 
@@ -654,10 +672,11 @@ A reverse proxy in front of the server may compress the page files; the WebSocke
   person's worker ends after `workers.idle_timeout` with no tab and no app attached.
 - The device features (the sync target, remote sessions and the sign-in of apps) were never run on a real phone or a real
   desktop against a real server over a real network, with a real passkey or single sign-on approving a device, behind a real
-  reverse proxy in front of the device socket (it was run once through Caddy 2 on one computer before two faults were fixed,
-  and never since), with two real people, on Android (with the hand-back from the system browser, the secret vault, Doze and
-  the end of a background app), or across a server restart under a real workload. Everything was run against the real server
-  in one process, over the loopback address, on the author's Mac.
+  reverse proxy in front of the device socket (it was run through a stand-in, not a public proxy or CA, on one computer: Caddy 2,
+  a private certificate authority and Docker's network, with a Linux build of the app's core as the desktop; see the `proxy`
+  mode), with two real people, on Android (with the hand-back from the system browser, the secret vault, Doze and the end of a
+  background app), or across a server restart under a real workload. Everything else was run against the real server in one
+  process, over the loopback address, on the author's Mac.
 - A device token is not bound to the device: whoever holds it can use it until it is revoked or has been unused for
   `devices.idle`. Approving a device can be phished (see [Device sign-in and devices](#device-sign-in-and-devices)).
 - A browser tab left open keeps the right to write of a session shown in its window until somebody presses `Take over`, and
