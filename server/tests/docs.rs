@@ -609,6 +609,7 @@ fn cases() -> Vec<Case> {
         case("no sign-in method is on; turn on auth.passkey or auth.password_totp, or add a provider to auth.oidc (the server never runs without sign-in)", |v| set(v, "auth", json!({"passkey": false})), NO_REPLACE),
         case("auth.oidc \"<id>\": the client secret file <path> cannot be read; check client_secret_file", |v| oidc_entry(v, &[("client_secret_file", json!("/secrets/none"))]), &[("\"corp\"", "\"<id>\""), ("/secrets/none", "<path>")]),
         case("auth.oidc \"<id>\": issuer must be an https address", |v| oidc_entry(v, &[("issuer", json!("http://login.example.net"))]), &[("\"corp\"", "\"<id>\"")]),
+        case("auth.oidc \"<id>\": allowed_domains and allowed_groups are both empty; set at least one of them (to admit nobody new, list a domain that ends in .invalid)", |v| oidc_entry(v, &[]), &[("\"corp\"", "\"<id>\"")]),
         case("workers.uid_min 0 is below 1000, which could name a system account; use a range of 1000 or more", |v| set(v, "workers.uid_min", json!(0)), NO_REPLACE),
         case("the worker range 10000..10002 contains the user id the server itself runs as (10001); choose a range without it", |v| { set(v, "workers.uid_min", json!(10_000)); set(v, "workers.uid_max", json!(10_002)); }, NO_REPLACE),
         case("limits.max_connections is 0 but must be between 1 and 65536", |v| set(v, "limits.max_connections", json!(0)), NO_REPLACE),

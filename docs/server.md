@@ -222,8 +222,9 @@ Switch on at least one of `auth.passkey`, `auth.password_totp` and `auth.oidc`; 
   2. Put the client secret in a file the server user can read (one line, no other text) and mount it. The secret is never a value in the
      configuration.
   3. Add an entry under `auth.oidc` (the example `server/oidc.json` in [config.md](config.md#examples)), and set `allowed_domains`
-     or `allowed_groups`: either list admits a new person, and with both empty nobody new gets in (the server warns at start).
-     People who are already linked keep signing in whatever the lists say.
+     or `allowed_groups`. One list is required: either list admits a new person, and with both empty the server refuses to start.
+     To admit nobody new, list a domain that ends in `.invalid`, a name that RFC 2606 reserves and no verified address has. People
+     who are already linked keep signing in whatever the lists say.
   4. Restart the server and look for the provider's button on the sign-in page.
 
   The first sign-in makes a member account, matched later by the issuer and the subject of the ID token and never by the e-mail
@@ -653,6 +654,7 @@ for the file you named.
 | `no sign-in method is on; turn on auth.passkey or auth.password_totp, or add a provider to auth.oidc (the server never runs without sign-in)` | Switch a method on. |
 | `auth.oidc "<id>": the client secret file <path> cannot be read; check client_secret_file` | Mount the file with the client secret where `client_secret_file` says. |
 | `auth.oidc "<id>": issuer must be an https address` | Use the `https://` issuer address of the provider. |
+| `auth.oidc "<id>": allowed_domains and allowed_groups are both empty; set at least one of them (to admit nobody new, list a domain that ends in .invalid)` | List at least one domain or group. To admit nobody new while people linked earlier keep signing in, list a domain that ends in `.invalid`, which no verified address has. |
 | `workers.uid_min 0 is below 1000, which could name a system account; use a range of 1000 or more` | Use a range of 1000 or more; the default is 20000 to 29999. |
 | `the worker range 10000..10002 contains the user id the server itself runs as (10001); choose a range without it` | Move the range away from the user id of the server (10001 in the image). |
 | `limits.max_connections is 0 but must be between 1 and 65536` | The shape is the same for every limit, session time and worker setting: the key, your value and both bounds. Use a value inside them ([config.md](config.md#the-server-configuration) lists the bounds). |

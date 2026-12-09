@@ -749,7 +749,7 @@ fn config_an_unknown_key_is_refused_at_every_level() {
     let mut full = base();
     set(&mut full, "auth.oidc", json!([{
         "id": "corp", "name": "Corp", "issuer": "https://login.example.test", "client_id": "abc",
-        "client_secret_file": "/secrets/oidc"
+        "client_secret_file": "/secrets/oidc", "allowed_domains": ["example.test"]
     }]));
     for level in ["", "tls", "auth", "auth.oidc.0", "sessions", "limits", "workers", "upload", "transport", "sync"] {
         let mut edited = full.clone();
@@ -1047,7 +1047,7 @@ fn matrix_the_proxy_mode_needs_proxies_it_can_trust() {
 #[test]
 fn matrix_a_sign_in_method_is_required_and_a_provider_must_be_complete() {
     let oidc = json!([{"id": "corp", "name": "Corp", "issuer": "https://login.example.test", "client_id": "abc",
-        "client_secret_file": "/secrets/oidc"}]);
+        "client_secret_file": "/secrets/oidc", "allowed_domains": ["example.test"]}]);
     let mut with_oidc = base();
     set(&mut with_oidc, "auth", json!({"oidc": oidc}));
     matrix(
@@ -1074,10 +1074,42 @@ fn matrix_a_sign_in_method_is_required_and_a_provider_must_be_complete() {
             ("no secret in the file", vec![Edit::Set("auth.oidc", json!([{"id": "corp", "name": "Corp", "issuer": "https://login.example.test",
                 "client_id": "abc"}]))], "client_secret_file"),
             ("twice", vec![Edit::Set("auth.oidc", json!([
-                {"id": "corp", "name": "Corp", "issuer": "https://login.example.test", "client_id": "abc", "client_secret_file": "/secrets/oidc"},
-                {"id": "corp", "name": "Other", "issuer": "https://other.example.test", "client_id": "def", "client_secret_file": "/secrets/oidc"}]))], "used twice"),
+                {"id": "corp", "name": "Corp", "issuer": "https://login.example.test", "client_id": "abc", "client_secret_file": "/secrets/oidc",
+                    "allowed_domains": ["example.test"]},
+                {"id": "corp", "name": "Other", "issuer": "https://other.example.test", "client_id": "def", "client_secret_file": "/secrets/oidc",
+                    "allowed_domains": ["example.test"]}]))], "used twice"),
+            ("both lists empty", vec![Edit::Set("auth.oidc", json!([{"id": "corp", "name": "Corp", "issuer": "https://login.example.test",
+                "client_id": "abc", "client_secret_file": "/secrets/oidc", "allowed_domains": [], "allowed_groups": []}]))],
+                "allowed_domains and allowed_groups"),
+            ("both lists absent", vec![Edit::Set("auth.oidc", json!([{"id": "corp", "name": "Corp", "issuer": "https://login.example.test",
+                "client_id": "abc", "client_secret_file": "/secrets/oidc"}]))], "allowed_domains and allowed_groups"),
+            ("the second provider has no list", vec![Edit::Set("auth.oidc", json!([
+                {"id": "corp", "name": "Corp", "issuer": "https://login.example.test", "client_id": "abc", "client_secret_file": "/secrets/oidc",
+                    "allowed_domains": ["example.test"]},
+                {"id": "second", "name": "Second", "issuer": "https://other.example.test", "client_id": "def", "client_secret_file": "/secrets/oidc"}]))],
+                "auth.oidc \"second\": allowed_domains and allowed_groups are both empty"),
         ],
     );
+}
+
+#[test]
+fn oidc_one_list_is_enough_to_start() {
+    let s = setup();
+    for (name, lists) in [
+        ("domains only", json!({"allowed_domains": ["example.test"]})),
+        ("groups only", json!({"allowed_groups": ["staff"]})),
+        ("both", json!({"allowed_domains": ["example.test"], "allowed_groups": ["staff"]})),
+        ("a placeholder domain that admits nobody new", json!({"allowed_domains": ["freeze.invalid"]})),
+    ] {
+        let mut entry = json!({"id": "corp", "name": "Corp", "issuer": "https://login.example.test", "client_id": "abc",
+            "client_secret_file": "/secrets/oidc"});
+        for (key, value) in lists.as_object().expect("an object") {
+            entry[key] = value.clone();
+        }
+        let mut file = base();
+        set(&mut file, "auth", json!({"oidc": [entry]}));
+        prepare_json(&s, &file).unwrap_or_else(|e| panic!("{name} must be accepted: {e}"));
+    }
 }
 
 #[test]
