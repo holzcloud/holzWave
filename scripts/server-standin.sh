@@ -12,6 +12,7 @@
 #   sh scripts/server-standin.sh watch SESSION [--limit SECONDS]
 #                                                        a tab that shows one session and says every change of its header
 #   sh scripts/server-standin.sh drive ROW               run one row of host/tests/standin.rs on a headless Linux desktop
+#                                                        (tracer, frozen-proxy, server-gone, restart-under-load, phase-checks)
 #   sh scripts/server-standin.sh pause-proxy | unpause-proxy | stop-server | start-server | restart-server
 #   sh scripts/server-standin.sh answer 502|503|504|429|off
 #   sh scripts/server-standin.sh selftest                up, prove every control through the proxy, down
@@ -551,8 +552,10 @@ tree_stream() {
 drive() {
     row=${1:-}
     case "$row" in
-        "" | *[!a-z0-9_]*) die2 "usage: sh scripts/server-standin.sh drive ROW (a test of host/tests/standin.rs: lower case, digits and _)" ;;
+        "" | *[!a-z0-9_-]*) die2 "usage: sh scripts/server-standin.sh drive ROW (a row of host/tests/standin.rs: lower case, digits, - and _)" ;;
     esac
+    # The row `frozen-proxy` is the test `frozen_proxy`.
+    test_name=$(printf '%s' "$row" | tr - _)
     need_up
     need tar "the tree is streamed with it"
     docker image inspect "$LINUX_IMAGE" >/dev/null 2>&1 || {
@@ -582,7 +585,7 @@ drive() {
             "$LINUX_IMAGE" \
             sh -c 'tar -x --no-same-owner -C /work && { [ ! -d /work/.git ] || mkdir -p /work/.git/objects; } &&
                 cp /standin/ca.crt /usr/local/share/ca-certificates/standin-ca.crt && update-ca-certificates >/dev/null 2>&1 && exec "$@"' sh \
-            cargo test --locked -p holzwave-host --test standin -- --ignored --nocapture --test-threads=1 "$row"
+            cargo test --locked -p holzwave-host --test standin -- --ignored --nocapture --test-threads=1 "$test_name"
         echo $? >"$STATE/drive.code"
     } >"$fifo" 2>&1 &
 
