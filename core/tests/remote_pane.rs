@@ -817,7 +817,7 @@ fn a_watcher_drops_what_is_typed_before_it_is_sent_and_counts_it_and_a_writer_se
 }
 
 #[test]
-fn keys_typed_while_the_first_attach_is_on_its_way_are_not_sent_and_say_not_sent_without_a_line_on_the_screen() {
+fn keys_typed_while_the_first_attach_is_on_its_way_are_kept_by_the_link_and_sent_once_in_order_when_the_pane_writes() {
     let device = FakeDevice::start();
     let hub = hub_with(&device, fast());
     let (pane, _probe) = start_pane(&hub, 4, (80, 24), None);
@@ -825,14 +825,15 @@ fn keys_typed_while_the_first_attach_is_on_its_way_are_not_sent_and_say_not_sent
     wait_text(&pane, NOTICE_ATTACHING);
     let before = screen(&pane);
     pane.text("early".into()).unwrap();
-    wait_for("the state", || not_sent(&pane));
-    assert_eq!(dropped(&pane), 5);
-    assert_eq!(pane.remote_view().unwrap().state, RemoteState::Attaching, "the phase is still the attach");
-    assert_eq!(hub.stats().kept_input_bytes, 0, "a first attach has no right to come back to: nothing is kept");
     std::thread::sleep(Duration::from_millis(200));
-    assert_eq!(screen(&pane), before, "a drop puts nothing on the screen");
+    assert!(!not_sent(&pane), "what is kept is not lost: the header says nothing");
+    assert_eq!(dropped(&pane), 0, "nothing is dropped while it waits");
+    assert_eq!(pane.remote_view().unwrap().state, RemoteState::Attaching, "the phase is still the attach");
+    assert_eq!(hub.stats().kept_input_bytes, 0, "the link keeps it, not the hub: a first attach has no right to come back to");
+    assert_eq!(hub.stats().input_frames, 0, "nothing reached the hub before the attach was answered");
+    assert_eq!(screen(&pane), before, "a kept key puts nothing on the screen");
 
-    // The session is there: nothing typed meanwhile is sent, and the state waits for a sent key.
+    // The session is there and this pane writes: what was kept is sent once, and what is typed afterwards comes after it.
     let mut session = Session::new(80, 24);
     session.print("ready$ ");
     let mut conn = device.accept();
@@ -840,14 +841,12 @@ fn keys_typed_while_the_first_attach_is_on_its_way_are_not_sent_and_say_not_sent
     session.serve(&mut conn, &request, WriterView::Writing, 100);
     wait_text(&pane, "ready$");
     wait_state(&pane, |s| *s == ConnState::Connected);
-    let got = conn.drain(Duration::from_millis(200));
-    assert!(!got.iter().any(|g| matches!(g, Got::Input { .. })), "{got:?}");
-    assert!(not_sent(&pane));
-    assert!(!screen(&pane).contains("early"));
+    assert_eq!(conn.drain(Duration::from_millis(400)), vec![Got::Input { session: 4, bytes: b"early".to_vec() }]);
     pane.text("ls\r".into()).unwrap();
     assert_eq!(conn.drain(Duration::from_millis(500)), vec![Got::Input { session: 4, bytes: b"ls\r".to_vec() }]);
-    wait_for("the state to end", || !not_sent(&pane));
-    assert_eq!(dropped(&pane), 5);
+    assert!(!not_sent(&pane));
+    assert_eq!(dropped(&pane), 0);
+    assert!(!screen(&pane).contains("early"), "the pane does not echo: only the session does");
 
     // A pane that writes from the start and never drops has no state at all.
     let device = FakeDevice::start();
@@ -859,6 +858,39 @@ fn keys_typed_while_the_first_attach_is_on_its_way_are_not_sent_and_say_not_sent
     assert_eq!(conn.drain(Duration::from_millis(500)), vec![Got::Input { session: 5, bytes: b"pwd\r".to_vec() }]);
     assert!(!not_sent(&quiet));
     assert_eq!(dropped(&quiet), 0);
+}
+
+#[test]
+fn keys_kept_during_the_first_attach_are_not_sent_when_the_pane_comes_back_watching_or_free_and_the_pane_says_not_sent() {
+    for writer in [WriterView::Watching, WriterView::Free] {
+        let device = FakeDevice::start();
+        let hub = hub_with(&device, fast());
+        let (pane, _probe) = start_pane(&hub, 4, (80, 24), None);
+        wait_text(&pane, NOTICE_ATTACHING);
+        pane.text("secret".into()).unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(!not_sent(&pane), "{writer:?}: it is kept until the answer");
+
+        let mut session = Session::new(80, 24);
+        session.print("ready$ ");
+        let mut conn = device.accept();
+        let request = conn.request();
+        session.serve(&mut conn, &request, writer, 100);
+        wait_text(&pane, "ready$");
+        wait_for("the state", || not_sent(&pane));
+        assert_eq!(dropped(&pane), 6, "{writer:?}");
+        let got = conn.drain(Duration::from_millis(300));
+        assert!(!got.iter().any(|g| matches!(g, Got::Input { .. })), "{writer:?}: {got:?}");
+        assert!(!screen(&pane).contains("secret") && !screen(&pane).contains("Not sent"), "the header says it, the screen does not");
+        assert_eq!(hub.stats().input_frames, 0);
+
+        // Nothing stays behind: the pane that takes over and types sends only what is typed then.
+        conn.event(Event::Writer { session: 4, state: WriterView::Writing, epoch: 1 });
+        wait_for("writing", || pane.remote_view().is_some_and(|v| v.writer == WriterView::Writing));
+        pane.text("ls\r".into()).unwrap();
+        assert_eq!(conn.drain(Duration::from_millis(500)), vec![Got::Input { session: 4, bytes: b"ls\r".to_vec() }], "{writer:?}");
+        wait_for("the state to end", || !not_sent(&pane));
+    }
 }
 
 #[test]

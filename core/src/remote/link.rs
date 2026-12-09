@@ -11,13 +11,19 @@
 //!   their order with the bytes is the order they happened in. The grid of the session is applied before the first byte of a
 //!   snapshot ([`PaneSink::grid`]); a size that changes while the session runs is applied after the live bytes before it
 //!   ([`PaneSink::grid_in_order`]), which the session wrote at the old size.
-//! * **The writer rule.** Only the writer's typed bytes are sent. While the pane attaches or reconnects, what it types goes to the
-//!   hub, which keeps it (a pane that wrote, at most 64 KiB and 30 seconds, in memory, wiped when dropped) and sends it once when
-//!   the same writer is back, or refuses it with [`SubEvent::NotSent`] when it cannot be sent (a first attach, a pane that watches,
-//!   the bounds, the right gone). What a pane cannot send at all (it watches, nobody is told it writes, no try is left, it never
-//!   attached so far, it was signed out) is dropped here, at once. Either way the bytes are counted ([`RemoteView::dropped_input`]) and the drop sets
-//!   [`RemoteView::not_sent`], which stays until this pane sends typed bytes again, so the header can say `Not sent` through a
-//!   reconnect. It is a boolean: no byte of what was typed is held here, logged or shown, and it never puts a line on the screen.
+//! * **The writer rule.** Only the writer's typed bytes are sent. While the pane attaches again or reconnects after it attached
+//!   once, what it types goes to the hub, which keeps it (at most 64 KiB and 30 seconds, in memory, wiped when dropped) and sends
+//!   it once when the same writer is back, or refuses it with [`SubEvent::NotSent`] when it cannot be sent (a pane that watches,
+//!   the bounds, the right gone). A first attach has no earlier right for the hub to keep keys under, so this link keeps what is
+//!   typed meanwhile: at most [`FIRST_KEEP_BYTES`] (4 KiB) for at most [`super::hub::KEEP_AGE`] (30 seconds), only in memory, in a buffer
+//!   that is set to zero when it is dropped. A write that does not fit whole in what is left is not kept, and nothing typed after
+//!   it either, so that what is sent is always the start of what was typed. The kept bytes are sent once, in order and before
+//!   any later key, when the server answers the attach with a pane that writes; for any other answer, the 30 seconds, the tries
+//!   used, a loss and a sign-in that ended they are wiped and counted as not sent, and closing the pane wipes them without a word.
+//!   What a pane cannot send at all (it watches, nobody is told it writes, no try is left, it was signed out) is dropped here, at
+//!   once. Either way the bytes are counted ([`RemoteView::dropped_input`]) and a drop sets [`RemoteView::not_sent`], which stays
+//!   until this pane sends typed bytes again, so the header can say `Not sent` through a reconnect. Typed bytes are never logged
+//!   or shown (only their number is), and a kept key never puts a line on the screen.
 //! * **The grid rule.** The writer's size is the session's size: a resize of the writer's tile is sent, a watcher's is only
 //!   recorded, and when a pane starts to write it sends its recorded tile size once if that is not the session's size. The
 //!   pane's engine follows the size the server states.
@@ -28,6 +34,7 @@
 //!   screen. A failure that cannot be helped (a session that is not there, a token the server no longer takes) is one fixed
 //!   sentence on the screen and the end of the pane with the status 255, as a lost SSH login is. Closing the pane only detaches.
 
+use std::fmt;
 use std::io::{self, Read, Write};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -39,6 +46,7 @@ use crate::Result;
 use crate::server_link::Fault;
 use crate::conn::{ConnState, Link, RemoteControl, RemoteState, RemoteView, SharedState};
 use crate::pane::{PaneSink, RemoteAttach};
+use zeroize::Zeroizing;
 
 /// What the pane says while the first attach is on its way.
 pub const NOTICE_ATTACHING: &str = "Attaching…";
@@ -77,6 +85,10 @@ pub const INPUT_DROPPED_FOR: Duration = Duration::from_secs(5);
 /// The exit status of a pane that ended because the link could not go on.
 pub const EXIT_GAVE_UP: u32 = 255;
 
+/// The most typed bytes a first attach keeps until the server answers it: 4 KiB, a power of two, which holds a long command line
+/// and refuses a paste. Typed bytes can be passwords, so the bound is small.
+const FIRST_KEEP_BYTES: usize = 4096;
+
 /// How long the reader waits for an event before it looks again. A pane that is closed wakes it at once.
 const READ_WAIT: Duration = Duration::from_secs(1);
 
@@ -85,6 +97,51 @@ const READ_WAIT: Duration = Duration::from_secs(1);
 pub fn notice(text: &str) -> Vec<u8> {
     let clean: String = text.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
     format!("\r\n\x1b[33m{clean}\x1b[0m\r\n").into_bytes()
+}
+
+/// What was typed while the first attach of a pane was on its way. Memory only, never printed, and set to zero when it is dropped
+/// or taken out and used (a buffer that grew would leave copies behind, so the room is made once).
+#[derive(Default)]
+struct FirstKeep {
+    bytes: Zeroizing<Vec<u8>>,
+    /// When the first byte was typed: the age bound counts from there.
+    since: Option<Instant>,
+    /// A write did not fit: nothing more is kept until the keep is empty again, so that what is sent is always the start of what was
+    /// typed and never what came after a part that was left out.
+    full: bool,
+}
+
+impl fmt::Debug for FirstKeep {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FirstKeep").field("bytes", &self.bytes.len()).field("full", &self.full).finish()
+    }
+}
+
+impl FirstKeep {
+    /// Keeps `typed`, typed at `at`. `false` (nothing kept) when it does not fit whole in what is left of [`FIRST_KEEP_BYTES`] or an
+    /// earlier write did not fit; the keep is then full until it is emptied.
+    fn push(&mut self, at: Instant, typed: &[u8]) -> bool {
+        if typed.is_empty() {
+            return true;
+        }
+        if self.full || self.bytes.len().saturating_add(typed.len()) > FIRST_KEEP_BYTES {
+            self.full = true;
+            return false;
+        }
+        if self.bytes.is_empty() {
+            self.bytes.reserve_exact(FIRST_KEEP_BYTES);
+            self.since = Some(at);
+        }
+        self.bytes.extend_from_slice(typed);
+        true
+    }
+
+    /// Takes everything out, in the order it was typed, and leaves the keep empty and not full.
+    fn take(&mut self) -> Zeroizing<Vec<u8>> {
+        self.since = None;
+        self.full = false;
+        std::mem::take(&mut self.bytes)
+    }
 }
 
 struct Inner {
@@ -113,8 +170,11 @@ struct Shared {
     /// The sign-in ended: the pane waits for Enter and then takes a new subscription (the token comes from the endpoint again).
     signed_out: AtomicBool,
     /// An attach was accepted at least once: only then is there an earlier right to come back to, and only then does the hub
-    /// keep what is typed while the pane attaches again. Before it, typed bytes are dropped here at once.
+    /// keep what is typed while the pane attaches again. Before it, this link keeps what is typed (`first_keep`).
     attached_once: AtomicBool,
+    /// What was typed during the first attach. Locked for the writer's decision (keep it, or the attach landed) and for the
+    /// reader's flush together with `attached_once`, so no key overtakes a kept one. Lock order: this one, then `inner`.
+    first_keep: Mutex<FirstKeep>,
     /// Enter was pressed in the signed-out state.
     again: AtomicBool,
     state: SharedState,
@@ -126,6 +186,10 @@ struct Shared {
 impl Shared {
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
         self.inner.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn first_keep(&self) -> std::sync::MutexGuard<'_, FirstKeep> {
+        self.first_keep.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn handle(&self) -> SubHandle {
@@ -234,6 +298,7 @@ impl ServerLink {
             renew,
             signed_out: AtomicBool::new(false),
             attached_once: AtomicBool::new(false),
+            first_keep: Mutex::new(FirstKeep::default()),
             again: AtomicBool::new(false),
             state,
             inner: Mutex::new(Inner {
@@ -319,6 +384,9 @@ impl ServerReader {
             SubEvent::Attached { cols, rows, writer, more, snapshot, .. } => {
                 // The size before the first byte of the snapshot.
                 self.sink.grid(cols, rows);
+                // One lock across the answer: a key typed meanwhile is either in the keep before it is taken, or sees the attach
+                // and goes to the hub after the kept ones, because the state says connected only when they are sent.
+                let mut keep = self.shared.first_keep();
                 {
                     let mut inner = self.shared.lock();
                     let older = std::mem::take(&mut inner.older);
@@ -334,13 +402,23 @@ impl ServerReader {
                 self.reconnect_noticed = false;
                 self.unreachable_noticed = false;
                 self.shared.attached_once.store(true, Ordering::SeqCst);
-                self.shared.state.set(ConnState::Connected);
                 self.snapshot_left = snapshot;
                 self.restore = std::mem::take(&mut self.restore_after_attach);
                 self.pending.extend_from_slice(RESET_BEFORE_SNAPSHOT);
+                let kept = keep.take();
                 if writer == WriterView::Writing {
                     self.shared.send_tile_if_needed();
+                    // What was typed during the first attach goes first, once, in one frame; the zeroed copy is dropped here.
+                    if !kept.is_empty() && self.shared.handle().input(&kept).is_err() {
+                        self.shared.not_sent(kept.len());
+                    }
+                } else if !kept.is_empty() {
+                    // Watching or free: there is no right to type under, and nothing typed during the attach is sent.
+                    self.shared.not_sent(kept.len());
                 }
+                drop(kept);
+                self.shared.state.set(ConnState::Connected);
+                drop(keep);
             }
             SubEvent::Snapshot(bytes) => {
                 self.snapshot_left = self.snapshot_left.saturating_sub(u32::try_from(bytes.len()).unwrap_or(u32::MAX));
@@ -504,16 +582,30 @@ impl Write for ServerWriter {
                     self.dropped(others);
                 }
             }
-            // Attaching again or reconnecting: the hub decides. It keeps what a pane that wrote typed meanwhile and sends it when the
-            // same writer is back; it refuses the rest and says so ([`SubEvent::NotSent`]), which sets the view.
+            // Attaching again or reconnecting: after an attach the hub decides. It keeps what a pane that wrote typed meanwhile and
+            // sends it when the same writer is back; it refuses the rest and says so ([`SubEvent::NotSent`]), which sets the view.
+            // Before the first attach is answered the link keeps it itself (below).
             ConnState::Connecting | ConnState::Reconnecting { .. } => {
-                // A pane that never attached has no right to come back to, and the hub's thread may be busy making the first
-                // connection for as long as the upgrade takes: it says so at once, without waiting for the hub.
-                if self.shared.signed_out.load(Ordering::SeqCst)
-                    || !self.shared.attached_once.load(Ordering::SeqCst)
-                    || self.shared.handle().input(buf).is_err()
-                {
+                if self.shared.signed_out.load(Ordering::SeqCst) {
                     self.dropped(buf.len());
+                } else {
+                    // A pane that never attached has no right to come back to, so the hub would refuse these keys; the link keeps
+                    // them until the attach is answered. The decision is made under the lock the reader flushes under, with
+                    // `attached_once` read again: an attach that landed meanwhile has sent what was kept, and these keys follow
+                    // it through the hub.
+                    let mut keep = self.shared.first_keep();
+                    if self.shared.attached_once.load(Ordering::SeqCst) {
+                        drop(keep);
+                        if self.shared.handle().input(buf).is_err() {
+                            self.dropped(buf.len());
+                        }
+                    } else {
+                        let kept = keep.push(Instant::now(), buf);
+                        drop(keep);
+                        if !kept {
+                            self.dropped(buf.len());
+                        }
+                    }
                 }
             }
             // No try left, closed: nothing typed is sent and none of it is kept, but it is counted and the view says so.
@@ -590,5 +682,44 @@ impl RemoteAttach for Hub {
 
     fn host(&self) -> String {
         Hub::host(self)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at() -> Instant {
+        Instant::now()
+    }
+
+    #[test]
+    fn the_first_attach_keeps_what_is_typed_in_order_and_hands_it_over_once() {
+        let mut keep = FirstKeep::default();
+        assert!(keep.push(at(), b"ls"));
+        assert!(keep.push(at(), b" -l"));
+        assert!(keep.push(at(), b"\r"));
+        assert_eq!(keep.bytes.len(), 6);
+        let taken = keep.take();
+        assert_eq!(&taken[..], b"ls -l\r");
+        assert_eq!(keep.bytes.len(), 0, "taken once");
+        assert!(keep.take().is_empty());
+        // The keep starts again after it was taken: not full, no old age.
+        assert!(keep.push(at(), b"x"));
+        assert_eq!(&keep.take()[..], b"x");
+    }
+
+    #[test]
+    fn the_keep_never_holds_more_than_it_may_and_never_prints_what_it_holds() {
+        let mut keep = FirstKeep::default();
+        assert!(keep.push(at(), b"hunter2"));
+        let text = format!("{keep:?}");
+        assert!(!text.contains("hunter2") && text.contains("bytes: 7"), "{text}");
+        // The bytes are in a buffer made once: pushing never moves them to a larger one that would leave a copy behind.
+        assert!(keep.bytes.capacity() >= FIRST_KEEP_BYTES);
+        let first = keep.bytes.as_ptr();
+        assert!(keep.push(at(), &[b'a'; FIRST_KEEP_BYTES - 7]));
+        assert_eq!(keep.bytes.as_ptr(), first);
+        assert_eq!(keep.bytes.len(), FIRST_KEEP_BYTES);
     }
 }
