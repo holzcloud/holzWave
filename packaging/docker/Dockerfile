@@ -110,7 +110,8 @@ ARG DEBIAN_FRONTEND=noninteractive
 # /data/homes is the directory the spawn helper keeps the homes of the people in; both are mode 0711 (a person's worker, which
 # runs under a user id of its own, walks through them to its own home, and the helper refuses a home directory that others can
 # write). A fresh named volume copies both from the image. The key directory is the place a fresh named volume copies its owner
-# from; /etc/holzwave and the binaries belong to root.
+# from; /etc/holzwave and the binaries belong to root. The directory of the licence and the notices is made here with mode
+# 0755, because the mode of a COPY below would otherwise be given to the directory it creates (0644, which nobody can enter).
 # shellcheck disable=SC2086
 RUN set -eu; \
     apt-get update; \
@@ -119,7 +120,8 @@ RUN set -eu; \
     useradd --uid 10001 --gid 10001 --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin holzwave; \
     install -d -o root -g root -m 0755 /etc/holzwave; \
     install -d -o 10001 -g 10001 -m 0700 /etc/holzwave/key /run/holzwave; \
-    install -d -o 10001 -g 10001 -m 0711 /data /data/homes
+    install -d -o 10001 -g 10001 -m 0711 /data /data/homes; \
+    install -d -o root -g root -m 0755 /usr/share/doc/holzwave
 
 # The server is world-executable (the workers of the people run it); the helper is not: root and group 10001 only, so that a
 # person cannot execute it. The paths are the defaults of workers.helper_path and workers.worker_path.
