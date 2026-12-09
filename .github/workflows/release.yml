@@ -88,7 +88,7 @@ jobs:
           rustup default "$RUST_VERSION"
           [ "$(rustc --version | awk '{print $2}')" = "$RUST_VERSION" ] || { echo "::error::rustc is not $RUST_VERSION"; exit 1; }
       - name: Install cargo-about, the notices tool the repository pins
-        run: cargo install --locked cargo-about --version 0.9.3
+        run: cargo install --locked cargo-about --version 0.9.3 --features cli
       - name: The committed THIRD-PARTY-NOTICES.txt is what a fresh run writes
         run: |
           cargo fetch --locked
