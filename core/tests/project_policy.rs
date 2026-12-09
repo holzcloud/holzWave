@@ -3332,6 +3332,7 @@ fn plan_label_phases() -> Vec<(String, String)> {
         (String::from("1") + "2", String::from("1") + "2-" + "server" + "-sync-and-remote-sessions"),
         (String::from("1") + "5", String::from("1") + "5-" + "defects" + "-before-the-release-candidate"),
         (String::from("1") + "6", String::from("1") + "6-" + "server" + "-sessions-and-sign-in-polish"),
+        (String::from("2") + "0", String::from("2") + "0-" + "calmer" + "-ui"),
     ]
 }
 
@@ -3381,12 +3382,13 @@ fn no_public_file_carries_a_plan_label() {
 #[test]
 fn the_plan_label_scan_sees_ids_threat_ids_phase_names_and_spike_names_and_skips_dates_and_longer_numbers() {
     // Every sample is built from pieces, so that this file holds no label itself. Each row runs for every phase.
-    assert_eq!(plan_label_phases().len(), 9, "the phases whose labels stay out of the public tree");
+    assert_eq!(plan_label_phases().len(), 10, "the phases whose labels stay out of the public tree");
     let second_name = String::from("native") + "-integrationen";
     let last_name = String::from("eigener") + "-fensterrahmen";
     let server_name = String::from("server") + "-sync-and-remote-sessions";
     let defects_name = String::from("defects") + "-before-the-release-candidate";
     let sessions_name = String::from("server") + "-sessions-and-sign-in-polish";
+    let calmer_name = String::from("calmer") + "-ui";
     for (phase, name) in [
         (String::from("0") + "7", "extras"),
         (String::from("0") + "8", second_name.as_str()),
@@ -3397,6 +3399,7 @@ fn the_plan_label_scan_sees_ids_threat_ids_phase_names_and_spike_names_and_skips
         (String::from("1") + "2", server_name.as_str()),
         (String::from("1") + "5", defects_name.as_str()),
         (String::from("1") + "6", sessions_name.as_str()),
+        (String::from("2") + "0", calmer_name.as_str()),
     ] {
         let id = format!("{phase}-{}", 12);
         let hit = |text: &str| plan_label_hits(text).into_iter().map(|(_, label)| label).collect::<Vec<_>>();
@@ -3419,7 +3422,7 @@ fn the_plan_label_scan_sees_ids_threat_ids_phase_names_and_spike_names_and_skips
         assert_eq!(hit(&format!("the folder {directory}/")), [directory.clone()], "the phase directory ({phase})");
         assert_eq!(plan_label_hits(&format!("one\ntwo {id}\nthree")), [(2, id)], "the line number is one-based ({phase})");
     }
-    // The shapes of the first phase and the spike labels are unchanged: only these nine phases, nothing in between.
+    // The shapes of the first phase and the spike labels are unchanged: only these ten phases, nothing in between.
     let other = String::from("0") + "9";
     assert!(plan_label_hits(&format!("{other}-12 and T-{other}-1 and {other}-extras")).is_empty(), "a phase that is no label");
     let hit = |text: &str| plan_label_hits(text).into_iter().map(|(_, label)| label).collect::<Vec<_>>();
@@ -3437,16 +3440,17 @@ fn the_plan_label_scan_sees_ids_threat_ids_phase_names_and_spike_names_and_skips
     let both = format!("{}-01 and {}-02", String::from("0") + "7", String::from("0") + "8");
     assert_eq!(hit(&both).len(), 2, "two phases on one line");
     let nine = format!(
-        "{both} and {}-03 and {}-04 and {}-05 and {}-06 and {}-07 and {}-08 and {}-09",
+        "{both} and {}-03 and {}-04 and {}-05 and {}-06 and {}-07 and {}-08 and {}-09 and {}-10",
         String::from("1") + "1",
         String::from("1") + "0",
         String::from("1") + "3",
         String::from("1") + "4",
         String::from("1") + "2",
         String::from("1") + "5",
-        String::from("1") + "6"
+        String::from("1") + "6",
+        String::from("2") + "0"
     );
-    assert_eq!(hit(&nine).len(), 9, "all nine phases on one line");
+    assert_eq!(hit(&nine).len(), 10, "all ten phases on one line");
 }
 
 // ---- the planning and the local tooling stay private -----------------------------------------------------
