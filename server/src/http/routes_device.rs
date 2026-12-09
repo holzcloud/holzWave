@@ -44,7 +44,7 @@ use crate::auth::throttle::scoped_key;
 use crate::clock::{from_unix, rfc3339};
 use crate::device::{
     DeviceToken, GRANT_CAP_RETRY, GRANT_FAILURES, GRANT_TTL, GrantCode, MAX_PENDING, MAX_PENDING_PER_ADDR, MAX_PENDING_PER_NET,
-    MAX_POLL_INTERVAL, PLATFORMS, POLL_INTERVAL, PollVerdict, UserCode, poll_verdict,
+    MAX_POLL_INTERVAL, PLATFORMS, POLL_INTERVAL, PollVerdict, UNCONFIRMED_DEVICE_TTL, UserCode, poll_verdict,
 };
 use crate::http::app::App;
 use crate::http::features::{Changed, Feature};
@@ -439,7 +439,8 @@ fn poll_once(app: &App, client: IpAddr, hash: &crate::store::TokenHash, now: i64
                     name: &taken.name,
                     platform: &taken.platform,
                     now,
-                    expires_at: now.saturating_add(idle),
+                    // A device that names its installation lives ten minutes from this poll until its app confirms it.
+                    expires_at: now.saturating_add(if taken.install_hash.is_some() { UNCONFIRMED_DEVICE_TTL.min(idle) } else { idle }),
                     addr: client,
                     install_hash: taken.install_hash,
                 })?;
@@ -729,11 +730,21 @@ async fn me_end_route(Extension(app): Extension<Arc<App>>, who: DeviceAuthed) ->
     if ended { Ok(no_content(Vec::new())) } else { Err(Refusal(ApiError::Invalid)) }
 }
 
-/// What the app says once it has kept the token of its new sign-in: the older devices of the same account that were made for the
-/// same installation are ended, each through the function every other revocation uses. The account, the installation and the
+/// What the app says once it has kept the token of its new sign-in: the device is confirmed (it gets the idle time of the server
+/// in place of the ten minutes of an unconfirmed one) and the older devices of the same account that were made for the same
+/// installation are ended, each through the function every other revocation uses. The account, the installation and the
 /// newest id come from the authenticated device and from nowhere in the request; with no installation hash nothing matches.
 fn replace_older(app: &App, account: AccountId, id: i64, client: IpAddr) -> Result<(), ApiError> {
-    let replaced = app.store.write(|tx| tx.devices_replace_older(account, id)).map_err(|_| ApiError::Busy)?;
+    let now = app.clock.unix();
+    let idle = secs(app.devices.idle);
+    // One transaction: the device is confirmed and its older devices of the same installation go, or neither happens.
+    let replaced = app
+        .store
+        .write(|tx| {
+            tx.device_confirm(id, now, idle)?;
+            tx.devices_replace_older(account, id)
+        })
+        .map_err(|_| ApiError::Busy)?;
     for gone in replaced {
         let event = Event::new(Action::DeviceRevoke, Outcome::Ok, Actor::Account(account), Some(client))
             .target(account)

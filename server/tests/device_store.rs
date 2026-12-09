@@ -276,6 +276,60 @@ fn the_database_refuses_an_installation_hash_that_is_not_32_bytes() {
     assert!(confirmed.is_err(), "confirmed is 0 or 1");
 }
 
+#[test]
+fn a_use_never_extends_an_unconfirmed_device_and_only_the_confirmation_gives_it_the_idle_time() {
+    let (_scratch, store) = open("device-confirm");
+    let alice = make(&store, "alice", Role::Admin);
+    let token = DeviceToken::generate().expect("a token");
+    let short = NOW + 600;
+    let device = store
+        .write(|tx| {
+            tx.device_create(&NewDevice {
+                token_hash: token.hash(),
+                account_id: alice.id,
+                name: "unconfirmed",
+                platform: "linux",
+                now: NOW,
+                expires_at: short,
+                addr: addr(),
+                install_hash: Some(hash_token(b"installation")),
+            })
+        })
+        .expect("create");
+    assert!(!device.confirmed);
+    let kept = enrol_for(&store, &alice, "made without a value", None, NOW).1;
+    assert!(kept.confirmed);
+
+    // A use moves the time it was seen and nothing else of an unconfirmed device; a confirmed one moves both.
+    for step in 1..=5 {
+        let now = NOW + step * TOUCH_INTERVAL;
+        assert!(store.write(|tx| tx.device_touch(device.id, now, IDLE)).expect("touch"));
+        assert!(store.write(|tx| tx.device_touch(kept.id, now, IDLE)).expect("touch"));
+        let found = store.read(|tx| tx.device_lookup(&token.hash(), now)).expect("lookup").expect("live");
+        assert_eq!((found.last_seen, found.expires_at, found.confirmed), (now, short, false));
+    }
+    let later = NOW + 5 * TOUCH_INTERVAL;
+    let mine = store.read(|tx| tx.devices_of(alice.id, later)).expect("list");
+    assert_eq!(mine.iter().find(|d| d.id == kept.id).map(|d| d.expires_at), Some(later + IDLE));
+
+    // Ended by its own time it cannot be touched or confirmed.
+    assert!(!store.write(|tx| tx.device_touch(device.id, short + 1, IDLE)).expect("touch"));
+    assert!(!store.write(|tx| tx.device_confirm(device.id, short + 1, IDLE)).expect("confirm"));
+    assert!(!store.write(|tx| tx.device_confirm(9999, later, IDLE)).expect("confirm"));
+
+    // The confirmation gives the idle time from now, whatever was left, and is safe to say again.
+    assert!(store.write(|tx| tx.device_confirm(device.id, later, IDLE)).expect("confirm"));
+    let found = store.read(|tx| tx.device_lookup(&token.hash(), later)).expect("lookup").expect("live");
+    assert_eq!((found.last_seen, found.expires_at, found.confirmed), (later, later + IDLE, true));
+    assert!(store.write(|tx| tx.device_confirm(device.id, later + 5, IDLE)).expect("confirm"));
+    let found = store.read(|tx| tx.device_lookup(&token.hash(), later + 5)).expect("lookup").expect("live");
+    assert_eq!(found.expires_at, later + 5 + IDLE);
+    // And now a use extends it like any device.
+    assert!(store.write(|tx| tx.device_touch(device.id, later + 100, IDLE)).expect("touch"));
+    let found = store.read(|tx| tx.device_lookup(&token.hash(), later + 100)).expect("lookup").expect("live");
+    assert_eq!(found.expires_at, later + 100 + IDLE);
+}
+
 // ---- the token type ----
 
 trait NotImplemented {

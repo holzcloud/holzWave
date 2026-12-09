@@ -22,7 +22,7 @@ mod ws_env;
 
 use std::time::{Duration, Instant};
 
-use device_socket::{Device, env, env_with, input_frame, kept_request, mint, mint_for, mint_installed, refused, remote, revoke, sync, upgrade, writer_timeout};
+use device_socket::{Device, env, env_with, input_frame, kept_request, mint, mint_for, mint_installed, mint_installed_for, refused, remote, revoke, sync, upgrade, writer_timeout};
 use holzwave_core::remote::proto::{Answer, ErrorWord, Event, MAX_ATTACHED, MAX_TEXT, Op, ResumeToken, WriterView};
 use holzwave_server::supervisor::SupervisorSettings;
 use holzwave_server::worker::sessions::SessionLimits;
@@ -937,6 +937,34 @@ async fn a_device_replaced_by_the_same_installation_has_its_socket_closed_with_4
         assert_eq!(listed.iter().map(|s| s.id).collect::<Vec<_>>(), expected, "device {n}");
         assert!(device.closed.is_none());
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_socket_of_an_unconfirmed_device_ends_with_its_ten_minutes_however_long_it_is_used_and_a_confirmed_one_goes_on() {
+    let env = env_with(WsOptions { tune: Some(looks_often), ..WsOptions::default() }).await;
+    let alice = env.person("alice");
+    let install = holzwave_server::store::hash_token(b"an installation");
+    let never_kept = mint_installed_for(&env, &alice, "never kept", install, 600);
+    let kept = mint_installed_for(&env, &alice, "kept", install, 600);
+    let older = mint_for(&env, &alice, "made without a value", 600);
+    let mut unconfirmed = Device::connect(&env, &never_kept.token).await;
+    let mut confirmed = Device::connect(&env, &kept.token).await;
+    let mut plain = Device::connect(&env, &older.token).await;
+    let reply = env.plain(kept_request(&kept.token)).await;
+    assert_eq!(reply.status, 204, "{}", reply.text());
+
+    // Each socket looks at its token every 150 ms and counts as the device being seen; the clock moves in minutes between looks.
+    for _ in 0..5 {
+        env.test.clock.advance(61);
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        assert!(unconfirmed.closed.is_none() && confirmed.closed.is_none() && plain.closed.is_none());
+    }
+    env.test.clock.advance(400);
+    // 705 seconds in: the unconfirmed device's ten minutes are over although the socket was looked at all along.
+    assert_eq!(unconfirmed.close_code(ONE_SECOND).await, Some((4401, "revoked".to_owned())));
+    // The confirmed one got the idle time from its confirmation, and the one made without a value from its first look.
+    assert_eq!(confirmed.ok(Op::List).await, Answer::List(vec![]));
+    assert_eq!(plain.ok(Op::List).await, Answer::List(vec![]));
 }
 
 #[tokio::test(flavor = "multi_thread")]

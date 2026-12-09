@@ -1992,13 +1992,15 @@ pub struct NewDevice<'a> {
     pub platform: &'a str,
     /// Unix seconds of the creation.
     pub now: i64,
-    /// Unix seconds after which the token no longer works unless the device is seen again.
+    /// Unix seconds after which the token no longer works unless the device is seen again. For a device with an install hash
+    /// the caller gives the short life of [`crate::device::UNCONFIRMED_DEVICE_TTL`]: the device is made unconfirmed, and a
+    /// use never moves this time (see [`Tx::device_touch`]); only [`Tx::device_confirm`] does.
     pub expires_at: i64,
     /// The client address.
     pub addr: std::net::IpAddr,
     /// The SHA-256 of the value that names the installation the device was made for, when the app sent one. Only a device
     /// with a hash can replace the older devices of its installation, and only one with a hash may be the account's one device
-    /// beyond [`crate::device::MAX_DEVICES_PER_ACCOUNT`].
+    /// beyond [`crate::device::MAX_DEVICES_PER_ACCOUNT`]. A device with a hash is made unconfirmed, one without is confirmed.
     pub install_hash: Option<TokenHash>,
 }
 
@@ -2021,6 +2023,10 @@ pub struct Device {
     pub expires_at: i64,
     /// The client address when the device was made, as text.
     pub addr: String,
+    /// Whether the app has kept the token, or the device was made without an installation hash and never needed to say so. An
+    /// unconfirmed device ends at the `expires_at` it was made with whatever it does; see
+    /// [`crate::device::UNCONFIRMED_DEVICE_TTL`].
+    pub confirmed: bool,
 }
 
 /// How many live devices an account has.
@@ -2032,7 +2038,8 @@ pub struct DeviceCounts {
     pub same_installation: usize,
 }
 
-const DEVICE_COLUMNS: &str = "d.id, d.account_id, d.name, d.platform, d.created_at, d.last_seen, d.expires_at, d.addr";
+const DEVICE_COLUMNS: &str =
+    "d.id, d.account_id, d.name, d.platform, d.created_at, d.last_seen, d.expires_at, d.addr, d.confirmed";
 
 fn device_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Device> {
     Ok(Device {
@@ -2044,6 +2051,7 @@ fn device_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Device> {
         last_seen: row.get(5)?,
         expires_at: row.get(6)?,
         addr: row.get(7)?,
+        confirmed: row.get::<_, i64>(8)? != 0,
     })
 }
 
@@ -2075,7 +2083,7 @@ impl Tx<'_> {
         self.conn
             .prepare_cached(
                 "INSERT INTO devices (account_id, token_hash, name, platform, created_at, last_seen, expires_at, addr, \
-                 install_hash) VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, ?8)",
+                 install_hash, confirmed) VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, ?8, ?9)",
             )?
             .execute(params![
                 new.account_id.0,
@@ -2085,7 +2093,8 @@ impl Tx<'_> {
                 new.now,
                 new.expires_at,
                 addr,
-                new.install_hash.as_ref().map(|hash| &hash[..])
+                new.install_hash.as_ref().map(|hash| &hash[..]),
+                new.install_hash.is_none()
             ])?;
         Ok(Device {
             id: self.conn.last_insert_rowid(),
@@ -2096,6 +2105,7 @@ impl Tx<'_> {
             last_seen: new.now,
             expires_at: new.expires_at,
             addr,
+            confirmed: new.install_hash.is_none(),
         })
     }
 
@@ -2110,7 +2120,7 @@ impl Tx<'_> {
         Ok(optional(stmt.query_row(params![&token_hash[..], now], device_from_row))?)
     }
 
-    /// How many devices `account` has that have not expired, and how many of those were made for the installation whose hash is
+    /// How many devices `account` has that have not expired (an unconfirmed device counts only until its short life ends), and how many of those were made for the installation whose hash is
     /// `install` (none when it is `None`: a device without a hash belongs to no installation).
     pub fn device_counts(&self, account: AccountId, install: Option<&TokenHash>, now: i64) -> Result<DeviceCounts> {
         let (all, same): (i64, i64) = self.conn.query_row(
@@ -2149,17 +2159,31 @@ impl Tx<'_> {
 }
 
 impl Tx<'_> {
-    /// Writes the activity of a device: `last_seen` becomes `now` and `expires_at` becomes `now + idle`, but only when the
-    /// last write is at least [`crate::device::TOUCH_INTERVAL`] seconds old and the token has not expired. A call inside the
-    /// interval, for a token that expired or for an unknown device changes nothing and answers `false`.
+    /// Writes the activity of a device: `last_seen` becomes `now`, and for a confirmed device `expires_at` becomes
+    /// `now + idle`, but only when the last write is at least [`crate::device::TOUCH_INTERVAL`] seconds old and the token has
+    /// not expired. An unconfirmed device keeps its `expires_at`: a use never turns the short life of a sign-in that its app has
+    /// not kept into a long one. A call inside the interval, for a token that expired or for an unknown device changes nothing
+    /// and answers `false`.
     pub fn device_touch(&self, id: i64, now: i64, idle: i64) -> Result<bool> {
         let changed = self
             .conn
             .prepare_cached(
-                "UPDATE devices SET last_seen = ?2, expires_at = ?2 + ?3 \
+                "UPDATE devices SET last_seen = ?2, expires_at = CASE WHEN confirmed = 1 THEN ?2 + ?3 ELSE expires_at END \
                  WHERE id = ?1 AND ?2 - last_seen >= ?4 AND expires_at > ?2",
             )?
             .execute(params![id, now, idle, crate::device::TOUCH_INTERVAL])?;
+        Ok(changed == 1)
+    }
+
+    /// Confirms a device whose token has not expired: it is seen now and lives `idle` seconds from now, as a device that was
+    /// confirmed from the start. Safe to say again. Answers whether a live device was changed; an expired or unknown one is not.
+    pub fn device_confirm(&self, id: i64, now: i64, idle: i64) -> Result<bool> {
+        let changed = self
+            .conn
+            .prepare_cached(
+                "UPDATE devices SET confirmed = 1, last_seen = ?2, expires_at = ?2 + ?3 WHERE id = ?1 AND expires_at > ?2",
+            )?
+            .execute(params![id, now, idle])?;
         Ok(changed == 1)
     }
 

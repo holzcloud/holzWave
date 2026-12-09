@@ -31,8 +31,8 @@ use device_env::{
 use edge::{ORIGIN, Resp};
 use holzwave_server::clock::{Clock as _, from_unix, rfc3339};
 use holzwave_server::device::{
-    GRANT_TTL, MAX_DEVICES_PER_ACCOUNT, MAX_PENDING, MAX_PENDING_PER_ADDR, MAX_PENDING_PER_NET, POLL_INTERVAL,
-    USER_CODE_ALPHABET,
+    DEVICE_IDLE_DEFAULT, GRANT_TTL, MAX_DEVICES_PER_ACCOUNT, MAX_PENDING, MAX_PENDING_PER_ADDR, MAX_PENDING_PER_NET,
+    POLL_INTERVAL, UNCONFIRMED_DEVICE_TTL, USER_CODE_ALPHABET,
 };
 use holzwave_server::http::features::Feature;
 use holzwave_server::store::AccountState;
@@ -1297,4 +1297,127 @@ async fn the_install_member_is_exactly_64_lowercase_hex_characters_or_the_start_
         assert_eq!(resp.status, 200, "{body}: {}", resp.text());
         assert!(!resp.text().contains(&good), "the value is not repeated");
     }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// A sign-in that its app never kept ends by itself, ten minutes after the poll that delivered it
+// ---------------------------------------------------------------------------------------------------------------------
+
+fn expires_of(env: &ApiEnv, account: holzwave_server::store::AccountId, id: i64) -> i64 {
+    devices_of(env, account).iter().find(|d| d.id == id).expect("the device is live").expires_at
+}
+
+#[tokio::test]
+async fn an_unconfirmed_device_ends_ten_minutes_after_the_poll_and_a_use_does_not_extend_it() {
+    let env = env();
+    open(&env);
+    let alice = env.member("alice");
+    let account = account_of(&env, "alice");
+    assert_eq!(UNCONFIRMED_DEVICE_TTL, 600);
+    let install = install_value(0x66);
+
+    let unconfirmed = grant_flow_with(&env, &alice, "Laptop", Some(&install)).await;
+    let made = env.clock.unix();
+    assert_eq!(expires_of(&env, account, unconfirmed.device_id), made + 600, "ten minutes from the poll");
+
+    // It is used every minute, by the route and (the same function) by the socket's look; its end does not move.
+    for _ in 0..9 {
+        env.clock.advance(60);
+        assert!(works(&env, &unconfirmed.token).await);
+        assert_eq!(expires_of(&env, account, unconfirmed.device_id), made + 600, "a use does not extend it");
+    }
+    env.clock.advance(59);
+    assert_eq!(env.clock.unix(), made + 599);
+    assert!(works(&env, &unconfirmed.token).await, "still works at 599 seconds");
+    env.clock.advance(2);
+    assert!(!works(&env, &unconfirmed.token).await, "refused at 601 seconds");
+    assert!(devices_of(&env, account).is_empty());
+}
+
+#[tokio::test]
+async fn an_unconfirmed_device_stops_counting_against_the_cap_when_its_ten_minutes_are_over() {
+    let env = env();
+    open(&env);
+    let alice = env.member("alice");
+    let account = account_of(&env, "alice");
+    for n in 0..MAX_DEVICES_PER_ACCOUNT - 1 {
+        grant_flow_with(&env, &alice, &format!("Device {n}"), None).await;
+    }
+    let unconfirmed = grant_flow_with(&env, &alice, "Never kept", Some(&install_value(0x77))).await;
+    assert_eq!(devices_of(&env, account).len(), 20);
+
+    // Another installation is held back at 20 live devices.
+    let (waiting, held) = grant_poll_with(&env, &alice, "Another computer", Some(&install_value(0x78))).await;
+    assert_eq!(state(&held), "too_many", "{}", held.text());
+    // The ten minutes pass: the row no longer counts, and the same grant now delivers.
+    env.clock.advance(601);
+    // The grant itself lives ten minutes from its start; make it a fresh one so that its own end is not what is tested.
+    assert_eq!(state(&poll(&env, &waiting.device_code).await), "expired", "the waiting grant ran out as well");
+    let alice = env.another_session("alice");
+    let (_, delivered) = grant_poll_with(&env, &alice, "Another computer", Some(&install_value(0x78))).await;
+    assert_eq!(state(&delivered), "approved", "{}", delivered.text());
+    assert!(!works(&env, &unconfirmed.token).await);
+    assert_eq!(devices_of(&env, account).len(), 20, "19 kept devices and the new one");
+}
+
+#[tokio::test]
+async fn the_confirmation_gives_an_unconfirmed_device_the_idle_time_and_a_slow_sign_in_still_completes() {
+    let env = env();
+    open(&env);
+    let alice = env.member("alice");
+    let account = account_of(&env, "alice");
+    let install = install_value(0x88);
+
+    // A slow sign-in: started now, approved 590 seconds later (inside the 600 of the grant), polled 5 seconds after that.
+    let slow = {
+        let resp = env.send(device_env::native_post(device_env::CODE, &device_env::start_body_with("Slow", "linux", &install))).await;
+        assert_eq!(resp.status, 200, "{}", resp.text());
+        resp.json()
+    };
+    env.clock.advance(590);
+    // Approving wants a sign-in from the last few minutes; the person signs in again while the app waits.
+    let alice = env.another_session("alice");
+    let approved = approve(&env, &alice, slow["user_code"].as_str().expect("a code")).await;
+    assert_eq!(approved.status, 204, "{}", approved.text());
+    env.clock.advance(5);
+    let polled = poll(&env, slow["device_code"].as_str().expect("a code")).await;
+    assert_eq!(state(&polled), "approved", "{}", polled.text());
+    let (token, id) = (polled.json()["token"].as_str().expect("a token").to_owned(), polled.json()["device_id"].as_i64().expect("an id"));
+    let delivered_at = env.clock.unix();
+    assert_eq!(expires_of(&env, account, id), delivered_at + 600, "the ten minutes run from the poll, not from the start");
+    assert_eq!(polled.json()["expires_at"], rfc3339(from_unix(delivered_at + 600)));
+
+    // The app confirms 540 seconds later, which is more than 600 seconds after the start of the grant.
+    env.clock.advance(540);
+    assert!(works(&env, &token).await);
+    let said = kept(&env, &token).await;
+    assert_eq!(said.status, 204, "{}", said.text());
+    let confirmed_at = env.clock.unix();
+    assert_eq!(expires_of(&env, account, id), confirmed_at + DEVICE_IDLE_DEFAULT, "the normal idle time from the confirmation");
+
+    // It works well past the ten minutes, and a use now extends it like any device.
+    env.clock.advance(61);
+    assert!(works(&env, &token).await);
+    assert_eq!(expires_of(&env, account, id), env.clock.unix() + DEVICE_IDLE_DEFAULT);
+    env.clock.advance(3_600);
+    assert!(works(&env, &token).await);
+    // Said again, it is the same as a use.
+    assert_eq!(kept(&env, &token).await.status, 204);
+}
+
+#[tokio::test]
+async fn a_device_made_without_an_installation_value_is_confirmed_from_the_start_and_a_use_extends_it_as_before() {
+    let env = env();
+    open(&env);
+    let alice = env.member("alice");
+    let account = account_of(&env, "alice");
+    let granted = grant_flow(&env, &alice, "An older app").await;
+    let made = env.clock.unix();
+    assert_eq!(expires_of(&env, account, granted.device_id), made + DEVICE_IDLE_DEFAULT);
+    env.clock.advance(61);
+    assert!(works(&env, &granted.token).await);
+    assert_eq!(expires_of(&env, account, granted.device_id), made + 61 + DEVICE_IDLE_DEFAULT, "a use extends it");
+    env.clock.advance(601);
+    assert!(works(&env, &granted.token).await, "no ten-minute bound");
+    assert!(devices_of(&env, account)[0].confirmed);
 }

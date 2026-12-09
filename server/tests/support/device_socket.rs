@@ -86,8 +86,9 @@ pub fn mint_for(env: &WsEnv, person: &Person, name: &str, lifetime: i64) -> Mint
     Minted { token: token.expose().to_owned(), id: device.id }
 }
 
-/// Makes a device of `person` that names the installation whose value hashes to `install`; it lives a day.
-pub fn mint_installed(env: &WsEnv, person: &Person, name: &str, install: [u8; 32]) -> Minted {
+/// Makes a device of `person` that names the installation whose value hashes to `install`; its token lives `lifetime` seconds
+/// from now and, being unconfirmed, no longer however it is used.
+pub fn mint_installed_for(env: &WsEnv, person: &Person, name: &str, install: [u8; 32], lifetime: i64) -> Minted {
     let token = DeviceToken::generate().expect("a token");
     let now = env.test.clock.unix();
     let device = env
@@ -100,13 +101,18 @@ pub fn mint_installed(env: &WsEnv, person: &Person, name: &str, install: [u8; 32
                 name,
                 platform: "linux",
                 now,
-                expires_at: now + 86_400,
+                expires_at: now + lifetime,
                 addr: IpAddr::V4(Ipv4Addr::LOCALHOST),
                 install_hash: Some(install),
             })
         })
         .expect("a device");
     Minted { token: token.expose().to_owned(), id: device.id }
+}
+
+/// An unconfirmed device that lives a day.
+pub fn mint_installed(env: &WsEnv, person: &Person, name: &str, install: [u8; 32]) -> Minted {
+    mint_installed_for(env, person, name, install, 86_400)
 }
 
 /// The request of a device that says it has kept its token.

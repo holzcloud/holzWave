@@ -356,10 +356,27 @@ ten minutes (a code that was never issued and one that expired give the same ans
 address within ten minutes lock that address for ten minutes; at most 5 open requests come from one address (an IPv6 address
 counts by its /64), 20 from one IPv6 /48 and 1000 from everywhere, and the next start is refused (429, with a hint to try again
 in a minute) until older ones run out; a person has at most 20 devices, and an approved request past that waits, answered `too_many`, until a device is revoked or the request
-runs out.
+runs out (one more is allowed for a moment when it is a sign-in of the same installation, see below).
 
-A device token ends after `devices.idle` (90 days by default) without a request; every request renews it, and the time it was last
-seen is written at most once a minute. In the browser, the Account dialog lists the person's devices (name, platform, last seen)
+**The same installation.** With each start the app sends a value that names its installation for this server (64 lowercase hex
+characters); the server keeps only a SHA-256 of it, with the request and with the device made from it, and logs and audits
+neither. Approving a request makes the new device and replaces nothing. Such a device lives 10 minutes until the app confirms it,
+counted from the poll that delivered the token, and a request with the token does not extend that. Once the app has kept the
+new sign-in it says so with its new token (`POST /api/device/me/kept`, no body, answered 204). That gives the device the normal
+idle time, and only then are the person's earlier devices of the same installation replaced: deleted, their open sockets closed
+(code 4401), and one `device.revoke` line with the reason `replaced` written for each. A sign-in that the app does not keep
+(cancelled while the answer was on its way) replaces nothing, so the installation stays signed in as it was, and its
+unconfirmed device ends after the 10 minutes and stops counting against the cap of 20. Another person's devices, the devices of
+another installation, devices made without the value and newer devices are never touched, and a start without the value
+replaces nothing and is not bounded this way (an app of an older release). A re-sign-in of the same installation is not held
+back by the cap of 20, so for the moment between the approval and the app's confirmation a person can have one device more than
+the cap; a second such sign-in in that moment waits as any request past the cap does. What ran: the server side, in one process
+against the real router and store (`server/tests/device_grant.rs`, `device_store.rs`, `store.rs`, `remote_sessions.rs`) with a
+database of the older schema migrated; what did not run: an app that sends the value and confirms (the next change), a real
+phone or desktop, and a real network.
+
+A device token ends after `devices.idle` (90 days by default) without a request; every request renews it (that of a device that
+the app has not confirmed yet excepted, see above), and the time it was last seen is written at most once a minute. In the browser, the Account dialog lists the person's devices (name, platform, last seen)
 with `Revoke`, and the People dialog lists the devices of everybody with their owner for an administrator. A revocation asks
 for a second click and a recent sign-in, deletes the device and closes its open sockets at once (code 4401); the app learns
 at its next request that it is no longer signed in. `Sign out` in the app asks the server to end that device's sign-in, removes
@@ -557,7 +574,8 @@ The server writes one JSON line per security event to `/data/server/audit/audit-
 append-only): a sign-in and its failure and lock, a sign-out and an expired session, an account created, invited,
 redeemed, disabled, enabled, deleted or given another role, a credential added or changed, a recovery code used or replaced,
 the reset, unlock and lock of the secret store, a device approved (`device.approve`), denied (`device.deny`) or revoked
-(`device.revoke`, with the number of the device; also when a device ends its own sign-in), and a change of a switch of the
+(`device.revoke`, with the number of the device; also when a device ends its own sign-in, and with the reason `replaced` for a
+device that a newer sign-in of the same installation took the place of), and a change of a switch of the
 device features (`device_access.change`, with the switch and its new value). The sync target and the remote sessions write no
 line per request. A line holds the time, the action, the result, the actor and the target
 as account numbers, the address and a few typed details. Nothing a person types can enter a line. The server does not rotate or

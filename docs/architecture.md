@@ -1302,7 +1302,7 @@ with a real passkey or single sign-on approving a device, behind a real reverse 
 people, on Android, or across a server restart under a real workload.
 
 - **Two kinds of device access.** `DeviceOpen` routes take no credential (the start and the poll of the device grant, RFC 8628)
-  and `Device` routes take only a bearer token in the `Authorization` header (the sync routes, `/api/device/me` and the device
+  and `Device` routes take only a bearer token in the `Authorization` header (the sync routes, `/api/device/me`, `/api/device/me/kept` and the device
   socket). The person's side of the grant, the lists of devices and the switches are session routes that need a recent sign-in.
   A route has exactly one kind, so a cookie never authenticates a device route and a token never a session route.
 - **The gate in the edge.** One table (`server/src/http/features.rs`) names the prefix of every route of a feature:
