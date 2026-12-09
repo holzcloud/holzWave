@@ -363,7 +363,9 @@ an authenticator app.
      older version and does not know the confirmation. A server of this version has replaced it already by then.
    - If the confirmation does not reach the server (the network is down, the server fails), the earlier device stays, and the
      app tries the confirmation again with each refresh while it runs. A new sign-in that is never confirmed ends on the server
-     10 minutes after the approval; the app then shows it signed out. The waiting confirmation is only in memory.
+     10 minutes after the approval; the app then shows it signed out. The waiting confirmation is only in memory, and
+     `Cancel` of a later sign-in, `Sign out` and a newer sign-in drop it: if a later sign-in is cancelled before the earlier
+     one was confirmed, the earlier sign-in ends on the server after those 10 minutes and the app shows it signed out.
    - Copying the data directory (a cloned virtual machine) makes the two copies one installation, and each sign-in of one
      signs the other out.
    - An older server that refuses the value (it answers 400 to a start with a member it does not know) is asked once more

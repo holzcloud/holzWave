@@ -18,7 +18,8 @@
 //!   this computer that is never synced, see [`holzwave_core::server_install`]). Only once the new token is in the keychain and
 //!   the link file is written is the server told so (`kept`), and only after it answered is the earlier device of this
 //!   computer ended here. A sign-in that is not kept is never confirmed. A confirmation that did not get through waits in
-//!   memory and is sent again with the next [`ServerRuntime::refresh`].
+//!   memory and is sent again with the next [`ServerRuntime::refresh`], until a sign-out, a refused token, a newer kept sign-in
+//!   or a cancel drops it.
 //! * **A locked secret store** (the Android vault) is `locked`: no request is made, nothing is changed, and the next call after
 //!   the unlock works.
 //!
@@ -725,12 +726,15 @@ impl ServerRuntime {
         }
     }
 
-    /// Drops the sign-in in progress. Nothing was written, so nothing is undone.
+    /// Drops the sign-in in progress. Nothing was written, so nothing is undone, except that a confirmation still waiting for
+    /// the sign-in kept before is dropped too: the earlier device of this computer is not touched, and the sign-in kept before
+    /// ends on the server ten minutes after its approval if it was never confirmed, when the app shows it signed out.
     pub fn sign_in_cancel(&self) -> ServerView {
         {
             let mut state = lock(&self.state);
             state.pending = None;
             state.epoch += 1;
+            state.confirm = None;
         }
         self.view()
     }
@@ -1578,15 +1582,31 @@ mod tests {
     }
 
     #[test]
-    fn a_waiting_confirmation_survives_a_sign_in_that_is_cancelled_and_ends_with_a_sign_out() {
+    fn a_cancel_or_a_sign_out_drops_a_waiting_confirmation_and_deletes_nothing_with_the_earlier_token() {
         let (rt, _store, dir, fake) = second_sign_in_answered("waits", 0);
-        // A third sign-in is started and cancelled: the kept one is the same, so its confirmation still waits.
+        // A third sign-in is started and cancelled: the waiting confirmation is dropped with it.
         rt.sign_in_start(&fake.origin).expect("a start");
+        assert!(lock(&rt.state).confirm.is_some(), "a start alone does not drop it");
         rt.sign_in_cancel();
-        assert!(lock(&rt.state).confirm.is_some());
+        assert!(lock(&rt.state).confirm.is_none(), "a cancel drops it");
         fake.kept_status.store(204, Ordering::SeqCst);
-        rt.refresh();
-        assert_eq!(*fake.revoked.lock().unwrap(), vec![TOKEN.to_owned()]);
+        let view = rt.refresh();
+        assert_eq!(fake.count(KEPT), 2, "nothing more is sent for the sign-in that was kept");
+        assert_eq!(fake.count("DELETE /api/device/me"), 0, "and the earlier token is not used to end anything");
+        assert!(fake.revoked.lock().unwrap().is_empty());
+        assert_eq!(view.state, "signed_in", "the kept sign-in goes on until the server ends it");
+        let _ = std::fs::remove_dir_all(&dir);
+
+        // A cancel while another approval's answer is on its way drops it as well.
+        let (rt, _store, dir, fake) = second_sign_in_answered("waits-late", 0);
+        *fake.issue.lock().unwrap() = THIRD.to_owned();
+        poll_out_while(&rt, &fake, || {
+            rt.sign_in_cancel();
+        });
+        assert!(lock(&rt.state).confirm.is_none());
+        assert_eq!(fake.count(KEPT), 2);
+        assert_eq!(fake.count("DELETE /api/device/me"), 1, "only the unused new device is ended");
+        assert_eq!(*fake.revoked.lock().unwrap(), vec![THIRD.to_owned()]);
         let _ = std::fs::remove_dir_all(&dir);
 
         // A sign-out drops it, and nothing is sent for a sign-in that is gone.
