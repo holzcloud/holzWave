@@ -89,8 +89,8 @@ default.
 
 | Component | Rule |
 |---|---|
-| Window bar | traffic lights (macOS), or the three window buttons the system uses on Windows and Linux (6.33; with the setting `System` the system's own title bar sits above the bar instead, section 7), workspace chips, tabs, version label right-aligned in mono |
-| Workspace chip / tab | text only and, while a pane they hold needs you, one mark per kind (6.23); selected = rose wash and rose text, with an underline for non-colour cue |
+| Window bar | two rows: the title row (`--hw-hit` + 4 px, 32 px at 100 %) and the tab row (`--hw-hit`, 28 px at 100 %); traffic lights (macOS), or the three window buttons the system uses on Windows and Linux (6.33; with the setting `System` the system's own title bar sits above the bar instead, section 7), workspace chips, tabs, the host name and the clock right-aligned in mono |
+| Workspace chip / tab | `--hw-hit` high (a pill's content is `--hw-hit` high inside its 1 px hairline) with a × that is a square of `--hw-hit`; text only and, while a pane they hold needs you, one mark per kind (6.23); selected = rose wash and rose text, with an underline for non-colour cue |
 | Pane header | state dot, title, context (path, host) in mono, right-aligned |
 | Focus | 1 px rose ring plus a header cue; only shown when more than one pane exists |
 | Divider | 1 px hairline, 8 px hit area, rose on hover, `col-resize` / `row-resize` |
@@ -112,6 +112,8 @@ default.
 | Key row | the six keys `esc tab ctrl alt ↑ ↓` in one strip above the on-screen keyboard (6.6): 44 px high and wide, hairline keys with a 6 px gap; `ctrl` and `alt` are sticky, told apart by shape (idle, armed with an underline, locked with a filled square and an underline), never by colour alone; not drawn with a hardware keyboard |
 | Selection handles and menu | two 44 px handles drawn as a small rose teardrop on a 2 px stem at both ends of a selection on a touch layout, and a floating layer with `Copy` and `Paste`, and `Open` before them on a link (6.6): 8 px radius, the one shadow rule, 44 px buttons |
 | Local network notice and row | a text-only floating layer on the first start of a Mac (6.24): the reason, `Not now` and `Allow`; and a read-only group row `Local network` in the Settings dialog with the state in words, one sentence of advice and the buttons `Open System Settings`, `Allow` and `Check again`; macOS 15 or later only, flat and hairline, the one shadow is the layer's |
+
+Every small control (a button, a chip, a row, a segment, a menu row) is at least `--hw-hit` high and wide (section 6, Size tokens for touch).
 
 **Motion:** 160 ms for hover and focus, 240 ms for layout changes, easing `cubic-bezier(.2,.7,.3,1)` (holzcloud).
 No motion in the terminal grid itself. `prefers-reduced-motion` removes all transitions.
@@ -156,7 +158,7 @@ parts kept.
 ![Phone](design/7-phone.png)
 
 The interactive source of every image in this section is [design/haarlinie-voll.html](design/haarlinie-voll.html): one
-page with a view picker (daily, palette, new block, search, copy mode, connections, settings, shortcuts, previews, sync,
+page with a view picker (daily, narrow window, palette, new block, search, copy mode, connections, settings, shortcuts, previews, sync,
 AI chat, AI chat states, AI sidebar, attention marks, drag) and a platform switch. The PNGs are rendered from it.
 
 **Rules**
@@ -184,7 +186,7 @@ AI chat, AI chat states, AI sidebar, attention marks, drag) and a platform switc
    moves to the bottom, and an accessory row (`esc tab ctrl alt ← ↑ ↓ →`) sits above the system keyboard. Colours,
    type and spacing tokens are identical.
 
-**Size tokens for touch:** minimum target 44 px on mobile and 28 px on desktop; the accessory row keys are 44 px high. The buttons of the title bar are the exception: they keep the size of the other bar buttons at every width, also in a window of 640 px and narrower.
+**Size tokens for touch:** one token, `--hw-hit`, is the least height and width of every small control: a button, a chip, a row, a segment, a menu row, the × of a tab and of a pill. It is 28 px at 100 % and never under 28 px (at a UI scale of 75 % the `rem` form alone would give 21 px, so the floor is written `max(28px, calc(28rem / 12))`); it is 44 px (`max(44px, calc(44rem / 12))`) under a coarse pointer and in the tablet and phone layouts, because a tablet with a mouse is still a tablet. A narrow desktop window with a fine pointer keeps 28 px. The accessory row keys are 44 px high. The two rows of the bar are derived from it: the title row is `--hw-hit` + 4 px (32 px at 100 %) and the tab row is `--hw-hit` (28 px at 100 %) under its hairline, so both grow with the token and no button reaches into the other row. A hairline or a mark drawn inside a larger hit box does not change the box. The title bar gives way in a narrow window by dropping words, not size (6.2).
 
 **Status-line notices that no section owns.** They use the notice of rule 5 (on a phone the notice line of 6.6). Each is plain, with no mark, and the sentence is set as text.
 
@@ -213,11 +215,11 @@ holzWave has three nested levels, and each one has its own shape and place so th
 
 | Level | Shape | Place | Holds |
 |---|---|---|---|
-| **Workspace** | round pill with a diamond (`◆` active, `◇` others), tab count as a small number; the active one is a solid `--hw-rose-deep` fill with `--hw-on-accent` text | title bar, left to right | its own tabs and layout |
-| **Tab** | square, numbered (`1 shell`), underline and rose wash when shown, a close mark on hover | its own row under the title bar | one split tree of panes |
+| **Workspace** | round pill with a diamond (`◆` active, `◇` others), tab count as a small number; the active one is a solid `--hw-rose-deep` fill with `--hw-on-accent` text; its content is `--hw-hit` high inside its 1 px hairline (30 px in the 32 px row) and it ends with a × that is a square of `--hw-hit` | title bar, left to right | its own tabs and layout |
+| **Tab** | square, numbered (`1 shell`), `--hw-hit` high, underline and rose wash when shown, a × at its end that is always drawn (not only on hover) and is a square of `--hw-hit` | its own row under the title bar | one split tree of panes |
 | **Pane** | tile with a 24 px header: state dot, type icon, title, context chip, context right-aligned, `⊞ ⤢ ✕` | the area under the tab row | one block: shell, SSH, server session, preview, editor, monitor |
 
-Anything that is not one of these three is **chrome around them**: the right title-bar group (sync, AI, sidebar, palette),
+Anything that is not one of these three is **chrome around them**: the right title-bar group (sync, host name and clock, AI, sidebar),
 the sidebar and the status line.
 
 A workspace is shown once, as a pill in the title bar; the status line does not repeat it. The attention marks of 6.23 sit inside
@@ -249,11 +251,13 @@ named `Window bar` for a screen reader. The bar stays drawn as it was: nothing n
 
 | Area | Content |
 |---|---|
-| Title bar (32 px) | window buttons (left on macOS; on Windows and Linux on the side the system uses, 6.33; none on Android and in the browser), workspace pills, `＋`; right group: sync state `☁ synced`, `✦ AI`, `▥ Sidebar` toggle, `⌘K` |
-| Tab row (28 px) | numbered tabs, a `⌁` mark on tabs with a remote connection, the attention marks of 6.23 (`? ▲ ! ✓`) after the name of a tab that holds a pane out of view that needs you, `＋`; a hint line right-aligned |
+| Title bar (`--hw-hit` + 4 px, 32 px at 100 %) | window buttons (left on macOS; on Windows and Linux on the side the system uses, 6.33; none on Android and in the browser), workspace pills, `＋`; right group, left to right: sync state `☁ synced`, the host name and the clock, `✦ AI`, `▥ Sidebar` toggle (there is no palette button) |
+| Tab row (`--hw-hit`, 28 px at 100 %) | numbered tabs, a `⌁` mark on tabs with a remote connection, the attention marks of 6.23 (`? ▲ ! ✓`) after the name of a tab that holds a pane out of view that needs you, `＋` |
 | Area | the split tree of the shown tab, 1 px hairlines between panes, no gaps; the focused pane has the rose line on its header |
 | Sidebar (216 px, collapsible) | **Hosts** (state dot, protocol, reconnect counter), **Context** (Kubernetes context and namespace, Azure subscription, GAM profile), **History** (fuzzy search), **Widgets**. The column has a second form, the AI chat (280 px, 6.18), that takes its place |
 | Status line (`--hw-hit`, 28 px at 100 %) | tmux-style segments (the workspaces are not repeated here, the pills of the title bar are their place): `N panes`, Kubernetes context and Azure subscription (buttons with `▾`, 6.11), SSH count, renderer, encoding, version |
+
+The title bar gives way in a narrow window by dropping words. The bar is a size container: under 40 rem of its own width the right group is glyph-only. The host name and the clock are not drawn, and the chips shrink to their glyphs `☁ ✦ ▥` (the sync glyphs of 6.9). Every chip keeps `--hw-hit` height and width, and its words stay as its accessible name and its `title` (`Sync: synced`, `AI chat`, `Show or hide the sidebar`). The rule is a container query, not a media query: `rem` in a media query is the browser's 16 px, so 40 rem would be 640 px at any UI scale, while in a container query it is the root size of the page, which is the UI scale, so a larger scale gives way earlier. 40 rem is 480 px at 100 % and 960 px at 200 %. The view `Narrow window` draws a 560 px window with the rule applied; the rule applies to a window of that width from a UI scale of about 115 % on, and the picture keeps the sizes of 100 %.
 
 The status line gives way in a narrow window: under 40 rem of the strip's width the renderer segment is not drawn, and under 30 rem the encoding segment also goes. The pane count, the SSH count, the context segments, the mode word and the notice stay.
 
@@ -269,6 +273,7 @@ Each view is a state of the same window. Overlays use the 24 px radius and the s
 | View | Image | What it shows |
 |---|---|---|
 | Daily | ![](design/6-desktop.png) | local shell with the chip of a Kubernetes context (6.11), SSH pane that is reconnecting (`⟳ 2/5`), SFTP editor, Markdown preview, system monitor, sidebar |
+| Narrow window | ![](design/narrow-window.png) | the daily window at 560 px with the sidebar hidden and the right group of the title bar glyph-only (`☁ ✦ ▥`): no host name and no clock, every chip still `--hw-hit` high and wide, the pane headers without their context and the status line without its renderer segment (6.2) |
 | Palette (`Cmd+K`) | ![](design/palette.png) | fuzzy list in groups (actions, connect, switch) with the chords on the right |
 | New block | ![](design/new-block.png) | block picker with roadmap phases: shell, SSH, WSL, Docker, previews, editor, Kubernetes, Talos, Azure, GAM7, monitor, history; Kubernetes, Talos, Azure and GAM7 are not opened from it yet: they open from the command palette and from the sidebar's Context section (6.25 says why) |
 | Search | ![](design/search.png) | scrollback search bar in the pane, hits marked, the current hit solid |
@@ -420,7 +425,7 @@ A chat pane on a phone is the screen, with a sheet from the bottom edge for the 
 
 ![Opening a link on a phone: a long press on an address with Open, Copy and Paste, the question when the text names another place, with 44 px buttons, and a link that could not be opened](design/phone-link.png)
 
-**Tablet.** The window is the desktop window of 6.1 to 6.3: the two-row bar with workspace pills and numbered tabs, tiled panes, dividers and the sidebar, with these differences. Every control of the bar and of a pane header is at least 44 px high and wide, and the close mark of a tab shows on the shown tab as its own 44 px target, because there is no pointer to hover with. A divider keeps its 1 px line and has a touch area 24 px wide. The key row sits at the bottom of the window, directly above the status line, when there is no hardware keyboard. The palette and the sheets are as on the desktop. There is no tear-off (`Move pane to new window` and `Move tab to new window` are absent, and a pane cannot be dragged out of the window) because the minimum Android version offers no second window, and the bar has no window buttons and no drag region, since the system owns the window.
+**Tablet.** The window is the desktop window of 6.1 to 6.3: the two-row bar with workspace pills and numbered tabs, tiled panes, dividers and the sidebar, with these differences. Every control of the bar and of a pane header is at least 44 px high and wide (`--hw-hit` is 44 px in this layout, and `--tab-target` is another name for it), and the close mark of a tab shows on the shown tab as its own 44 px target, because there is no pointer to hover with. A divider keeps its 1 px line and has a touch area 24 px wide. The key row sits at the bottom of the window, directly above the status line, when there is no hardware keyboard. The palette and the sheets are as on the desktop. There is no tear-off (`Move pane to new window` and `Move tab to new window` are absent, and a pane cannot be dragged out of the window) because the minimum Android version offers no second window, and the bar has no window buttons and no drag region, since the system owns the window.
 
 ![The tablet layout: 44 px bar, two panes with a divider, the key row above the status line at the bottom](design/tablet.png)
 
@@ -563,7 +568,7 @@ window runs in a web page (6.30); they say what the page is specified to do.
 ### 6.9 Sync
 
 The title bar's right group holds one button for the sync, a word with a cloud: `☁ synced` (green), `☁ syncing…` (blue),
-`☁ sync error` (red, underlined) and `☁ sync off` (dim). The word is the cue, the colour the second one. A click opens a
+`☁ sync error` (red, underlined) and `☁ sync off` (dim). The word is the cue, the colour the second one. Under 40 rem of bar width (6.2) the button shows its glyph alone: `☁` synced, `☁…` syncing, `☁!` error and signed out (underlined), `☁‖` paused, `☁–` off; its words stay as its accessible name and its `title`, so a screen reader still hears the word and the underline is the cue on screen. A click opens a
 popover under it (a floating layer, 24 rem wide), and so do the palette entries `Sync…` and `Sync now`.
 
 - **Set up** (no account yet): a short sentence on what is kept and that it is encrypted here, a choice of the target
@@ -2878,7 +2883,7 @@ On Windows and Linux the page's bar is the window bar. The system's title bar is
 
 **The rule.**
 
-1. With the setting `Frame` on `Auto` or `Own`, a window on Windows and Linux has no system title bar. The title row (32 px) holds the workspace pills, the free space, the host name and the clock, and the window buttons. With `System` the system keeps its title bar above the page's bar, as before, and the page draws no window buttons.
+1. With the setting `Frame` on `Auto` or `Own`, a window on Windows and Linux has no system title bar. The title row (`--hw-hit` + 4 px, 32 px at 100 %) holds the workspace pills, the free space, the host name and the clock, and the window buttons. With `System` the system keeps its title bar above the page's bar, as before, and the page draws no window buttons.
 2. The free space of the bar drags the window, and a double click on it maximises the window or restores it. The edges of the window resize it; the page draws no resize handles. The window buttons, the pills and the tabs are not drag regions.
 3. In full screen the group of buttons is not drawn, because the system draws no bar there; the page keeps its own bar.
 4. The style, the side and the set of buttons are read from the system and can be overridden by the setting `Buttons` on Linux. Both settings are facts of this computer and are never synced.
@@ -2887,10 +2892,10 @@ On Windows and Linux the page's bar is the window bar. The system's title bar is
 
 | Style | Where | Hit box | Drawn |
 |---|---|---|---|
-| Flat | Windows, and every Linux desktop that is not GNOME | 46 px wide and 32 px high (the whole title row), side by side without a gap, flush with the window edge: the bar's side padding does not apply to them | the glyph alone, 10 px, drawn by the stylesheet with 1 px strokes in the current colour, so it is the same on every platform and does not depend on a font |
-| Round | GNOME | 28 by 28 px, 6 px between them, the group inset from the window edge by the bar's padding and centred in the 32 px row | a circle of 24 px inside the hit box (a 1 px `--hw-line` ring) and an 8 px glyph in the same drawing |
+| Flat | Windows, and every Linux desktop that is not GNOME | 46 px wide and as high as the whole title row (32 px at 100 %), side by side without a gap, flush with the window edge: the bar's side padding does not apply to them | the glyph alone, 10 px, drawn by the stylesheet with 1 px strokes in the current colour, so it is the same on every platform and does not depend on a font |
+| Round | GNOME | `--hw-hit` by `--hw-hit` (28 by 28 px at 100 %), 6 px between them, the group inset from the window edge by the bar's padding and centred in the title row | a circle of 24 px inside the hit box (a 1 px `--hw-line` ring) and an 8 px glyph in the same drawing |
 
-When the desktop cannot be read, the style is flat, on the right, with all three buttons. A hit box is never smaller than 28 by 28 px at any UI scale: sizes are in `rem` and the floor is written as `max(28px, …)`.
+When the desktop cannot be read, the style is flat, on the right, with all three buttons. A hit box is never smaller than `--hw-hit` (28 by 28 px at any UI scale): sizes are in `rem` and the floor is written as `max(28px, …)`.
 
 **Window buttons.** The same four drawings in both styles; the name is the accessible name and the `title`.
 
@@ -2945,7 +2950,7 @@ The status line shows its sentence whenever the stored choice differs from the o
 - Not run on a real window, besides the line above: the drag by the free space of the bar, the double click that maximises or restores, the resize edges, the pointer drop target across two windows without a frame, and the look of the glyphs and states in WebView2 and WebKitGTK (they were read in WebKit and Chromium on a Mac, as computed styles and shapes, not as a picture of a real window). Windows high contrast themes and the forced-colours case were emulated by the test engines and not seen on Windows.
 - On GNOME the button layout is read through `gsettings` with a deadline of 300 ms, and the start of the first window waits for it for that long at most; a timeout or an unreadable answer costs the layout, never the start (flat or round per the rules above, right, three buttons). Whether `gsettings` exists and sees the host's layout inside a Flatpak is not known; if it does not answer, GNOME gets the default, round buttons on the right, even where the host has one close button. The 300 ms is a guess about real answer times that nobody measured on a loaded session.
 - On macOS the first window is now built in the shell's start-up, by the path the tear-off windows already used, and no longer from the window configuration. The overlay bar and the traffic lights are meant to be unchanged, and nobody has looked at that first window since the change.
-- At a UI scale of 75 percent the title row is 24 px high, and the 28 px floor of the hit box makes the buttons 4 px taller than the row: they reach into the tab row. The spec's floor was kept and the row was not changed; nobody has looked at it.
+- At a UI scale of 75 percent the title row is 31 px high (the floor `--hw-hit` of 28 px plus 3 px) and the tab row 28 px under its hairline, so the window buttons, which are `--hw-hit` high, no longer reach into the tab row. Nobody has looked at it on a real window.
 - The window buttons are reached by the keyboard like every other control of the bar (6.1): `Shift+F6` lands on the last control, which is the close button when the buttons are on the right, and `Tab` and `Shift+Tab` walk the bar. This was run in WebKit and Chromium against a stub window with Playwright's keyboard; it was not run on a real keyboard, in the web view of a real Windows or Linux window, or with a screen reader.
 
 **Accessibility.** The glyphs are drawn with `currentColor`, so `contrast-high` reaches them through `--hw-dim`, which it swaps for the stronger token like the rest of the bar. Under forced colours the strokes are `ButtonText`, hover and focus use `Highlight`, and the ring stays 2 px. The 160 ms transition of the hover fill is removed under `motion-reduce`, as for the other bar buttons. Every button is a real `button` with its name, reachable by the keyboard (6.1: `F6`, then `Tab`), with the 2 px ring. Every size is in `rem`, with the 28 px floor above.
