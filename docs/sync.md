@@ -197,7 +197,8 @@ to be signed in to the server as a device, once, in the person's browser. The wi
 - **Signing out.** `Sign out` asks the server to end the device's sign-in, removes the token from the keychain and keeps the
   address, so the next `Sign in…` goes straight to the code. A device whose token was revoked, or ran out after 90 days
   without use (the default of the server), is treated the same way: the sync shows `signed_out` and makes no run until the person signs in again.
-- **Never synced.** The link to the server (`server_link.json`: the address, the device id and the device name) and the
+- **Never synced.** The link to the server (`server_link.json`: the address, the device id and the device name), the
+  number that names this installation to the servers (`server_install.json`) and the
   record of which pane shows which server session (`remote_panes.json`) are files of this computer and are not on the sync's
   list. The token is only in the OS keychain, under the account `server:token`, and the receiver of `secrets.json` refuses
   that account (it accepts `ssh:<id>` and `int:<profile id>:<NAME>` only), so no other computer can set it.

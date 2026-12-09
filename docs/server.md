@@ -347,6 +347,27 @@ an authenticator app.
 4. The app asks the server every 5 seconds whether the request was decided. A request lives 10 minutes. After the approval the
    next answer carries the device token, once; the app puts it into the OS keychain (the account `server:token`) and keeps the
    address, a device id and the name of the device in `server_link.json`, a file of this computer that is never synced.
+   Beside it the app keeps `server_install.json`: a random 256-bit number, made once for this installation and never synced.
+   It identifies the installation and authenticates nothing, so it is a file only the person can read (mode 0600 on Linux and
+   macOS, the per-user folder's access list on Windows) and not a keychain entry. With each start the app sends a value derived
+   from it for that server alone (a SHA-256 over a fixed label, the server's address and the number), so two servers cannot
+   tell from the sign-ins that they come from one computer; the number itself never leaves the computer. A file that is
+   missing, damaged or too big is made again, which only makes this installation a new one to the servers; a file the app
+   cannot read or write (a read-only folder) makes it sign in without the value, and nothing is replaced then.
+   Only after the app has written the new sign-in to the keychain and to `server_link.json` does it confirm with the new
+   token (`POST /api/device/me/kept`), and only then does the server replace the earlier device of this installation (see
+   below). What follows from that order:
+   - A sign-in the app does not keep (cancelled while the answer was on its way, or refused by the keychain) is never
+     confirmed, so the earlier sign-in keeps working and the unused new device is ended, best effort.
+   - The app ends its earlier device itself only after the server has confirmed, or has answered 404 because it is of an
+     older version and does not know the confirmation. A server of this version has replaced it already by then.
+   - If the confirmation does not reach the server (the network is down, the server fails), the earlier device stays, and the
+     app tries the confirmation again with each refresh while it runs. A new sign-in that is never confirmed ends on the server
+     10 minutes after the approval; the app then shows it signed out. The waiting confirmation is only in memory.
+   - Copying the data directory (a cloned virtual machine) makes the two copies one installation, and each sign-in of one
+     signs the other out.
+   - An older server that refuses the value (it answers 400 to a start with a member it does not know) is asked once more
+     without it, and nothing is replaced there.
 
 The token is `hwd_` and 43 characters (256 random bits); the request's own code is the same length with `hwg_`. The server keeps
 only the SHA-256 of each, never the token, writes neither to a log or an audit line, and no answer except that one delivery holds
@@ -372,8 +393,12 @@ replaces nothing and is not bounded this way (an app of an older release). A re-
 back by the cap of 20, so for the moment between the approval and the app's confirmation a person can have one device more than
 the cap; a second such sign-in in that moment waits as any request past the cap does. What ran: the server side, in one process
 against the real router and store (`server/tests/device_grant.rs`, `device_store.rs`, `store.rs`, `remote_sessions.rs`) with a
-database of the older schema migrated; what did not run: an app that sends the value and confirms (the next change), a real
-phone or desktop, and a real network.
+database of the older schema migrated; the app's side (the file, the value, the start with it and the plain start after a
+400, the confirmation, the cases in which it is not sent and the retry) with a scripted server (the unit tests of the
+desktop host and of `core/src/server_signin.rs`) and the real client at the real server in one process
+(`server/tests/device_client.rs`), with an in-memory stand-in for the keychain. What did not run: the macOS keychain and a
+cancel in the real window, Windows, a real network, and Android: the same code is built into the Android app, which this
+change neither built nor ran.
 
 A device token ends after `devices.idle` (90 days by default) without a request; every request renews it (that of a device that
 the app has not confirmed yet excepted, see above), and the time it was last seen is written at most once a minute. In the browser, the Account dialog lists the person's devices (name, platform, last seen)
