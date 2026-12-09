@@ -166,6 +166,10 @@ and the resources in the installer and `wsh.exe` is identical to the built one),
 the rpm list `/usr/bin/wsh` and the resources, and `wsh` is identical to the built one; the AppImage is a note, as before) and
 `scripts/release-windows.ps1` (`wsh.exe` beside `holzwave-app.exe` is the built one; the Linux builds come from `-LinuxWsh`, a
 folder made by `sh scripts/wsh-linux.sh` on a Mac or Linux host, and without it the installer has no Linux resources and says so).
+The macOS code comparison is `scripts/macho-same-code.sh`: `codesign --remove-signature` leaves the `__LINKEDIT` vmsize rounded up
+for the signature that was there, so the ad hoc signature and the linker's leave different values in that one field, which the
+comparison sets aside and nothing else. `sh scripts/test-bundle-check-macos.sh` runs the check on a built bundle in both directions
+without writing to it: with the built sidecar it passes, with a copy whose code has one changed byte it fails.
 The macOS bundle, the GNU-ABI installer and the arm64 deb, rpm and AppImage of the container script were built and inspected on a Mac
 with these checks; `scripts/release-windows.ps1` (the MSVC installer) and the amd64 Linux build were not run since `wsh` was added to
 them. The installed packages have been run by the author on Windows and Linux.

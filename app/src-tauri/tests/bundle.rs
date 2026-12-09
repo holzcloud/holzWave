@@ -586,8 +586,144 @@ fn the_bundle_check_demands_both_identifiers_and_compares_the_code_without_signa
     assert!(lines.iter().any(|l| l.contains(&format!("{id}.wsh"))), "wsh's identifier is not checked");
     assert!(lines.iter().any(|l| l.contains("codesign --verify --strict --deep")), "the whole app is not verified");
     assert!(lines.iter().any(|l| l.contains("Identifier=")), "the signing identifier is not read");
-    assert!(lines.iter().any(|l| l.contains("--remove-signature")), "the sidecars are not compared without signatures");
+    assert!(
+        lines.iter().any(|l| l.contains("macho-same-code.sh") && l.contains("\"$wsh\" \"$built\"")),
+        "the sidecars are not compared with scripts/macho-same-code.sh"
+    );
+    let same = code_lines(MACHO_SAME_CODE);
+    assert!(same.iter().any(|l| l.contains("--remove-signature")), "the sidecars are not compared without signatures");
     assert!(lines.iter().any(|l| l.contains("CFBundleIdentifier")), "the bundle identifier is not compared");
+}
+
+// ---- the code of the sidecar without its signature ----------------------------------------------------------------
+//
+// `codesign --remove-signature` cuts the signature off and shrinks the `filesize` of the `__LINKEDIT` segment, but it
+// leaves the segment's `vmsize` as it was: rounded up to a page for the signature that was there. The bundled `wsh`
+// (ad hoc signature) and the built one (the linker's, larger) therefore differ in that one field after the removal.
+// scripts/macho-same-code.sh sets exactly that field aside and nothing else.
+
+const MACHO_SAME_CODE: &str = include_str!("../../../scripts/macho-same-code.sh");
+
+#[test]
+fn the_code_comparison_refuses_bad_arguments() {
+    assert!(MACHO_SAME_CODE.starts_with("#!/bin/sh\n"), "macho-same-code.sh is not a /bin/sh script");
+    let missing = "/nonexistent/wsh";
+    for args in [&[][..], &["one"], &["one", "two", "three"], &[missing, missing]] {
+        let (code, err) = run_script("scripts/macho-same-code.sh", args);
+        assert_eq!(code, 2, "arguments {args:?} were not refused with 2: {err}");
+        assert!(err.starts_with("macho-same-code: "), "the refusal does not carry the script's name: {err}");
+    }
+    for line in commands(MACHO_SAME_CODE) {
+        for forbidden in ["gh ", "git ", "curl", "wget", "sudo ", "eval ", "set -x"] {
+            assert!(!line.contains(forbidden), "macho-same-code.sh runs `{forbidden}`: {line}");
+        }
+    }
+}
+
+/// Where the fields of a thin 64-bit Mach-O sit in the file: read here independently of the script under test.
+#[cfg(target_os = "macos")]
+struct MachO {
+    /// The `vmsize` of the `__LINKEDIT` segment.
+    linkedit_vmsize: usize,
+    /// The `vmsize` of the `__TEXT` segment.
+    text_vmsize: usize,
+    /// The first byte of the `__text` section's code.
+    text_code: usize,
+    /// The first byte of the UUID of `LC_UUID`.
+    uuid: usize,
+}
+
+#[cfg(target_os = "macos")]
+fn mach_o(bytes: &[u8]) -> MachO {
+    let u32_at = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().expect("4 bytes"));
+    assert_eq!(u32_at(0), 0xfeed_facf, "not a thin 64-bit Mach-O");
+    let (mut linkedit_vmsize, mut text_vmsize, mut text_code, mut uuid) = (None, None, None, None);
+    let mut at = 32;
+    for _ in 0..u32_at(16) {
+        let (cmd, size) = (u32_at(at), u32_at(at + 4) as usize);
+        let name = |from: usize| bytes[from..from + 16].split(|b| *b == 0).next().expect("a name").to_vec();
+        if cmd == 0x19 {
+            match name(at + 8).as_slice() {
+                b"__LINKEDIT" => linkedit_vmsize = Some(at + 32),
+                b"__TEXT" => {
+                    text_vmsize = Some(at + 32);
+                    // The sections follow the 72 bytes of the segment command, 80 bytes each; `offset` is at 48.
+                    for s in 0..u32_at(at + 64) as usize {
+                        let section = at + 72 + s * 80;
+                        if name(section) == b"__text" {
+                            text_code = Some(u32_at(section + 48) as usize);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        } else if cmd == 0x1b {
+            uuid = Some(at + 8);
+        }
+        at += size;
+    }
+    MachO {
+        linkedit_vmsize: linkedit_vmsize.expect("__LINKEDIT"),
+        text_vmsize: text_vmsize.expect("__TEXT"),
+        text_code: text_code.expect("__text"),
+        uuid: uuid.expect("LC_UUID"),
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn the_code_comparison_sets_aside_only_what_the_signature_leaves() {
+    // The test binary is a signed Mach-O of this Mac: copies of it stand in for the two sidecars.
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("the clock is after 1970").as_nanos();
+    let dir = std::env::temp_dir().join(format!("holzwave-macho-test-{}-{nanos}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("the scratch folder is created");
+    let original = std::fs::read(std::env::current_exe().expect("the test binary")).expect("the test binary is read");
+    let at = mach_o(&original);
+    let copy = |name: &str, change: &dyn Fn(&mut Vec<u8>)| -> String {
+        let mut bytes = original.clone();
+        change(&mut bytes);
+        let path = dir.join(name);
+        std::fs::write(&path, bytes).expect("the copy is written");
+        path.to_str().expect("the path is UTF-8").to_owned()
+    };
+    let compare = |a: &str, b: &str| run_script("scripts/macho-same-code.sh", &[a, b]);
+    let base = copy("base", &|_| {});
+
+    // The same file, and the same code signed again under another identifier: the same code.
+    let resigned = copy("resigned", &|_| {});
+    let out = std::process::Command::new("codesign")
+        .args(["--force", "--sign", "-", "--identifier", "ch.holzcloud.holzwave.wsh.a-much-longer-identifier-for-the-test"])
+        .arg(&resigned)
+        .output()
+        .expect("codesign runs");
+    assert!(out.status.success(), "codesign: {}", String::from_utf8_lossy(&out.stderr));
+    // Only the vmsize of __LINKEDIT changed, by four pages: what a larger signature leaves after its removal.
+    let bigger = copy("bigger", &|b| {
+        let field = at.linkedit_vmsize;
+        let value = u64::from_le_bytes(b[field..field + 8].try_into().expect("8 bytes")) + 0x10000;
+        b[field..field + 8].copy_from_slice(&value.to_le_bytes());
+    });
+    for other in [&base, &resigned, &bigger] {
+        let (code, err) = compare(&base, other);
+        assert_eq!(code, 0, "{other} was not the same code: {err}");
+    }
+
+    // A byte of the code, of the UUID or of another segment's vmsize: a different file, and nothing hides it.
+    let code = copy("code", &|b| b[at.text_code + 16] ^= 0x01);
+    let uuid = copy("uuid", &|b| b[at.uuid + 3] ^= 0x01);
+    let text = copy("text", &|b| b[at.text_vmsize + 2] ^= 0x01);
+    for other in [&code, &uuid, &text] {
+        let (status, err) = compare(&base, other);
+        assert_eq!(status, 1, "{other} was not found different: {err}");
+        assert!(err.starts_with("macho-same-code: "), "the finding does not carry the script's name: {err}");
+    }
+
+    // A file that is not a thin 64-bit Mach-O is refused, not compared.
+    let text_file = dir.join("not-macho");
+    std::fs::write(&text_file, b"#!/bin/sh\necho hi\n").expect("written");
+    let (status, err) = compare(&base, text_file.to_str().expect("UTF-8"));
+    assert_eq!(status, 2, "a text file was not refused: {err}");
+    std::fs::remove_dir_all(&dir).expect("the scratch folder is removed");
 }
 
 // ---- the aarch64 Linux packages (the second wave, built in the native arm64 container) -------------------------
