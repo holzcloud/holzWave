@@ -38,6 +38,7 @@ use holzwave_core::remote::hub::HubError;
 use holzwave_core::remote::link::{NOTICE_RECONNECTING, NOTICE_UNREACHABLE};
 use holzwave_core::remote::proto::ErrorWord;
 use holzwave_core::server_link::Fault;
+use holzwave_core::server_signin::SignInError;
 use holzwave_host::commands::server as desktop;
 use holzwave_host::seams::NeutralHost;
 use holzwave_host::state::{AppCore, Out, ShellSpec, Sink, Target};
@@ -191,6 +192,26 @@ impl Screens {
     fn rows_with(&self, pane: PaneId, text: &str) -> usize {
         let rows = self.rows.lock().unwrap_or_else(PoisonError::into_inner);
         rows.get(&pane).map_or(0, |lines| lines.iter().filter(|line| line.contains(text)).count())
+    }
+
+    /// The first row of the pane's screen for which `pick` says something.
+    fn find_row<T>(&self, pane: PaneId, pick: impl Fn(&str) -> Option<T>) -> Option<T> {
+        let rows = self.rows.lock().unwrap_or_else(PoisonError::into_inner);
+        rows.get(&pane).and_then(|lines| lines.iter().find_map(|line| pick(line.trim_end())))
+    }
+
+    /// The last row of the pane's screen for which `pick` says something.
+    fn find_last_row<T>(&self, pane: PaneId, pick: impl Fn(&str) -> Option<T>) -> Option<T> {
+        let rows = self.rows.lock().unwrap_or_else(PoisonError::into_inner);
+        rows.get(&pane).and_then(|lines| lines.iter().rev().find_map(|line| pick(line.trim_end())))
+    }
+
+    /// Whether some row after the last row that holds `text` ends like a shell prompt (`$` or `#`).
+    fn prompt_after(&self, pane: PaneId, text: &str) -> bool {
+        let rows = self.rows.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(lines) = rows.get(&pane) else { return false };
+        let Some(at) = lines.iter().rposition(|line| line.contains(text)) else { return false };
+        lines[at + 1..].iter().any(|line| line.trim_end().ends_with('$') || line.trim_end().ends_with('#'))
     }
 
     /// The end of the pane's program: `Some(code)` once it ended.
@@ -413,6 +434,20 @@ impl Desktop {
     fn enter(&self, pane: PaneId) -> Result<(), String> {
         self.core.key(pane, DomKey { code: "Enter".into(), key: "Enter".into(), ..DomKey::default() })
     }
+
+    /// Waits until the server answers the list of the person's sessions, and returns it.
+    fn list_when_up(&self, within: Duration) -> Option<Vec<u32>> {
+        let begun = Instant::now();
+        loop {
+            if let Ok(rows) = desktop::server_sessions(&self.core) {
+                return Some(rows.iter().map(|row| row.id).collect());
+            }
+            if begun.elapsed() > within {
+                return None;
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    }
 }
 
 impl Drop for Desktop {
@@ -606,5 +641,416 @@ fn frozen_proxy() {
     let still = desk.snap(pane);
     v.fact("long_not_sent_after_next_write", still.not_sent);
     let _ = desktop::server_sign_out(&desk.core);
+    v.finish(ROW);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Row: a server that is gone behind the proxy
+
+/// The proxy answers 502 (the server is stopped), 503 or 504 (a proxy that answers for a server that is not there): the pane says
+/// `Reconnecting…` and then `Server unreachable. Press Enter to try again.` once, never the refusal and never the end with status
+/// 255; and the start of a sign-in says unreachable for those three and the too-many sentence for 429.
+#[test]
+#[ignore = "needs the stand-in: run sh scripts/server-standin.sh drive <row>"]
+fn server_gone() {
+    const ROW: &str = "server-gone";
+    let stand = Stand::read();
+    let mut v = Verdict::new();
+    let desk = Desktop::new("gone");
+    if let Err(sentence) = desk.sign_in(&stand.url) {
+        v.differs(format!("sign-in failed: {sentence}"));
+        return v.finish(ROW);
+    }
+    // 502 is what the proxy answers when it cannot reach the server; 503 and 504 are what a proxy answers for a server that
+    // does not answer. Caddy is told to answer them, and the server is stopped so that the open connection ends.
+    for (status, before, after) in [("502", &[][..], &["start-server"][..]), ("503", &["answer 503"][..], &["start-server", "answer off"][..]), ("504", &["answer 504"][..], &["start-server", "answer off"][..])] {
+        let made = if status == "502" { Some(()) } else { desk.list_when_up(Duration::from_secs(90)).map(|_| ()) };
+        if made.is_none() {
+            v.differs(format!("{status}: the server did not answer before the case"));
+            break;
+        }
+        let (pane, session) = match desk.new_session() {
+            Ok(made) => made,
+            Err(sentence) => {
+                v.differs(format!("{status}: no session: {sentence}"));
+                break;
+            }
+        };
+        let line = format!("echo sg-{status}");
+        if desk.type_line(pane, &line).is_err() || !desk.wait_line(pane, &format!("sg-{status}")) {
+            v.differs(format!("{status}: the pane did not write before the case"));
+            break;
+        }
+        for step in before {
+            stand.step(step);
+        }
+        stand.step("stop-server");
+        let gone = Instant::now();
+        let reconnecting = desk.until(pane, gone, 120.0, status, |s| s.state == "reconnecting" || s.reconnecting_notice);
+        let unreachable = desk.until(pane, gone, 300.0, status, |s| s.state == "failed" || s.unreachable_notices > 0);
+        v.fact(&format!("s{status}_reconnecting_after"), secs(reconnecting));
+        v.fact(&format!("s{status}_unreachable_after"), secs(unreachable));
+        if reconnecting.is_none() {
+            v.differs(format!("{status}: the pane never said Reconnecting…"));
+        }
+        let snap = desk.snap(pane);
+        v.fact(&format!("s{status}_state"), snap.state);
+        v.fact(&format!("s{status}_unreachable_notices"), snap.unreachable_notices);
+        v.fact(&format!("s{status}_refused_notice"), snap.refused_notice);
+        v.fact(&format!("s{status}_exit"), format!("{:?}", snap.exit));
+        if unreachable.is_none() || snap.unreachable_notices != 1 {
+            v.differs(format!("{status}: the unreachable sentence is on the screen {} times, not once", snap.unreachable_notices));
+        }
+        if snap.refused_notice {
+            v.differs(format!("{status}: the pane says the refusal sentence"));
+        }
+        if snap.exit.is_some() || snap.state == "closed" {
+            v.differs(format!("{status}: the pane ended ({:?}) instead of waiting for Enter", snap.exit));
+        }
+        // Enter while the server is still gone: the try fails again and the sentence is not written again.
+        let _ = desk.enter(pane);
+        std::thread::sleep(Duration::from_secs(2));
+        let again = desk.until(pane, Instant::now(), 120.0, status, |s| s.state == "failed");
+        let after_enter = desk.snap(pane);
+        v.fact(&format!("s{status}_notices_after_enter"), after_enter.unreachable_notices);
+        if again.is_none() || after_enter.unreachable_notices != 1 {
+            v.differs(format!("{status}: after Enter the pane says state {} and the sentence {} times", after_enter.state, after_enter.unreachable_notices));
+        }
+        // The server comes back. The sessions ended with it (the guide: a stop ends every session), so the pane that Enter tries
+        // again says that and ends; the person's next session works.
+        for step in after {
+            stand.step(step);
+        }
+        let up = desk.list_when_up(Duration::from_secs(120));
+        v.fact(&format!("s{status}_server_back"), up.is_some());
+        let retried = Instant::now();
+        let _ = desk.enter(pane);
+        let ended = desk.until(pane, retried, 90.0, status, |s| s.exit.is_some() || (s.state == "connected" && s.writer == "writing"));
+        let last = desk.snap(pane);
+        let outcome = match (last.exit, last.state) {
+            (Some(Some(255)), _) if last.ended_notice => "ended-with-sentence-255",
+            (Some(code), _) => {
+                v.differs(format!("{status}: after the server came back the pane ended with {code:?} and no ended sentence"));
+                "ended-other"
+            }
+            (None, "connected") => "attached-again",
+            _ => "still-waiting",
+        };
+        v.fact(&format!("s{status}_enter_after_start"), outcome);
+        v.fact(&format!("s{status}_enter_answered_after"), secs(ended));
+        if ended.is_none() {
+            v.differs(format!("{status}: Enter after the server came back did not end or attach the pane within 90s"));
+        }
+        v.fact(&format!("s{status}_old_session"), session);
+    }
+
+    // The sign-in start, through a proxy that answers every request with the status (429: the start only).
+    let start = Desktop::new("gone-start");
+    for (status, wanted) in [
+        ("502", Fault::Unreachable.sentence().to_owned()),
+        ("503", Fault::Unreachable.sentence().to_owned()),
+        ("504", Fault::Unreachable.sentence().to_owned()),
+        ("429", SignInError::TooMany.sentence()),
+    ] {
+        stand.step(&format!("answer {status}"));
+        let said = match desktop::server_sign_in_start(&start.core, stand.url.clone()) {
+            Ok(_) => "a code".to_owned(),
+            Err(sentence) => sentence,
+        };
+        v.fact(&format!("start_{status}"), if said == wanted { "the-expected-sentence" } else { "OTHER" });
+        if said != wanted {
+            v.differs(format!("{status}: the start of a sign-in says '{said}', not '{wanted}'"));
+        }
+    }
+    stand.step("answer off");
+    match desktop::server_sign_in_start(&start.core, stand.url.clone()) {
+        Ok(_) => {
+            v.fact("start_after_off", "a-code");
+            let _ = desktop::server_sign_in_cancel(&start.core);
+        }
+        Err(sentence) => v.differs(format!("with the proxy back, the start of a sign-in says '{sentence}'")),
+    }
+    let _ = desktop::server_sign_out(&desk.core);
+    v.finish(ROW);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Row: a restart under load
+
+/// The text of a line of the watching tab: `watch: <ms> ms state=<"words"|-> writer=<word>` as the people helper prints it.
+fn tab_line(line: &str) -> Option<(i64, String)> {
+    let rest = line.strip_prefix("watch: ")?;
+    let (ms, rest) = rest.split_once(" ms state=")?;
+    let (state, _) = rest.rsplit_once(" writer=")?;
+    Some((ms.parse().ok()?, state.trim_matches('"').to_owned()))
+}
+
+/// Two desktops (one writes, one watches) and a browser tab (watches) on one session that prints a line every 0.2 seconds, and the
+/// container is restarted: both desktops say `Reconnecting…` and then that the session is not on the server any more, with status
+/// 255, no pane turns into a local shell, the lists are empty, the tab says `Session ended` without a reload, and the next session
+/// has a number above every old one.
+#[test]
+#[ignore = "needs the stand-in: run sh scripts/server-standin.sh drive <row>"]
+fn restart_under_load() {
+    const ROW: &str = "restart-under-load";
+    let stand = Stand::read();
+    let mut v = Verdict::new();
+    let a = Desktop::new("load-a");
+    let b = Desktop::new("load-b");
+    for (name, desk) in [("a", &a), ("b", &b)] {
+        if let Err(sentence) = desk.sign_in(&stand.url) {
+            v.differs(format!("sign-in of desktop {name} failed: {sentence}"));
+            return v.finish(ROW);
+        }
+    }
+    let (pane_a, session) = match a.new_session() {
+        Ok(made) => made,
+        Err(sentence) => {
+            v.differs(format!("no session: {sentence}"));
+            return v.finish(ROW);
+        }
+    };
+    v.fact("session", session);
+    // A line every 0.2 seconds, until the session ends.
+    if a.type_line(pane_a, "i=0; while true; do echo tick-$i; i=$((i+1)); sleep 0.2; done").is_err() {
+        v.differs("the loop could not be typed");
+        return v.finish(ROW);
+    }
+    let ticking = |desk: &Desktop, pane: PaneId| {
+        let begun = Instant::now();
+        while begun.elapsed() < ECHO_WITHIN {
+            if desk.screens.find_row(pane, |row| row.strip_prefix("tick-").filter(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit())).map(|_| ())).is_some() {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        false
+    };
+    if !ticking(&a, pane_a) {
+        v.differs(format!("the session printed no line on the writer: {}", a.screens.text(pane_a)));
+        return v.finish(ROW);
+    }
+    // The second desktop watches the same session.
+    let pane_b = match desktop::server_session_open(&b.core, WINDOW, session).and_then(|view| b.core.start_pane(view.focus, 80, 24, 8, 16).map(|()| view.focus)) {
+        Ok(pane) => pane,
+        Err(sentence) => {
+            v.differs(format!("the second desktop could not show the session: {sentence}"));
+            return v.finish(ROW);
+        }
+    };
+    let watching = b.until(pane_b, Instant::now(), 30.0, "b-attach", |s| s.writer == "watching");
+    if watching.is_none() || !ticking(&b, pane_b) {
+        v.differs("the second desktop did not watch the session and see its lines");
+        return v.finish(ROW);
+    }
+    v.fact("writer", "desktop-a");
+    v.fact("watcher", "desktop-b+tab");
+    let before = a.list_when_up(Duration::from_secs(10)).unwrap_or_default();
+    let old_max = before.iter().copied().max().unwrap_or(session);
+    v.fact("sessions_before", before.len());
+    stand.step_detail(&format!("watch-start {session}"));
+
+    let (restart_ms, _) = stand.step_detail("restart-server");
+    let restarted = Instant::now();
+    for (name, desk, pane) in [("a", &a, pane_a), ("b", &b, pane_b)] {
+        let reconnecting = desk.until(pane, restarted, 120.0, &format!("restart-{name}"), |s| s.state == "reconnecting" || s.reconnecting_notice || s.exit.is_some());
+        let saw_reconnecting = desk.snap(pane).reconnecting_notice;
+        let ended = desk.until(pane, restarted, 180.0, &format!("restart-{name}"), |s| s.exit.is_some());
+        let last = desk.snap(pane);
+        v.fact(&format!("{name}_reconnecting_after"), secs(reconnecting));
+        v.fact(&format!("{name}_ended_after"), secs(ended));
+        v.fact(&format!("{name}_exit"), format!("{:?}", last.exit));
+        v.fact(&format!("{name}_reconnecting_notice"), saw_reconnecting);
+        v.fact(&format!("{name}_ended_sentence"), last.ended_notice);
+        let shell = desk.screens.prompt_after(pane, ended_sentence());
+        v.fact(&format!("{name}_prompt_after_the_sentence"), shell);
+        if last.exit != Some(Some(255)) {
+            v.differs(format!("desktop {name}: the pane ended with {:?}, not with status 255", last.exit));
+        }
+        if !last.ended_notice {
+            v.differs(format!("desktop {name}: the pane does not say '{}'; the screen says: {}", ended_sentence(), desk.screens.text(pane)));
+        }
+        if shell {
+            v.differs(format!("desktop {name}: a shell prompt follows the sentence (a local shell?)"));
+        }
+        if reconnecting.is_none() {
+            v.differs(format!("desktop {name}: the pane never said Reconnecting…"));
+        }
+    }
+    for (name, desk) in [("a", &a), ("b", &b)] {
+        match desk.list_when_up(Duration::from_secs(120)) {
+            Some(list) => {
+                v.fact(&format!("{name}_list_after"), list.len());
+                if !list.is_empty() {
+                    v.differs(format!("desktop {name}: the list holds {} sessions after the restart", list.len()));
+                }
+            }
+            None => v.differs(format!("desktop {name}: the list could not be read within 120s of the restart")),
+        }
+    }
+    // The tab: its own lines, never a reload.
+    stand.step("watch-result");
+    let log = fs::read_to_string(stand.control.join("watch.log")).unwrap_or_default();
+    let lines: Vec<(i64, String)> = log.lines().filter_map(tab_line).collect();
+    let states: Vec<String> = lines.iter().fold(Vec::new(), |mut seen, (_, state)| {
+        if seen.last() != Some(state) {
+            seen.push(state.clone());
+        }
+        seen
+    });
+    v.fact("tab_states", states.join(">"));
+    match lines.iter().find(|(_, state)| state.starts_with("Session ended")) {
+        Some((ms, _)) => {
+            let after = i128::from(*ms) - i128::from(restart_ms);
+            v.fact("tab_session_ended_after", format!("{:.1}s", after as f64 / 1000.0));
+        }
+        None => v.differs(format!("the tab never said Session ended; its lines: {}", log.lines().filter(|l| l.starts_with("watch:")).take(12).collect::<Vec<_>>().join(" | "))),
+    }
+    // The next session: a number above every old one.
+    match a.new_session() {
+        Ok((_, fresh)) => {
+            v.fact("new_session", fresh);
+            v.fact("highest_old_session", old_max);
+            if fresh <= old_max {
+                v.differs(format!("the new session has the number {fresh}, not above {old_max}"));
+            }
+        }
+        Err(sentence) => v.differs(format!("no new session after the restart: {sentence}")),
+    }
+    let _ = desktop::server_sign_out(&a.core);
+    let _ = desktop::server_sign_out(&b.core);
+    v.finish(ROW);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Row: what this phase changed, through the proxy
+
+/// A line typed at once, while the pane still says `Attaching…`, arrives once; a second sign-in from one data directory leaves one
+/// device; the shell names its person (the user id has a name, not a placeholder).
+#[test]
+#[ignore = "needs the stand-in: run sh scripts/server-standin.sh drive <row>"]
+fn phase_checks() {
+    const ROW: &str = "phase-checks";
+    let stand = Stand::read();
+    let mut v = Verdict::new();
+    let count = || -> usize {
+        let (_, detail) = stand.step_detail("count-devices");
+        detail.trim().parse().unwrap_or_else(|_| panic!("the count of devices is '{detail}'"))
+    };
+    let desk = Desktop::new("phase");
+    let n0 = count();
+    if let Err(sentence) = desk.sign_in(&stand.url) {
+        v.differs(format!("sign-in failed: {sentence}"));
+        return v.finish(ROW);
+    }
+    let n1 = count();
+    v.fact("devices_before", n0);
+    v.fact("devices_after_first_sign_in", n1);
+    if n1 != n0 + 1 {
+        v.differs(format!("the first sign-in changed the number of devices from {n0} to {n1}, not by one"));
+    }
+
+    // The shell names its person.
+    let (pane, session) = match desk.new_session() {
+        Ok(made) => made,
+        Err(sentence) => {
+            v.differs(format!("no session: {sentence}"));
+            return v.finish(ROW);
+        }
+    };
+    v.fact("session", session);
+    if desk.type_line(pane, "whoami").is_err() {
+        v.differs("whoami could not be typed");
+        return v.finish(ROW);
+    }
+    let begun = Instant::now();
+    let mut named = None;
+    while begun.elapsed() < ECHO_WITHIN && named.is_none() {
+        named = desk.screens.find_row(pane, |row| (row.len() > 1 && row.starts_with('u') && row[1..].chars().all(|c| c.is_ascii_digit())).then(|| row.to_owned()));
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let prompt = desk.screens.find_last_row(pane, |row| (row.ends_with('$') && row.contains('@')).then(|| row.to_owned()));
+    let placeholder = desk.screens.rows_with(pane, "I have no name!") > 0;
+    v.fact("whoami", named.clone().unwrap_or_else(|| "nothing".to_owned()));
+    v.fact("prompt", prompt.clone().unwrap_or_else(|| "none".to_owned()));
+    v.fact("placeholder_in_the_shell", placeholder);
+    match (&named, &prompt) {
+        (Some(name), Some(prompt)) if prompt.starts_with(&format!("{name}@")) && !placeholder => {}
+        _ => v.differs(format!("whoami and the prompt do not name the same person; the screen says: {}", desk.screens.text(pane))),
+    }
+
+    // A line typed at once, while the pane still says Attaching…. The attach is answered within a few milliseconds, so the row
+    // tries again with a new session until a line was typed with the pane attaching before and after it.
+    let mut exercised = 0;
+    for trial in 1..=6 {
+        let made = desktop::server_session_new(&desk.core, WINDOW).and_then(|view| desk.core.start_pane(view.focus, 80, 24, 8, 16).map(|()| view.focus));
+        let pane = match made {
+            Ok(pane) => pane,
+            Err(sentence) => {
+                v.differs(format!("trial {trial}: no session: {sentence}"));
+                break;
+            }
+        };
+        let before = desk.snap(pane);
+        let marker = format!("ph-first-{trial}");
+        let typed = desk.type_line(pane, &format!("echo {marker}"));
+        let during = desk.snap(pane);
+        if let Err(sentence) = typed {
+            v.differs(format!("trial {trial}: the line could not be typed: {sentence}"));
+            break;
+        }
+        let attaching = before.phase == "attaching" && during.phase == "attaching";
+        let arrived = desk.wait_line(pane, &marker);
+        std::thread::sleep(Duration::from_secs(2));
+        let arrivals = desk.screens.count_lines(pane, &marker);
+        note(&format!("first-attach trial {trial}: attaching_before={} attaching_after_typing={} arrivals={arrivals}", before.phase == "attaching", during.phase == "attaching"));
+        if arrivals > 1 || (attaching && !arrived) {
+            v.differs(format!("trial {trial}: the line typed while attaching arrived {arrivals} times"));
+        }
+        if attaching {
+            exercised += 1;
+            v.fact("first_attach_line_arrivals", arrivals);
+            break;
+        }
+    }
+    v.fact("first_attach_trials_with_the_pane_attaching", exercised);
+    if exercised == 0 {
+        v.differs("the pane had attached in every one of 6 tries before the line was typed: the first-attach keep was not exercised");
+    }
+
+    // A second sign-in from the same data directory: the app confirms it, and the earlier device of this installation goes.
+    if let Err(sentence) = desk.sign_in(&stand.url) {
+        v.differs(format!("the second sign-in failed: {sentence}"));
+        return v.finish(ROW);
+    }
+    let mut samples = Vec::new();
+    for _ in 0..5 {
+        let n = count();
+        samples.push(n.to_string());
+        if n == n1 {
+            break;
+        }
+        std::thread::sleep(Duration::from_secs(2));
+    }
+    let n2: usize = samples.last().and_then(|n| n.parse().ok()).unwrap_or(0);
+    v.fact("devices_after_second_sign_in", samples.join(">"));
+    if n2 != n1 {
+        v.differs(format!("after the second sign-in from one data directory the person has {n2} devices, not {n1}"));
+    }
+    // The replaced device's token is gone and the new one works: a session on the new sign-in writes.
+    match desk.new_session() {
+        Ok((pane, _)) => {
+            if desk.type_line(pane, "echo ph-second").is_err() || !desk.wait_line(pane, "ph-second") {
+                v.differs("after the second sign-in a new session did not write");
+            }
+        }
+        Err(sentence) => v.differs(format!("after the second sign-in no session could be made: {sentence}")),
+    }
+    let _ = desktop::server_sign_out(&desk.core);
+    let n3 = count();
+    v.fact("devices_after_sign_out", n3);
+    if n3 != n0 {
+        v.differs(format!("after the sign-out the person has {n3} devices, not the {n0} it had before"));
+    }
     v.finish(ROW);
 }

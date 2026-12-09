@@ -92,6 +92,8 @@ ORIGIN=https://$HOST:$PORT
 TEARDOWN=no
 DRIVER_STARTED=no
 CTL_AT=0
+CTL_DETAIL=
+WATCH_PID=
 TAB=$(printf '\t')
 
 say() { echo "server-standin: $*"; }
@@ -138,6 +140,9 @@ leftovers() {
 }
 
 cleanup() {
+    if [ -n "$WATCH_PID" ]; then
+        kill "$WATCH_PID" 2>/dev/null
+    fi
     if [ "$DRIVER_STARTED" = yes ]; then
         docker rm -f -v "$DRIVER" >/dev/null 2>&1
     fi
@@ -526,10 +531,60 @@ control() {
     esac || fail "$1 did not work (docker ps -a shows what runs)"
 }
 
-# One step a row asks for, by its words. Sets CTL_AT. Anything else is no step.
+# A tab of the person that shows session $1 and says every change of its header, started in the background; its lines go to
+# ctl/watch.log, which the desktop in the container can read. Returns when the tab has printed its first line, so the session is
+# attached before the step is answered. Only one at a time; the tab ends by itself on `Session ended`, or after 240 seconds.
+start_watch() {
+    case "$1" in
+        "" | *[!0-9]*) return 1 ;;
+    esac
+    [ -z "$WATCH_PID" ] || return 1
+    rm -f "$STATE/ctl/watch.log"
+    node "$here/server-standin-people.mjs" watch --state "$STATE" --origin "$ORIGIN" --spki "$(cat "$STATE/ca/leaf.spki")" --limit 240 "$1" \
+        >"$STATE/ctl/watch.log" 2>&1 </dev/null &
+    WATCH_PID=$!
+    waited_from=$(date +%s)
+    until grep -q '^watch: ' "$STATE/ctl/watch.log" 2>/dev/null; do
+        kill -0 "$WATCH_PID" 2>/dev/null || return 1
+        [ $(($(date +%s) - waited_from)) -lt 90 ] || return 1
+        sleep 1
+    done
+    CTL_AT=$(now_ms)
+}
+
+# Waits for the watching tab to end (it does when its pane says `Session ended`); a tab that is still there after 90 seconds is
+# stopped, and its log says what it saw.
+finish_watch() {
+    [ -n "$WATCH_PID" ] || return 1
+    waited_from=$(date +%s)
+    while kill -0 "$WATCH_PID" 2>/dev/null; do
+        if [ $(($(date +%s) - waited_from)) -ge 90 ]; then
+            kill "$WATCH_PID" 2>/dev/null
+            break
+        fi
+        sleep 1
+    done
+    wait "$WATCH_PID" 2>/dev/null
+    WATCH_PID=
+    CTL_AT=$(now_ms)
+}
+
+# How many devices the person has on the server, as the page's list says; the number goes to the desktop as the detail of the
+# answer.
+count_devices() {
+    counted=$(run_people devices </dev/null) || return 1
+    CTL_DETAIL=$(printf '%s\n' "$counted" | sed -n 's/^devices: \([0-9][0-9]*\).*/\1/p' | head -n 1)
+    [ -n "$CTL_DETAIL" ] || return 1
+    CTL_AT=$(now_ms)
+}
+
+# One step a row asks for, by its words. Sets CTL_AT, and CTL_DETAIL for a step that has something to tell. Anything else is no step.
 run_step() {
     case "$1" in
         ping) CTL_AT=$(now_ms) ;;
+        "watch-start "*) start_watch "${1#watch-start }" ;;
+        watch-result) finish_watch ;;
+        count-devices) count_devices ;;
         pause-proxy) ctl_pause_proxy ;;
         unpause-proxy) ctl_unpause_proxy ;;
         stop-server) ctl_stop_server ;;
@@ -563,7 +618,7 @@ drive() {
         sh "$here/linux-container-test.sh" image >/dev/null || die2 "the image $LINUX_IMAGE could not be made"
     }
     ctl=$STATE/ctl
-    rm -f "$ctl/answer" "$STATE/drive.code"
+    rm -f "$ctl/answer" "$ctl/watch.log" "$STATE/drive.code"
     fifo=$STATE/drive.fifo
     log=$STATE/drive-$row.log
     rm -f "$fifo"
@@ -588,6 +643,7 @@ drive() {
             cargo test --locked -p holzwave-host --test standin -- --ignored --nocapture --test-threads=1 "$test_name"
         echo $? >"$STATE/drive.code"
     } >"$fifo" 2>&1 &
+    driver_job=$!
 
     verdict=
     harness=
@@ -608,8 +664,9 @@ drive() {
                 ;;
             "STANDIN STEP "*)
                 step=${line#STANDIN STEP }
+                CTL_DETAIL=
                 if run_step "$step" >>"$log" 2>&1 </dev/null; then
-                    printf 'ok %s\n' "$CTL_AT" >"$ctl/answer.tmp"
+                    printf 'ok %s%s\n' "$CTL_AT" "${CTL_DETAIL:+ $CTL_DETAIL}" >"$ctl/answer.tmp"
                 else
                     harness="the step '$step' could not be done"
                     printf 'failed %s\n' "the step could not be done" >"$ctl/answer.tmp"
@@ -620,7 +677,12 @@ drive() {
             "STANDIN RESULT $row fail"*) verdict=fail ;;
         esac
     done <"$fifo"
-    wait
+    wait "$driver_job"
+    if [ -n "$WATCH_PID" ]; then
+        kill "$WATCH_PID" 2>/dev/null
+        wait "$WATCH_PID" 2>/dev/null
+        WATCH_PID=
+    fi
     code=$(cat "$STATE/drive.code" 2>/dev/null)
     DRIVER_STARTED=no
 

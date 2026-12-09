@@ -6,6 +6,7 @@
 //   node scripts/server-standin-people.mjs setup   --state DIR --origin URL --spki HASH
 //   node scripts/server-standin-people.mjs approve --state DIR --origin URL --spki HASH CODE
 //   node scripts/server-standin-people.mjs watch   --state DIR --origin URL --spki HASH [--limit SECONDS] SESSION
+//   node scripts/server-standin-people.mjs devices --state DIR --origin URL --spki HASH
 //
 // `--state` is the stand-in's state directory. The one-time set-up token is read from `setup.token` in it; the person's password
 // and the secret of the authenticator are kept in `person.json` and the browser's sign-in in `person.state.json`, both mode 0600,
@@ -226,6 +227,29 @@ async function approve(code) {
   }
 }
 
+// ---- devices ------------------------------------------------------------------------------------------------------------------
+
+/** How many devices the person has, as the page's own request for the Account devices list says. Prints `devices: N`. */
+async function devices() {
+  const person = readPerson();
+  const browser = await launch();
+  try {
+    const { context, page } = await openAsPerson(browser);
+    await page.goto(`${origin}/`);
+    if ((await whatIsShown(page)) === "sign-in") await signInOnPage(page, person);
+    await page.waitForSelector("canvas#term");
+    const listed = await page.evaluate(async () => {
+      const { http } = await import(new URL("bridge.js", location.href).href);
+      return http("GET", "/api/me/devices");
+    });
+    if (!Array.isArray(listed?.devices)) throw new Error("the list of devices is not a list");
+    await saveBrowser(context);
+    console.log(`devices: ${listed.devices.length}`);
+  } finally {
+    await browser.close().catch(() => {});
+  }
+}
+
 // ---- watch --------------------------------------------------------------------------------------------------------------------
 
 /** Open the Connections dialog from the palette, as a person does. */
@@ -310,7 +334,8 @@ try {
   if (command === "setup") await setup();
   else if (command === "approve") await approve(positional[0] ?? usage("approve needs the code"));
   else if (command === "watch") await watch(positional[0] ?? usage("watch needs a session number"));
-  else usage("the commands are setup, approve and watch");
+  else if (command === "devices") await devices();
+  else usage("the commands are setup, approve, watch and devices");
 } catch (e) {
   console.error(`server-standin-people: ${String(e?.message ?? e).split("\n").slice(0, 6).join("\n")}`);
   process.exit(1);
