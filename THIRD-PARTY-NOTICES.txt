@@ -14640,10 +14640,10 @@ Used by:
     crate: rustversion 1.0.23 https://github.com/dtolnay/rustversion
     crate: semver 1.0.28 https://github.com/dtolnay/semver
     crate: serde-untagged 0.1.9 https://github.com/dtolnay/serde-untagged
-    crate: serde 1.0.229 https://github.com/serde-rs/serde
+    crate: serde 1.0.230 https://github.com/serde-rs/serde
     crate: serde_bytes 0.11.19 https://github.com/serde-rs/bytes
-    crate: serde_core 1.0.229 https://github.com/serde-rs/serde
-    crate: serde_derive 1.0.229 https://github.com/serde-rs/serde
+    crate: serde_core 1.0.230 https://github.com/serde-rs/serde
+    crate: serde_derive 1.0.230 https://github.com/serde-rs/serde
     crate: serde_derive_internals 0.30.0 https://github.com/serde-rs/serde
     crate: serde_json 1.0.157 https://github.com/serde-rs/json
     crate: serde_path_to_error 0.1.20 https://github.com/dtolnay/path-to-error
