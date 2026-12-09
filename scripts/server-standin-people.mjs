@@ -194,6 +194,22 @@ async function setup() {
 
 // ---- approve ------------------------------------------------------------------------------------------------------------------
 
+/** A sign-in that has grown old asks for the password before a change (also before the lookup of a code): answer it, once. */
+async function answerStepUp(page, person) {
+  const layer = page.getByRole("dialog", { name: "Confirm it is you" });
+  if ((await layer.count()) === 0) return false;
+  await page.locator("#web-step-field").fill(person.password);
+  await page.getByRole("button", { name: "Confirm" }).click();
+  await layer.waitFor({ state: "detached", timeout: 10_000 }).catch(() => {});
+  return true;
+}
+
+/** What the open dialogs say, bounded: for the message of a step that did not happen. It holds nothing the person typed. */
+async function dialogsSay(page) {
+  const texts = await page.locator('[role="dialog"]').allInnerTexts().catch(() => []);
+  return texts.join(" | ").replace(/\s+/g, " ").slice(0, 300);
+}
+
 async function approve(code) {
   if (!/^[A-Z0-9]{4}-?[A-Z0-9]{4}$/i.test(code)) usage("the code is not one of the form XXXX-XXXX");
   const person = readPerson();
@@ -205,19 +221,23 @@ async function approve(code) {
     if ((await whatIsShown(page)) === "sign-in") await signInOnPage(page, person);
     const dialog = page.getByRole("dialog", { name: "Authorize device" });
     await dialog.waitFor();
-    await until(async () => (await dialog.locator(".dev-kv").count()) > 0, "the dialog shows who asks");
+    try {
+      await until(async () => {
+        await answerStepUp(page, person);
+        return (await dialog.locator(".dev-kv").count()) > 0;
+      }, "the dialog shows who asks");
+    } catch (e) {
+      throw new Error(`${e.message}; the dialogs say: ${await dialogsSay(page)}`);
+    }
     await dialog.getByRole("button", { name: "Approve" }).click();
     // A sign-in that has grown old asks for the password first.
-    const layer = page.getByRole("dialog", { name: "Confirm it is you" });
-    const next = await until(async () => {
-      if ((await layer.count()) > 0) return "step-up";
-      if ((await dialog.locator(".dev-status").innerText()).includes("Device approved.")) return "approved";
-      return undefined;
-    }, "the dialog says Device approved. or asks who the person is");
-    if (next === "step-up") {
-      await page.locator("#web-step-field").fill(person.password);
-      await page.getByRole("button", { name: "Confirm" }).click();
-      await until(async () => (await dialog.locator(".dev-status").innerText()).includes("Device approved."), "the dialog says Device approved.");
+    try {
+      await until(async () => {
+        await answerStepUp(page, person);
+        return (await dialog.locator(".dev-status").innerText()).includes("Device approved.");
+      }, "the dialog says Device approved.");
+    } catch (e) {
+      throw new Error(`${e.message}; the dialogs say: ${await dialogsSay(page)}`);
     }
     await saveBrowser(context);
     if (errors.length > 0) console.error(`server-standin-people: ${errors.join("; ")}`);

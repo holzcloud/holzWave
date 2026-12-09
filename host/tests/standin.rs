@@ -356,6 +356,10 @@ struct Snap {
     writer: &'static str,
     phase: &'static str,
     not_sent: bool,
+    /// The status the pane says its session ended with: the notice line that holds a pane that ended (`[holzWave] exited with
+    /// status N. Press Enter to close.`) is on its screen. The pane itself goes when Enter is pressed, and only then is there an
+    /// exit event.
+    held: Option<u32>,
     exit: Option<Option<u32>>,
     reconnecting_notice: bool,
     unreachable_notices: usize,
@@ -366,6 +370,18 @@ struct Snap {
 /// The fixed sentence of a session that is not on the server any more, as the link says it.
 fn ended_sentence() -> &'static str {
     HubError::Word(ErrorWord::NotFound).sentence()
+}
+
+impl Snap {
+    /// The status the pane ended with, once it has ended: held on the screen, or gone.
+    fn ended(&self) -> Option<u32> {
+        self.held.or(self.exit.flatten())
+    }
+
+    /// Whether the pane has ended, with or without a readable status.
+    fn has_ended(&self) -> bool {
+        self.held.is_some() || self.exit.is_some()
+    }
 }
 
 impl Desktop {
@@ -383,6 +399,7 @@ impl Desktop {
             writer,
             phase,
             not_sent,
+            held: self.screens.find_last_row(pane, |row| row.split_once("exited with status ").and_then(|(_, rest)| rest.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok())),
             exit: self.screens.exit(pane),
             reconnecting_notice: self.screens.rows_with(pane, NOTICE_RECONNECTING) > 0,
             unreachable_notices: self.screens.rows_with(pane, NOTICE_UNREACHABLE),
@@ -399,12 +416,13 @@ impl Desktop {
             let now = self.snap(pane);
             if last.as_ref() != Some(&now) {
                 note(&format!(
-                    "{label} +{:.1}s state={} writer={} phase={} not_sent={} exit={:?} reconnecting_notice={} unreachable_notices={} ended_notice={}",
+                    "{label} +{:.1}s state={} writer={} phase={} not_sent={} held={:?} exit={:?} reconnecting_notice={} unreachable_notices={} ended_notice={}",
                     since.elapsed().as_secs_f64(),
                     now.state,
                     if now.writer.is_empty() { "-" } else { now.writer },
                     if now.phase.is_empty() { "-" } else { now.phase },
                     now.not_sent,
+                    now.held,
                     now.exit,
                     now.reconnecting_notice,
                     now.unreachable_notices,
@@ -697,15 +715,15 @@ fn server_gone() {
         v.fact(&format!("s{status}_state"), snap.state);
         v.fact(&format!("s{status}_unreachable_notices"), snap.unreachable_notices);
         v.fact(&format!("s{status}_refused_notice"), snap.refused_notice);
-        v.fact(&format!("s{status}_exit"), format!("{:?}", snap.exit));
+        v.fact(&format!("s{status}_ended"), format!("{:?}", snap.ended()));
         if unreachable.is_none() || snap.unreachable_notices != 1 {
             v.differs(format!("{status}: the unreachable sentence is on the screen {} times, not once", snap.unreachable_notices));
         }
         if snap.refused_notice {
             v.differs(format!("{status}: the pane says the refusal sentence"));
         }
-        if snap.exit.is_some() || snap.state == "closed" {
-            v.differs(format!("{status}: the pane ended ({:?}) instead of waiting for Enter", snap.exit));
+        if snap.has_ended() || snap.state == "closed" {
+            v.differs(format!("{status}: the pane ended ({:?}) instead of waiting for Enter", snap.ended()));
         }
         // Enter while the server is still gone: the try fails again and the sentence is not written again.
         let _ = desk.enter(pane);
@@ -725,12 +743,12 @@ fn server_gone() {
         v.fact(&format!("s{status}_server_back"), up.is_some());
         let retried = Instant::now();
         let _ = desk.enter(pane);
-        let ended = desk.until(pane, retried, 90.0, status, |s| s.exit.is_some() || (s.state == "connected" && s.writer == "writing"));
+        let ended = desk.until(pane, retried, 90.0, status, |s| s.has_ended() || (s.state == "connected" && s.writer == "writing"));
         let last = desk.snap(pane);
-        let outcome = match (last.exit, last.state) {
-            (Some(Some(255)), _) if last.ended_notice => "ended-with-sentence-255",
-            (Some(code), _) => {
-                v.differs(format!("{status}: after the server came back the pane ended with {code:?} and no ended sentence"));
+        let outcome = match (last.ended(), last.state) {
+            (Some(255), _) if last.ended_notice => "ended-with-sentence-255",
+            (Some(_), _) | (None, "closed") => {
+                v.differs(format!("{status}: after the server came back the pane ended with {:?} and ended-sentence {}", last.ended(), last.ended_notice));
                 "ended-other"
             }
             (None, "connected") => "attached-again",
@@ -853,19 +871,19 @@ fn restart_under_load() {
     let (restart_ms, _) = stand.step_detail("restart-server");
     let restarted = Instant::now();
     for (name, desk, pane) in [("a", &a, pane_a), ("b", &b, pane_b)] {
-        let reconnecting = desk.until(pane, restarted, 120.0, &format!("restart-{name}"), |s| s.state == "reconnecting" || s.reconnecting_notice || s.exit.is_some());
+        let reconnecting = desk.until(pane, restarted, 120.0, &format!("restart-{name}"), |s| s.state == "reconnecting" || s.reconnecting_notice || s.has_ended());
         let saw_reconnecting = desk.snap(pane).reconnecting_notice;
-        let ended = desk.until(pane, restarted, 180.0, &format!("restart-{name}"), |s| s.exit.is_some());
+        let ended = desk.until(pane, restarted, 180.0, &format!("restart-{name}"), |s| s.has_ended());
         let last = desk.snap(pane);
         v.fact(&format!("{name}_reconnecting_after"), secs(reconnecting));
         v.fact(&format!("{name}_ended_after"), secs(ended));
-        v.fact(&format!("{name}_exit"), format!("{:?}", last.exit));
+        v.fact(&format!("{name}_ended_with_status"), format!("{:?}", last.ended()));
         v.fact(&format!("{name}_reconnecting_notice"), saw_reconnecting);
         v.fact(&format!("{name}_ended_sentence"), last.ended_notice);
         let shell = desk.screens.prompt_after(pane, ended_sentence());
         v.fact(&format!("{name}_prompt_after_the_sentence"), shell);
-        if last.exit != Some(Some(255)) {
-            v.differs(format!("desktop {name}: the pane ended with {:?}, not with status 255", last.exit));
+        if last.ended() != Some(255) {
+            v.differs(format!("desktop {name}: the pane ended with {:?}, not with status 255", last.ended()));
         }
         if !last.ended_notice {
             v.differs(format!("desktop {name}: the pane does not say '{}'; the screen says: {}", ended_sentence(), desk.screens.text(pane)));
