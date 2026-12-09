@@ -88,10 +88,10 @@ $sidecar = Join-Path $binaries "wsh-$triple.exe"
 Copy-Item (Join-Path $root "target/$triple/release/wsh.exe") $sidecar -Force
 $overlays = @('--config', 'src-tauri/tauri.wsh.conf.json')
 if ($LinuxWsh) {
-    foreach ($arch in 'x86_64', 'aarch64') {
-        $src = Join-Path $LinuxWsh "wsh-linux-$arch"
-        if (-not (Test-Path $src -PathType Leaf)) { Fail "no wsh-linux-$arch in $LinuxWsh (sh scripts/wsh-linux.sh makes it)" }
-        Copy-Item $src (Join-Path $binaries "wsh-linux-$arch") -Force
+    foreach ($linuxArch in 'x86_64', 'aarch64') {
+        $src = Join-Path $LinuxWsh "wsh-linux-$linuxArch"
+        if (-not (Test-Path $src -PathType Leaf)) { Fail "no wsh-linux-$linuxArch in $LinuxWsh (sh scripts/wsh-linux.sh makes it)" }
+        Copy-Item $src (Join-Path $binaries "wsh-linux-$linuxArch") -Force
     }
     Write-Host 'release-windows: the installer carries wsh.exe and the two Linux wsh builds'
 } else {
