@@ -1075,12 +1075,12 @@ All of it runs locally; GitHub builds only on request.
   the frontend. `libghostty-rs` is pinned by git revision. On a Mac the Swift toolchain (Xcode or the Command Line Tools)
   builds the Apple bridge crate with the workspace; the Foundation Models code is compiled only when the installed SDK has
   the framework (Xcode 26 or newer), and an older SDK builds the app without the model ([building.md](building.md)).
-- Versions `0.0.1-alpha1` to `0.0.1-alpha3`, `0.0.1-beta1`, `0.0.1-beta2` (now), then `0.0.1`. Alpha and beta are GitHub prereleases.
-- Local build and signing first; one GitHub build only when asked.
+- Versions `0.0.1-alpha1` to `0.0.1-alpha3`, `0.0.1-beta1`, `0.0.1-beta2`, `0.0.1-beta3`, `0.0.1-beta4` (now), then `0.0.1`. Alpha and beta are GitHub prereleases.
+- Local build and signing first; GitHub builds only on request. The release build is the manual workflow `release.yml` (see below).
 - Windows builds an unsigned per-user NSIS installer, Linux a deb, an rpm and an AppImage (`scripts/sign-linux.sh` signs the
   three with minisign and `scripts/verify-release.sh` checks them; see [signing.md](signing.md)), each on the owner's own machine
   ([build-windows.md](build-windows.md), [build-linux.md](build-linux.md)); Zig is exactly 0.17.1 and `scripts/env.sh` and
-  `scripts/env.ps1` find it. No guide builds on GitHub, and no tag or release is made by them; the one GitHub build is the manual `linux-packages.yml` workflow for the Linux packages of `0.0.1-beta2`.
+  `scripts/env.ps1` find it. No guide builds on GitHub, and no tag or release is made by them. From `0.0.1-beta4` on the release build is the manual workflow `release.yml`: it builds the Windows installer (MSVC), the Linux x86_64 and aarch64 packages, the macOS DMG and the server image on GitHub-hosted runners, never signs and never publishes, and with `release=true` makes a draft pre-release with a build provenance attestation for each file and the image, which the owner publishes by hand ([building.md](building.md#the-release-run)). The manual `linux-packages.yml` workflow (Linux x86_64 only) built the Linux packages of `0.0.1-beta2` and still exists. `release.yml` was written without being run on GitHub; the first run proves it.
 - The server is one image built from `packaging/docker/Dockerfile` in three stages (the page with Node, the binaries with
   Zig and Rust, a slim runtime with `tini`), pinned by tag and digest. It runs as 10001 with a read-only root file system,
   drops every capability and adds CHOWN, KILL, SETGID and SETUID. `packaging/compose/` and `packaging/helm/holzwave/` are the

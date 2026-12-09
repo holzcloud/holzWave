@@ -20,12 +20,13 @@ const SIGNING: &str = include_str!("../../docs/signing.md");
 const STATUS_WORDS: [&str; 6] = ["not built", "not submitted", "in review", "available", "on hold", "refused"];
 
 /// The channels of the page, by the text its table row starts with after the first bold mark.
-const CHANNELS: [&str; 6] = ["GitHub downloads", "Homebrew", "Flathub", "Microsoft Store", "Obtainium", "F-Droid"];
+const CHANNELS: [&str; 7] = ["GitHub downloads", "Homebrew", "Container image", "Flathub", "Microsoft Store", "Obtainium", "F-Droid"];
 
 /// For each channel, the lower-case text that names it as a way to install in the README.
-const ROUTE_KEYS: [(&str, &[&str]); 6] = [
+const ROUTE_KEYS: [(&str, &[&str]); 7] = [
     ("GitHub downloads", &["github.com/holzcloud/holzwave/releases"]),
     ("Homebrew", &["brew "]),
+    ("Container image", &["ghcr.io/holzcloud"]),
     ("Flathub", &["flathub", "flatpak install", "flatpak remote"]),
     ("Microsoft Store", &["microsoft store", "apps.microsoft.com", "ms-windows-store"]),
     ("Obtainium", &["obtainium"]),
@@ -272,7 +273,7 @@ fn every_channel_has_one_status_word_from_the_closed_set() {
     for channel in CHANNELS {
         assert!(status_of(&found, channel).is_some(), "the page has no row for {channel}");
     }
-    assert_eq!(found.len(), CHANNELS.len(), "the page has a row that is not one of the six channels: {found:?}");
+    assert_eq!(found.len(), CHANNELS.len(), "the page has a row that is not one of the known channels: {found:?}");
     // The words are defined once, in a table of the page.
     let flat_page = flat(PAGE);
     for word in STATUS_WORDS {
@@ -294,6 +295,7 @@ fn the_readme_names_a_channel_as_a_way_to_install_only_when_the_page_says_availa
     assert_eq!(routes("## Other\n\n[Obtainium](https://obtainium.imranr.dev)\n"), ["Obtainium"]);
     assert_eq!(routes("## Install\n\nOn the Microsoft Store.\n"), ["Microsoft Store"]);
     assert_eq!(routes("## Install\n\nSearch F-Droid.\n"), ["F-Droid"]);
+    assert_eq!(routes("## Install\n\n```sh\ndocker pull ghcr.io/holzcloud/holzwave-server:1\n```\n"), ["Container image"]);
     assert_eq!(routes("## Install\n\n```sh\nbrew install --cask x\n```\n"), ["Homebrew"]);
     assert_eq!(routes("## Install\n\n[releases](https://github.com/holzcloud/holzWave/releases)\n"), ["GitHub downloads"]);
     assert!(routes("## Built with AI help\n\nThe Flathub manifest is written by hand. See [the page](docs/distribution.md).\n").is_empty());

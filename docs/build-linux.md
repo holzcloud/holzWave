@@ -5,8 +5,10 @@
 # Building holzWave on Linux
 
 For the owner's own Linux machines (a Debian family and a Fedora family distribution, X11 and Wayland). Everything here
-is built and run locally: no step here uses GitHub to build, creates a tag or a release. The one GitHub build is the manual
-`linux-packages.yml` workflow that made the `0.0.1-beta2` packages on an amd64 runner.
+is built and run locally: no step here uses GitHub to build, creates a tag or a release. From `0.0.1-beta4` on, the release
+packages are built by the manual workflow `release.yml` on GitHub-hosted runners (x86_64 on amd64, aarch64 on arm64), running
+the scripts of the two sections below; see [building.md](building.md#the-release-run). The manual `linux-packages.yml` workflow
+(x86_64 only) still exists and made the `0.0.1-beta2` packages on an amd64 runner.
 The result is a `.deb`, an `.rpm` and an AppImage, for x86_64 and for aarch64. The container scripts leave them unsigned;
 `scripts/sign-linux.sh` can add a minisign signature to each, but no release has been signed yet. What is signed, how to check it and what is untested is in
 [signing.md](signing.md).
