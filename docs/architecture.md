@@ -1084,8 +1084,10 @@ All of it runs locally; GitHub builds only on request.
 - The server is one image built from `packaging/docker/Dockerfile` in three stages (the page with Node, the binaries with
   Zig and Rust, a slim runtime with `tini`), pinned by tag and digest. It runs as 10001 with a read-only root file system,
   drops every capability and adds CHOWN, KILL, SETGID and SETUID. `packaging/compose/` and `packaging/helm/holzwave/` are the
-  two supported ways to run it ([server.md](server.md)). No registry image is published: you build it. The image is built and
-  tested on a Docker host; nothing about it was run on a cluster.
+  two supported ways to run it ([server.md](server.md)). From `0.0.1-beta4` on, each release publishes the image on ghcr.io
+  (`ghcr.io/holzcloud/holzwave-server:<version>`, linux/amd64 and linux/arm64, built from this Dockerfile by `release.yml` and
+  attested), and building it yourself stays supported. The image is built and tested on a Docker host; nothing about it was run
+  on a cluster, and the author has not pulled it from the registry.
 - `scripts/web-container-test.sh` (modes `caps`, `isolation`, `image`, `multiarch`, `acme`, `all`) proves the image in
   containers, and `scripts/web-deploy-check.mjs` judges the Compose file and the chart against the rules with a self-test that
   breaks one rule at a time. `scripts/test-names.sh` proves that the desktop's test list only grew while the host crate was
@@ -1129,7 +1131,7 @@ All of it runs locally; GitHub builds only on request.
 | A32 | The WebSocket sits behind a `Transport` trait; compression is off | the measured library saved 79 to 94 percent of the bytes and refused bombs but left 18 Autobahn cases unimplemented, which the adoption rule does not allow; one file changes if that changes |
 | A33 | The single sign-on cookie is `SameSite=Lax`, single use and bound to the browser; every other cookie is `Strict` | the identity provider's redirect back is a cross-site navigation that a `Strict` cookie would not survive |
 | A34 | The server never makes its own key: `keygen` writes it and the operator keeps a copy apart from the volume | a key made at first start would sit in the volume it protects, in an image layer or in a log |
-| A35 | The image is built by the operator from the Dockerfile; no registry image is published | the project runs no registry, and the same Dockerfile builds for amd64 and arm64 |
+| A35 | The project publishes the image with every release on ghcr.io (a version tag, never `latest`), built from the Dockerfile by `release.yml` and attested; operators may still build it themselves | GitHub's registry costs nothing and needs no server of the project, and the same Dockerfile builds for amd64 and arm64 |
 
 ## 15. Open questions
 

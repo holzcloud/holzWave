@@ -1582,23 +1582,35 @@ fn the_release_workflow_holds_each_elevated_permission_in_one_job_and_never_publ
     let source = read(".github/workflows/release.yml");
 
     // Each elevated permission is written once, and sits in the one job that needs it (which runs no code of the build).
-    let holders: [(&str, &str); 3] =
-        [("id-token: write", "attest"), ("attestations: write", "attest"), ("contents: write", "release")];
+    let holders: [(&str, &str); 4] = [
+        ("id-token: write", "attest"),
+        ("attestations: write", "attest"),
+        ("contents: write", "release"),
+        ("packages: write", "image-push"),
+    ];
     for (permission, job) in holders {
         assert_eq!(source.matches(permission).count(), 1, "release.yml must write `{permission}` exactly once");
         assert!(workflow_job(&source, job).contains(permission), "`{permission}` belongs to the job {job}");
     }
-    for job in ["attest", "release"] {
+    for job in ["attest", "release", "image-push"] {
         assert!(!workflow_job(&source, job).contains("actions/setup-node"), "the job {job} runs no build");
     }
-    assert!(
-        !workflow_job(&source, "attest").contains("actions/checkout"),
-        "the attest job checks out no code: it only handles files that earlier jobs built"
-    );
+    for job in ["attest", "image-push"] {
+        assert!(
+            !workflow_job(&source, job).contains("actions/checkout"),
+            "the job {job} checks out no code: it only handles files and images that earlier jobs built"
+        );
+    }
+    // The image is pushed by version tag after the packages passed, and never as a floating tag.
+    let push = workflow_job(&source, "image-push");
+    assert!(push.contains("needs: [preflight, image, notices, macos]"), "the image is pushed only after every build and check");
+    assert!(push.contains("docker push \"$IMAGE:$VERSION-$arch\""), "the image of each architecture is pushed by version tag");
+    assert!(push.contains("--password-stdin"), "the registry token goes in through standard input");
+    assert_eq!(source.matches("docker push").count(), 1, "one command pushes an image");
 
     // Nothing in it starts on its own, publishes, signs with a stored key or names a floating image.
     for forbidden in
-        ["schedule:", "workflow_run", "pull_request", "push:", "gh release edit", "draft=false", "secrets.", ":latest", "--clobber"]
+        ["schedule:", "workflow_run", "pull_request", "\n  push:", "gh release edit", "draft=false", "secrets.", ":latest", "--clobber"]
     {
         assert!(!source.contains(forbidden), "release.yml contains `{forbidden}`");
     }
