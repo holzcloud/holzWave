@@ -2023,6 +2023,15 @@ pub struct Device {
     pub addr: String,
 }
 
+/// How many live devices an account has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DeviceCounts {
+    /// All of them whose token has not expired, confirmed or not.
+    pub all: usize,
+    /// The part of them that was made for one installation.
+    pub same_installation: usize,
+}
+
 const DEVICE_COLUMNS: &str = "d.id, d.account_id, d.name, d.platform, d.created_at, d.last_seen, d.expires_at, d.addr";
 
 fn device_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Device> {
@@ -2099,6 +2108,20 @@ impl Tx<'_> {
         );
         let mut stmt = self.conn.prepare_cached(&sql)?;
         Ok(optional(stmt.query_row(params![&token_hash[..], now], device_from_row))?)
+    }
+
+    /// How many devices `account` has that have not expired, and how many of those were made for the installation whose hash is
+    /// `install` (none when it is `None`: a device without a hash belongs to no installation).
+    pub fn device_counts(&self, account: AccountId, install: Option<&TokenHash>, now: i64) -> Result<DeviceCounts> {
+        let (all, same): (i64, i64) = self.conn.query_row(
+            "SELECT count(*), coalesce(sum(install_hash = ?3), 0) FROM devices WHERE account_id = ?1 AND expires_at > ?2",
+            params![account.0, now, install.map(|hash| &hash[..])],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        Ok(DeviceCounts {
+            all: usize::try_from(all).unwrap_or(usize::MAX),
+            same_installation: usize::try_from(same).unwrap_or(usize::MAX),
+        })
     }
 
     /// Ends the devices that a device of `account` replaces: those of the same account whose installation hash equals the

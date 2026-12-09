@@ -22,7 +22,7 @@ mod ws_env;
 
 use std::time::{Duration, Instant};
 
-use device_socket::{Device, env, env_with, input_frame, mint, mint_for, refused, remote, revoke, sync, upgrade, writer_timeout};
+use device_socket::{Device, env, env_with, input_frame, kept_request, mint, mint_for, mint_installed, refused, remote, revoke, sync, upgrade, writer_timeout};
 use holzwave_core::remote::proto::{Answer, ErrorWord, Event, MAX_ATTACHED, MAX_TEXT, Op, ResumeToken, WriterView};
 use holzwave_server::supervisor::SupervisorSettings;
 use holzwave_server::worker::sessions::SessionLimits;
@@ -897,6 +897,46 @@ async fn a_revoked_token_closes_its_socket_with_4401_within_a_second_and_leaves_
     // The revoked token opens nothing any more.
     let refusal = refused(&env, upgrade(Some(&doomed.token))).await;
     assert_eq!(refusal.status, 401, "{}", refusal.text());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_replaced_by_the_same_installation_has_its_socket_closed_with_4401_and_no_other_socket_is_touched() {
+    let env = env().await;
+    let alice = env.person("alice");
+    let bob = env.person("bob");
+    let same = holzwave_server::store::hash_token(b"one installation");
+    let other = holzwave_server::store::hash_token(b"another installation");
+    let old = mint_installed(&env, &alice, "old", same);
+    let elsewhere = mint_installed(&env, &alice, "elsewhere", other);
+    let plain = mint(&env, &alice, "no value");
+    let theirs = mint_installed(&env, &bob, "bob's", same);
+    let newest = mint_installed(&env, &alice, "new", same);
+    let mut replaced = Device::connect(&env, &old.token).await;
+    let mut stays = [
+        Device::connect(&env, &elsewhere.token).await,
+        Device::connect(&env, &plain.token).await,
+        Device::connect(&env, &theirs.token).await,
+        Device::connect(&env, &newest.token).await,
+    ];
+    let session = replaced.new_session().await;
+    replaced.attach(session, None).await;
+
+    let reply = env.plain(kept_request(&newest.token)).await;
+    assert_eq!(reply.status, 204, "{}", reply.text());
+    assert_eq!(replaced.close_code(ONE_SECOND).await, Some((4401, "revoked".to_owned())));
+    replaced.ws.send_close(1000).await;
+    assert!(replaced.ends_within(Duration::from_secs(5)).await);
+    // The token of the replaced device opens nothing any more.
+    let refusal = refused(&env, upgrade(Some(&old.token))).await;
+    assert_eq!(refusal.status, 401, "{}", refusal.text());
+    // The other sockets still answer.
+    // Alice's other devices still list the session the replaced one made; Bob's device never saw it.
+    for (n, device) in stays.iter_mut().enumerate() {
+        let Answer::List(listed) = device.ok(Op::List).await else { panic!("a list") };
+        let expected = if n == 2 { vec![] } else { vec![session] };
+        assert_eq!(listed.iter().map(|s| s.id).collect::<Vec<_>>(), expected, "device {n}");
+        assert!(device.closed.is_none());
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

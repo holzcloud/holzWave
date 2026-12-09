@@ -25,7 +25,7 @@ use std::net::IpAddr;
 use api_env::ApiEnv;
 use device_env::{
     APPROVE, DENY, LOOKUP, ME, MY_DEVICES, absent, account_of, approve, bearer_get, code, deny,
-    device_rows, devices_of, grant_flow, grant_flow_with, grant_rows, install_value,
+    device_rows, devices_of, grant_flow, grant_flow_with, grant_poll_with, grant_rows, install_value,
     kept, lookup, native_post_from, open, poll, poll_from, shape, start, start_from, turn_on,
 };
 use edge::{ORIGIN, Resp};
@@ -1093,4 +1093,208 @@ async fn tracer_a_second_sign_in_of_the_same_installation_replaces_the_first_dev
     assert!(works(&env, &second.token).await);
     let left = devices_of(&env, account);
     assert_eq!(left.iter().map(|d| d.id).collect::<Vec<_>>(), [second.device_id]);
+}
+
+fn replaced_lines(env: &ApiEnv) -> Vec<serde_json::Value> {
+    env.audit_lines()
+        .into_iter()
+        .filter(|l| l["action"] == "device.revoke" && l["detail"]["reason"] == "replaced")
+        .collect()
+}
+
+#[tokio::test]
+async fn a_sign_in_that_the_app_never_keeps_replaces_nothing_and_the_earlier_one_keeps_working() {
+    let env = env();
+    open(&env);
+    let alice = env.member("alice");
+    let account = account_of(&env, "alice");
+    let install = install_value(1);
+    let first = grant_flow_with(&env, &alice, "Laptop", Some(&install)).await;
+    env.clock.advance(1);
+    // The approval and the poll went through; the app was cancelled before it kept the token and never said so.
+    let second = grant_flow_with(&env, &alice, "Laptop", Some(&install)).await;
+    env.clock.advance(30);
+    assert!(works(&env, &first.token).await, "the earlier sign-in is not signed out by one that was not kept");
+    assert!(works(&env, &second.token).await, "using the new token is not a confirmation either");
+    assert_eq!(devices_of(&env, account).len(), 2);
+    assert!(replaced_lines(&env).is_empty());
+    assert_eq!(env.audit_lines().iter().filter(|l| l["action"] == "device.revoke").count(), 0);
+}
+
+#[tokio::test]
+async fn only_the_same_installation_of_the_same_person_and_only_older_devices_are_replaced() {
+    let env = env();
+    open(&env);
+    let alice = env.member("alice");
+    let bob = env.member("bob");
+    let (a, b) = (account_of(&env, "alice"), account_of(&env, "bob"));
+    let (i, j) = (install_value(0x11), install_value(0x22));
+
+    // Bob has a device of the very same installation value; Alice has an older one with another value and an older one with none.
+    let of_bob = grant_flow_with(&env, &bob, "Bob's", Some(&i)).await;
+    env.clock.advance(1);
+    let other_install = grant_flow_with(&env, &alice, "Other", Some(&j)).await;
+    env.clock.advance(1);
+    let without = grant_flow_with(&env, &alice, "Older, no value", None).await;
+    env.clock.advance(1);
+    let d1 = grant_flow_with(&env, &alice, "D1", Some(&i)).await;
+    env.clock.advance(1);
+    let d2 = grant_flow_with(&env, &alice, "D2", Some(&i)).await;
+    env.clock.advance(1);
+    let after_d2_without = grant_flow_with(&env, &alice, "Newer, no value", None).await;
+
+    // The oldest of the installation confirms: the newer one of the installation stays, so does everything else.
+    assert_eq!(kept(&env, &d1.token).await.status, 204);
+    for (name, token) in [
+        ("D2 is newer", &d2.token),
+        ("another installation", &other_install.token),
+        ("a device with no value", &without.token),
+        ("a newer device with no value", &after_d2_without.token),
+        ("another person with the same value", &of_bob.token),
+        ("the confirming device itself", &d1.token),
+    ] {
+        assert!(works(&env, token).await, "{name} stays");
+    }
+    assert!(replaced_lines(&env).is_empty(), "nothing was replaced");
+
+    // A device without a value confirms: nothing matches it.
+    assert_eq!(kept(&env, &without.token).await.status, 204);
+    assert_eq!(kept(&env, &after_d2_without.token).await.status, 204);
+    assert!(works(&env, &d1.token).await && works(&env, &d2.token).await);
+
+    // The newest of the installation confirms: D1 goes, and only D1. Bob's device with the same value stays.
+    assert_eq!(kept(&env, &d2.token).await.status, 204);
+    assert!(!works(&env, &d1.token).await, "the older device of the installation is replaced");
+    for token in [&d2.token, &other_install.token, &without.token, &after_d2_without.token, &of_bob.token] {
+        assert!(works(&env, token).await);
+    }
+    assert_eq!(devices_of(&env, a).len(), 4);
+    assert_eq!(devices_of(&env, b).len(), 1);
+
+    // Said again, it changes nothing more; a token that is unknown or ended is refused.
+    assert_eq!(kept(&env, &d2.token).await.status, 204);
+    assert_eq!(devices_of(&env, a).len(), 4);
+    assert_eq!(replaced_lines(&env).len(), 1);
+    let gone = kept(&env, &d1.token).await;
+    assert_eq!((gone.status.as_u16(), code(&gone).as_str()), (401, "invalid"), "{}", gone.text());
+    let unknown = kept(&env, "hwd_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA").await;
+    assert_eq!(unknown.status, 401, "{}", unknown.text());
+    let nobody = env.send(device_env::native(axum::http::Method::POST, device_env::KEPT)).await;
+    assert_eq!(nobody.status, 401, "{}", nobody.text());
+    assert_eq!(replaced_lines(&env).len(), 1);
+}
+
+#[tokio::test]
+async fn a_replacement_is_audited_once_per_device_with_the_reason_and_names_neither_a_token_nor_the_value() {
+    let env = env();
+    open(&env);
+    let alice = env.member("alice");
+    let account = account_of(&env, "alice");
+    let install = install_value(0x33);
+    let mut earlier = Vec::new();
+    for n in 0..3 {
+        earlier.push(grant_flow_with(&env, &alice, &format!("Laptop {n}"), Some(&install)).await);
+        env.clock.advance(1);
+    }
+    let newest = grant_flow_with(&env, &alice, "Laptop 3", Some(&install)).await;
+    assert_eq!(kept(&env, &newest.token).await.status, 204);
+
+    let lines = replaced_lines(&env);
+    assert_eq!(lines.len(), 3, "{lines:?}");
+    let mut ids: Vec<i64> = lines.iter().map(|l| l["detail"]["device"].as_i64().expect("a device id")).collect();
+    ids.sort_unstable();
+    assert_eq!(ids, earlier.iter().map(|g| g.device_id).collect::<Vec<_>>());
+    for line in &lines {
+        assert_eq!(line["actor"], account.to_string());
+        assert_eq!(line["target"], account.to_string());
+        assert_eq!(line["result"], "ok");
+        assert_eq!(line["detail"].as_object().map(|d| d.len()), Some(2), "{line}");
+    }
+    let everything: String = env.audit_lines().iter().map(|l| l.to_string()).collect::<Vec<_>>().join("\n");
+    for secret in earlier.iter().map(|g| &g.token).chain([&newest.token, &install, &newest.device_code]) {
+        assert!(!everything.contains(secret.as_str()), "a secret is in the audit");
+    }
+    let hash: String = holzwave_server::store::hash_token(install.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
+    assert!(!everything.contains(&hash), "the hash of the value is not in the audit either");
+    assert_eq!(devices_of(&env, account).len(), 1);
+}
+
+#[tokio::test]
+async fn at_the_cap_a_sign_in_of_the_same_installation_goes_through_with_one_row_of_slack() {
+    let env = env();
+    open(&env);
+    let alice = env.member("alice");
+    let account = account_of(&env, "alice");
+    let install = install_value(0x44);
+    let mine = grant_flow_with(&env, &alice, "The laptop", Some(&install)).await;
+    for n in 1..MAX_DEVICES_PER_ACCOUNT {
+        grant_flow_with(&env, &alice, &format!("Device {n}"), None).await;
+        env.clock.advance(1);
+    }
+    assert_eq!(device_rows(&env), 20);
+
+    // A sign-in that names no installation is refused at 20, as before.
+    let (_, plain) = grant_poll_with(&env, &alice, "Plain", None).await;
+    assert_eq!(state(&plain), "too_many", "{}", plain.text());
+    // Another installation is refused too: the 19 others and its own make 20 of other installations for it.
+    let (_, stranger) = grant_poll_with(&env, &alice, "Stranger", Some(&install_value(0x55))).await;
+    assert_eq!(state(&stranger), "too_many", "{}", stranger.text());
+
+    // The installation that has a device already is let in: 21 rows until the app keeps the token.
+    env.clock.advance(POLL_INTERVAL);
+    let (waiting, again) = grant_poll_with(&env, &alice, "The laptop again", Some(&install)).await;
+    assert_eq!(state(&again), "approved", "{}", again.text());
+    assert_eq!(device_rows(&env), 21);
+    let new_token = again.json()["token"].as_str().expect("a token").to_owned();
+    assert_eq!(grant_rows(&env), 2, "the two refused grants wait, the delivered one is gone: {}", waiting.user_code);
+
+    // A second one before the confirmation uses the slack up: it waits.
+    env.clock.advance(POLL_INTERVAL);
+    let (_, third) = grant_poll_with(&env, &alice, "The laptop a third time", Some(&install)).await;
+    assert_eq!(state(&third), "too_many", "{}", third.text());
+    assert_eq!(device_rows(&env), 21);
+
+    // The confirmation takes the older device of the installation away: back to 20.
+    assert_eq!(kept(&env, &new_token).await.status, 204);
+    assert!(!works(&env, &mine.token).await);
+    assert_eq!(device_rows(&env), 20);
+    assert_eq!(devices_of(&env, account).len(), 20);
+    assert_eq!(replaced_lines(&env).len(), 1);
+}
+
+#[tokio::test]
+async fn the_install_member_is_exactly_64_lowercase_hex_characters_or_the_start_is_refused_naming_it() {
+    let env = env();
+    open(&env);
+    let good = install_value(0xab);
+    let cases = [
+        json!(good[..63]),
+        json!(format!("{good}a")),
+        json!(good.to_uppercase()),
+        json!(format!("g{}", &good[1..])),
+        json!(format!(" {}", &good[1..])),
+        json!(format!("{}é", &good[2..])),
+        json!(""),
+        json!(7),
+        json!(null),
+        json!(true),
+        json!([good.clone()]),
+        json!({ "value": good.clone() }),
+    ];
+    for install in cases {
+        let body = json!({ "name": "Laptop", "platform": "linux", "install": install });
+        let resp = env.send(device_env::native_post(device_env::CODE, &body)).await;
+        assert_eq!((resp.status.as_u16(), code(&resp).as_str()), (400, "bad_request"), "{install}: {}", resp.text());
+        assert_eq!(resp.json()["field"], "install", "{install}: {}", resp.text());
+    }
+    let unknown = json!({ "name": "Laptop", "platform": "linux", "install": good, "more": 1 });
+    let resp = env.send(device_env::native_post(device_env::CODE, &unknown)).await;
+    assert_eq!((resp.status.as_u16(), code(&resp).as_str()), (400, "bad_request"), "{}", resp.text());
+    assert_eq!(grant_rows(&env), 0, "no grant was made by a refused start");
+    // The right shape, and a start without the member, are both fine.
+    for body in [device_env::start_body_with("Laptop", "linux", &good), device_env::start_body("Laptop", "linux")] {
+        let resp = env.send(device_env::native_post(device_env::CODE, &body)).await;
+        assert_eq!(resp.status, 200, "{body}: {}", resp.text());
+        assert!(!resp.text().contains(&good), "the value is not repeated");
+    }
 }

@@ -129,6 +129,153 @@ fn a_version_2_database_migrates_to_3_keeps_every_row_and_gets_four_empty_tables
     println!("Migration: version 2 -> 3, 2 accounts and 2 sessions kept, 4 new empty tables");
 }
 
+// ---- schema 4: the installation of a device ----
+
+/// A device of `account` that names the installation `install` (a tag; its hash is what is kept).
+fn enrol_for(store: &Store, account: &Account, name: &str, install: Option<u8>, now: i64) -> (DeviceToken, Device) {
+    let token = DeviceToken::generate().expect("a token");
+    let device = store
+        .write(|tx| {
+            tx.device_create(&NewDevice {
+                token_hash: token.hash(),
+                account_id: account.id,
+                name,
+                platform: "linux",
+                now,
+                expires_at: now + IDLE,
+                addr: addr(),
+                install_hash: install.map(|tag| hash_token(&[tag; 8])),
+            })
+        })
+        .expect("create a device");
+    (token, device)
+}
+
+#[test]
+fn a_replacing_device_ends_older_devices_of_its_own_account_and_installation_and_nothing_else() {
+    let (_scratch, store) = open("device-replace");
+    let alice = make(&store, "alice", Role::Admin);
+    let bob = make(&store, "bob", Role::Member);
+    let bob_same = enrol_for(&store, &bob, "bob, same value", Some(1), NOW).1;
+    let other = enrol_for(&store, &alice, "other installation", Some(2), NOW).1;
+    let no_value = enrol_for(&store, &alice, "no value", None, NOW).1;
+    let d1 = enrol_for(&store, &alice, "d1", Some(1), NOW).1;
+    let d2 = enrol_for(&store, &alice, "d2", Some(1), NOW).1;
+    let d3 = enrol_for(&store, &alice, "d3", Some(1), NOW).1;
+    let no_value_newer = enrol_for(&store, &alice, "no value, newer", None, NOW).1;
+    let alive = |ids: &[i64]| -> Vec<bool> {
+        ids.iter()
+            .map(|id| {
+                store
+                    .read(|tx| tx.devices_all(NOW))
+                    .expect("list")
+                    .iter()
+                    .any(|d| d.id == *id)
+            })
+            .collect()
+    };
+    let everyone = [bob_same.id, other.id, no_value.id, d1.id, d2.id, d3.id, no_value_newer.id];
+
+    // The oldest of the installation replaces nothing; neither does a device without a value, the newest of them all included.
+    assert_eq!(store.write(|tx| tx.devices_replace_older(alice.id, d1.id)).expect("replace"), Vec::<i64>::new());
+    assert_eq!(store.write(|tx| tx.devices_replace_older(alice.id, no_value_newer.id)).expect("replace"), Vec::<i64>::new());
+    assert_eq!(store.write(|tx| tx.devices_replace_older(alice.id, no_value.id)).expect("replace"), Vec::<i64>::new());
+    assert_eq!(alive(&everyone), [true; 7]);
+
+    // The account in the call is the account of the device: another account's id with this device's id finds nothing.
+    assert_eq!(store.write(|tx| tx.devices_replace_older(bob.id, d3.id)).expect("replace"), Vec::<i64>::new());
+    assert_eq!(alive(&everyone), [true; 7]);
+    // An id that is no device at all.
+    assert_eq!(store.write(|tx| tx.devices_replace_older(alice.id, 9999)).expect("replace"), Vec::<i64>::new());
+
+    // The newest of the installation ends the two older ones of it, lowest first, and nothing of anyone else.
+    assert_eq!(store.write(|tx| tx.devices_replace_older(alice.id, d3.id)).expect("replace"), vec![d1.id, d2.id]);
+    assert_eq!(alive(&everyone), [true, true, true, false, false, true, true]);
+    // Said again, it ends nothing more.
+    assert_eq!(store.write(|tx| tx.devices_replace_older(alice.id, d3.id)).expect("replace"), Vec::<i64>::new());
+    println!("Replace: 2 older devices of the same account and installation ended, 5 other devices untouched");
+}
+
+#[test]
+fn the_count_of_devices_splits_by_one_installation_and_counts_live_devices_only() {
+    let (_scratch, store) = open("device-counts");
+    let alice = make(&store, "alice", Role::Admin);
+    let bob = make(&store, "bob", Role::Member);
+    for i in 0..3 {
+        enrol_for(&store, &alice, &format!("same {i}"), Some(7), NOW);
+    }
+    enrol_for(&store, &alice, "other", Some(8), NOW);
+    enrol_for(&store, &alice, "none", None, NOW);
+    enrol_for(&store, &bob, "bob, same value", Some(7), NOW);
+    let (_, old) = enrol_for(&store, &alice, "ended", Some(7), NOW - IDLE - 5);
+    assert!(old.expires_at <= NOW);
+
+    let seven = hash_token(&[7; 8]);
+    let counts = store.read(|tx| tx.device_counts(alice.id, Some(&seven), NOW)).expect("count");
+    assert_eq!((counts.all, counts.same_installation), (5, 3), "{counts:?}");
+    let counts = store.read(|tx| tx.device_counts(alice.id, None, NOW)).expect("count");
+    assert_eq!((counts.all, counts.same_installation), (5, 0), "no value matches no device, the ones with no value included");
+    let counts = store.read(|tx| tx.device_counts(bob.id, Some(&seven), NOW)).expect("count");
+    assert_eq!((counts.all, counts.same_installation), (1, 1));
+}
+
+#[test]
+fn a_device_that_names_its_installation_may_be_one_more_than_the_cap_and_one_that_does_not_may_not() {
+    let (_scratch, store) = open("device-slack");
+    let alice = make(&store, "alice", Role::Admin);
+    for i in 0..MAX_DEVICES_PER_ACCOUNT {
+        enrol_for(&store, &alice, &format!("device {i}"), (i == 0).then_some(1), NOW);
+    }
+    let try_make = |install: Option<u8>| {
+        let token = DeviceToken::generate().expect("a token");
+        store.write(|tx| {
+            tx.device_create(&NewDevice {
+                token_hash: token.hash(),
+                account_id: alice.id,
+                name: "one more",
+                platform: "linux",
+                now: NOW,
+                expires_at: NOW + IDLE,
+                addr: addr(),
+                install_hash: install.map(|tag| hash_token(&[tag; 8])),
+            })
+        })
+    };
+    assert_eq!(try_make(None).map(|_| ()), Err(StoreError::DeviceLimit));
+    assert!(try_make(Some(1)).is_ok(), "the one more");
+    assert_eq!(try_make(Some(1)).map(|_| ()), Err(StoreError::DeviceLimit), "never two more");
+    assert_eq!(try_make(None).map(|_| ()), Err(StoreError::DeviceLimit));
+    assert_eq!(store.read(|tx| tx.device_counts(alice.id, None, NOW)).expect("count").all, MAX_DEVICES_PER_ACCOUNT + 1);
+}
+
+#[test]
+fn the_database_refuses_an_installation_hash_that_is_not_32_bytes() {
+    let (scratch, store) = open("device-hash-length");
+    make(&store, "alice", Role::Admin);
+    let conn = raw(&scratch);
+    for (table, columns, values) in [
+        (
+            "devices",
+            "account_id, token_hash, name, platform, created_at, last_seen, expires_at, addr, install_hash",
+            "1, randomblob(32), 'x', 'linux', 1, 1, 2, '::1', randomblob(31)",
+        ),
+        (
+            "device_grants",
+            "device_code_hash, user_code_hash, name, platform, addr, created_at, expires_at, poll_interval, install_hash",
+            "randomblob(32), randomblob(32), 'x', 'linux', '::1', 1, 2, 5, randomblob(33)",
+        ),
+    ] {
+        let refused = conn.execute(&format!("INSERT INTO {table} ({columns}) VALUES ({values})"), []);
+        assert!(refused.is_err(), "{table}: a hash of the wrong length is refused by the table");
+    }
+    let confirmed = conn.execute(
+        "INSERT INTO devices (account_id, token_hash, name, platform, created_at, last_seen, expires_at, addr, confirmed) \
+         VALUES (1, randomblob(32), 'x', 'linux', 1, 1, 2, '::1', 2)",
+        [],
+    );
+    assert!(confirmed.is_err(), "confirmed is 0 or 1");
+}
+
 // ---- the token type ----
 
 trait NotImplemented {

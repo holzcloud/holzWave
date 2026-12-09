@@ -390,7 +390,9 @@ enum Polled {
 }
 
 /// One poll, in one transaction: the verdict by arithmetic on the stored times, the poll noted, and on approval the device and its
-/// token made and the grant deleted. The 21st device of an account is not made and the grant stays pending.
+/// token made and the grant deleted. A device that would be the 21st of an account is not made and the grant stays pending, except
+/// that a sign-in naming an installation may be the one device more while the account's other devices are under the cap (the
+/// slack of a re-sign-in whose app has not yet kept the new token).
 fn poll_once(app: &App, client: IpAddr, hash: &crate::store::TokenHash, now: i64) -> Result<Polled, StoreError> {
     let idle = secs(app.devices.idle);
     app.store.write(|tx| {
@@ -419,7 +421,11 @@ fn poll_once(app: &App, client: IpAddr, hash: &crate::store::TokenHash, now: i64
                 let Some(account) = grant.approved_by else {
                     return Ok(Polled::State("pending", Some(grant.poll_interval)));
                 };
-                if tx.devices_of(account, now)?.len() >= crate::device::MAX_DEVICES_PER_ACCOUNT {
+                // The devices of other installations fill the cap, or the one row of slack that a re-sign-in has until its app
+                // keeps the new token is used already. `devices_of` stops at the cap, so it cannot show that row.
+                let counts = tx.device_counts(account, grant.install_hash.as_ref(), now)?;
+                let others = counts.all.saturating_sub(counts.same_installation);
+                if others >= crate::device::MAX_DEVICES_PER_ACCOUNT || counts.all > crate::device::MAX_DEVICES_PER_ACCOUNT {
                     tx.grant_poll_mark(grant.id, now, false)?;
                     return Ok(Polled::State("too_many", Some(grant.poll_interval)));
                 }
