@@ -594,7 +594,7 @@ chmod 0600 /m/secret
     mkdir -p "$IMG_SCRATCH/conf"
     img_replace "$example" "$IMG_SCRATCH/conf/files.json" "https://holzwave.example.net" "https://$IMG_HOST:$IMG_PORT"
     img_jq '.auth.oidc = [{id: "corp", name: "Company", issuer: "https://idp.example.test", client_id: "holzwave",
-        client_secret_file: "/etc/holzwave/oidc/corp/secret"}]' <"$IMG_SCRATCH/conf/files.json" >"$IMG_SCRATCH/conf/server.json" ||
+        client_secret_file: "/etc/holzwave/oidc/corp/secret", allowed_domains: ["example.test"]}]' <"$IMG_SCRATCH/conf/files.json" >"$IMG_SCRATCH/conf/server.json" ||
         img_fail "the provider could not be added to the configuration"
     img_jq '.workers = {mode: "in_process"}' <"$IMG_SCRATCH/conf/files.json" >"$IMG_SCRATCH/conf/in-process.json" ||
         img_fail "the workers key could not be added to the configuration"
