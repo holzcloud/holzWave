@@ -17,6 +17,8 @@ config:
         name: Company
         issuer: https://idp.example.net
         client_id: holzwave
+        allowed_domains:
+          - example.net
 serverKey:
   existingSecret: holzwave-server-key
 oidcSecrets:
