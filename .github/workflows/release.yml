@@ -271,7 +271,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: wsh-linux
-          path: wsh-linux
+          path: ${{ runner.temp }}/wsh-linux
       - name: Install Zig 0.17.1, checked against the published index, and check the toolchain
         shell: pwsh
         run: |
@@ -280,7 +280,7 @@ jobs:
       - name: Build, inspect and checksum the installer
         shell: pwsh
         run: |
-          .\scripts\release-windows.ps1 -Version $env:VERSION -LinuxWsh wsh-linux
+          .\scripts\release-windows.ps1 -Version $env:VERSION -LinuxWsh "$env:RUNNER_TEMP\wsh-linux"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       # PowerShell writes its checksum file with Windows line endings, which sha256sum would read as part of the file name.
       - name: Write the checksum file with Unix line endings
