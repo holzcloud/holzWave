@@ -1,10 +1,11 @@
 // SPDX-FileCopyrightText: 2026 holzcloud.ch
 // SPDX-License-Identifier: GPL-3.0-only
 // The throwaway person of the server stand-in (scripts/server-standin.sh): one administrator made through the page's own set-up
-// screen, who approves the codes of devices in Chromium. Not for any other use.
+// screen, who approves the codes of devices in Chromium and watches a session in a tab. Not for any other use.
 //
 //   node scripts/server-standin-people.mjs setup   --state DIR --origin URL --spki HASH
 //   node scripts/server-standin-people.mjs approve --state DIR --origin URL --spki HASH CODE
+//   node scripts/server-standin-people.mjs watch   --state DIR --origin URL --spki HASH [--limit SECONDS] SESSION
 //
 // `--state` is the stand-in's state directory. The one-time set-up token is read from `setup.token` in it; the person's password
 // and the secret of the authenticator are kept in `person.json` and the browser's sign-in in `person.state.json`, both mode 0600,
@@ -225,12 +226,91 @@ async function approve(code) {
   }
 }
 
+// ---- watch --------------------------------------------------------------------------------------------------------------------
+
+/** Open the Connections dialog from the palette, as a person does. */
+async function openConnections(page) {
+  await until(async () => {
+    // The page learns its key table a moment after it is drawn, and registers some entries later still: the palette is asked
+    // again, and closed again, until it lists the entry.
+    await page.keyboard.press("Control+Shift+P");
+    if ((await page.getByRole("combobox").count()) > 0) {
+      await page.keyboard.type("Connections");
+      const entry = page.getByRole("option").filter({ hasText: /^\s*Connections/ }).first();
+      const listed = await entry.waitFor({ timeout: 1000 }).then(() => true, () => false);
+      if (listed) {
+        await entry.click();
+        if (await page.locator(".dlg.conns").waitFor({ timeout: 3000 }).then(() => true, () => false)) return true;
+      }
+      await page.keyboard.press("Escape");
+    }
+    await sleep(300);
+    return undefined;
+  }, "the palette lists Connections…", 30_000);
+}
+
+async function watch(session) {
+  if (!/^\d{1,10}$/.test(session)) usage("the session number is not a number");
+  const limit = Number(flags.get("limit") ?? "0");
+  if (!Number.isFinite(limit) || limit < 0) usage("--limit is not a number of seconds");
+  readPerson();
+  const browser = await launch();
+  let stop = false;
+  for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => (stop = true));
+  try {
+    const { context, page } = await openAsPerson(browser);
+    await page.goto(`${origin}/`);
+    if ((await whatIsShown(page)) === "sign-in") {
+      await signInOnPage(page, readPerson());
+      await page.waitForSelector("canvas#term");
+    }
+    await saveBrowser(context);
+    await openConnections(page);
+    const row = page.locator(`.cx-sess[data-session="${session}"]`);
+    await until(async () => (await row.count()) > 0, `the Connections list holds the session ${session}`);
+    await row.locator(`button[data-key="attach-${session}"]`).click();
+    await page.waitForSelector(".dlg.conns", { state: "detached" });
+
+    // The header of the pane that shows a session carries a × that detaches; its state word and writer label are what is read.
+    const header = 'xpath=//div[contains(@class,"panehead")][.//button[@title="Detach session"]]';
+    const read = () =>
+      page
+        .locator(header)
+        .first()
+        .evaluate((el) => ({
+          state: (el.querySelector(".ph-ctx")?.textContent ?? "").replace(/\s+/g, " ").trim(),
+          writer: (el.querySelector(".ph-writer-word")?.textContent ?? "").trim(),
+        }))
+        .catch(() => ({ state: "", writer: "", gone: true }));
+    await until(async () => (await page.locator(header).count()) > 0, "the pane that shows the session");
+    const began = Date.now();
+    let last = "";
+    for (;;) {
+      const seen = await read();
+      const line = `state=${seen.gone ? "pane-gone" : seen.state === "" ? "-" : JSON.stringify(seen.state)} writer=${seen.writer === "" ? "-" : seen.writer}`;
+      if (line !== last) {
+        console.log(`watch: ${now()} ms ${line}`);
+        last = line;
+      }
+      if (seen.state.startsWith("Session ended") || stop) break;
+      if (limit > 0 && Date.now() - began > limit * 1000) {
+        console.log(`watch: stopped after ${limit} s`);
+        break;
+      }
+      await sleep(50);
+    }
+  } finally {
+    await browser.close().catch(() => {});
+  }
+}
+
 // ---- main ---------------------------------------------------------------------------------------------------------------------
 
 try {
   if (command === "setup") await setup();
   else if (command === "approve") await approve(positional[0] ?? usage("approve needs the code"));
-  else usage("the commands are setup and approve");
+  else if (command === "watch") await watch(positional[0] ?? usage("watch needs a session number"));
+  else usage("the commands are setup, approve and watch");
 } catch (e) {
   console.error(`server-standin-people: ${String(e?.message ?? e).split("\n").slice(0, 6).join("\n")}`);
   process.exit(1);

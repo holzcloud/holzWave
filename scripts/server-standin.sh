@@ -9,7 +9,12 @@
 #   sh scripts/server-standin.sh status
 #   sh scripts/server-standin.sh people setup            make the throwaway administrator (in Chromium) and turn on the two switches
 #   sh scripts/server-standin.sh approve CODE            sign the person in and approve the code of a device
+#   sh scripts/server-standin.sh watch SESSION [--limit SECONDS]
+#                                                        a tab that shows one session and says every change of its header
 #   sh scripts/server-standin.sh drive ROW               run one row of host/tests/standin.rs on a headless Linux desktop
+#   sh scripts/server-standin.sh pause-proxy | unpause-proxy | stop-server | start-server | restart-server
+#   sh scripts/server-standin.sh answer 502|503|504|429|off
+#   sh scripts/server-standin.sh selftest                up, prove every control through the proxy, down
 #
 # This is a stand-in, not a public proxy or CA: Caddy on this computer in front of one server container, a certificate
 # authority made for this run and thrown away with it, and the network of Docker. It shows what the server and the app do behind a
@@ -39,7 +44,8 @@
 # STANDIN line is passed to standard output with the rest of the output kept in target/server-standin/drive-ROW.log.
 #
 # Exit status. `drive`: 0 when the row's result line says ok, 1 when it says fail (a finding), 2 when the harness itself failed
-# (no result line, a missing tool, a step that could not be done). Every other command: 0 done, 1 failed, 2 a tool is missing, Docker does not answer, the tree is not clean or a
+# (no result line, a missing tool, a step that could not be done). `selftest`: 0 when every check held, 1 when one did not, 2 when
+# the harness failed. Every other command: 0 done, 1 failed, 2 a tool is missing, Docker does not answer, the tree is not clean or a
 # call is wrong. A missing tool is a failed gate, never a skip.
 #
 # Needs: Docker (the daemon must answer), curl, openssl, git, node and, for the person and the desktop, app/node_modules (npm ci in
@@ -262,13 +268,28 @@ EOF
     say "a throwaway authority (P-256, 3 days, permits only $HOST) and a certificate for $HOST (2 days); a certificate for example.org under it does not verify"
 }
 
-# The Caddyfile of the proxy: TLS from the certificate of the stand-in, HTTP/1.1 and HTTP/2, and every request to the server.
+# The Caddyfile for `proxy` (the proxy as it is) or for a status that every request is answered with; for 429 only the start of a
+# device sign-in is, the rest goes through. $1 the mode.
 write_caddyfile() {
     mkdir -p "$STATE/caddy"
+    case "$1" in
+        proxy | 502 | 503 | 504 | 429) ;;
+        *) die2 "no Caddyfile for '$1'" ;;
+    esac
     {
         printf '{\n\tauto_https off\n\tservers {\n\t\tprotocols h1 h2\n\t}\n}\n\n'
         printf 'https://%s:%s {\n\ttls /etc/caddy/leaf.crt /etc/caddy/leaf.key\n' "$HOST" "$PORT"
-        proxy_lines "$TAB"
+        case "$1" in
+            proxy) proxy_lines "$TAB" ;;
+            429)
+                printf '\t@start {\n\t\tmethod POST\n\t\tpath /api/device/code\n\t}\n'
+                printf '\thandle @start {\n\t\theader Retry-After 60\n\t\trespond 429\n\t}\n'
+                printf '\thandle {\n'
+                proxy_lines "$TAB$TAB"
+                printf '\t}\n'
+                ;;
+            *) printf '\trespond %s\n' "$1" ;;
+        esac
         printf '}\n'
     } >"$STATE/caddy/Caddyfile"
 }
@@ -350,7 +371,7 @@ do_up() {
     done
     say "the server is healthy ($NET_PREFIX.10, proxy mode, trusted proxy $NET_PREFIX.20)"
 
-    write_caddyfile
+    write_caddyfile proxy
     # The binary of the image carries a file capability for low ports, which needs that one capability in the container's set; the
     # tmpfs mounts keep the volumes the image declares from becoming anonymous volumes.
     docker create --name "$CADDY" --network "$NET" --ip "$NET_PREFIX.20" -p "127.0.0.1:$PORT:$PORT" --cap-drop ALL \
@@ -434,12 +455,86 @@ approve() {
     run_people approve "$1"
 }
 
-# ---- the steps a row asks for ---------------------------------------------------------------------------------------------------
+watch_session() {
+    need_up
+    [ -n "${1:-}" ] || die2 "usage: sh scripts/server-standin.sh watch SESSION [--limit SECONDS]"
+    session=$1
+    shift
+    run_people watch "$@" "$session"
+}
 
-# One step a row asks for, by its words. Sets CTL_AT, the time of the step in the clock of now_ms. Anything else is no step.
+# ---- the controls -------------------------------------------------------------------------------------------------------------
+# Each prints what it did and when (now_ms) and sets CTL_AT; an answer to a step is written from CTL_AT.
+
+ctl_done() {
+    CTL_AT=$(now_ms)
+    say "$1 at $CTL_AT ms"
+}
+
+ctl_pause_proxy() {
+    docker pause "$CADDY" >/dev/null 2>&1 || return 1
+    ctl_done "pause-proxy: $CADDY paused (a network that goes silent)"
+}
+
+ctl_unpause_proxy() {
+    docker unpause "$CADDY" >/dev/null 2>&1 || return 1
+    ctl_done "unpause-proxy: $CADDY unpaused"
+}
+
+ctl_stop_server() {
+    docker stop -t 30 "$SERVER" >/dev/null 2>&1 || return 1
+    ctl_done "stop-server: $SERVER stopped (the proxy now answers 502)"
+}
+
+ctl_start_server() {
+    docker start "$SERVER" >/dev/null 2>&1 || return 1
+    ctl_done "start-server: $SERVER started"
+}
+
+ctl_restart_server() {
+    docker restart -t 30 "$SERVER" >/dev/null 2>&1 || return 1
+    ctl_done "restart-server: $SERVER restarted (as docker compose restart does)"
+}
+
+# Every request is answered with the status, or with 429 for the start of a device sign-in only; `off` puts the proxy back.
+# Caddy reloads its configuration without a restart. An upgraded connection that is open stays open for ten minutes.
+ctl_answer() {
+    case "$1" in
+        502 | 503 | 504 | 429) mode=$1 ;;
+        off) mode=proxy ;;
+        *) die2 "usage: sh scripts/server-standin.sh answer 502|503|504|429|off" ;;
+    esac
+    write_caddyfile "$mode"
+    to_caddy "$STATE/caddy" Caddyfile || return 1
+    reloaded=$(docker exec "$CADDY" caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile 2>&1) || {
+        echo "$reloaded" | tail -n 5 >&2
+        return 1
+    }
+    ctl_done "answer: the proxy answers $1 (reloaded without a restart)"
+}
+
+control() {
+    need_up
+    case "$1" in
+        pause-proxy) ctl_pause_proxy ;;
+        unpause-proxy) ctl_unpause_proxy ;;
+        stop-server) ctl_stop_server ;;
+        start-server) ctl_start_server ;;
+        restart-server) ctl_restart_server ;;
+        answer) ctl_answer "${2:-}" ;;
+    esac || fail "$1 did not work (docker ps -a shows what runs)"
+}
+
+# One step a row asks for, by its words. Sets CTL_AT. Anything else is no step.
 run_step() {
     case "$1" in
         ping) CTL_AT=$(now_ms) ;;
+        pause-proxy) ctl_pause_proxy ;;
+        unpause-proxy) ctl_unpause_proxy ;;
+        stop-server) ctl_stop_server ;;
+        start-server) ctl_start_server ;;
+        restart-server) ctl_restart_server ;;
+        "answer 502" | "answer 503" | "answer 504" | "answer 429" | "answer off") ctl_answer "${1#answer }" ;;
         *) return 1 ;;
     esac
 }
@@ -548,10 +643,83 @@ drive() {
     die2 "drive $row: the test printed no result line (test status ${code:-unknown}): the harness failed"
 }
 
+# ---- selftest -----------------------------------------------------------------------------------------------------------------
+
+CHECKS=0
+BAD=0
+good() {
+    CHECKS=$((CHECKS + 1))
+    say "selftest: ok: $*"
+}
+bad() {
+    CHECKS=$((CHECKS + 1))
+    BAD=$((BAD + 1))
+    echo "server-standin: selftest: FAILED: $*" >&2
+}
+
+# $1 what is checked, $2 the status wanted, $3 the status got.
+expect() {
+    if [ "$2" = "$3" ]; then good "$1: $3"; else bad "$1: wanted $2, got $3"; fi
+}
+
+selftest() {
+    do_up
+    # Silent, nothing of the person is needed: the controls are proved with requests that need no sign-in.
+    expect "the proxy answers the sign-in state" 200 "$(status_of GET /api/session 5)"
+
+    ctl_pause_proxy || bad "pause-proxy did not pause the proxy"
+    began=$(now_ms)
+    paused=$(status_of GET /api/session 5)
+    took=$(($(now_ms) - began))
+    expect "a request to the paused proxy gets no answer" 000 "$paused"
+    if [ "$took" -ge 4000 ] && [ "$took" -le 8000 ]; then
+        good "the paused proxy is silent, not a refusal: the request ran into its 5 second limit after $took ms"
+    else
+        bad "the request to the paused proxy ended after $took ms, not at its 5 second limit"
+    fi
+    ctl_unpause_proxy || bad "unpause-proxy did not unpause the proxy"
+    if wait_through_proxy 15; then good "the unpaused proxy answers again"; else bad "the unpaused proxy did not answer within 15 seconds"; fi
+
+    for code in 503 504 502; do
+        ctl_answer "$code" || bad "answer $code did not reload the proxy"
+        expect "answer $code: the sign-in state" "$code" "$(status_of GET /api/session 5)"
+    done
+    ctl_answer 429 || bad "answer 429 did not reload the proxy"
+    expect "answer 429: the start of a device sign-in" 429 "$(status_of POST /api/device/code 5 '{}')"
+    expect "answer 429: the sign-in state still goes through" 200 "$(status_of GET /api/session 5)"
+    ctl_answer off || bad "answer off did not reload the proxy"
+    expect "answer off: the sign-in state" 200 "$(status_of GET /api/session 5)"
+    off_start=$(status_of POST /api/device/code 5 '{}')
+    if [ "$off_start" != 429 ] && [ "$off_start" != 000 ]; then good "answer off: the start of a device sign-in reaches the server ($off_start)"; else bad "answer off: the start of a device sign-in still says $off_start"; fi
+
+    ctl_stop_server || bad "stop-server did not stop the server"
+    expect "the server is gone: the proxy answers" 502 "$(status_of GET /api/session 10)"
+    expect "the server container is not running" false "$(docker inspect -f '{{.State.Running}}' "$SERVER")"
+    ctl_start_server || bad "start-server did not start the server"
+    if wait_through_proxy 90; then good "the started server answers through the proxy"; else bad "the started server did not answer within 90 seconds"; fi
+
+    before=$(docker inspect -f '{{.State.StartedAt}}' "$SERVER")
+    ctl_restart_server || bad "restart-server did not restart the server"
+    if wait_through_proxy 90; then good "the restarted server answers through the proxy"; else bad "the restarted server did not answer within 90 seconds"; fi
+    after=$(docker inspect -f '{{.State.StartedAt}}' "$SERVER")
+    if [ "$before" != "$after" ]; then good "the server container was started again by the restart"; else bad "the restart did not start the container again ($after)"; fi
+
+    down_all
+    TEARDOWN=no
+    if leftovers; then bad "something of the stand-in is left after the teardown"; else good "nothing of the stand-in is left (containers, network, volumes, state)"; fi
+    if [ "$BAD" = 0 ]; then
+        say "selftest: ok: $CHECKS checks held"
+        return 0
+    fi
+    echo "server-standin: selftest: $BAD of $CHECKS checks failed" >&2
+    exit 1
+}
+
 # ---- the call -----------------------------------------------------------------------------------------------------------------
 
 usage() {
-    echo "usage: sh scripts/server-standin.sh up | down | status | people setup | approve CODE | drive ROW" >&2
+    echo "usage: sh scripts/server-standin.sh up | down | status | people setup | approve CODE | watch SESSION | drive ROW |" >&2
+    echo "       pause-proxy | unpause-proxy | stop-server | start-server | restart-server | answer 502|503|504|429|off | selftest" >&2
     exit 2
 }
 
@@ -563,6 +731,10 @@ case "$command" in
     status) status ;;
     people) people "$@" ;;
     approve) approve "$@" ;;
+    watch) watch_session "$@" ;;
     drive) drive "$@" ;;
+    pause-proxy | unpause-proxy | stop-server | start-server | restart-server) control "$command" ;;
+    answer) control answer "$@" ;;
+    selftest) selftest ;;
     *) usage ;;
 esac
