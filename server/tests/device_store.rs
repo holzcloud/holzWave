@@ -53,6 +53,7 @@ fn enrol(store: &Store, account: &Account, name: &str, now: i64) -> (DeviceToken
                 now,
                 expires_at: now + IDLE,
                 addr: addr(),
+                install_hash: None,
             })
         })
         .expect("create a device");
@@ -111,7 +112,7 @@ fn a_version_2_database_migrates_to_3_keeps_every_row_and_gets_four_empty_tables
     assert!(!names.iter().any(|n| n == "devices"), "the file is a version 2 file: {names:?}");
 
     let store = Store::open(scratch.path()).expect("a version 2 file opens and is migrated");
-    assert_eq!(store.read(|tx| tx.diagnostics()).expect("diagnostics").user_version, 3);
+    assert_eq!(store.read(|tx| tx.diagnostics()).expect("diagnostics").user_version, 4);
     assert_eq!(store.account_get(alice.id).expect("read"), Some(alice.clone()));
     assert_eq!(store.account_get(bob.id).expect("read"), Some(bob.clone()));
     assert_eq!(store.read(|tx| tx.session_list(alice.id)).expect("sessions").len(), 1);
@@ -124,7 +125,7 @@ fn a_version_2_database_migrates_to_3_keeps_every_row_and_gets_four_empty_tables
     // Forward only: opening again changes nothing more.
     drop(store);
     let again = Store::open(scratch.path()).expect("open again");
-    assert_eq!(again.read(|tx| tx.diagnostics()).expect("diagnostics").user_version, 3);
+    assert_eq!(again.read(|tx| tx.diagnostics()).expect("diagnostics").user_version, 4);
     println!("Migration: version 2 -> 3, 2 accounts and 2 sessions kept, 4 new empty tables");
 }
 
@@ -249,6 +250,7 @@ fn tracer_a_device_is_stored_by_hash_only_found_while_unexpired_and_active_and_s
                 now: NOW,
                 expires_at: NOW + IDLE,
                 addr: addr(),
+                install_hash: None,
             })
         })
         .expect_err("a disabled account gets no device");
@@ -286,6 +288,7 @@ fn a_device_is_ended_by_its_owner_only_and_the_cap_and_the_name_are_enforced() {
             now: NOW,
             expires_at: NOW + IDLE,
             addr: addr(),
+            install_hash: None,
         })
     });
     assert_eq!(refused, Err(StoreError::DeviceLimit));
@@ -316,6 +319,7 @@ fn a_device_is_ended_by_its_owner_only_and_the_cap_and_the_name_are_enforced() {
                 now: NOW,
                 expires_at: NOW + IDLE,
                 addr: addr(),
+                install_hash: None,
             })
         })
         .expect("create");
@@ -331,6 +335,7 @@ fn a_device_is_ended_by_its_owner_only_and_the_cap_and_the_name_are_enforced() {
                 now: NOW,
                 expires_at: NOW + IDLE,
                 addr: addr(),
+                install_hash: None,
             })
         });
         assert!(matches!(r, Err(StoreError::Invalid(_))), "{nothing:?}: {r:?}");
@@ -345,6 +350,7 @@ fn a_device_is_ended_by_its_owner_only_and_the_cap_and_the_name_are_enforced() {
             now: NOW,
             expires_at: NOW + IDLE,
             addr: addr(),
+            install_hash: None,
         })
     });
     assert_eq!(dup, Err(StoreError::Conflict));
@@ -481,6 +487,7 @@ fn grant(store: &Store, name: &str, from: &str, now: i64) -> (GrantCode, UserCod
                 now,
                 expires_at: now + GRANT_TTL,
                 addr: from.parse().expect("an address"),
+                install_hash: None,
             })
         });
         match made {
@@ -531,6 +538,7 @@ fn a_grant_is_stored_by_hashes_found_by_either_decided_once_and_taken_once() {
             now: NOW,
             expires_at: NOW + GRANT_TTL,
             addr: addr(),
+            install_hash: None,
         })
     });
     assert_eq!(same_user, Err(StoreError::Conflict));
@@ -543,6 +551,7 @@ fn a_grant_is_stored_by_hashes_found_by_either_decided_once_and_taken_once() {
             now: NOW,
             expires_at: NOW + GRANT_TTL,
             addr: addr(),
+            install_hash: None,
         })
     });
     assert_eq!(same_device, Err(StoreError::Conflict));
@@ -557,6 +566,7 @@ fn a_grant_is_stored_by_hashes_found_by_either_decided_once_and_taken_once() {
             now: NOW,
             expires_at: NOW + GRANT_TTL,
             addr: addr(),
+            install_hash: None,
         })
     });
     assert!(matches!(refused, Err(StoreError::Invalid(_))));
@@ -655,6 +665,7 @@ fn pending_grants_are_counted_exactly_and_expired_ones_are_not_counted_and_are_p
                 now: NOW,
                 expires_at: NOW + 30,
                 addr: a,
+                install_hash: None,
             })
         })
         .expect("create");

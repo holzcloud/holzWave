@@ -64,6 +64,7 @@ fn mint_for(env: &ApiEnv, account: AccountId, device_name: &str) -> (DeviceToken
                 now,
                 expires_at: now + DEVICE_IDLE_DEFAULT,
                 addr: "192.0.2.9".parse().expect("an address"),
+                install_hash: None,
             })
         })
         .expect("a device");

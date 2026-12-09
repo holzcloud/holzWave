@@ -1116,6 +1116,12 @@ impl Rig {
                 parts.set("authorization", &format!("Bearer {token}"));
                 plain(parts, 204, Watch { person: Some((user, signed)), ..Watch::default() })
             }
+            ("POST", "/api/device/me/kept") => {
+                let (user, signed, _, token) = self.device_of_a_member().await;
+                let mut parts = self.page(None, "POST", row.path, None);
+                parts.set("authorization", &format!("Bearer {token}"));
+                plain(parts, 204, Watch { person: Some((user, signed)), ..Watch::default() })
+            }
             // ---- the server as a sync target: a device with the sync switch on ----
             ("POST", "/sync/v1/ensure/{dir}") => {
                 self.sync_on().await;

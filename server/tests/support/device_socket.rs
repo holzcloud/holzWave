@@ -79,6 +79,7 @@ pub fn mint_for(env: &WsEnv, person: &Person, name: &str, lifetime: i64) -> Mint
                 now,
                 expires_at: now + lifetime,
                 addr: IpAddr::V4(Ipv4Addr::LOCALHOST),
+                install_hash: None,
             })
         })
         .expect("a device");

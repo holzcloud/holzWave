@@ -25,8 +25,8 @@ use std::net::IpAddr;
 use api_env::ApiEnv;
 use device_env::{
     APPROVE, DENY, LOOKUP, ME, MY_DEVICES, absent, account_of, approve, bearer_get, code, deny,
-    device_rows, devices_of, grant_flow, grant_rows, lookup, native_post_from, open, poll,
-    poll_from, shape, start, start_from, turn_on,
+    device_rows, devices_of, grant_flow, grant_flow_with, grant_rows, install_value,
+    kept, lookup, native_post_from, open, poll, poll_from, shape, start, start_from, turn_on,
 };
 use edge::{ORIGIN, Resp};
 use holzwave_server::clock::{Clock as _, from_unix, rfc3339};
@@ -1053,4 +1053,44 @@ async fn a_person_signed_in_with_a_passkey_or_through_single_sign_on_approves_a_
         let mine = devices_of(&env, account_of(&env, name));
         assert!(mine.iter().any(|d| d.id == granted.device_id), "the device belongs to {name}");
     }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The same installation: a re-sign-in replaces the earlier device only after the app kept the new token
+// ---------------------------------------------------------------------------------------------------------------------
+
+async fn works(env: &ApiEnv, token: &str) -> bool {
+    let resp = env.send(bearer_get(ME, token)).await;
+    match resp.status.as_u16() {
+        200 => true,
+        401 => false,
+        other => panic!("a device route answered {other}: {}", resp.text()),
+    }
+}
+
+#[tokio::test]
+async fn tracer_a_second_sign_in_of_the_same_installation_replaces_the_first_device_only_when_its_token_says_it_was_kept() {
+    let env = env();
+    open(&env);
+    let alice = env.member("alice");
+    let account = account_of(&env, "alice");
+    let install = install_value(0xa1);
+
+    let first = grant_flow_with(&env, &alice, "Laptop", Some(&install)).await;
+    env.clock.advance(1);
+    let second = grant_flow_with(&env, &alice, "Laptop", Some(&install)).await;
+
+    // The approval and the poll replaced nothing: both tokens work and the person has two devices.
+    assert!(works(&env, &first.token).await, "the first sign-in still works before the second is kept");
+    assert!(works(&env, &second.token).await);
+    assert_eq!(devices_of(&env, account).len(), 2);
+
+    // The app kept the second token and says so with it.
+    let said = kept(&env, &second.token).await;
+    assert_eq!(said.status, 204, "{}", said.text());
+    assert!(said.body.is_empty());
+    assert!(!works(&env, &first.token).await, "the earlier sign-in of the installation stops working");
+    assert!(works(&env, &second.token).await);
+    let left = devices_of(&env, account);
+    assert_eq!(left.iter().map(|d| d.id).collect::<Vec<_>>(), [second.device_id]);
 }

@@ -51,7 +51,7 @@ use crate::http::features::{Changed, Feature};
 use crate::http::router::{Access, Admin, ApiError, ApiJson, Authed, ClientAddr, DeviceAuthed, Part};
 use crate::log::{self, Level};
 use crate::proxy::key_of;
-use crate::store::{AccountId, Device, Grant, NewDevice, NewGrant, StoreError};
+use crate::store::{AccountId, Device, Grant, NewDevice, NewGrant, StoreError, hash_token};
 
 use super::routes_auth::{Object, Refusal, answer, blocking};
 use super::routes_me::{no_content, present};
@@ -262,6 +262,27 @@ struct StartBody {
     name: Option<Value>,
     #[serde(default, deserialize_with = "present")]
     platform: Option<Value>,
+    /// The value that names the installation, when the app sends one. Only its SHA-256 is kept.
+    #[serde(default, deserialize_with = "present")]
+    install: Option<Value>,
+}
+
+/// The length of the value that names an installation: 64 characters, the lowercase hex of a SHA-256.
+const INSTALL_LEN: usize = 64;
+
+/// The hash to keep for an `install` member: nothing when the member is absent, the SHA-256 of its ASCII bytes when it is
+/// exactly 64 characters of `0-9a-f`, and a refusal that names `install` for anything else (a number, `null`, an empty text, a
+/// text of another length, capital letters).
+fn install_hash(member: Option<Value>) -> Result<Option<crate::store::TokenHash>, Refusal> {
+    match member {
+        None => Ok(None),
+        Some(Value::String(text))
+            if text.len() == INSTALL_LEN && text.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) =>
+        {
+            Ok(Some(hash_token(text.as_bytes())))
+        }
+        Some(_) => Err(bad("install")),
+    }
 }
 
 /// What the start of a grant came to.
@@ -287,6 +308,7 @@ async fn code_route(
         Some(Value::String(platform)) if PLATFORMS.contains(&platform.as_str()) => platform,
         _ => return Err(bad("platform")),
     };
+    let install = install_hash(body.install)?;
     let worker = app.clone();
     // The address is counted as the throttle counts it (an IPv6 address by its /64), so that one subscriber cannot open a grant
     // from every address of its own network. It is also the address the person is shown.
@@ -309,6 +331,7 @@ async fn code_route(
                     now,
                     expires_at: now.saturating_add(GRANT_TTL),
                     addr: counted,
+                    install_hash: install,
                 };
                 match tx.grant_create(&new) {
                     Ok(_) => return Ok(Started::Made(device_code, user_code)),
@@ -412,6 +435,7 @@ fn poll_once(app: &App, client: IpAddr, hash: &crate::store::TokenHash, now: i64
                     now,
                     expires_at: now.saturating_add(idle),
                     addr: client,
+                    install_hash: taken.install_hash,
                 })?;
                 Ok(Polled::Approved(Box::new((token, device))))
             }
@@ -699,9 +723,35 @@ async fn me_end_route(Extension(app): Extension<Arc<App>>, who: DeviceAuthed) ->
     if ended { Ok(no_content(Vec::new())) } else { Err(Refusal(ApiError::Invalid)) }
 }
 
+/// What the app says once it has kept the token of its new sign-in: the older devices of the same account that were made for the
+/// same installation are ended, each through the function every other revocation uses. The account, the installation and the
+/// newest id come from the authenticated device and from nowhere in the request; with no installation hash nothing matches.
+fn replace_older(app: &App, account: AccountId, id: i64, client: IpAddr) -> Result<(), ApiError> {
+    let replaced = app.store.write(|tx| tx.devices_replace_older(account, id)).map_err(|_| ApiError::Busy)?;
+    for gone in replaced {
+        let event = Event::new(Action::DeviceRevoke, Outcome::Ok, Actor::Account(account), Some(client))
+            .target(account)
+            .detail(DetailKey::Device, DetailValue::Number(gone))
+            .detail(DetailKey::Reason, DetailValue::Text("replaced"));
+        record(app, &event, "device_revoke.audit_failed");
+        app.session_manager.announce_device(gone);
+    }
+    Ok(())
+}
+
+/// `POST /api/device/me/kept`: the app has kept the token it was given, so the earlier devices of the same installation can go.
+/// It reads no body and answers 204 whether or not anything was replaced, so a repeated call is harmless.
+async fn me_kept_route(Extension(app): Extension<Arc<App>>, who: DeviceAuthed) -> Result<Response, Refusal> {
+    let (account, id, client) = (who.account.id, who.device.id, who.client);
+    blocking(move || replace_older(&app, account, id, client)).await?.map_err(Refusal)?;
+    Ok(no_content(Vec::new()))
+}
+
 /// The routes of the device features, as parts for [`crate::http::router::build`].
 pub fn parts() -> Vec<Part> {
-    let device = Router::new().route("/api/device/me", get(me_route).delete(me_end_route));
+    let device = Router::new()
+        .route("/api/device/me", get(me_route).delete(me_end_route))
+        .route("/api/device/me/kept", post(me_kept_route));
     let open = Router::new().route("/api/device/code", post(code_route)).route("/api/device/token", post(token_route));
     let person = Router::new()
         .route("/api/device/lookup", post(lookup_route))

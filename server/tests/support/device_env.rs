@@ -27,6 +27,7 @@ pub const LOOKUP: &str = "/api/device/lookup";
 pub const APPROVE: &str = "/api/device/approve";
 pub const DENY: &str = "/api/device/deny";
 pub const ME: &str = "/api/device/me";
+pub const KEPT: &str = "/api/device/me/kept";
 pub const MY_DEVICES: &str = "/api/me/devices";
 pub const ALL_DEVICES: &str = "/api/admin/devices";
 
@@ -88,6 +89,64 @@ pub fn browser_post_from(
 /// The members of a body of a start of a grant.
 pub fn start_body(name: &str, platform: &str) -> Value {
     json!({ "name": name, "platform": platform })
+}
+
+/// A value that names an installation: 64 lowercase hex characters, the same byte repeated.
+pub fn install_value(tag: u8) -> String {
+    format!("{tag:02x}").repeat(32)
+}
+
+/// The members of a body of a start of a grant that names an installation.
+pub fn start_body_with(name: &str, platform: &str, install: &str) -> Value {
+    json!({ "name": name, "platform": platform, "install": install })
+}
+
+/// A request of the device `token` that says it has kept its token.
+pub fn kept_request(token: &str) -> Req {
+    bearer(Method::POST, KEPT, token)
+}
+
+/// The app says it has kept the token.
+pub async fn kept(env: &ApiEnv, token: &str) -> Resp {
+    env.send(kept_request(token)).await
+}
+
+/// Starts a grant that names an installation, has `who` approve it and polls once. The answer of the poll is returned with the
+/// codes, so a test can look at a refusal as well as at a token.
+pub async fn grant_poll_with(env: &ApiEnv, who: &Signed, name: &str, install: Option<&str>) -> (Started, Resp) {
+    let body = match install {
+        Some(install) => start_body_with(name, "linux", install),
+        None => start_body(name, "linux"),
+    };
+    let resp = env.send(native_post(CODE, &body)).await;
+    assert_eq!(resp.status, 200, "{}", resp.text());
+    let made = resp.json();
+    let started = Started {
+        device_code: made["device_code"].as_str().expect("a device code").to_owned(),
+        user_code: made["user_code"].as_str().expect("a user code").to_owned(),
+        uri: made["verification_uri"].as_str().expect("an address").to_owned(),
+        complete: made["verification_uri_complete"].as_str().expect("the complete address").to_owned(),
+        expires_in: made["expires_in"].as_i64().expect("an expiry"),
+        interval: made["interval"].as_i64().expect("an interval"),
+    };
+    let approved = approve(env, who, &started.user_code).await;
+    assert_eq!(approved.status, 204, "{}", approved.text());
+    let polled = poll(env, &started.device_code).await;
+    (started, polled)
+}
+
+/// The whole flow of a sign-in that names an installation: start, approve, poll; the poll must deliver a token.
+pub async fn grant_flow_with(env: &ApiEnv, who: &Signed, name: &str, install: Option<&str>) -> Granted {
+    let (started, polled) = grant_poll_with(env, who, name, install).await;
+    assert_eq!(polled.status, 200, "{}", polled.text());
+    let body = polled.json();
+    assert_eq!(body["state"], "approved", "{}", polled.text());
+    Granted {
+        token: body["token"].as_str().expect("a token").to_owned(),
+        device_id: body["device_id"].as_i64().expect("a device id"),
+        device_code: started.device_code,
+        user_code: started.user_code,
+    }
 }
 
 // ---- the grant, step by step -----------------------------------------------------------------------------------------------------

@@ -80,7 +80,7 @@ fn the_files_are_private_and_the_connection_is_set_up() {
     assert!(!d.trusted_schema);
     assert_eq!(d.busy_timeout_ms, 5000);
     assert_eq!(d.application_id, holzwave_server::store::APPLICATION_ID);
-    assert_eq!(d.user_version, 3);
+    assert_eq!(d.user_version, 4);
 }
 
 #[test]
@@ -722,8 +722,8 @@ fn a_write_that_fails_changes_nothing() {
 
 // ---- schema, versions, damaged files, links ----
 
-/// The schema of version 3 as a literal: table, then `(column, declared type)` sorted by column.
-const SCHEMA_V3: &[(&str, &[(&str, &str)])] = &[
+/// The schema of version 4 as a literal: table, then `(column, declared type)` sorted by column.
+const SCHEMA_V4: &[(&str, &[(&str, &str)])] = &[
     (
         "accounts",
         &[
@@ -749,6 +749,7 @@ const SCHEMA_V3: &[(&str, &[(&str, &str)])] = &[
             ("device_code_hash", "BLOB"),
             ("expires_at", "INTEGER"),
             ("id", "INTEGER"),
+            ("install_hash", "BLOB"),
             ("last_poll", "INTEGER"),
             ("name", "TEXT"),
             ("platform", "TEXT"),
@@ -761,9 +762,11 @@ const SCHEMA_V3: &[(&str, &[(&str, &str)])] = &[
         &[
             ("account_id", "INTEGER"),
             ("addr", "TEXT"),
+            ("confirmed", "INTEGER"),
             ("created_at", "INTEGER"),
             ("expires_at", "INTEGER"),
             ("id", "INTEGER"),
+            ("install_hash", "BLOB"),
             ("last_seen", "INTEGER"),
             ("name", "TEXT"),
             ("platform", "TEXT"),
@@ -848,19 +851,29 @@ const SCHEMA_V3: &[(&str, &[(&str, &str)])] = &[
 ];
 
 #[test]
-fn schema_v3_is_pinned() {
+fn schema_v4_is_pinned() {
     let (_scratch, store) = open("store-schema");
     let found = store.read(|tx| tx.schema()).expect("schema");
     let found: Vec<(String, Vec<(String, String)>)> = found.into_iter().map(|t| (t.name, t.columns)).collect();
-    let expected: Vec<(String, Vec<(String, String)>)> = SCHEMA_V3
+    let expected: Vec<(String, Vec<(String, String)>)> = SCHEMA_V4
         .iter()
         .map(|(table, columns)| {
             (table.to_string(), columns.iter().map(|(c, t)| (c.to_string(), t.to_string())).collect())
         })
         .collect();
     assert_eq!(found, expected);
-    let columns: usize = SCHEMA_V3.iter().map(|(_, c)| c.len()).sum();
-    println!("Schema pin: {} tables, {columns} columns", SCHEMA_V3.len());
+    let columns: usize = SCHEMA_V4.iter().map(|(_, c)| c.len()).sum();
+    println!("Schema pin: {} tables, {columns} columns", SCHEMA_V4.len());
+    // The index of version 4, by name and by what it covers.
+    let conn = rusqlite::Connection::open(_scratch.join("server/server.sqlite3")).expect("a second connection");
+    let indexed: Vec<String> = conn
+        .prepare("SELECT name FROM pragma_index_info('devices_by_install') ORDER BY seqno")
+        .expect("prepare")
+        .query_map([], |r| r.get(0))
+        .expect("query")
+        .collect::<rusqlite::Result<_>>()
+        .expect("rows");
+    assert_eq!(indexed, ["account_id", "install_hash"], "devices_by_install covers the account, then the installation");
 }
 
 /// Makes `<dir>/server/server.sqlite3` by hand with `setup` and returns the data directory.
@@ -893,14 +906,14 @@ fn a_database_with_a_newer_schema_is_refused_and_left_as_it_was() {
     let scratch = hand_made("store-newer", |conn| {
         conn.execute_batch("CREATE TABLE future (x INTEGER); INSERT INTO future VALUES (1);").expect("table");
         conn.pragma_update(None, "application_id", holzwave_server::store::APPLICATION_ID).expect("id");
-        conn.pragma_update(None, "user_version", 4).expect("version");
+        conn.pragma_update(None, "user_version", 5).expect("version");
     });
     let before = db_bytes(&scratch);
     let refused = Store::open(scratch.path()).expect_err("must refuse");
-    assert_eq!(refused, StoreError::NewerSchema { found: 4, supported: 3 });
+    assert_eq!(refused, StoreError::NewerSchema { found: 5, supported: 4 });
     let sentence = refused.to_string();
     println!("Newer schema sentence: {sentence}");
-    assert!(sentence.contains("version 4") && sentence.contains("up to 3"), "{sentence}");
+    assert!(sentence.contains("version 5") && sentence.contains("up to 4"), "{sentence}");
     assert_eq!(db_bytes(&scratch), before, "the bytes are unchanged");
     assert_eq!(siblings(&scratch), ["server.sqlite3"], "no -wal or -shm file was left behind");
 }
@@ -983,7 +996,7 @@ fn tracer_migration_a_version_1_database_gets_a_nullable_last_signin_and_keeps_i
     assert!(!columns_of_accounts(&scratch).iter().any(|(name, _, _)| name == "last_signin"), "the file is a version 1 file");
 
     let store = Store::open(scratch.path()).expect("a version 1 file opens and is migrated");
-    assert_eq!(store.read(|tx| tx.diagnostics()).expect("diagnostics").user_version, 3);
+    assert_eq!(store.read(|tx| tx.diagnostics()).expect("diagnostics").user_version, 4);
     let columns = columns_of_accounts(&scratch);
     let added = columns.iter().find(|(name, _, _)| name == "last_signin").expect("the column exists");
     assert_eq!(added, &("last_signin".to_owned(), "INTEGER".to_owned(), false), "nullable INTEGER: {columns:?}");
@@ -998,8 +1011,8 @@ fn tracer_migration_a_version_1_database_gets_a_nullable_last_signin_and_keeps_i
     // And it is a forward-only step: open again does nothing more, and the second open sees version 2.
     drop(store);
     let again = Store::open(scratch.path()).expect("open again");
-    assert_eq!(again.read(|tx| tx.diagnostics()).expect("diagnostics").user_version, 3);
-    println!("Migration: version 1 -> 3, accounts.last_signin INTEGER NULL added at the end, 2 rows kept, no value");
+    assert_eq!(again.read(|tx| tx.diagnostics()).expect("diagnostics").user_version, 4);
+    println!("Migration: version 1 -> 4, accounts.last_signin INTEGER NULL added at the end, 2 rows kept, no value");
 }
 
 #[test]
@@ -1022,7 +1035,7 @@ fn a_database_that_carries_our_id_but_no_version_is_migrated() {
         conn.pragma_update(None, "application_id", holzwave_server::store::APPLICATION_ID).expect("id");
     });
     let store = Store::open(scratch.path()).expect("open");
-    assert_eq!(store.read(|tx| tx.diagnostics()).expect("diagnostics").user_version, 3);
+    assert_eq!(store.read(|tx| tx.diagnostics()).expect("diagnostics").user_version, 4);
     make(&store, "alice", Role::Admin);
 }
 
