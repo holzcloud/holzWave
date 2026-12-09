@@ -154,6 +154,27 @@ fn an_oversized_file_is_reset_without_being_read_and_moved_aside() {
 }
 
 #[test]
+fn a_reset_reason_names_the_file_and_not_the_folder() {
+    // The reason goes into the log; the folder holds the person's home directory, so only the file name appears.
+    let dir = scratch_dir("session-reason");
+    let folder = dir.display().to_string();
+    let file = fs::File::create(dir.join(SESSION_FILE)).expect("create");
+    file.set_len(1024 * 1024 + 1).expect("grow");
+    drop(file);
+    let (_, status) = Session::load(&dir);
+    let LoadStatus::Reset(reason) = status else { panic!("not a reset: {status:?}") };
+    assert!(reason.contains("session.json is larger than the limit"), "{reason}");
+    assert!(!reason.contains(&folder), "the reason carries the folder: {reason}");
+    fs::remove_file(dir.join("session.json.bad")).expect("moved aside");
+
+    fs::create_dir(dir.join(SESSION_FILE)).expect("mkdir");
+    let (_, status) = Session::load(&dir);
+    let LoadStatus::Reset(reason) = status else { panic!("not a reset: {status:?}") };
+    assert!(reason.contains("session.json is not a regular file"), "{reason}");
+    assert!(!reason.contains(&folder), "the reason carries the folder: {reason}");
+}
+
+#[test]
 fn a_directory_in_the_place_of_the_file_does_not_fail_the_start() {
     let dir = scratch_dir("session-dir");
     fs::create_dir(dir.join(SESSION_FILE)).expect("mkdir");

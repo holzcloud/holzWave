@@ -21,7 +21,8 @@
 #     the files of the same names at the repository root (the licence notices every package carries);
 #   - neither the app's executable nor `wsh` is world-writable;
 #   - with the second argument (the file scripts/wsh-sidecar.sh wrote), `wsh` in the bundle is identical to it with both
-#     signatures removed (the bundler and `scripts/sign-macos.sh` replace the signature of the bundled copy) and the two
+#     signatures removed (the bundler and `scripts/sign-macos.sh` replace the signature of the bundled copy), apart from
+#     the `__LINKEDIT` vmsize that a removed signature leaves behind (`scripts/macho-same-code.sh`), and the two
 #     Linux resources are byte-identical to the files of the same folder (the package holds what was built, not a
 #     stale or planted file).
 #   - `Contents/Info.plist` holds a non-empty `NSLocalNetworkUsageDescription` (the text of the macOS Local Network
@@ -114,14 +115,10 @@ done
 echo "bundle-check-macos: Contents/Resources/THIRD-PARTY-NOTICES.txt and LICENSE are the files of the repository"
 
 if [ -n "$built" ]; then
-    # The signature of the bundled copy was replaced, so the code is compared with both signatures removed.
-    tmp=$(mktemp -d) || fail "mktemp failed"
-    trap 'rm -rf "$tmp"' EXIT
-    cp "$wsh" "$tmp/bundled" && cp "$built" "$tmp/built" || fail "could not copy the sidecars to $tmp"
-    for copy in bundled built; do
-        out=$(codesign --remove-signature "$tmp/$copy" 2>&1) || fail "could not remove the signature of the $copy sidecar: $out"
-    done
-    cmp -s "$tmp/bundled" "$tmp/built" || fail "Contents/MacOS/wsh is not the code of the sidecar that was built ($built)"
+    # The signature of the bundled copy was replaced, so the code is compared with both signatures removed and the one
+    # field that the removed signature leaves behind set aside (scripts/macho-same-code.sh says why).
+    same=$(sh "$(dirname "$0")/macho-same-code.sh" "$wsh" "$built" 2>&1) ||
+        fail "Contents/MacOS/wsh is not the code of the sidecar that was built ($built): $same"
     for arch in x86_64 aarch64; do
         cmp -s "$app/Contents/Resources/wsh/linux-$arch" "$(dirname "$built")/wsh-linux-$arch" ||
             fail "Contents/Resources/wsh/linux-$arch is not the file that was built"

@@ -17,6 +17,7 @@ export default async function ({ page, url, errors }) {
   await moveCase(page, url);
   await removeCase(page, url);
   await privacyCase(page, url);
+  await lanCase(page, url);
   await disclosureCase(page, url);
   await entryCase(page, url);
   await guardCase(page, url);
@@ -628,6 +629,66 @@ async function privacyCase(page, url) {
   assert.equal(await page.locator('input[name="aiset-local-context"]').last().isDisabled(), true);
   assert.equal(await page.locator(".aiset-status").textContent(), "The settings are not available.");
   await page.keyboard.press("Escape");
+}
+
+/** A server on the local network reached over plain http. */
+const LAN = {
+  ...PROFILE, id: "lan", name: "Lan", base_url: `${"http"}://192.168.1.20:11434`, allow_lan_http: true, host: "192.168.1.20",
+  locality: "lan",
+};
+
+/** The box `Plain http on my local network` warns, while it is ticked, that the key and the conversation go unencrypted. */
+async function lanCase(page, url) {
+  await boot(page, url, { profiles: [LAN, PROFILE] });
+  await openAi(page);
+  await page.waitForFunction(() => document.activeElement?.matches("textarea.chat-input"));
+  await page.locator(".chat-setup").click();
+  await openDialog(page);
+  const box = page.locator("#aiset-lan");
+  const warn = page.locator("#aiset-lan-warn");
+  const described = () => box.getAttribute("aria-describedby").then((v) => (v ?? "").split(/\s+/).filter(Boolean));
+
+  // A saved provider with the option on shows the warning at once.
+  assert.equal(await page.locator('label.aiset-row[data-id="lan"] input[type="radio"]').isChecked(), true);
+  assert.equal(await box.isChecked(), true);
+  assert.equal(await warn.isVisible(), true, "the warning shows for a saved provider with plain http");
+  const words = await warn.textContent();
+  for (const part of ["API key", "conversation", "unencrypted", "anyone on your network"]) {
+    assert.ok(words.includes(part), `"${part}" in "${words}"`);
+  }
+  assert.deepEqual(await described(), ["aiset-lan-hint", "aiset-lan-warn"]);
+  // The warn colour, and the mark `!` as the second cue.
+  const look = await warn.evaluate((n) => {
+    const probe = document.createElement("span");
+    probe.style.color = "var(--hw-warn)";
+    n.append(probe);
+    const want = getComputedStyle(probe).color;
+    probe.remove();
+    return { color: getComputedStyle(n).color, want, mark: getComputedStyle(n, "::before").content };
+  });
+  assert.equal(look.color, look.want, "the warning has the warn colour");
+  assert.equal(look.mark, '"! "', "the warning carries the mark");
+
+  // Cleared, it is gone and no longer describes the box; ticked again, it is back. Nothing is saved by the box itself.
+  await box.click();
+  assert.equal(await box.isChecked(), false);
+  assert.equal(await warn.isHidden(), true);
+  assert.deepEqual(await described(), ["aiset-lan-hint"]);
+  await page.locator('label[for="aiset-lan"]').click();
+  assert.equal(await box.isChecked(), true);
+  assert.equal(await warn.isVisible(), true);
+  assert.deepEqual(await described(), ["aiset-lan-hint", "aiset-lan-warn"]);
+  assert.equal(await count(page, "ai_profile_save"), 0);
+
+  // Another provider without the option: no warning; a new provider starts clear.
+  await page.locator('label.aiset-row[data-id="local-1"]').click();
+  await page.waitForFunction(() => document.getElementById("aiset-lan").checked === false);
+  assert.equal(await warn.isHidden(), true);
+  await page.locator(".aiset-add").click();
+  assert.equal(await box.isChecked(), false);
+  assert.equal(await warn.isHidden(), true);
+  await page.keyboard.press("Escape");
+  await page.waitForSelector(dlg, { state: "detached" });
 }
 
 async function disclosureCase(page, url) {

@@ -14,7 +14,7 @@ use std::time::{Duration, SystemTime};
 
 use common::{scratch_dir, wait_until};
 use holzwave_core::persist::{
-    Debounced, backup_bad, bad_path, read_limited, remove_temps, retry_on_sharing_violation, write_atomic, write_atomic_private,
+    Debounced, backup_bad, bad_path, read_error_words, read_limited, remove_temps, retry_on_sharing_violation, write_atomic, write_atomic_private,
 };
 
 /// Names of everything in `dir`, sorted.
@@ -377,6 +377,23 @@ fn read_limited_does_not_read_a_file_that_is_over_the_limit() {
 fn read_limited_refuses_what_is_not_a_regular_file() {
     let dir = scratch_dir("read-dir");
     assert!(read_limited(&dir, 1024).is_err());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn read_error_words_name_the_file_and_not_the_folder() {
+    let dir = scratch_dir("read-words");
+    let folder = dir.display().to_string();
+    let path = dir.join("layout.json");
+    std::fs::write(&path, b"0123456789abcdefX").unwrap();
+    let large = read_limited(&path, 16).unwrap_err();
+    assert!(large.to_string().contains(&folder), "read_limited itself names the path");
+    assert_eq!(read_error_words("layout.json", 16, &large), "layout.json is larger than the limit of 16 bytes");
+    let not_file = read_limited(&dir, 16).unwrap_err();
+    assert_eq!(read_error_words("layout.json", 16, &not_file), "layout.json is not a regular file");
+    let other = io::Error::from(ErrorKind::PermissionDenied);
+    let words = read_error_words("layout.json", 16, &other);
+    assert!(words.starts_with("cannot read layout.json: "), "{words}");
     std::fs::remove_dir_all(dir).unwrap();
 }
 
