@@ -96,7 +96,7 @@ default.
 | Divider | 1 px hairline, 8 px hit area, rose on hover, `col-resize` / `row-resize` |
 | Selection | rose at 35 % over the cell background, keeps glyph contrast |
 | Cursor | block, rose; hollow when the pane is unfocused; bar and underline per DECSCUSR |
-| Status bar | mono labels, uppercase: version, renderer, encoding and pane count, plus the copy-mode word, a notice and the target of a link under the pointer while they last; no workspace segment (the workspaces are the pills of the title bar); on a phone, which draws no status line, the notice is a line over the top of the stage (6.6) |
+| Status bar | `--hw-hit` high (28 px at 100 %); mono labels, uppercase: the pane count, renderer, encoding and version, the SSH connection count while there is a connection, and the Kubernetes context and the Azure subscription when the core has one (buttons that end with a dim `▾`, 6.11), plus the copy-mode word, a notice and the target of a link under the pointer while they last; no workspace segment (the workspaces are the pills of the title bar); on a phone, which draws no status line, the notice is a line over the top of the stage (6.6) |
 | Overlays | command palette, theme picker, connection manager, and the request card of `wsh ai` (6.20): 24 px radius, the only elements with a shadow; the request card has no backdrop and never takes the keyboard |
 | Empty state | the logo's plank with one line of text; no illustrations |
 | Chat pane | a pane of its own kind (6.12): header `chat`, a bar with the provider chip, a transcript, a status line and a composer; flat and hairline, the only shadow is the provider sheet on a phone |
@@ -175,9 +175,9 @@ AI chat, AI chat states, AI sidebar, attention marks, drag) and a platform switc
    the focus ring of the palette and search inputs, the link underline (a link under the pointer with the modifier
    held, a printed address and a link the program marked alike), the `Open` button of the link dialog (6.31), hint labels, the key binding capture row, and the accent colour of settings checkboxes and radios.
    Everything else is warm grey.
-5. **tmux-style status line.** A bottom strip of segments (panes, renderer, encoding, version), with the mode word,
+5. **tmux-style status line.** A bottom strip of segments (the pane count, the SSH connection count while there is one, renderer, encoding, version), with the mode word,
    the notice and the target of a link under the pointer (6.31) taking a segment while they last, and the Kubernetes context and the Azure subscription when the core has
-   one (6.11). It does not repeat the workspaces: they are the pills of the title bar. On a phone, which draws no status line, a notice is a line over the top of the stage (6.6).
+   one (6.11; each is a button and ends with `▾`). It does not repeat the workspaces (they are the pills of the title bar), the tabs, a git branch or the sync state (the sync state is the title-bar button, 6.9). On a phone, which draws no status line, a notice is a line over the top of the stage (6.6).
 6. **Numbered tabs.** Tabs carry their number (`1 shell`) so `⌘1…9` is discoverable.
 7. **Command palette first.** Actions are reachable by name with a fuzzy palette (`⌘K`); the chrome stays small.
 8. **Responsive by layout, not by style.** On a phone the same `View` shows one pane per screen, the tab strip
@@ -253,7 +253,9 @@ named `Window bar` for a screen reader. The bar stays drawn as it was: nothing n
 | Tab row (28 px) | numbered tabs, a `⌁` mark on tabs with a remote connection, the attention marks of 6.23 (`? ▲ ! ✓`) after the name of a tab that holds a pane out of view that needs you, `＋`; a hint line right-aligned |
 | Area | the split tree of the shown tab, 1 px hairlines between panes, no gaps; the focused pane has the rose line on its header |
 | Sidebar (216 px, collapsible) | **Hosts** (state dot, protocol, reconnect counter), **Context** (Kubernetes context and namespace, Azure subscription, GAM profile), **History** (fuzzy search), **Widgets**. The column has a second form, the AI chat (280 px, 6.18), that takes its place |
-| Status line (24 px) | tmux-style segments (the workspaces are not repeated here, the pills of the title bar are their place): tabs and panes, Kubernetes context and Azure subscription (buttons, 6.11), git branch, SSH count, sync state, renderer, encoding, version |
+| Status line (`--hw-hit`, 28 px at 100 %) | tmux-style segments (the workspaces are not repeated here, the pills of the title bar are their place): `N panes`, Kubernetes context and Azure subscription (buttons with `▾`, 6.11), SSH count, renderer, encoding, version |
+
+The status line gives way in a narrow window: under 40 rem of the strip's width the renderer segment is not drawn, and under 30 rem the encoding segment also goes. The pane count, the SSH count, the context segments, the mode word and the notice stay.
 
 The AI chat is a pane (6.12). Its second form, in the sidebar's column, replaces the sidebar while it is shown (6.18): the
 palette entry `AI chat in the sidebar` and `✦ AI` (when the tab has no chat pane) turn the shown column into the chat, and
@@ -666,7 +668,7 @@ disagree; right after the focus moves, and before the core has answered for the 
 word `stale`. A production selection adds the word `PRODUCTION` to the segment (warn, underlined, with the mark `!`). A segment
 is a button (`aria-label` `Kubernetes context prod-eu, namespace payments, production`) that shows the sidebar, brings the
 Context section into view and gives the keyboard to its first value; it is as high as the status line and keeps the look of the
-other segments (a hairline at its right). A name is machine text, not a label: the context, the namespace and the subscription
+other segments (a hairline at its right). It ends with a dim `▾` (`aria-hidden`), the cue that it is a button; the `▾` does not promise a menu: the segment shows the sidebar and focuses its first value, and nothing opens in place. A name is machine text, not a label: the context, the namespace and the subscription
 are shown with the case the core sent, in mono, and only the word `PRODUCTION` is in capitals.
 
 The **pane header** of a terminal that holzWave gave a context (a shell opened from a row) has a chip between the title and the

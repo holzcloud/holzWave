@@ -124,7 +124,7 @@ p.lead{margin:6px 0 0;color:var(--ink2);max-width:70ch}
 .sec .i{padding:2px 12px;display:flex;gap:8px;align-items:center;color:var(--ink2);white-space:nowrap}
 .sec .i.on{background:var(--wash);color:var(--rose);box-shadow:inset 2px 0 var(--rose)}
 .input{margin:4px 12px;border:1px solid var(--edge);border-radius:6px;padding:2px 8px;color:var(--ink3)}
-.status{height:24px;background:var(--ground2);border-top:1px solid var(--edge);flex:none;font-size:10px}
+.status{height:28px;background:var(--ground2);border-top:1px solid var(--edge);flex:none;font-size:10px}
 .status span{padding:0 10px;height:100%;display:flex;align-items:center;gap:5px;color:var(--ink3);letter-spacing:.08em;text-transform:uppercase;border-right:1px solid var(--edge);white-space:nowrap}
 .status span:last-child{border:0}
 .bar{display:flex;gap:2px;height:8px;margin:2px 0}
@@ -611,6 +611,8 @@ p.lead{margin:6px 0 0;color:var(--ink2);max-width:70ch}
 .status .cseg .ct{color:var(--ink2)}.status .cseg.stale .ct{color:var(--ink3)}
 .status .cseg .pw{margin-left:6px;color:var(--warn);text-decoration:underline;font-weight:700;text-transform:uppercase}.status .cseg .pw::before{content:"! "}
 .status .cseg .stl{margin-left:6px;color:var(--ink3);text-transform:lowercase}
+/* The segment is a button: its last mark is a dim ▾ (docs/design.md 6.11). It shows the sidebar and does not open a menu in place. */
+.status .cseg .dn{margin-left:6px;color:var(--ink3)}
 .phchip{flex:none;display:inline-flex;align-items:center;gap:6px;max-width:60%;box-sizing:border-box;padding:0 6px;border:1px solid var(--edge);border-radius:999px;color:var(--ink2);white-space:nowrap;overflow:hidden}
 .phchip>span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis}.phchip .pw{flex:none;color:var(--warn);text-decoration:underline}.phchip .pw::before{content:"! ";font-weight:700}
 /* The card of an integration action (docs/design.md 6.26). The classes and the words are those of app/src/integrate.css. A 2 px bar runs along the left edge (warn while a decision
@@ -1056,8 +1058,8 @@ const side=`<div class="side">
  <div class="sec"><div class="h lbl"><span>History</span><span>⌃R</span></div><div class="input">kube<span class="cur"></span></div><div class="i pre">kubectl get nodes</div><div class="i pre">kubectl logs -f etcd…</div><div class="i pre dim">talosctl dashboard</div></div>
  <div class="sec" style="border:0"><div class="h lbl"><span>Widgets</span><span>＋</span></div><div class="i"><span class="ro">◧</span>Notes</div><div class="i"><span class="ro">◧</span>Pomodoro</div></div></div>`;
 /* A status segment of the context (docs/design.md 6.11): a button in the app, the text, then the words PRODUCTION and stale when they apply. */
-const cseg=(text,o={})=>`<span class="cseg${o.stale?' stale':''}"><span class="ct">${text}</span>${o.prod?'<span class="pw">production</span>':''}${o.stale?'<span class="stl">stale</span>':''}</span>`;
-const status=(extra='',k8s=cseg('⎈ talos-prod/kube-system'))=>`<div class="status row"><span>5 tabs · 5 panes</span>${k8s}${cseg('az holz-prod')}<span>⎇ main</span><span class="wa">⌁ ssh 2</span><span class="ok">☁ synced 14:31</span>${extra}<span style="margin-left:auto">webgl2</span><span>utf-8</span><span>0.0.1-beta2</span></div>`;
+const cseg=(text,o={})=>`<span class="cseg${o.stale?' stale':''}"><span class="ct">${text}</span>${o.prod?'<span class="pw">production</span>':''}${o.stale?'<span class="stl">stale</span>':''}<span class="dn" aria-hidden="true">▾</span></span>`;
+const status=(extra='',k8s=cseg('⎈ talos-prod/kube-system'))=>`<div class="status row"><span>5 panes</span>${k8s}${cseg('az holz-prod')}<span>ssh 2</span>${extra}<span style="margin-left:auto">webgl2</span><span>utf-8</span><span>0.0.1-beta2</span></div>`;
 
 
 const OSK={mac:{n:'⌘',s:'⇧',a:'⌥'},win:{n:'Ctrl',s:'Shift',a:'Alt'},lin:{n:'Ctrl',s:'Shift',a:'Alt'}};
@@ -1520,7 +1522,7 @@ const wbPeople=()=>`<div class="ov float wb-box sheet" role="dialog" aria-modal=
 const wbDrop='<div class="wb-drop" role="status"><div class="lb"><b>Drop to upload</b><span class="dim">to <span style="color:var(--ink)">~/uploads</span></span></div></div>';
 const wbRowMenu='<div class="ov float wb-menu" role="menu" aria-label="sync.pdf" style="left:11rem;top:5.6rem;width:10rem"><div class="it on" role="menuitem"><span>Download</span></div></div>';
 const wbArea=()=>`<div class="area">${P('','❯','shell','pane 1 · ~/holzWave',shell('')+wbDrop,{f:1,chip:phChip('⎈ talos-prod')})}${P('in','▦','files','sftp · talos-1',tree+wbRowMenu)}${P('','⌁','holzkube','ssh · talos-2',ssh(0))}${P('in','◧','notes.md','preview',md)}</div>`;
-const wbStatus=()=>`<div class="status row"><span>5 tabs · 5 panes</span><span class="wa">◌ reconnecting</span><span class="wa">◔ session ends in 4 min</span><span><i class="wb-lock"></i>secrets locked <span class="wb-un">Unlock</span></span><span>Not available in the browser.</span><span style="margin-left:auto">webgl2</span><span>utf-8</span><span>0.0.1-beta2</span></div>`;
+const wbStatus=()=>`<div class="status row"><span>5 panes</span><span class="wa">◌ reconnecting</span><span class="wa">◔ session ends in 4 min</span><span><i class="wb-lock"></i>secrets locked <span class="wb-un">Unlock</span></span><span>Not available in the browser.</span><span style="margin-left:auto">webgl2</span><span>utf-8</span><span>0.0.1-beta2</span></div>`;
 const wbNRow=(state,tone,word,line,btns)=>`<div class="ln-row" data-state="${state}" data-tone="${tone}"><span class="ln-name">Notify me</span><span class="ln-meta">bell and attention</span><span class="ln-state">${word}</span><p class="ln-adv">${line}</p><div class="ln-btns">${btns.map(b=>`<span class="ln-btn">${b}</span>`).join('')}</div></div>`;
 const wbNState=(cap,group)=>`<div class="wb-nstate"><div class="cap" style="margin:0">${cap}</div>${group}</div>`;
 const wbNotif=()=>`<div class="float wb-notif" role="group" aria-label="Settings: Notifications"><div class="cap wb-nhead" style="margin:0">Settings</div>${wbNState('Off, the default',apG('Notifications',wbNRow('off','plain','off','Bell and attention marks also show in the tab title. Turn this on to get a browser notification as well.',['Turn on'])))}${wbNState('On, after Turn on',apG('Notifications',wbNRow('on','ok','on','A browser notification appears when a pane out of view rings the bell or needs you. It never contains terminal text.',['Turn off'])))}${wbNState('Blocked in the browser',apG('Notifications',wbNRow('blocked','warn','blocked by the browser','The browser blocks notifications for this site. Allow them in the site settings of the browser, then choose Check again.',['Check again'])))}</div>`;
@@ -1760,7 +1762,7 @@ const imScene=()=>`<div class="term imt">
  <div class="cap" style="left:${IM_X+122*IM_CW}px;bottom:82px">Clipped at the bottom edge too</div>${imPic('l2',`left:${IM_X+122*IM_CW}px;bottom:-37px;width:${28*IM_CW}px;height:${6*IM_CH}px`,imBands)}
  <div class="cap" style="left:${IM_X}px;bottom:28px">Animated pictures do not move under reduced motion:</div><div class="cap" style="left:${IM_X}px;bottom:12px">the first frame if never started, else the frame they show.</div></div>`;
 const lkViews={
- links:()=>lkChrome()+lkBody(lkShell)+`<div class="status row">${lkSeg}${lkNote}<span>5 tabs · 5 panes</span><span style="margin-left:auto">webgl2</span><span>utf-8</span><span>0.0.1-beta2</span></div>`,
+ links:()=>lkChrome()+lkBody(lkShell)+`<div class="status row">${lkSeg}${lkNote}<span>5 panes</span><span style="margin-left:auto">webgl2</span><span>utf-8</span><span>0.0.1-beta2</span></div>`,
  'link-ask':()=>lkChrome()+lkBody(lkShell)+status(),
  images:()=>lkChrome()+lkBody(imScene())+status()
 };
