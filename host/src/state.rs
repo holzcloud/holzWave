@@ -4350,6 +4350,13 @@ fn clamp_cell(px: u32) -> u32 {
 /// repaired or replaced, and its original bytes are copied to `<path>.bad` before anything can overwrite them. One
 /// that is larger than `MAX_LAYOUT_BYTES` is not read; it is moved to `<path>.bad`.
 fn load_layout(path: &Path) -> WindowSet {
+    load_layout_noting(path, &mut |note| eprintln!("holzwave: {note}"))
+}
+
+/// [`load_layout`], with what it has to say given to `note`. The notes name the file and not the folder, which holds the
+/// person's home directory; they are only logged.
+fn load_layout_noting(path: &Path, note: &mut dyn FnMut(String)) -> WindowSet {
+    let name = file_name_of(path);
     match persist::read_limited(path, MAX_LAYOUT_BYTES) {
         Ok(None) => WindowSet::new().0,
         Ok(Some(bytes)) => {
@@ -4360,36 +4367,41 @@ fn load_layout(path: &Path) -> WindowSet {
             match &status {
                 LoadStatus::Clean => {}
                 LoadStatus::Repaired(repairs) => {
-                    eprintln!("holzwave: {} repaired: {}", path.display(), repairs.join("; "));
-                    keep_bad_copy(path);
+                    note(format!("{name} repaired: {}", repairs.join("; ")));
+                    keep_bad_copy(path, note);
                 }
                 LoadStatus::Reset(reason) => {
-                    eprintln!("holzwave: {} reset: {reason}", path.display());
-                    keep_bad_copy(path);
+                    note(format!("{name} reset: {reason}"));
+                    keep_bad_copy(path, note);
                 }
             }
             layout
         }
         Err(e) if e.kind() == std::io::ErrorKind::InvalidData => {
-            eprintln!("holzwave: {e}; set aside as .bad");
             let bad = persist::bad_path(path);
+            note(format!("{}; set aside as {}", persist::read_error_words(&name, MAX_LAYOUT_BYTES, &e), file_name_of(&bad)));
             if let Err(e) = std::fs::rename(path, &bad) {
-                eprintln!("holzwave: cannot move {} to {}: {e}", path.display(), bad.display());
+                note(format!("cannot move {name} to {}: {e}", file_name_of(&bad)));
             }
             WindowSet::new().0
         }
         Err(e) => {
-            eprintln!("holzwave: cannot read {}: {e}", path.display());
+            note(persist::read_error_words(&name, MAX_LAYOUT_BYTES, &e));
             WindowSet::new().0
         }
     }
 }
 
-/// Copy a layout file that could not be used as it was to `<path>.bad`.
-fn keep_bad_copy(path: &Path) {
+/// Copy a layout or session file that could not be used as it was to `<path>.bad`.
+fn keep_bad_copy(path: &Path, note: &mut dyn FnMut(String)) {
     if let Err(e) = persist::backup_bad(path) {
-        eprintln!("holzwave: cannot keep a copy of {}: {e}", path.display());
+        note(format!("cannot keep a copy of {} as {}: {e}", file_name_of(path), file_name_of(&persist::bad_path(path))));
     }
+}
+
+/// The last part of `path`, for a log line: the folder holds the person's home directory and stays out of the log.
+fn file_name_of(path: &Path) -> String {
+    path.file_name().map_or_else(|| "the file".to_owned(), |n| n.to_string_lossy().into_owned())
 }
 
 // ---- links, paths and app info ------------------------------------------------------------------------------------
@@ -4935,16 +4947,22 @@ fn read_hostname() -> String {
 /// Read the session file. There is no error case: a file that cannot be used costs the hints in it and nothing else,
 /// and what could not be used is kept next to it as `.bad` before the next save can overwrite it.
 fn load_session(path: &Path) -> Session {
+    load_session_noting(path, &mut |note| eprintln!("holzwave: {note}"))
+}
+
+/// [`load_session`], with what it has to say given to `note`: the file by its name, never the folder (only logged).
+fn load_session_noting(path: &Path, note: &mut dyn FnMut(String)) -> Session {
     let Some(dir) = path.parent() else { return Session::default() };
+    let name = file_name_of(path);
     let (session, status) = Session::load(dir);
     match status {
         LoadStatus::Clean => {}
         LoadStatus::Repaired(notes) => {
-            eprintln!("holzwave: {} repaired: {}", path.display(), notes.join("; "));
-            keep_bad_copy(path);
+            note(format!("{name} repaired: {}", notes.join("; ")));
+            keep_bad_copy(path, note);
         }
-        // `Session::load` kept the copy already.
-        LoadStatus::Reset(reason) => eprintln!("holzwave: {} reset: {reason}", path.display()),
+        // `Session::load` kept the copy already, and its reason names the file only.
+        LoadStatus::Reset(reason) => note(format!("{name} reset: {reason}")),
     }
     session
 }
@@ -5191,6 +5209,90 @@ mod tests {
             }
             let _ = std::fs::remove_dir_all(&self.0);
         }
+    }
+
+    // ---- the notes of the layout and session repair: file names, never the folder ---------------------------------
+
+    /// Every note names `name` and none carries the folder, which holds the person's home directory.
+    fn assert_names_only(notes: &[String], dir: &Path, name: &str) {
+        assert!(!notes.is_empty(), "no note for {name}");
+        let folder = dir.display().to_string();
+        for note in notes {
+            assert!(note.contains(name), "the note does not name {name}: {note}");
+            assert!(!note.contains(&folder), "the note carries the folder: {note}");
+            assert!(!note.contains(std::path::MAIN_SEPARATOR), "the note carries a path: {note}");
+        }
+    }
+
+    #[test]
+    fn the_layout_notes_name_the_file_and_not_the_folder() {
+        let dir = Scratch::new("layout-notes");
+        let path = dir.layout_file();
+
+        // Damaged: reset, the copy kept.
+        std::fs::write(&path, b"{ this is not json").expect("write");
+        let mut notes = Vec::new();
+        load_layout_noting(&path, &mut |n| notes.push(n));
+        assert_names_only(&notes, &dir.0, "layout.json");
+        assert!(dir.0.join("layout.json.bad").is_file(), "the damaged file is kept");
+
+        // Damaged, and the copy cannot be made (a folder is in the way).
+        std::fs::remove_file(dir.0.join("layout.json.bad")).expect("remove");
+        std::fs::create_dir(dir.0.join("layout.json.bad")).expect("mkdir");
+        std::fs::write(dir.0.join("layout.json.bad/x"), b"x").expect("write");
+        let mut notes = Vec::new();
+        load_layout_noting(&path, &mut |n| notes.push(n));
+        assert_names_only(&notes, &dir.0, "layout.json");
+        assert!(notes.iter().any(|n| n.contains("cannot keep a copy of layout.json")), "{notes:?}");
+
+        // Over the limit, and it cannot be set aside (the same folder is in the way).
+        let file = std::fs::File::create(&path).expect("create");
+        file.set_len(MAX_LAYOUT_BYTES + 1).expect("grow");
+        drop(file);
+        let mut notes = Vec::new();
+        load_layout_noting(&path, &mut |n| notes.push(n));
+        assert_names_only(&notes, &dir.0, "layout.json");
+        assert!(notes.iter().any(|n| n.contains("larger than")), "{notes:?}");
+        assert!(notes.iter().any(|n| n.contains("layout.json.bad")), "{notes:?}");
+
+        // Over the limit and set aside.
+        std::fs::remove_dir_all(dir.0.join("layout.json.bad")).expect("rmdir");
+        let mut notes = Vec::new();
+        load_layout_noting(&path, &mut |n| notes.push(n));
+        assert_names_only(&notes, &dir.0, "layout.json");
+        assert!(dir.0.join("layout.json.bad").is_file() && !path.exists(), "the file was moved aside");
+
+        // Not a regular file.
+        std::fs::create_dir(&path).expect("mkdir");
+        let mut notes = Vec::new();
+        load_layout_noting(&path, &mut |n| notes.push(n));
+        assert_names_only(&notes, &dir.0, "layout.json");
+    }
+
+    #[test]
+    fn the_session_notes_name_the_file_and_not_the_folder() {
+        let dir = Scratch::new("session-notes");
+        let path = dir.0.join(SESSION_FILE);
+
+        std::fs::write(&path, b"{ this is not json").expect("write");
+        let mut notes = Vec::new();
+        load_session_noting(&path, &mut |n| notes.push(n));
+        assert_names_only(&notes, &dir.0, SESSION_FILE);
+        std::fs::remove_file(dir.0.join("session.json.bad")).expect("the damaged file was kept");
+
+        let file = std::fs::File::create(&path).expect("create");
+        file.set_len(holzwave_core::session::MAX_SESSION_BYTES + 1).expect("grow");
+        drop(file);
+        let mut notes = Vec::new();
+        load_session_noting(&path, &mut |n| notes.push(n));
+        assert_names_only(&notes, &dir.0, SESSION_FILE);
+        assert!(notes.iter().any(|n| n.contains("larger than")), "{notes:?}");
+        std::fs::remove_file(dir.0.join("session.json.bad")).expect("the large file was moved aside");
+
+        std::fs::create_dir(&path).expect("mkdir");
+        let mut notes = Vec::new();
+        load_session_noting(&path, &mut |n| notes.push(n));
+        assert_names_only(&notes, &dir.0, SESSION_FILE);
     }
 
     /// A core whose panes run `program args` and whose events land in the returned recorder.

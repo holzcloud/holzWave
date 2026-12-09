@@ -25,7 +25,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::layout::{LoadStatus, MAIN_WINDOW, MAX_WINDOWS, PaneId, valid_window_label};
-use crate::persist::{backup_bad, bad_path, read_limited, write_atomic};
+use crate::persist::{backup_bad, bad_path, read_error_words, read_limited, write_atomic};
 
 /// The file name inside the app data directory.
 pub const SESSION_FILE: &str = "session.json";
@@ -250,7 +250,7 @@ impl Session {
             Ok(Some(bytes)) => bytes,
             Ok(None) => return (Session::default(), LoadStatus::Clean),
             Err(e) => {
-                let mut reason = format!("cannot read {SESSION_FILE}: {e}");
+                let mut reason = read_error_words(SESSION_FILE, MAX_SESSION_BYTES, &e);
                 if e.kind() == io::ErrorKind::InvalidData {
                     match fs::rename(&path, bad_path(&path)) {
                         Ok(()) => reason.push_str("; the file was moved to session.json.bad"),

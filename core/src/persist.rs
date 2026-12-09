@@ -285,6 +285,17 @@ pub fn read_limited(path: &Path, max_bytes: u64) -> io::Result<Option<Vec<u8>>> 
     Ok(Some(bytes))
 }
 
+/// A read error of [`read_limited`] in words that name the file by `name` and not by its path: the errors of
+/// `read_limited` carry the full path, and the folder of a settings file holds the person's home directory, which a log
+/// line must not. `max_bytes` is the limit the read was given. Errors of the system carry no path and are kept as they are.
+pub fn read_error_words(name: &str, max_bytes: u64, e: &io::Error) -> String {
+    match e.kind() {
+        io::ErrorKind::InvalidData => format!("{name} is larger than the limit of {max_bytes} bytes"),
+        io::ErrorKind::InvalidInput => format!("{name} is not a regular file"),
+        _ => format!("cannot read {name}: {e}"),
+    }
+}
+
 /// Copy `path` to its `.bad` sibling ([`bad_path`]), replacing an older copy. Returns the path of the copy.
 ///
 /// Called before a damaged file can be overwritten by the next save, so the user keeps what they had.
