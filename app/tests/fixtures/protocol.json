@@ -1248,6 +1248,7 @@
     ]
   },
   "app_info": {
+    "control_socket": true,
     "hostname": "holz-mac.local",
     "os": "macos",
     "version": "0.0.1-beta3"
@@ -1381,6 +1382,9 @@
     "cycle_focus": [
       "step"
     ],
+    "cycle_tab": [
+      "step"
+    ],
     "drag_end": [],
     "drag_over": [
       "pane",
@@ -1424,6 +1428,10 @@
     "focus_pane": [
       "pane"
     ],
+    "frame_ack": [
+      "pane",
+      "seq"
+    ],
     "get_layout": [],
     "get_settings": [],
     "handover_in": [],
@@ -1437,6 +1445,10 @@
     "history_search": [
       "query",
       "limit"
+    ],
+    "host_key_answer": [
+      "id",
+      "trust"
     ],
     "host_shell_set": [
       "enabled"
@@ -1807,6 +1819,31 @@
     "history-open": {
       "pane": 3
     },
+    "host-key-prompt": {
+      "connection": "Talos",
+      "fingerprint": "SHA256:uNiVztksCsDhcc0u9e8BujQXVUpKZIDTMczCvj3tD2s",
+      "host": "talos.example",
+      "id": "0123456789abcdef0123456789abcdef",
+      "key_type": "ssh-ed25519",
+      "known_types": [
+        "ecdsa-sha2-nistp256"
+      ],
+      "port": 22
+    },
+    "host-key-prompt-end": [
+      {
+        "id": "0123456789abcdef0123456789abcdef",
+        "outcome": "answered"
+      },
+      {
+        "id": "0123456789abcdef0123456789abcdef",
+        "outcome": "cancelled"
+      },
+      {
+        "id": "0123456789abcdef0123456789abcdef",
+        "outcome": "timed_out"
+      }
+    ],
     "incoming-drop": [
       {
         "kind": "pane",
@@ -1899,7 +1936,9 @@
       "login-prompt-end",
       "bell",
       "command-end",
-      "integration"
+      "integration",
+      "host-key-prompt",
+      "host-key-prompt-end"
     ],
     "pane-exit": [
       {
@@ -2236,6 +2275,18 @@
           "chord": null,
           "is_default": true,
           "title": "Focus the bar"
+        },
+        {
+          "action": "tab.next",
+          "chord": "Ctrl+Tab",
+          "is_default": true,
+          "title": "Next tab"
+        },
+        {
+          "action": "tab.prev",
+          "chord": "Ctrl+Shift+Tab",
+          "is_default": true,
+          "title": "Previous tab"
         },
         {
           "action": "edit.word_back",
@@ -2873,6 +2924,18 @@
         "chord": null,
         "is_default": true,
         "title": "Focus the bar"
+      },
+      {
+        "action": "tab.next",
+        "chord": "Ctrl+Tab",
+        "is_default": true,
+        "title": "Next tab"
+      },
+      {
+        "action": "tab.prev",
+        "chord": "Ctrl+Shift+Tab",
+        "is_default": true,
+        "title": "Previous tab"
       },
       {
         "action": "edit.word_back",

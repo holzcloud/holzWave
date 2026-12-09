@@ -148,6 +148,10 @@ pub struct Blocks {
     dir: PathBuf,
     home: Option<PathBuf>,
     panes: Mutex<HashMap<PaneId, Block>>,
+    /// Numbers the snapshots of `panes`, taken under its lock: a later one has a larger number.
+    snapshots: AtomicU64,
+    /// The number of the newest snapshot that is on disk. Held while the file is written.
+    save_gate: Mutex<u64>,
     /// One source per connection, made on first use and made again when the connection was saved.
     sources: Mutex<HashMap<String, (u64, Arc<dyn FileSource>)>>,
     /// This computer's files. A mutex only so that a test can put a double in its place ([`Blocks::inject_local`]).
@@ -171,6 +175,8 @@ impl Blocks {
             local: Mutex::new(Arc::new(LocalSource::new(home.clone()))),
             home,
             panes: Mutex::new(panes),
+            snapshots: AtomicU64::new(0),
+            save_gate: Mutex::new(0),
             sources: Mutex::new(HashMap::new()),
             grants: Mutex::new(HashMap::new()),
             grant_seq: AtomicU64::new(0),
@@ -430,11 +436,22 @@ impl Blocks {
         Ok(Saved { modified: src.stat(path).ok().and_then(|e| e.modified), digest: sha256_hex(text.as_bytes()) })
     }
 
+    /// Write the blocks as they are now. Panes close on threads of their own, so saves run at the same time: a
+    /// snapshot that is older than the one on disk is dropped, and the file never goes back.
     fn save(&self) {
-        let map: HashMap<String, Block> = self.panes().iter().map(|(k, v)| (k.to_string(), v.clone())).collect();
+        let (map, snapshot) = {
+            let panes = self.panes();
+            let map: HashMap<String, Block> = panes.iter().map(|(k, v)| (k.to_string(), v.clone())).collect();
+            (map, self.snapshots.fetch_add(1, Ordering::Relaxed) + 1)
+        };
+        let mut written = self.save_gate.lock().unwrap_or_else(PoisonError::into_inner);
+        if snapshot <= *written {
+            return;
+        }
         let text = serde_json::to_string_pretty(&map).unwrap_or_else(|_| "{}".into());
-        if let Err(e) = fs::create_dir_all(&self.dir).and_then(|()| write_atomic(&self.dir.join(BLOCKS_FILE), text.as_bytes())) {
-            eprintln!("holzwave: cannot save {BLOCKS_FILE}: {e}");
+        match fs::create_dir_all(&self.dir).and_then(|()| write_atomic(&self.dir.join(BLOCKS_FILE), text.as_bytes())) {
+            Ok(()) => *written = snapshot,
+            Err(e) => eprintln!("holzwave: cannot save {BLOCKS_FILE}: {e}"),
         }
     }
 }
@@ -502,6 +519,32 @@ mod tests {
         let (conns, _) = Connections::load(&d, Arc::new(MemoryStore::default()), None, &[]);
         let blocks = Blocks::load(&d, Some(d.clone()), &[1, 2]);
         (d, blocks, conns)
+    }
+
+    #[test]
+    fn closing_many_panes_at_once_leaves_the_file_equal_to_the_map() {
+        let d = dir("close-many");
+        let panes: Vec<PaneId> = (1..=32).collect();
+        for round in 0..20 {
+            let blocks = Blocks::load(&d, None, &[]);
+            let files = Block { kind: BlockKind::Files, source: LOCAL.into(), path: "/tmp".into(), edit: false };
+            blocks.panes().extend(panes.iter().map(|&pane| (pane, files.clone())));
+            blocks.save();
+            // Each pane's own thread says that it is gone, as happens when a tab or a window closes.
+            let start = std::sync::Barrier::new(panes.len());
+            std::thread::scope(|scope| {
+                for &pane in &panes {
+                    let (blocks, start) = (&blocks, &start);
+                    scope.spawn(move || {
+                        start.wait();
+                        blocks.forget(pane);
+                    });
+                }
+            });
+            let saved: HashMap<String, Block> = serde_json::from_slice(&fs::read(d.join(BLOCKS_FILE)).unwrap()).unwrap();
+            assert!(saved.is_empty(), "round {round}: the file still names {} panes that are gone", saved.len());
+        }
+        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]

@@ -866,7 +866,11 @@ impl Rig {
     /// Everything a refused change must leave alone: the audit, the list the administrator sees, the person's own page, the
     /// store state, the uploads.
     async fn fingerprint(&self, watch: &Watch) -> String {
-        let mut text = self.env.audit_text();
+        // The server writes a `secrets.lock` line when its own re-check finds a session that an earlier row's clock ran past, or
+        // an account that an earlier row disabled: at any moment, whatever the call in between. What a lock does to the person
+        // who is watched is in their own page and store state below.
+        let audit = self.env.audit_text();
+        let mut text: String = audit.lines().filter(|line| !line.contains(r#""action":"secrets.lock""#)).collect::<Vec<_>>().join("\n");
         if let Some(admin) = &watch.admin {
             text.push_str(&self.send(&self.page(Some(admin), "GET", "/api/admin/accounts", None)).await.text());
             if watch.switches {
@@ -1226,6 +1230,13 @@ fn unchanged(before: &str, after: &str) -> bool {
     before == after
 }
 
+/// Where two states part, with what stands around that place: a changed state is only explained by what changed.
+fn first_difference(before: &str, after: &str) -> String {
+    let common = before.bytes().zip(after.bytes()).take_while(|(a, b)| a == b).count();
+    let around = |text: &str| String::from_utf8_lossy(&text.as_bytes()[common.saturating_sub(200)..text.len().min(common + 400)]).into_owned();
+    format!("\nbefore: {}\nafter: {}", around(before), around(after))
+}
+
 #[test]
 fn negative_control_matrix_a_success_a_wrong_class_a_cookie_and_a_changed_state_are_reported() {
     let reply = |status: u16, body: &str, headers: Vec<(&str, &str)>| Reply {
@@ -1267,7 +1278,8 @@ impl Rig {
             (variation.alter)(&mut parts);
             let reply = self.send(&parts).await;
             assert_refused(&label, variation.name, &reply, status, code);
-            assert!(unchanged(&before, &self.fingerprint(&case.watch).await), "{label} with {}: the target is unchanged", variation.name);
+            let after = self.fingerprint(&case.watch).await;
+            assert!(unchanged(&before, &after), "{label} with {}: the target is unchanged: {}", variation.name, first_difference(&before, &after));
             tally.ran(variation.name, &label, reply.status);
         }
         // The other methods on the same path.
@@ -2175,6 +2187,14 @@ fn deploy_the_dockerfile_keeps_the_runtime_contract() {
     println!("Deploy (Dockerfile): final stage USER 10001:10001, a HEALTHCHECK, pinned images, one setcap with the four capabilities =p, no privileged, socket or no-new-privileges instruction");
 }
 
+/// The Dockerfile with the image of its last stage replaced by `debian:latest`. The pin is read from the text, so a newer pin
+/// needs no change here.
+fn with_latest_runtime_image(text: &str) -> String {
+    let from = text.lines().rfind(|line| line.starts_with("FROM ")).expect("a FROM instruction");
+    let image = from.split_whitespace().nth(1).expect("an image");
+    text.replacen(image, "debian:latest", 1)
+}
+
 #[test]
 fn negative_control_deploy_each_rule_of_the_dockerfile_guard_reports_its_own_mistake() {
     let good = read(&repo_root().join("packaging/docker/Dockerfile"));
@@ -2183,7 +2203,7 @@ fn negative_control_deploy_each_rule_of_the_dockerfile_guard_reports_its_own_mis
         ("root", Box::new(|t| t.replace("USER 10001:10001", "USER root")), "root"),
         ("no user", Box::new(|t| t.replace("USER 10001:10001", "")), "no USER"),
         ("no healthcheck", Box::new(|t| t.lines().filter(|l| !l.starts_with("HEALTHCHECK")).collect::<Vec<_>>().join("\n")), "HEALTHCHECK"),
-        ("latest", Box::new(|t| t.replacen("debian:trixie-20261027-slim@sha256:f6b08b09a05725f9431502d3b5714f5c4576e82c1a84fa1debe0c24a7e0c3ec4", "debian:latest", 1)), "latest"),
+        ("latest", Box::new(with_latest_runtime_image), "latest"),
         ("extra capability", Box::new(|t| t.replace("cap_setuid,cap_setgid,cap_chown,cap_kill=p", "cap_setuid,cap_setgid,cap_chown,cap_kill,cap_sys_admin=p")), "file capabilities"),
         ("a second setcap", Box::new(|t| format!("{t}\nRUN setcap cap_chown=p /usr/bin/x\n")), "setcap"),
         ("privileged", Box::new(|t| format!("{t}\nRUN docker run --privileged x\n")), "--privileged"),
@@ -2191,7 +2211,9 @@ fn negative_control_deploy_each_rule_of_the_dockerfile_guard_reports_its_own_mis
         ("socket", Box::new(|t| format!("{t}\nVOLUME /var/run/docker.sock\n")), "docker"),
     ];
     for (name, mutate, needle) in mutations {
-        let problems = dockerfile_problems(&mutate(&good));
+        let mutated = mutate(&good);
+        assert_ne!(mutated, good, "{name}: the mutation no longer finds the text it changes");
+        let problems = dockerfile_problems(&mutated);
         assert!(problems.iter().any(|p| p.contains(needle)), "{name}: reported {problems:?}, wanted a problem naming {needle:?}");
     }
     // A comment that names a forbidden option is not an instruction.
@@ -2317,7 +2339,9 @@ fn spawn_guard_a_forbidden_user_id_never_reaches_the_helper_and_a_normal_one_doe
         // The positive control: a normal account's request reaches the helper with the uid it owns, and the helper's request has
         // no path: the home is the helper's own business (`<home base>/<uid>`).
         let attached = supervisor.attach(account(10, 20008)).await;
-        assert!(attached.is_ok(), "a normal account attaches");
+        if let Err(error) = &attached {
+            panic!("a normal account attaches, got {error:?}; the fake helper received {:?}", fake.requests());
+        }
         assert_eq!(fake.spawns(), vec![(20008, holzwave_spawn_helper::protocol::Mode::Serve)], "the uid the account owns, nothing else");
         println!("Spawn guard (supervisor over the helper launcher and a recording fake helper, range 20000 to 29999): {refusals:?}; recording after the three refusals: empty; control: spawn of uid 20008 only");
 

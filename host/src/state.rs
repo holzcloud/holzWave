@@ -9,11 +9,11 @@
 //! windows are calls on the sink too. That is what makes the shell testable headless, with a recording sink (that
 //! can refuse to open a window) and real shells.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant, SystemTime};
 
 use holzwave_core::ai::service::AskEvent;
@@ -476,6 +476,22 @@ pub enum Out {
     LoginPrompt { id: String, connection: String, host: String, name: String, instructions: String, prompts: Vec<PromptLine> },
     /// The question `id` is over (answered, cancelled or timed out): every window takes its dialog away.
     LoginPromptEnd { id: String, outcome: PromptEnd },
+    /// A host presented a key for the first time and the person decides whether to trust it. Goes to every window.
+    /// `connection`, `host` and `port` are the person's own saved connection; `algorithm` (on the wire `key_type`, for
+    /// example `ssh-ed25519`) and `fingerprint` are computed by the core from the public key and are shown as text only.
+    /// `known_types` are the types of the other keys the known hosts files hold for the host (empty for a first contact),
+    /// read by the core from those files and shown as text only.
+    HostKeyPrompt {
+        id: String,
+        connection: String,
+        host: String,
+        port: u16,
+        algorithm: String,
+        fingerprint: String,
+        known_types: Vec<String>,
+    },
+    /// The question `id` about a host key is over (trusted, refused or timed out): every window takes its dialog away.
+    HostKeyPromptEnd { id: String, outcome: PromptEnd },
     /// Something the integrations show has changed (a selection, the tools, the profiles, a pane that holds the last words
     /// of its tool). Small, for every window: the page asks for the data the word names.
     Integration(IntegrationEvent),
@@ -503,6 +519,8 @@ impl Out {
             Out::HistoryOpen { .. } => "history-open",
             Out::LoginPrompt { .. } => "login-prompt",
             Out::LoginPromptEnd { .. } => "login-prompt-end",
+            Out::HostKeyPrompt { .. } => "host-key-prompt",
+            Out::HostKeyPromptEnd { .. } => "host-key-prompt-end",
             Out::Integration(_) => "integration",
             Out::Exit => "exit",
         }
@@ -554,6 +572,17 @@ struct LoginPromptEndPayload<'a> {
 }
 
 #[derive(Serialize)]
+struct HostKeyPromptPayload<'a> {
+    id: &'a str,
+    connection: &'a str,
+    host: &'a str,
+    port: u16,
+    key_type: &'a str,
+    fingerprint: &'a str,
+    known_types: &'a [String],
+}
+
+#[derive(Serialize)]
 struct CwdPayload<'a> {
     pane: PaneId,
     cwd: &'a str,
@@ -601,7 +630,19 @@ impl Serialize for Out {
                 prompts: prompts.iter().map(|p| PromptLinePayload { text: &p.text, echo: p.echo }).collect(),
             }
             .serialize(serializer),
-            Out::LoginPromptEnd { id, outcome } => LoginPromptEndPayload { id, outcome: *outcome }.serialize(serializer),
+            Out::LoginPromptEnd { id, outcome } | Out::HostKeyPromptEnd { id, outcome } => {
+                LoginPromptEndPayload { id, outcome: *outcome }.serialize(serializer)
+            }
+            Out::HostKeyPrompt { id, connection, host, port, algorithm, fingerprint, known_types } => HostKeyPromptPayload {
+                id,
+                connection,
+                host,
+                port: *port,
+                key_type: algorithm,
+                fingerprint,
+                known_types,
+            }
+            .serialize(serializer),
             Out::Integration(event) => event.serialize(serializer),
             Out::Exit => serializer.serialize_unit(),
         }
@@ -896,6 +937,41 @@ fn load_launch_marks(dir: &Path, live: &[PaneId]) -> BTreeMap<PaneId, String> {
     marks
 }
 
+/// The panes whose launch is being put together. The pane is made first (the overlay file of a shell is named for it),
+/// and until its launch is registered a start of it waits here.
+#[derive(Default)]
+struct Launching {
+    panes: Mutex<HashSet<PaneId>>,
+    done: Condvar,
+}
+
+impl Launching {
+    /// Marks `pane` until the answer is dropped.
+    fn hold(&self, pane: PaneId) -> LaunchHold<'_> {
+        lock(&self.panes).insert(pane);
+        LaunchHold { launching: self, pane }
+    }
+
+    /// Returns when `pane` is not marked: at once for every pane that is not being made for a launch.
+    fn wait(&self, pane: PaneId) {
+        let panes = lock(&self.panes);
+        drop(self.done.wait_while(panes, |panes| panes.contains(&pane)).unwrap_or_else(PoisonError::into_inner));
+    }
+}
+
+/// The mark of one pane in [`Launching`].
+struct LaunchHold<'a> {
+    launching: &'a Launching,
+    pane: PaneId,
+}
+
+impl Drop for LaunchHold<'_> {
+    fn drop(&mut self) {
+        lock(&self.launching.panes).remove(&self.pane);
+        self.launching.done.notify_all();
+    }
+}
+
 /// The state of the app: the layouts of every window, the running panes, and what is needed to start a pane.
 ///
 /// Lock order: `windows` first, then `panes` or `routes`; `panes` and `routes` are never held while waiting for
@@ -946,6 +1022,8 @@ pub struct AppCore {
     /// The terminal launches registered for panes that have not started yet: `start_pane` takes the entry of its pane
     /// and starts that tool in place of the shell. The entry holds secrets, so it is dropped as soon as it is applied.
     launches: Mutex<HashMap<PaneId, PaneLaunch>>,
+    /// The panes made for a launch that is still being put together: `start_pane` of one waits for it.
+    launching: Launching,
     /// What each pane that was started from a launch was called, kept in `pane_launches.json` while the pane lives. A
     /// pane in this table at the next start was a tool session, which is not started again (see [`LAUNCHES_FILE`]). A leaf
     /// lock: held across the write of the file and nothing else.
@@ -953,8 +1031,9 @@ pub struct AppCore {
     /// The panes that hold their tool's last words on the screen until the person presses Enter, with the status of the
     /// tool when there was one ([`PaneEvent::Held`]). Cleared by `pane_gone`.
     held: Mutex<BTreeMap<PaneId, Option<u32>>>,
-    /// Where `wsh` finds the app, set once the socket listens: the folder and the secret of this run.
-    ipc: Mutex<Option<(PathBuf, String)>>,
+    /// Where `wsh` finds the app, set once the socket listens: the folder, the secret of this run and, on Windows, the name
+    /// of the pipe.
+    ipc: Mutex<Option<(PathBuf, String, Option<String>)>>,
     /// Where the saved SSH connection of each running pane pointed when the pane started, so that a connection edited
     /// afterwards to another host is never answered for as the old one (see [`crate::wsh_tunnel::Target`]).
     pane_targets: Mutex<HashMap<PaneId, crate::wsh_tunnel::Target>>,
@@ -989,7 +1068,7 @@ pub struct AppCore {
     window_frame: crate::window_frame::WindowFrameHost,
     /// The exec primitive of each saved connection a command ran on, kept for the life of the connection list.
     remote_execs: RemoteExecs<SshExec>,
-    /// The questions of keyboard-interactive logins that wait for the person (see [`crate::login_prompt`]). Also the
+    /// The questions of logins that wait for the person (see [`crate::login_prompt`]). Also the
     /// prompter of `connections`.
     prompts: Arc<PromptHost>,
     /// The integration service (Kubernetes, Talos, Azure and GAM) and what the shell keeps beside it.
@@ -1008,6 +1087,11 @@ pub struct AppCore {
     /// running pane and given to each pane that starts. It is the person's window that asks for reduced motion, not a
     /// pane, so there is one value for the whole core; it starts `true`.
     image_animation: AtomicBool,
+    /// Whether a pane that starts in a window waits for its page between two frames ([`AppCore::set_frame_acks`]); it
+    /// starts `false`.
+    frame_acks: AtomicBool,
+    /// The shell could not open the socket that `wsh` talks to ([`AppCore::ipc_failed`]); it starts `false`.
+    ipc_failed: AtomicBool,
     /// The `rev` of the last view built. Counted under the windows lock, so the order of the revs is the order of the
     /// states of the layouts.
     view_rev: AtomicU64,
@@ -1289,8 +1373,8 @@ impl AppCore {
             IntegrationHost::new(&dir, sink.clone(), parts, &live)
         };
         let core = Arc::new_cyclic(|me| {
-            // A login that asks a question raises it through this host. The name and the host of the dialog are looked up in
-            // the saved list by the id of the connection: the core stamps it, the server cannot.
+            // A login that asks a question, or that meets a new host key, raises it through this host. The name and the host of
+            // the dialog are looked up in the saved list by the id of the connection: the core stamps it, the server cannot.
             let prompts = {
                 let weak = me.clone();
                 let lookup = Box::new(move |id: &str| weak.upgrade().and_then(|core: Arc<AppCore>| core.connections.identity_of(id)));
@@ -1324,6 +1408,7 @@ impl AppCore {
                 connections,
                 blocks,
                 launches: Mutex::new(HashMap::new()),
+                launching: Launching::default(),
                 launch_marks: Mutex::new(launch_marks),
                 held: Mutex::new(BTreeMap::new()),
                 sync,
@@ -1349,6 +1434,8 @@ impl AppCore {
                 exiting: AtomicBool::new(false),
                 stopping: AtomicUsize::new(0),
                 image_animation: AtomicBool::new(true),
+                frame_acks: AtomicBool::new(false),
+                ipc_failed: AtomicBool::new(false),
                 view_rev: AtomicU64::new(0),
                 outside_panes: AtomicUsize::new(0),
                 me: me.clone(),
@@ -1369,6 +1456,12 @@ impl AppCore {
     /// The person gave up on the question of a login.
     pub fn login_prompt_cancel(&self, id: &str) -> bool {
         self.prompts.cancel(id)
+    }
+
+    /// The person decided about a host key seen for the first time. False (and nothing changed) for an id that is unknown,
+    /// old or malformed.
+    pub fn host_key_answer(&self, id: &str, trust: bool) -> bool {
+        self.prompts.host_key_answer(id, trust)
     }
 
     /// What the shell decided for this core: the platform, the secrets, the Local Network source, the text scale and the
@@ -1490,14 +1583,15 @@ impl AppCore {
             holzwave_core::integrate::service::Done::Launch(launch) => {
                 let note = clean_launch_label(&launch.label);
                 let from = LaunchNote { tool: origin.tool.as_str(), verb: origin.verb, from: origin.pane };
-                let (pane, view) = self.launch_in(label, "tab", launch, &from)?;
+                let (pane, view) = self.launch_in(label, "tab", &from, |_| Ok(launch))?;
                 Ok(ConfirmAnswer { kind: ConfirmKind::Launched, pane: Some(pane), note, view: Some(view) })
             }
         }
     }
 
     /// A terminal for a verb that only reads (logs, kernel messages, a shell): a pane in the window `label`, in a tab or
-    /// beside the focused pane (`placement` is `tab`, `right` or `down`), with the launch registered for it. Blocking.
+    /// beside the focused pane (`placement` is `tab`, `right` or `down`), with the launch registered for it. The pane is
+    /// made first, because the overlay file of a shell is named for the pane that reads it. Blocking.
     pub fn integration_launch(
         &self,
         label: &str,
@@ -1507,43 +1601,65 @@ impl AppCore {
         args: &BTreeMap<String, String>,
         placement: &str,
     ) -> Result<LaunchAnswer, IntegrationFault> {
-        let launch = self.integrations.launch(tool, verb, pane, args)?;
-        let (opened, view) = self.launch_in(label, placement, launch, &LaunchNote { tool, verb, from: pane })?;
+        let note = LaunchNote { tool, verb, from: pane };
+        let (opened, view) =
+            self.launch_in(label, placement, &note, |into| self.integrations.launch(tool, verb, pane, into, args))?;
         Ok(LaunchAnswer { pane: opened, view })
     }
 
-    /// Makes the pane of a launch: the same pane creation as `block_open`, then the launch is registered for the new pane
-    /// (so that the page's `start_pane` runs the tool and not a shell) and the pane gets its selection to show. Nothing is
-    /// started here. A pane that cannot be made ready is closed again, so a refusal leaves nothing behind.
+    /// Makes the pane of a launch: the same pane creation as `block_open`, then `assemble` describes the launch for the
+    /// new pane, the launch is registered (so that the page's `start_pane` runs the tool and not a shell) and the pane
+    /// gets its selection to show. Nothing is started here, and a `start_pane` that arrives before the launch is
+    /// registered waits for it. A pane that cannot be made ready is closed again and the focus goes back, so a refusal
+    /// leaves nothing behind.
     fn launch_in(
         &self,
         label: &str,
         placement: &str,
-        launch: PaneLaunch,
         note: &LaunchNote<'_>,
+        assemble: impl FnOnce(PaneId) -> Result<PaneLaunch, IntegrationFault>,
     ) -> Result<(PaneId, View), IntegrationFault> {
         let focused = lock(&self.windows).layout(label).map(|layout| layout.tab().focus);
-        let made = match placement {
-            "right" => self.split_in(label, false),
-            "down" => self.split_in(label, true),
-            _ => self.new_tab_in(label),
-        };
-        let view = made.map_err(|_| IntegrationFault::refused("window", "The window is not open."))?;
-        // At a limit of the layout the view comes back unchanged and its focus is still the pane that was asked to make
-        // room: that pane must not become the launch.
-        if Some(view.focus) == focused {
+        // Held until this function returns, whichever way it does.
+        let mut pending = None;
+        let made = self.grow_made_in(label, |set| {
+            let made = match placement {
+                "right" => set.split_focused(label, Axis::Row),
+                "down" => set.split_focused(label, Axis::Column),
+                _ => set.new_tab(label),
+            };
+            // Marked under the windows lock, so nobody can see the pane before the mark.
+            pending = made.map(|pane| self.launching.hold(pane));
+            made
+        });
+        let (view, made) = made.map_err(|_| IntegrationFault::refused("window", "The window is not open."))?;
+        // At a limit of the layout nothing was made: the focused pane must not become the launch.
+        let Some(pane) = made else {
             return Err(IntegrationFault::refused("no_room", "There is no room for another pane here."));
-        }
-        let pane = view.focus;
-        let ready = self
-            .register_launch(pane, launch)
-            .map_err(|why| IntegrationFault::launch(&why))
+        };
+        let ready = assemble(pane)
+            .and_then(|launch| self.register_launch(pane, launch).map_err(|why| IntegrationFault::launch(&why)))
             .and_then(|()| self.integrations.pane_launched(pane, note));
         if let Err(fault) = ready {
-            let _ = self.close_pane_in(label, pane);
+            self.drop_launch_pane(label, pane, focused);
             return Err(fault);
         }
         Ok((pane, view))
+    }
+
+    /// Closes the pane of a launch that was refused. When the person is still on it, the focus goes back to the pane they
+    /// were on before (closing a new tab would show its neighbour), and the window is told.
+    fn drop_launch_pane(&self, label: &str, pane: PaneId, before: Option<PaneId>) {
+        let on_it = lock(&self.windows).layout(label).is_some_and(|layout| layout.tab().focus == pane);
+        let _ = self.close_pane_in(label, pane);
+        // A pane the person closed while the launch was put together has been forgotten already, before its overlay was
+        // written: forget it once more so that no file stays.
+        self.integrations.pane_closed(pane);
+        if let Some(before) = before.filter(|_| on_it)
+            && let Ok(view) = self.focus_pane_in(label, before)
+        {
+            self.sink.send(Target::window(label), Out::Layout(view));
+        }
     }
 
     /// What the tools are set to and which panes have a selection, from what is known and at once. The ask lets the
@@ -1681,9 +1797,16 @@ impl AppCore {
 
     // ---- connections ------------------------------------------------------------------------------------------
 
-    /// Tell new panes where `wsh` finds the app.
-    pub fn set_ipc(&self, dir: PathBuf, token: String) {
-        *lock(&self.ipc) = Some((dir, token));
+    /// Tell new panes where `wsh` finds the app: the folder of the socket, the token and, on Windows, the name of the pipe
+    /// ([`holzwave_ipc::Server::endpoint`]).
+    pub fn set_ipc(&self, dir: PathBuf, token: String, pipe: Option<String>) {
+        *lock(&self.ipc) = Some((dir, token, pipe));
+    }
+
+    /// The socket for `wsh` did not open: [`AppCore::app_info`] says so from now on, so that every window can tell the
+    /// person. Call it before a window can ask.
+    pub fn ipc_failed(&self) {
+        self.ipc_failed.store(true, Ordering::Release);
     }
 
     /// A command from `wsh`, typed in `pane`: open a file beside it, or name it. The window that has the pane is told
@@ -2421,6 +2544,10 @@ impl AppCore {
 
     pub fn cycle_focus_in(&self, label: &str, step: i32) -> Result<View, String> {
         self.change_in(label, |l| l.cycle_focus(step as isize))
+    }
+
+    pub fn cycle_tab_in(&self, label: &str, step: i32) -> Result<View, String> {
+        self.change_in(label, |l| l.cycle_tab(step as isize))
     }
 
     pub fn select_tab_in(&self, label: &str, index: usize) -> Result<View, String> {
@@ -3211,7 +3338,7 @@ impl AppCore {
         self.private_dirs().map(|dirs| dirs.home)
     }
 
-    /// The version of the app, the operating system and the name of the machine.
+    /// The version of the app, the operating system, the name of the machine and whether the socket for `wsh` is open.
     ///
     /// Runs a program on macOS, so the command is async.
     pub fn app_info(&self) -> AppInfo {
@@ -3219,6 +3346,7 @@ impl AppCore {
             version: env!("CARGO_PKG_VERSION").to_owned(),
             os: self.host.platform().as_str().to_owned(),
             hostname: read_hostname(),
+            control_socket: !self.ipc_failed.load(Ordering::Acquire),
         }
     }
 
@@ -3715,12 +3843,16 @@ impl AppCore {
         if self.exiting.load(Ordering::SeqCst) {
             return Err("the app is closing".into());
         }
+        // A pane made for a tool must not start as a shell while its launch is still being put together.
+        self.launching.wait(pane);
         if self.reserve(pane)? == Reserved::Already {
             return Ok(());
         }
 
         let (cols, rows) = clamp_grid(cols, rows);
         let mut spec = self.pane_spec(cols, rows, (clamp_cell(cell_w), clamp_cell(cell_h)));
+        // Set here and not in `pane_spec`: a session of a server draws for no page, so nothing would acknowledge its frames.
+        spec.frame_credit = self.frame_acks.load(Ordering::SeqCst);
         spec.cwd = self.start_dir(pane);
         // A registered launch is consumed by this start: it replaces the shell, the connection and the environment of the
         // app (no socket, no token, no `wsh` folder in `PATH`), and its secrets are dropped as soon as they were copied.
@@ -3732,12 +3864,14 @@ impl AppCore {
             launch.apply_to(&mut spec);
             drop(launch);
         } else {
-            if let Some((dir, token)) = lock(&self.ipc).clone() {
+            if let Some((dir, token, pipe)) = lock(&self.ipc).clone() {
                 spec.env = vec![
                     ("HOLZWAVE_IPC".into(), dir.to_string_lossy().into_owned()),
                     ("HOLZWAVE_TOKEN".into(), token),
                     ("HOLZWAVE_PANE".into(), pane.to_string()),
                 ];
+                // Windows only: the pipe cannot be found from the folder, so `wsh` is given its name.
+                spec.env.extend(pipe.map(|pipe| ("HOLZWAVE_SOCKET".to_owned(), pipe)));
                 // `wsh` is installed beside the app; the panes find it by name. Android bundles none: the folder of its
                 // process is the system's, and nothing of the app is put on the `PATH` of a pane.
                 let bundled = std::env::current_exe().ok().filter(|_| self.host.platform() != Platform::Android);
@@ -4106,6 +4240,23 @@ impl AppCore {
         }
     }
 
+    /// Whether the panes of the windows wait for their page between two frames ([`PaneSpec::frame_credit`]). Only a shell
+    /// whose page acknowledges every frame it applied ([`AppCore::frame_ack`]) turns it on. It reaches the panes that start
+    /// afterwards, so it is set before the first one does.
+    pub fn set_frame_acks(&self, enabled: bool) {
+        self.frame_acks.store(enabled, Ordering::SeqCst);
+    }
+
+    /// The page applied the frame with sequence number `seq` of the pane, which may send its next one. A pane that is not
+    /// there, or has ended meanwhile, is not an error: an acknowledgement can be on its way while its pane closes.
+    pub fn frame_ack(&self, pane: PaneId, seq: u64) -> Result<(), String> {
+        if let Some(handle) = self.handle(pane) {
+            // A refusal means the pane is closed: there is nothing left to release.
+            let _ = handle.frame_ack(seq);
+        }
+        Ok(())
+    }
+
     /// Whether pictures may animate (the page's reduced-motion fact). Applied to every running pane now and given to each
     /// pane that starts later; `false` stops every animation on the frame it shows, `true` lets them go on. Takes no pane:
     /// motion is a property of the person's window.
@@ -4243,7 +4394,8 @@ fn keep_bad_copy(path: &Path) {
 
 // ---- links, paths and app info ------------------------------------------------------------------------------------
 
-/// The version, the operating system and the host name, for the about dialog and the status bar.
+/// The version, the operating system and the host name, for the about dialog and the status bar, and what the page has
+/// to say at its start.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct AppInfo {
     pub version: String,
@@ -4251,6 +4403,9 @@ pub struct AppInfo {
     pub os: String,
     /// Empty when it cannot be read.
     pub hostname: String,
+    /// `false` only when the shell tried to open the socket for `wsh` and could not; a host that has no such socket
+    /// (the browser build) leaves it `true`.
+    pub control_socket: bool,
 }
 
 /// A program of the platform to start and its arguments, one entry per argument: never a shell and never a string
@@ -5087,6 +5242,10 @@ mod tests {
             self.cycle_focus_in(MAIN_WINDOW, step).expect("main")
         }
 
+        fn cycle_tab(&self, step: i32) -> View {
+            self.cycle_tab_in(MAIN_WINDOW, step).expect("main")
+        }
+
         fn select_tab(&self, index: usize) -> View {
             self.select_tab_in(MAIN_WINDOW, index).expect("main")
         }
@@ -5135,6 +5294,37 @@ mod tests {
     #[cfg(unix)]
     fn key(code: &str, key: &str) -> DomKey {
         DomKey { code: code.into(), key: key.into(), mods: Mods::NONE, ..DomKey::default() }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn with_frame_acknowledgements_a_pane_sends_the_next_frame_only_after_the_page_acknowledged_the_last() {
+        const BUSY: &str = "while :; do echo tick; sleep 0.02; done";
+        // Long enough for many frames of a busy pane and well under the watchdog that gives up on an acknowledgement.
+        const QUIET: Duration = Duration::from_millis(400);
+
+        let (held, rec, _dir) = sh(BUSY);
+        held.set_frame_acks(true);
+        let pane = only_pane(&held);
+        held.start_pane(pane, 80, 24, 9, 18).expect("start");
+        assert!(wait_until(WAIT, || !rec.frames(pane).is_empty()), "no first frame");
+        std::thread::sleep(QUIET);
+        let first: Vec<u64> = rec.frames(pane).iter().map(|f| f.seq).collect();
+        assert_eq!(first.len(), 1, "a frame that is not acknowledged is the only one on its way");
+
+        held.frame_ack(pane, first[0]).expect("acknowledge");
+        assert!(wait_until(WAIT, || rec.frames(pane).len() >= 2), "the acknowledgement released no frame");
+        std::thread::sleep(QUIET);
+        let seqs: Vec<u64> = rec.frames(pane).iter().map(|f| f.seq).collect();
+        assert_eq!(seqs, [first[0], first[0] + 1], "one acknowledgement releases one frame, with the next number");
+
+        held.frame_ack(4711, 1).expect("a pane that is not there is not an error");
+
+        // A core that was never asked to wait sends as before, without any acknowledgement.
+        let (free, rec, _dir) = sh(BUSY);
+        let pane = only_pane(&free);
+        free.start_pane(pane, 80, 24, 9, 18).expect("start");
+        assert!(wait_until(WAIT, || rec.frames(pane).len() >= 3), "a pane without acknowledgements stopped sending");
     }
 
     #[test]
@@ -6538,7 +6728,8 @@ mod tests {
         let (saved, status) = Settings::load(&dir.0);
         assert_eq!(status, LoadStatus::Clean, "what the core writes loads clean");
         assert_eq!(saved.theme, "Schiefer");
-        assert!(!dir.0.join("settings.json.tmp").exists(), "the write went through a temporary file that is gone");
+        let left: Vec<_> = std::fs::read_dir(&dir.0).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        assert!(!left.iter().any(|n| n.starts_with("settings.json.") && n.ends_with("tmp")), "the write went through a temporary file that is gone: {left:?}");
         assert_eq!(rec.settings_events(), vec![view.clone()]);
         assert_eq!(core.get_settings(), view);
     }
@@ -7046,7 +7237,7 @@ mod tests {
             .unwrap()
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
             .collect();
-        assert!(!names.iter().any(|n| n.ends_with(".tmp")), "no temporary file is left: {names:?}");
+        assert!(!names.iter().any(|n| n.ends_with("tmp")), "no temporary file is left: {names:?}");
     }
 
     #[cfg(unix)]
@@ -8879,6 +9070,17 @@ mod tests {
     }
 
     #[test]
+    fn app_info_says_when_the_control_socket_did_not_open() {
+        let (core, _rec, _dir) = core("/bin/cat", &[]);
+        let control_socket = || serde_json::to_value(core.app_info()).unwrap()["control_socket"].clone();
+
+        assert_eq!(control_socket(), serde_json::json!(true), "nothing failed");
+        core.ipc_failed();
+        assert_eq!(control_socket(), serde_json::json!(false), "the page is told");
+        assert_eq!(control_socket(), serde_json::json!(false), "and every window that asks later");
+    }
+
+    #[test]
     fn a_host_name_is_the_first_line_without_control_characters_and_bounded() {
         assert_eq!(clean_hostname(b"holz-mac.local\n"), "holz-mac.local");
         assert_eq!(clean_hostname(b"  holz-mac  \nsecond line\n"), "holz-mac");
@@ -9051,10 +9253,11 @@ mod tests {
             (rows(Platform::MacOs), rows(Platform::Windows), rows(Platform::Linux), rows(Platform::Web));
         assert_ne!(mac, linux, "macOS has its own table");
         assert_ne!(win, linux, "Windows has its own table");
-        // The browser table is the Linux one with close pane, new tab and new workspace moved off the chords a browser keeps.
+        // The browser table is the Linux one with close pane, new tab, new workspace and the two tab steps moved off the chords
+        // a browser keeps.
         assert_ne!(web, linux, "the browser has its own table");
         let moved: Vec<&str> = web.iter().zip(&linux).filter(|(w, l)| w != l).map(|(w, _)| w.0.as_str()).collect();
-        assert_eq!(moved, ["pane.close", "tab.new", "workspace.new"]);
+        assert_eq!(moved, ["pane.close", "tab.new", "workspace.new", "tab.next", "tab.prev"]);
     }
 
     /// The sentence a refused pane carries, for the cap `n`.
@@ -9590,6 +9793,26 @@ mod tests {
     }
 
     #[test]
+    fn cycle_tab_shows_the_next_and_previous_tab_and_wraps() {
+        let (core, _rec, _dir) = core("/bin/cat", &[]);
+        core.new_tab();
+        core.new_tab();
+        let shown = |view: View| {
+            let active: Vec<usize> = view.tabs.iter().enumerate().filter(|(_, t)| t.active).map(|(i, _)| i).collect();
+            assert_eq!(active.len(), 1, "exactly one tab is shown");
+            active[0]
+        };
+        assert_eq!(shown(core.view()), 2);
+        assert_eq!(shown(core.cycle_tab(1)), 0, "from the last to the first");
+        assert_eq!(shown(core.cycle_tab(1)), 1);
+        assert_eq!(shown(core.cycle_tab(-1)), 0);
+        assert_eq!(shown(core.cycle_tab(-1)), 2, "from the first to the last");
+        // i32::MIN is 1 modulo 3 and i32::MAX is 1 modulo 3.
+        assert_eq!(shown(core.cycle_tab(i32::MIN)), 0);
+        assert_eq!(shown(core.cycle_tab(i32::MAX)), 1);
+    }
+
+    #[test]
     fn a_label_that_is_no_window_is_an_error_and_changes_nothing() {
         let (core, rec, _dir) = core("/bin/cat", &[]);
         let before = core.view();
@@ -9601,6 +9824,7 @@ mod tests {
             assert!(core.new_workspace_in(label, "x").is_err());
             assert!(core.focus_pane_in(label, before.focus).is_err());
             assert!(core.cycle_focus_in(label, 1).is_err());
+            assert!(core.cycle_tab_in(label, 1).is_err());
             assert!(core.select_tab_in(label, 0).is_err());
             assert!(core.select_workspace_in(label, 0).is_err());
             assert!(core.rename_pane_in(label, before.focus, "x").is_err());
@@ -11820,12 +12044,49 @@ mod tests {
         DomKey { code: "Enter".into(), key: "Enter".into(), mods: Mods::NONE, release: false, ..DomKey::default() }
     }
 
+    /// The environment of the shell of a plain pane, in an app whose socket is in `dir` (and, on Windows, behind `pipe`).
+    #[cfg(unix)]
+    fn plain_pane_env(pipe: Option<&str>) -> (std::collections::BTreeMap<String, String>, PathBuf, PaneId) {
+        let write = r#"env > "$HOLZWAVE_IPC/env.part" && mv "$HOLZWAVE_IPC/env.part" "$HOLZWAVE_IPC/env"; sleep 5"#;
+        let (core, _rec, dir) = sh(write);
+        core.set_ipc(dir.0.clone(), "app-token".into(), pipe.map(str::to_owned));
+        let pane = only_pane(&core);
+        core.start_pane(pane, 80, 24, 0, 0).expect("the pane starts");
+        let file = dir.0.join("env");
+        assert!(wait_until(WAIT, || file.exists()), "the shell wrote no environment");
+        let env = std::fs::read_to_string(file).expect("the environment");
+        let env = env.lines().filter_map(|line| line.split_once('=')).map(|(n, v)| (n.to_owned(), v.to_owned())).collect();
+        (env, dir.0.clone(), pane)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_pane_gets_the_pipe_name_when_there_is_one() {
+        let name = holzwave_ipc::random_pipe_name().expect("a name");
+        let (env, dir, pane) = plain_pane_env(Some(&name));
+        assert_eq!(env.get("HOLZWAVE_SOCKET"), Some(&name));
+        assert_eq!(env.get("HOLZWAVE_IPC").map(String::as_str), dir.to_str(), "the shell hooks test this one");
+        assert_eq!(env.get("HOLZWAVE_TOKEN").map(String::as_str), Some("app-token"));
+        assert_eq!(env.get("HOLZWAVE_PANE"), Some(&pane.to_string()));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_pane_without_a_pipe_gets_the_folder_and_no_socket_variable() {
+        let (env, dir, pane) = plain_pane_env(None);
+        // Whatever this process inherited, the app added nothing under that name.
+        assert_eq!(env.get("HOLZWAVE_SOCKET"), std::env::var("HOLZWAVE_SOCKET").ok().as_ref());
+        assert_eq!(env.get("HOLZWAVE_IPC").map(String::as_str), dir.to_str());
+        assert_eq!(env.get("HOLZWAVE_TOKEN").map(String::as_str), Some("app-token"));
+        assert_eq!(env.get("HOLZWAVE_PANE"), Some(&pane.to_string()));
+    }
+
     #[cfg(unix)]
     #[test]
     fn started_launch_has_no_socket_token_and_no_wsh_path() {
         let (core, rec, dir) = sh("sleep 5");
         // The core has a socket and a token, which is what every ordinary pane gets in its environment.
-        core.set_ipc(dir.0.clone(), "app-token".into());
+        core.set_ipc(dir.0.clone(), "app-token".into(), Some("a-pipe".into()));
         let pane = only_pane(&core);
         let tool = fake_tool(&dir, "kubectl", 1);
         core.register_launch(pane, tool_launch(tool, "Exec in pod api-0")).expect("the launch is registered");
@@ -11844,6 +12105,57 @@ mod tests {
         assert!(wait_until(WAIT, || core.held_panes() == [(pane, Some(1))]), "not held: {:?}", core.held_panes());
         assert!(wait_until(WAIT, || rec.has_text(pane, "tool says no")), "no output: {:?}", rec.all());
         assert!(rec.pane_exits().is_empty(), "a held pane does not end by itself: {:?}", rec.pane_exits());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_start_that_comes_before_the_launch_is_registered_waits_and_runs_the_tool() {
+        let (core, _rec, dir) = sh("sleep 5");
+        let tool = fake_tool(&dir, "kubectl", 1);
+        let note = LaunchNote { tool: "kube", verb: "logs", from: None };
+        let mut starter = None;
+
+        let (pane, _view) = core
+            .launch_in(MAIN_WINDOW, "tab", &note, |pane| {
+                // The page learns of the new pane from some other answer and starts it while the launch is put together.
+                let other = core.clone();
+                let thread = std::thread::spawn(move || other.start_pane(pane, 80, 24, 0, 0));
+                std::thread::sleep(Duration::from_millis(200));
+                assert!(!thread.is_finished(), "the start waits for the launch");
+                assert!(!lock(&core.panes).contains_key(&pane), "and nothing runs in the pane yet");
+                starter = Some(thread);
+                Ok(tool_launch(tool.clone(), "Logs of api-0"))
+            })
+            .expect("the launch");
+
+        starter.expect("a thread").join().expect("no panic").expect("the pane starts");
+        let _ = recorded_env(&dir, "kubectl");
+        assert!(lock(&core.launches).is_empty(), "pane {pane} was started from its launch");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_launch_pane_the_person_closed_meanwhile_is_a_refusal_and_a_waiting_start_ends() {
+        let (core, _rec, dir) = sh("sleep 5");
+        let tool = fake_tool(&dir, "kubectl", 1);
+        let note = LaunchNote { tool: "kube", verb: "logs", from: None };
+        let first = only_pane(&core);
+        let mut starter = None;
+        let mut made = None;
+
+        let refused = core.launch_in(MAIN_WINDOW, "right", &note, |pane| {
+            let other = core.clone();
+            starter = Some(std::thread::spawn(move || other.start_pane(pane, 80, 24, 0, 0)));
+            core.close_pane_in(MAIN_WINDOW, pane).expect("the person closes it");
+            made = Some(pane);
+            Ok(tool_launch(tool.clone(), "x"))
+        });
+
+        assert!(refused.is_err(), "there is no pane left to launch in");
+        // Whether the start was waiting already or came after the close, it starts nothing.
+        assert!(starter.expect("a thread").join().expect("no panic").is_err());
+        assert!(!core.pane_is_open(made.expect("a pane")) && core.pane_is_open(first));
+        assert!(lock(&core.launches).is_empty() && launch_file(&dir).is_empty(), "nothing was kept");
     }
 
     #[cfg(unix)]

@@ -89,7 +89,7 @@ fn time_text(unix: i64) -> String {
 // ---------------------------------------------------------------------------------------------------------------------
 
 /// `GET /api/admin/accounts`: the accounts that are not deleted, in the order they were made, with the number of active
-/// administrators. An account that is active but locked out of the password path is `locked_out`.
+/// administrators. An account that is active but locked out of the password path from at least one address is `locked_out`.
 async fn list_route(State(services): State<Shared>, Admin(who): Admin) -> Result<Response, Refusal> {
     let actor = who.account.id;
     let worker = services.clone();

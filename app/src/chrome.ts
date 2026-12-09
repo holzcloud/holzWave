@@ -18,6 +18,7 @@ import { paneLabel, renamePane, setPaneCloseHandler, setPaneRenameHandler } from
 import { registerRegionActions } from "./regions.js";
 import { startRename } from "./rename.js";
 import { state } from "./state.js";
+import { showNotice } from "./status.js";
 import type { View } from "./types.js";
 import { initWindowFrame } from "./windowframe.js";
 
@@ -364,7 +365,13 @@ function field(info: unknown, key: string, max: number): string {
   return typeof value === "string" ? value.slice(0, max) : "";
 }
 
-/** Ask the core for the version, the platform and the host name once; a missing answer leaves them empty. */
+/** Said when the app could not open the socket that `wsh` talks to (docs/design.md, the status-line notices). */
+const NO_CONTROL_SOCKET = "wsh cannot reach holzWave: its control socket did not open. Restart holzWave to try again.";
+
+/**
+ * Ask the core for the version, the platform and the host name once; a missing answer leaves them empty. The same
+ * answer says whether the socket for `wsh` opened: only a plain `false` is a failure, and it is said once.
+ */
 async function loadInfo(): Promise<void> {
   let answer: unknown = null;
   try {
@@ -381,6 +388,9 @@ async function loadInfo(): Promise<void> {
     if (name.startsWith("os-")) document.documentElement.classList.remove(name);
   }
   if (/^[a-z]{2,16}$/.test(state.os)) document.documentElement.classList.add(`os-${state.os}`);
+  if (typeof answer === "object" && answer !== null && (answer as Record<string, unknown>).control_socket === false) {
+    showNotice(NO_CONTROL_SOCKET);
+  }
 }
 
 /**

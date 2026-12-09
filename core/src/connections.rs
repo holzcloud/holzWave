@@ -26,7 +26,7 @@ use crate::pool::{Connection, SessionPool};
 use crate::persist::{read_limited, write_atomic};
 use crate::profiles::{Auth, Kind, Profile, Profiles};
 use crate::secrets::SecretStore;
-use crate::ssh::{PromptAnswer, PromptRound, Prompter, SshAuth, SshTarget};
+use crate::ssh::{HostKeyAnswer, HostKeyRound, PromptAnswer, PromptRound, Prompter, SshAuth, SshTarget};
 use crate::sync::webdav::safe_segment;
 use crate::{Error, Result};
 
@@ -168,6 +168,11 @@ impl Prompter for ProfilePrompter {
         round.connection.clone_from(&self.profile);
         self.inner.ask(round)
     }
+
+    fn confirm_host_key(&self, mut round: HostKeyRound) -> HostKeyAnswer {
+        round.connection.clone_from(&self.profile);
+        self.inner.confirm_host_key(round)
+    }
 }
 
 pub struct Connections {
@@ -178,6 +183,10 @@ pub struct Connections {
     profiles: Mutex<Profiles>,
     secrets: Arc<dyn SecretStore>,
     panes: Mutex<HashMap<PaneId, String>>,
+    /// Numbers the snapshots of `panes`, taken under its lock: a later one has a larger number.
+    snapshots: AtomicU64,
+    /// The number of the newest snapshot that is on disk. Held while the file is written.
+    save_gate: Mutex<u64>,
     /// Counts the saves and deletes, so what was made from a connection (a file source) knows when it is out of date.
     generation: AtomicU64,
     /// The SSH connection of each saved profile, shared by the file browser, the monitor and the agent's commands.
@@ -198,7 +207,7 @@ impl Connections {
             _ => HashMap::new(),
         };
         panes.retain(|pane, id| live_panes.contains(pane) && profiles.get(id).is_some());
-        let me = Self { dir: dir.to_path_buf(), os: Os::current(), home, profiles: Mutex::new(profiles), secrets, panes: Mutex::new(panes), generation: AtomicU64::new(0), pool: SessionPool::new(), prompter: Mutex::new(None) };
+        let me = Self { dir: dir.to_path_buf(), os: Os::current(), home, profiles: Mutex::new(profiles), secrets, panes: Mutex::new(panes), snapshots: AtomicU64::new(0), save_gate: Mutex::new(0), generation: AtomicU64::new(0), pool: SessionPool::new(), prompter: Mutex::new(None) };
         (me, status)
     }
 
@@ -238,22 +247,24 @@ impl Connections {
         self.panes.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Who asks the person the questions of a keyboard-interactive login (a one-time code, a PAM prompt). Takes effect for the
-    /// targets made after it; the program sets it once, before any connection is used. With none set such a login fails
-    /// with a sentence instead of asking.
+    /// Who asks the person: the questions of a keyboard-interactive login (a one-time code, a PAM prompt) and whether to
+    /// trust a host key seen for the first time. Takes effect for the targets made after it; the program sets it once,
+    /// before any connection is used. With none set such a login and such a key fail with a sentence instead of asking.
     pub fn set_prompter(&self, prompter: Arc<dyn Prompter>) {
         *self.prompter.lock().unwrap_or_else(PoisonError::into_inner) = Some(prompter);
     }
 
-    /// Put a prompter that stamps its profile's id into every interactive login of `target` and of its jump chain. `id` is
-    /// the profile `target` was made from.
+    /// Put a prompter that stamps its profile's id into `target` and into every host of its jump chain: for the question
+    /// about a new host key, and for the login where it is interactive. `id` is the profile `target` was made from.
     fn stamp_prompters(&self, profiles: &Profiles, id: &str, target: &mut SshTarget) {
         let Some(inner) = self.prompter.lock().unwrap_or_else(PoisonError::into_inner).clone() else { return };
         let (mut id, mut target) = (id, target);
         loop {
+            let stamped: Arc<dyn Prompter> = Arc::new(ProfilePrompter { profile: id.to_owned(), inner: inner.clone() });
             if let SshAuth::Interactive { prompter } = &mut target.auth {
-                *prompter = Some(Arc::new(ProfilePrompter { profile: id.to_owned(), inner: inner.clone() }));
+                *prompter = Some(stamped.clone());
             }
+            target.host_key_prompter = Some(stamped);
             let Some(next) = profiles.get(id).and_then(|p| p.jump.as_deref()) else { return };
             let Some(jump) = target.jump.as_deref_mut() else { return };
             (id, target) = (next, jump);
@@ -461,11 +472,22 @@ impl Connections {
         out
     }
 
+    /// Write the assignments as they are now. Panes close on threads of their own, so saves run at the same time: a
+    /// snapshot that is older than the one on disk is dropped, and the file never goes back.
     fn save_panes(&self) {
-        let map: HashMap<String, String> = self.panes().iter().map(|(k, v)| (k.to_string(), v.clone())).collect();
+        let (map, snapshot) = {
+            let panes = self.panes();
+            let map: HashMap<String, String> = panes.iter().map(|(k, v)| (k.to_string(), v.clone())).collect();
+            (map, self.snapshots.fetch_add(1, Ordering::Relaxed) + 1)
+        };
+        let mut written = self.save_gate.lock().unwrap_or_else(PoisonError::into_inner);
+        if snapshot <= *written {
+            return;
+        }
         let text = serde_json::to_string_pretty(&map).unwrap_or_else(|_| "{}".into());
-        if let Err(e) = fs::create_dir_all(&self.dir).and_then(|()| write_atomic(&self.dir.join(PANES_FILE), text.as_bytes())) {
-            eprintln!("holzwave: cannot save {PANES_FILE}: {e}");
+        match fs::create_dir_all(&self.dir).and_then(|()| write_atomic(&self.dir.join(PANES_FILE), text.as_bytes())) {
+            Ok(()) => *written = snapshot,
+            Err(e) => eprintln!("holzwave: cannot save {PANES_FILE}: {e}"),
         }
     }
 }
@@ -499,6 +521,31 @@ mod tests {
         let secrets = Arc::new(MemoryStore::default());
         let (c, _) = Connections::load(d, secrets.clone(), Some(PathBuf::from("/home/holz")), live);
         (c, secrets)
+    }
+
+    #[test]
+    fn closing_many_panes_at_once_leaves_the_file_equal_to_the_map() {
+        let d = dir("close-many");
+        let panes: Vec<PaneId> = (1..=32).collect();
+        for round in 0..20 {
+            let (c, _) = manager(&d, &[]);
+            c.panes().extend(panes.iter().map(|&pane| (pane, "talos".to_owned())));
+            c.save_panes();
+            // Each pane's own thread says that it is gone, as happens when a tab or a window closes.
+            let start = std::sync::Barrier::new(panes.len());
+            std::thread::scope(|scope| {
+                for &pane in &panes {
+                    let (c, start) = (&c, &start);
+                    scope.spawn(move || {
+                        start.wait();
+                        c.forget(pane);
+                    });
+                }
+            });
+            let saved: HashMap<String, String> = serde_json::from_slice(&fs::read(d.join(PANES_FILE)).unwrap()).unwrap();
+            assert!(saved.is_empty(), "round {round}: the file still names {} panes that are gone", saved.len());
+        }
+        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]
@@ -564,7 +611,7 @@ mod tests {
         let target = spec.ssh.clone().unwrap();
         assert_eq!(target.host, "host.example.org");
         assert!(matches!(target.auth, SshAuth::Password(ref p) if p == "pw"));
-        assert_eq!(target.known_hosts.as_deref(), Some(d.join("known_hosts").as_path()));
+        assert_eq!(target.known_hosts, d.join("known_hosts"));
 
         // A restart: the same panes, the same hosts; a pane that is not in the layout any more is dropped.
         let secrets = Arc::new(MemoryStore::default());

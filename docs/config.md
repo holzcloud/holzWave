@@ -69,8 +69,13 @@ against scratch directories and never touch the real one.
 
 Rules that hold for every file:
 
-- **Atomic writes.** The bytes go to `<name>.tmp`, are flushed, and replace the file with one rename. A crash leaves the
-  old content or the new one, never half of it.
+- **Atomic writes.** The bytes go to a temporary file of their own, `<name>.<process id>.<number>.hw-tmp`, are flushed,
+  and replace the file with one rename. A crash leaves the old content or the new one, never half of it, and two writers
+  of one file do not disturb each other. A temporary file left behind by a crash is removed by a later write of the same
+  file once it is 10 minutes old. Only names of that shape are removed, so saving a file in the editor never deletes a
+  file of yours beside it (`notes.tmp`, `notes.2026.11.tmp`). The single `<name>.tmp` of versions up to `0.0.1-beta3` is
+  removed only when the app deletes a file of its own for good (a chat); one left in this folder by a crash of such a
+  version stays until you delete it.
 - **Bounded reads.** A file larger than its limit is not read: `settings.json`, `session.json` and `layout.json`
   1 MiB, `ai.json` 256 KiB, `integrations.json` and `integration_local.json` 256 KiB, a theme file 64 KiB. An oversized file is moved to `<name>.bad`.
 - **The app always starts.** A file that cannot be used is replaced by the defaults, and the original bytes are kept
@@ -304,8 +309,10 @@ one key. The key is a single printable character (`D`, `]`, `1`, `,`) or a name:
 `Cmd+Ctrl+Alt+Shift+Key` in that modifier order with letters in upper case: `Cmd+Shift+D`.
 
 **Bindability.** The terminal owns the plain keys, so a chord must hold `Cmd`, or at least two modifiers one of which is
-`Ctrl` or `Alt`, or be a function key (`F1` to `F24`) alone or with `Shift`. `D`, `Shift+D`, `Ctrl+D`, `Alt+D` and `Escape` are
-refused; `Cmd+D`, `Ctrl+Alt+D`, `Ctrl+Shift+PageDown` and `F6` are fine. A function key types no character, but a program on the
+`Ctrl` or `Alt`, or be a function key (`F1` to `F24`) alone or with `Shift`; the navigation keys and `Ctrl+Tab` also take a
+single modifier (see below). `D`, `Shift+D`, `Ctrl+D`, `Alt+D` and `Escape` are refused; `Cmd+D`, `Ctrl+Alt+D`,
+`Ctrl+Shift+PageDown` and `F6` are fine. `Ctrl+Tab` is the default of `tab.next`: while it is bound, a program never receives
+it, as in other terminals with tabs; unbind `tab.next` to give it back to programs. `Alt+Tab` is refused. A function key types no character, but a program on the
 alternate screen (htop, mc) reads function keys itself: while one is running, the page sends a function-key chord to it and does not
 run the action, so a binding on a function key never takes a key from such a program (the palette is the way then).
 
@@ -395,17 +402,44 @@ GNOME's input method takes for emoji.
 | `region.focus_next` | `F6` | `F6` | `F6` |
 | `region.focus_prev` | `Shift+F6` | `Shift+F6` | `Shift+F6` |
 | `bar.focus` | none | none | none |
+| `tab.next` | `Ctrl+Tab` | `Ctrl+Tab` | `Ctrl+Tab` |
+| `tab.prev` | `Ctrl+Shift+Tab` | `Ctrl+Shift+Tab` | `Ctrl+Shift+Tab` |
 
 **The browser build.** A browser keeps some chords for itself and never hands them to a page: `Ctrl+W`, `Ctrl+T`, `Ctrl+N`,
-`Ctrl+Tab`, `Ctrl+PageUp` and `Ctrl+PageDown`, and the same with `Shift` for `W`, `T` and `N` (close window, reopen tab,
-private window). The browser build therefore has its own column, which is the Linux column except for three rows, with
-`Alt+Shift` and the same letter next to the tab numbers:
+`Ctrl+Tab`, `Ctrl+PageUp` and `Ctrl+PageDown`, and the same with `Shift` for `W`, `T`, `N` (close window, reopen tab,
+private window) and `Tab`. The browser build therefore has its own column, which is the Linux column except for five rows.
+Three take `Alt+Shift` and the same letter next to the tab numbers, and the two tab steps take `Alt+Shift` and the bracket
+keys:
 
 | Action id | Browser | Linux |
 |---|---|---|
 | `pane.close` | `Alt+Shift+W` | `Ctrl+Shift+W` |
 | `tab.new` | `Alt+Shift+T` | `Ctrl+Shift+T` |
 | `workspace.new` | `Alt+Shift+N` | `Ctrl+Shift+N` |
+| `tab.next` | `Alt+Shift+]` | `Ctrl+Tab` |
+| `tab.prev` | `Alt+Shift+[` | `Ctrl+Shift+Tab` |
+
+**The bracket chords.** They are matched by the position of the key, not by what it types, so they are the same two keys on
+every keyboard: the one right of `P` (previous) and the one right of that (next). On a Swiss German keyboard these are the
+`ü` key and the `¨` key, on a German keyboard `ü` and `+`. `AltGr` is not `Alt`: on Windows and Linux with a Swiss German
+keyboard, `AltGr` on these two keys still types `[` and `]`. What the chords cost:
+
+- A shell or Emacs reads these two as `M-{` and `M-}` (in Emacs: backward and forward paragraph). In the browser build the
+  page takes them, so a program in a pane does not receive them.
+- On a Mac, `Option+Shift` on these keys types a character (`”` and `’` on a US keyboard, `ÿ` and `’` on a Swiss German
+  one). Those cannot be typed that way while the actions hold the chords.
+
+To get the keys back, move or unbind the two actions in the key binding editor (palette entry `Edit key bindings`), or in
+`settings.json`, where the empty string unbinds:
+
+```json
+{
+  "keybindings": {
+    "tab.next": "Alt+Shift+PageDown",
+    "tab.prev": ""
+  }
+}
+```
 
 Every chord of the browser column can be changed in the settings like any other, and a chord that a browser keeps is not
 refused if you choose it yourself (the page may not receive it). The `keybindings` of a person who uses the browser belong to
@@ -454,12 +488,20 @@ and `cmd` bind `Ctrl+Left`, `Ctrl+Right`, `Ctrl+Backspace`, `Home` and `End` the
 | `edit.delete_to_line_start` | `Cmd+Backspace` | none | none |
 
 A single `Alt` or `Ctrl` is bindable on the navigation keys (`Left`, `Right`, `Up`, `Down`, `Home`, `End`,
-`Backspace`, `Delete`) and nowhere else, so `Option+7` on a Swiss layout still types its character.
+`Backspace`, `Delete`) and nowhere else, so `Option+7` on a Swiss layout still types its character. The one other chord
+with a single modifier is `Ctrl+Tab`, which types no character.
 
 The three rename actions start the in-place editor on the shown tab, the focused pane and the shown workspace; a double
 click on a tab, a pane header or a workspace chip does the same. A name is cut to 128 characters, loses control
 characters and blanks at both ends, and the empty name gives the automatic one back (`shell`, the program's title,
 `ws N`). Names of panes are kept in `layout.json` (`pane_names`); tabs and workspaces keep theirs in their own entry.
+
+`tab.next` and `tab.prev` (palette entries `Next tab` and `Previous tab`) show the next and the previous tab of the shown
+workspace in the order of the tab strip, from the last to the first and back. Other workspaces stay as they are, with one
+tab nothing happens, and a held chord keeps stepping. Tried: the tests of the core and the host, Playwright in WebKit and
+Chromium against a stand-in core, and the browser build against a real server with a US keyboard. Not tried: the built
+app, so it is not known whether its web views (macOS, WebView2 on Windows, WebKitGTK on Linux) hand `Ctrl+Tab` to the
+page; and no physical Swiss German, German or French keyboard.
 
 A pane is dragged by its header onto another pane: on the outer quarter of a side it splits that pane there, on the
 middle the two swap places; onto a tab it moves into that tab; onto a workspace chip it moves into that workspace, next
@@ -523,8 +565,20 @@ operating system's keychain under the service `ch.holzcloud.holzwave` and the ac
 | `wsh` | SSH only. `true` allows the `wsh` tunnel on this connection: a program on the host can open files and rename the pane through it, and never use the AI or approve anything. Default `false`, and then it is left out of the file; WSL and Docker connections with it are dropped on load |
 
 A connection that does not validate is dropped when the file is loaded, with a note in the log, and the original is kept
-as `connections.json.bad`. A host key that is not in `known_hosts` is learned on first use; a key that **differs** from a
-known one is always refused and the pane says so.
+as `connections.json.bad`.
+
+A host key is checked against holzWave's `known_hosts` and then against your own `~/.ssh/known_hosts` (and
+`known_hosts2`), which holzWave reads and never writes, so a key you verified with `ssh` needs no question. Hashed names,
+patterns and `[host]:port` entries count. A key in neither is shown to the person, with its type and SHA-256 fingerprint,
+when a pane or a file browser connects, and is written to holzWave's file only after a yes; a no, or 120 s without an
+answer, ends the connection. A monitor or a command never asks and never learns a key. A key that **differs** from a
+known one of the same kind, in either file, is always refused without a question, also when the other file has it (an
+older version learned first keys without asking); the pane names the file and the line of the known key and the
+fingerprint of the new one, and when the host's owner confirms that fingerprint you delete that line yourself. A key your
+file marks `@revoked` is always refused too. A known hosts
+file that exists and cannot be read (yours too, and one larger than 4 MiB), or a file of holzWave's the new key cannot be
+written to, refuses the connection. `/etc/ssh/ssh_known_hosts` and a `UserKnownHostsFile` set in `~/.ssh/config` are not
+read.
 
 A WSL connection is kept in the file and in the sync on every OS, so one made on Windows is still there on a Mac, but it
 opens on Windows only: elsewhere opening it is refused with "WSL connections open on Windows only." and the palette does
@@ -848,7 +902,9 @@ fixtures and have not been run against a real cluster, a real Talos, Azure or GA
 encrypted sync. `transport` is `webdav` (also what a file without the member means) or `server`, the holzWave server this device
 is signed in to; then `endpoint` is the address of that server and `user` is empty. The app password and the passphrase are in
 the keychain (`sync:password`, `sync:passphrase`), never here; the server transport needs only the passphrase. `sync_state.json` is
-the device's random id and, per synced file, what the last run left behind (the counter, the ETag, the SHA-256 of the content and the SHA-256 of the encrypted blob). A theme or widget file name (without `.json`) may be 112 characters for a theme and 111 for a widget at most, letters, digits, `-` and `_`; a longer one is not synced and the sync says so (see [sync.md](sync.md)). `sync-incoming/`
+the device's random id, the target (the SHA-256 of the target's identity and of the salt of its folder's `meta.json`, so a
+record of another folder, such as another account on the same server, is dropped before a run) and, per synced file, what the
+last run left behind (the counter, the ETag, the SHA-256 of the content and the SHA-256 of the encrypted blob). A theme or widget file name (without `.json`) may be 112 characters for a theme and 111 for a widget at most, letters, digits, `-` and `_`; a longer one is not synced and the sync says so (see [sync.md](sync.md)). `sync-incoming/`
 holds the downloads of the files the running app owns (`layout.json`, `settings.json`, `connections.json`) until the next
 start; themes, widgets and notes are moved into place right after the run, and `sync-conflicts/` holds the local versions
 that lost a conflict, were replaced by a download (among them the two pane files a downloaded layout replaced) or were
@@ -1380,10 +1436,11 @@ contradicts itself is refused (`max_connections_per_address` above `max_connecti
 | `limits.session_expiring` | 1m | 1s to 1h | The idle time left at which the socket tells the page that the session is about to expire. |
 | `limits.gate_wait` | 8s | 1s to 2m | The longest the supervisor side of the secret store waits for a worker to answer one control. |
 | `limits.argon2_concurrency` | 2 | 1 to 64 | The most Argon2 verifications that run at once, which bounds the memory a flood of sign-ins can take. |
-| `limits.password_attempts_per_account` | 5 | 1 to 1000 | The wrong passwords per account within the window before the account is locked. |
+| `limits.password_attempts_per_account` | 5 | 1 to 1000 | The wrong passwords for one name within the window before that name is locked for the address they came from; counted over all addresses, the number after which the name is spaced. |
+| `limits.password_account_spacing` | 10s | 1s to 10m | The time between two attempts for a name that has had that many wrong passwords within the window, from any address. |
 | `limits.password_attempts_per_address` | 20 | 1 to 10000 | The wrong passwords per address within the window before the address is locked. |
 | `limits.attempt_window` | 15m | 1m to 1d | The window in which wrong passwords are counted. |
-| `limits.lock_duration` | 15m | 1m to 1d | How long an account or an address stays locked. |
+| `limits.lock_duration` | 15m | 1m to 1d | How long an address, or a name for one address, stays locked. |
 | `limits.pending_signin` | 5m | 30s to 1h | How long a half-finished sign-in (the password was right, the second step is still to come) stays valid. |
 | `limits.downloads_per_person` | 8 | 1 to 64 | The most files one person downloads at once; the next request is answered busy. |
 | `limits.downloads_total` | 64 | 1 to 4096 | The most files all people download at once. |
@@ -1441,6 +1498,7 @@ you do not want to change. The key is not here: it is the file that `HOLZWAVE_SE
   "limits": {
     "sockets_per_person": 8,
     "password_attempts_per_account": 5,
+    "password_account_spacing": "10s",
     "lock_duration": "15m"
   },
   "workers": {

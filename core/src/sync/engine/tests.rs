@@ -229,6 +229,11 @@ fn connect(server: &Server, d: &Device, pass: &str) -> Result<Syncer<WebDav, Con
     Syncer::connect_with(backend, ConfigSource::new(&d.dir, d.secrets.clone()), &d.dir, pass, Kdf { m_kib: 8 * 1024, t: 1, p: 1 })
 }
 
+/// [`connect`] with the identity of the target named, as the host does.
+fn connect_to(server: &Server, d: &Device, pass: &str, identity: &str) -> Syncer<WebDav, ConfigSource> {
+    connect(server, d, pass).unwrap().with_target(identity)
+}
+
 /// What the device has after its next start: staged downloads are moved into place first.
 fn text(d: &Device, name: &str) -> Option<String> {
     promote_incoming(&d.dir);
@@ -2531,4 +2536,136 @@ fn a_hostile_profile_file_is_quarantined_after_promotion() {
     let _ = ConfigSource::new(&c.dir, c.secrets.clone()).read(SECRETS).unwrap();
     let _ = ConfigSource::new(&c.dir, c.secrets.clone()).names().unwrap();
     assert!(!c.dir.join("integrations.json.bad").exists());
+}
+
+// ---- the record names its target --------------------------------------------------------------------------
+
+#[test]
+fn a_new_target_receives_every_file_even_when_none_changed_locally() {
+    let (x, y) = (server(), server());
+    let a = device("tg-a");
+    put(&a, "settings.json", "{\"font\":14}");
+    put(&a, "themes/mine.json", "{\"name\":\"mine\"}");
+    let first = connect_to(&x, &a, "pw", &format!("webdav:{}|u", x.url)).sync_once().unwrap();
+    assert_eq!(first.uploaded.len(), 2, "{first:?}");
+    // Quiet at the same target: nothing to send.
+    assert_eq!(connect_to(&x, &a, "pw", &format!("webdav:{}|u", x.url)).sync_once().unwrap(), Report::default());
+
+    // The sync is pointed at another folder: its folder is empty, and nothing changed locally.
+    let moved = connect_to(&y, &a, "pw", &format!("webdav:{}|u", y.url)).sync_once().unwrap();
+    let mut sent = moved.uploaded.clone();
+    sent.sort();
+    assert_eq!(sent, vec!["settings.json", "themes/mine.json"], "{moved:?}");
+    assert!(moved.errors.is_empty() && moved.conflicts.is_empty() && moved.removed.is_empty(), "{moved:?}");
+    let on_y = y.store.lock().unwrap();
+    assert!(on_y.files.contains_key("files/settings.json.hwx"), "{:?}", on_y.files.keys().collect::<Vec<_>>());
+    drop(on_y);
+    // The record now names the new target, so the next run there is quiet again.
+    assert_eq!(connect_to(&y, &a, "pw", &format!("webdav:{}|u", y.url)).sync_once().unwrap(), Report::default());
+    // The local files were never touched.
+    assert_eq!(text(&a, "settings.json").as_deref(), Some("{\"font\":14}"));
+}
+
+/// The identity the host names for the server: the origin and no account, because the device does not know one.
+const SERVER_IDENTITY: &str = "server:https://sync.example|";
+
+fn sorted(mut names: Vec<String>) -> Vec<String> {
+    names.sort();
+    names
+}
+
+#[test]
+fn another_account_on_the_same_server_receives_every_file_even_when_none_changed_locally() {
+    // One address, two accounts: the server keeps a folder per account, and the identity the host names is the same.
+    let (account_a, account_b) = (server(), server());
+    let a = device("tg-acct");
+    put(&a, "settings.json", "{\"font\":14}");
+    put(&a, "themes/mine.json", "{\"name\":\"mine\"}");
+    assert_eq!(connect_to(&account_a, &a, "pw", SERVER_IDENTITY).sync_once().unwrap().uploaded.len(), 2);
+
+    // Signed out, signed in as another person on the same server: that account's folder is empty.
+    let moved = connect_to(&account_b, &a, "pw", SERVER_IDENTITY).sync_once().unwrap();
+    assert_eq!(sorted(moved.uploaded.clone()), vec!["settings.json", "themes/mine.json"], "{moved:?}");
+    assert!(moved.errors.is_empty() && moved.conflicts.is_empty() && moved.removed.is_empty(), "{moved:?}");
+    assert!(account_b.store.lock().unwrap().files.contains_key("files/settings.json.hwx"));
+    assert_eq!(connect_to(&account_b, &a, "pw", SERVER_IDENTITY).sync_once().unwrap(), Report::default(), "quiet afterwards");
+
+    // Back to the first account: its folder still has everything, so nothing is sent and nothing is a conflict.
+    let back = connect_to(&account_a, &a, "pw", SERVER_IDENTITY).sync_once().unwrap();
+    assert!(back.uploaded.is_empty() && back.conflicts.is_empty() && back.removed.is_empty() && back.errors.is_empty(), "{back:?}");
+    assert_eq!(text(&a, "settings.json").as_deref(), Some("{\"font\":14}"));
+}
+
+#[test]
+fn the_same_account_again_keeps_the_record_and_sends_nothing() {
+    let srv = server();
+    let a = device("tg-same");
+    put(&a, "settings.json", "one");
+    connect_to(&srv, &a, "pw", SERVER_IDENTITY).sync_once().unwrap();
+    let puts = srv.store.lock().unwrap().puts;
+    // Signed out and in again as the same person: the same folder.
+    assert_eq!(connect_to(&srv, &a, "pw", SERVER_IDENTITY).sync_once().unwrap(), Report::default());
+    assert_eq!(srv.store.lock().unwrap().puts, puts, "no write");
+}
+
+#[test]
+fn a_folder_that_was_emptied_on_the_server_is_filled_again() {
+    let srv = server();
+    let a = device("tg-empty");
+    put(&a, "settings.json", "{\"font\":14}");
+    put(&a, "themes/mine.json", "{\"name\":\"mine\"}");
+    connect_to(&srv, &a, "pw", SERVER_IDENTITY).sync_once().unwrap();
+    // The server was restored without the folder (or the folder was deleted and made again).
+    {
+        let mut store = srv.store.lock().unwrap();
+        store.files.clear();
+        store.dirs.clear();
+    }
+    let refilled = connect_to(&srv, &a, "pw", SERVER_IDENTITY).sync_once().unwrap();
+    assert_eq!(sorted(refilled.uploaded.clone()), vec!["settings.json", "themes/mine.json"], "{refilled:?}");
+    assert!(refilled.errors.is_empty() && refilled.conflicts.is_empty() && refilled.removed.is_empty(), "{refilled:?}");
+    assert_eq!(text(&a, "themes/mine.json").as_deref(), Some("{\"name\":\"mine\"}"), "no local file touched");
+}
+
+#[test]
+fn a_record_of_an_older_build_without_a_target_is_kept_and_adopts_the_current_one() {
+    let srv = server();
+    let a = device("tg-old");
+    put(&a, "settings.json", "one");
+    connect(&srv, &a, "pw").unwrap().sync_once().unwrap();
+    // The record of today's format has no target.
+    let record: serde_json::Value = serde_json::from_slice(&fs::read(a.dir.join(STATE)).unwrap()).unwrap();
+    assert!(record.get("target").is_none(), "{record}");
+    let device_id = record["device"].as_str().unwrap().to_owned();
+
+    // A run that names the target keeps the record: nothing is sent again and nothing is a conflict.
+    let puts = srv.store.lock().unwrap().puts;
+    let report = connect_to(&srv, &a, "pw", &format!("webdav:{}|u", srv.url)).sync_once().unwrap();
+    assert_eq!(report, Report::default(), "{report:?}");
+    assert_eq!(srv.store.lock().unwrap().puts, puts);
+    let record: serde_json::Value = serde_json::from_slice(&fs::read(a.dir.join(STATE)).unwrap()).unwrap();
+    assert_eq!(record["device"], device_id.as_str(), "the same device");
+    assert!(record["target"].is_string(), "{record}");
+    assert!(record["files"]["settings.json"].is_object(), "the record of the file is kept");
+}
+
+#[test]
+fn the_target_is_stored_as_a_digest_and_never_as_the_address_or_the_user() {
+    let srv = server();
+    let a = device("tg-hash");
+    put(&a, "settings.json", "one");
+    let identity = "webdav:https://cloud.example.org/remote.php/dav/files/holz|holz";
+    connect_to(&srv, &a, "pw", identity).sync_once().unwrap();
+    let raw = fs::read_to_string(a.dir.join(STATE)).unwrap();
+    for clear in ["cloud.example.org", "holz", "webdav"] {
+        assert!(!raw.contains(clear), "the record says {clear}: {raw}");
+    }
+    let record: serde_json::Value = serde_json::from_str(&raw).unwrap();
+    let target = record["target"].as_str().unwrap();
+    // The digest is of the identity and of the folder's salt, which is in clear in `meta.json` on the server only.
+    let meta: serde_json::Value = serde_json::from_slice(&srv.store.lock().unwrap().files[META].0).unwrap();
+    let salt = meta["salt"].as_str().unwrap();
+    assert!(!raw.contains(salt), "the record says the salt: {raw}");
+    assert_eq!(target, sha256_hex(format!("{identity}|{salt}").as_bytes()));
+    assert!(target.len() == 64 && target.bytes().all(|b| b.is_ascii_hexdigit()), "{target}");
 }

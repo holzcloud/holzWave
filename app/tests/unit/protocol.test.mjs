@@ -52,7 +52,7 @@ test("the view has exactly the documented keys at every level", () => {
 });
 
 test("the event names and the title, cwd and pane-exit payloads are pinned", () => {
-  assert.deepEqual(golden.events.names, ["frame", "layout", "title", "cwd", "pane-exit", "settings", "incoming-drop", "drag-hover", "drag-end", "ai", "ai-ask", "history-open", "login-prompt", "login-prompt-end", "bell", "command-end", "integration"]);
+  assert.deepEqual(golden.events.names, ["frame", "layout", "title", "cwd", "pane-exit", "settings", "incoming-drop", "drag-hover", "drag-end", "ai", "ai-ask", "history-open", "login-prompt", "login-prompt-end", "bell", "command-end", "integration", "host-key-prompt", "host-key-prompt-end"]);
   // The program in a pane rang the bell: the id of the pane and nothing else.
   assert.deepEqual(golden.events.bell, { pane: 3 });
   // A command ended in a pane: the id and the OSC 133 status (a number or null), nothing of the command or its output.
@@ -152,8 +152,9 @@ test("the settings view has exactly the documented keys at every level and the s
 });
 
 test("the app info and the pointer commands are pinned", () => {
-  assert.deepEqual(keys(golden.app_info), ["hostname", "os", "version"]);
-  for (const value of Object.values(golden.app_info)) assert.equal(typeof value, "string");
+  assert.deepEqual(keys(golden.app_info), ["control_socket", "hostname", "os", "version"]);
+  for (const name of ["hostname", "os", "version"]) assert.equal(typeof golden.app_info[name], "string");
+  assert.equal(typeof golden.app_info.control_socket, "boolean", "whether the socket for wsh is open");
   assert.deepEqual(golden.mouse.actions, ["press", "release", "motion"]);
   assert.deepEqual(golden.mouse.buttons, ["left", "middle", "right", "none"]);
   assert.deepEqual(golden.commands.app_info, []);
@@ -329,11 +330,26 @@ test("the login question has its events and its two commands pinned", () => {
   assert.deepEqual(golden.commands.login_prompt_cancel, ["id"]);
 });
 
+test("the question about a new host key has its events and its command pinned", () => {
+  // The person's own connection (name, host, port), the key's type and fingerprint, and the types of the other keys known for
+  // the host (the sample has one, so the shape of an entry is pinned), nothing else.
+  const prompt = golden.events["host-key-prompt"];
+  assert.deepEqual(keys(prompt), ["connection", "fingerprint", "host", "id", "key_type", "known_types", "port"]);
+  assert.ok(Array.isArray(prompt.known_types) && prompt.known_types.length > 0 && prompt.known_types.every((t) => typeof t === "string"),
+    "a list of type names");
+  assert.match(prompt.id, /^[0-9a-f]{32}$/);
+  assert.match(prompt.fingerprint, /^SHA256:[A-Za-z0-9+/]{43}$/);
+  assert.equal(typeof prompt.port, "number");
+  assert.deepEqual(golden.events["host-key-prompt-end"].map((e) => e.outcome), ["answered", "cancelled", "timed_out"]);
+  for (const end of golden.events["host-key-prompt-end"]) assert.deepEqual(keys(end), ["id", "outcome"]);
+  assert.deepEqual(golden.commands.host_key_answer, ["id", "trust"]);
+});
+
 // ---- the AI chat --------------------------------------------------------------------------------------------------
 
 test("the ai events and the nineteen ai commands are pinned", () => {
   // One event of a chat turn, flat, for every window: the page routes it by conversation.
-  assert.deepEqual(golden.events.names.slice(-8, -6), ["ai", "ai-ask"]);
+  assert.deepEqual(golden.events.names.slice(-10, -8), ["ai", "ai-ask"]);
   assert.deepEqual(keys(golden.events.ai), ["conversation", "kind", "seq", "text", "turn"]);
   assert.deepEqual(Object.keys(golden.events.ai), ["conversation", "kind", "seq", "text", "turn"].sort(), "the golden is written key-sorted");
   // A request of `wsh ai` that waits for the person: the card for the window of the pane, flat, and nothing but the
@@ -977,7 +993,7 @@ test("the integration commands take facts only", () => {
 });
 
 test("the integration event is small: five members, absent ones null, every window", () => {
-  assert.equal(golden.events.names.at(-1), "integration");
+  assert.equal(golden.events.names.at(-3), "integration");
   const events = golden.events.integration;
   assert.equal(events.length, 4);
   for (const event of events) assert.deepEqual(keys(event), ["code", "kind", "pane", "seq", "tool"]);
@@ -1086,6 +1102,7 @@ test("the two image commands are pinned: a pixel read by pane, image, generation
   assert.ok(!golden.commands.set_image_animation.includes("pane"));
   // The golden has every command once: 124, the six that drive the vault of a phone make 130, the two that hand a file
   // over on a phone make 132, the two that carry the window frame choices make 134, the seven of the link to a server
-  // make 141, and the six that run the sessions of that server as panes make 147.
-  assert.equal(Object.keys(golden.commands).length, 147);
+  // make 141, the six that run the sessions of that server as panes make 147, the page's acknowledgement of a frame
+  // makes 148, the answer to the host key question 149, and the step to the next or previous tab 150.
+  assert.equal(Object.keys(golden.commands).length, 150);
 });

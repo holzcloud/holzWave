@@ -4,8 +4,13 @@
 // bytes it had and its path is typed on the command line; a file over the configured limit is refused with the page's sentence
 // and nothing arrives; odd names are stored under cleaned names inside the folder; a granted file downloads with the same
 // bytes and the headers of the file route, and the link works only for the person who holds the grant.
+//
+// Playwright's WebKit does not apply `ignoreHTTPSErrors` to a download: with the harness's self-signed certificate it sends no
+// request and raises no event. There the link the page follows is read from its click, the bytes come from the server through
+// the signed-in context, and the engine saves a replay of that very answer (its status, headers and bytes) over loopback HTTP.
 import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { runTest, signIn, oracle, poll, check, equal } from "./lib.mjs";
 
 const LIMIT = 72 * 1024;
@@ -21,7 +26,34 @@ function fixedBytes(length, seed) {
 // A 1x1 PNG, so that the server grants it as an image.
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==", "base64");
 
-await runTest("files", { upload_max_bytes: LIMIT }, async ({ harness, open }) => {
+/** Whether the engine saves `answer` (an APIResponse of the file route) when a page follows a download link to it: the saved bytes. */
+async function engineSaves(context, answer, body, name) {
+  const headers = Object.fromEntries(Object.entries(answer.headers()).filter(([key]) => !["connection", "transfer-encoding"].includes(key)));
+  const server = createServer((request, response) => {
+    if (request.url === "/file") return response.writeHead(answer.status(), headers).end(body);
+    response.writeHead(200, { "content-type": "text/html" }).end("<!doctype html><title>replay</title>");
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const page = await context.newPage();
+  try {
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    const waiting = page.waitForEvent("download", { timeout: 20_000 });
+    await page.evaluate((name) => {
+      const link = document.createElement("a");
+      link.href = "/file";
+      link.download = name;
+      document.body.append(link);
+      link.click();
+    }, name);
+    return readFileSync(await (await waiting).path());
+  } finally {
+    await page.close();
+    server.closeAllConnections();
+    server.close();
+  }
+}
+
+await runTest("files", { upload_max_bytes: LIMIT }, async ({ engine, browser, harness, open }) => {
   const owner = await harness.account({ role: "admin", name: "pf-owner" });
   const other = await harness.account({ role: "member", name: "pf-other" });
 
@@ -142,16 +174,26 @@ await runTest("files", { upload_max_bytes: LIMIT }, async ({ harness, open }) =>
   const picture = await api("PUT", `/api/upload?name=${encodeURIComponent("pic.png")}`, PNG);
   check(picture.ok !== undefined, `the picture was uploaded (${picture.err ?? ""})`);
   const picturePath = picture.ok.path;
-  const waiting = page.waitForEvent("download", { timeout: 20_000 });
-  await page.evaluate(async (path) => {
+  const waiting = engine === "webkit" ? null : page.waitForEvent("download", { timeout: 20_000 });
+  const followed = await page.evaluate(async (path) => {
     const { downloadFile } = await import(new URL("webfiles.js", location.href).href);
+    const links = [];
+    const note = (e) => e.target.matches?.("a[download]") && links.push({ url: e.target.href, name: e.target.download });
+    document.addEventListener("click", note, true);
     await downloadFile({ source: "local", path });
+    document.removeEventListener("click", note, true);
+    return links;
   }, picturePath);
-  const download = await waiting;
-  const saved = readFileSync(await download.path());
-  equal(sha(saved), sha(PNG), "the downloaded file has the hash of the uploaded bytes");
-  equal(download.suggestedFilename(), "pic.png", "the suggested file name");
-  const link = new URL(download.url()).pathname;
+  equal(followed.length, 1, "the page follows one download link");
+  equal(followed[0].name, "pic.png", "the file name of the link");
+  equal(new URL(followed[0].url).origin, new URL(harness.origin).origin, "the link stays on the server");
+  if (waiting) {
+    const download = await waiting;
+    equal(sha(readFileSync(await download.path())), sha(PNG), "the downloaded file has the hash of the uploaded bytes");
+    equal(download.suggestedFilename(), "pic.png", "the suggested file name");
+    equal(download.url(), followed[0].url, "the download is the link the page followed");
+  }
+  const link = new URL(followed[0].url).pathname;
   check(/^\/files\/[0-9a-f]{32}$/.test(link), "the grant is 32 lowercase hexadecimal characters");
   check(!page.url().includes("/files/"), "the link is not in the address");
   check(!(await page.title()).includes("files"), "the link is not in the title");
@@ -165,6 +207,12 @@ await runTest("files", { upload_max_bytes: LIMIT }, async ({ harness, open }) =>
   equal(headers["cross-origin-resource-policy"], "same-site", "Cross-Origin-Resource-Policy of the file route");
   equal(headers["x-content-type-options"], "nosniff", "X-Content-Type-Options of the file route");
   equal(headers["cache-control"], "no-store", "Cache-Control of the file route");
+  if (!waiting) {
+    const plain = await browser.newContext();
+    const saved = await engineSaves(plain, own, await own.body(), followed[0].name);
+    await plain.close();
+    equal(sha(saved), sha(PNG), "the engine saves the file route's answer with the uploaded bytes");
+  }
 
   const stranger = await open();
   const nobody = await stranger.context.request.get(`${harness.origin}${link}`);
@@ -194,7 +242,7 @@ await runTest("files", { upload_max_bytes: LIMIT }, async ({ harness, open }) =>
   await socket.close();
   console.log(
     `files: dropped 64 KiB: hashes equal, path typed in the uploads folder; over the limit (${LIMIT / 1024} KiB set, ${(over.length / 1024)} KiB dropped): "${limitSentence}", the folder listing did not have it; ` +
-      `name with ../ -> ${escapedName}; name with control characters -> ${controlName}; download: same hash, name pic.png, grant of 32 lowercase hexadecimal characters, link not in address, title or status line, ` +
+      `name with ../ -> ${escapedName}; name with control characters -> ${controlName}; download${waiting ? "" : " (the route's answer replayed over loopback HTTP)"}: same hash, name pic.png, grant of 32 lowercase hexadecimal characters, link not in address, title or status line, ` +
       `headers CSP/CORP/nosniff/no-store as listed; no cookie: ${nobody.status()}; other person: ${theirs.status()} (an unknown token: ${unknown.status()}, same body); /etc/hosts grant refused`,
   );
 });

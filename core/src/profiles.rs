@@ -301,7 +301,8 @@ impl Profiles {
     }
 
     /// The SSH target of profile `id`, with its login resolved through `secrets` and its jump hosts, or the reason it
-    /// cannot be made. `home` is what a `~/` at the start of a key path means; `known_hosts` is the file of host keys.
+    /// cannot be made. `home` is what a `~/` at the start of a key path means and where the person's own known hosts are
+    /// (read only); `known_hosts` is the file of host keys that holzWave writes.
     pub fn ssh_target(
         &self,
         id: &str,
@@ -329,15 +330,17 @@ impl Profiles {
             ),
             Auth::Key => SshAuth::Key { path: expand_home(&profile.key_path, home), passphrase: secrets.get(&profile.secret_account())? },
         };
-        let mut target = SshTarget::new(profile.host.clone(), profile.user.clone(), auth);
+        let mut target = SshTarget::new(profile.host.clone(), profile.user.clone(), auth, known_hosts);
         target.port = profile.port;
         target.startup = (!profile.startup.trim().is_empty()).then(|| profile.startup.clone());
         target.reconnect = Reconnect {
             attempts: profile.reconnect_attempts,
             delay: Duration::from_secs(u64::from(profile.reconnect_delay_secs)),
         };
-        target.known_hosts = Some(known_hosts.to_path_buf());
-        target.host_key = HostKeyPolicy::AcceptNew;
+        target.host_key = HostKeyPolicy::Ask;
+        if let Some(home) = home {
+            target.person_known_hosts = ["known_hosts", "known_hosts2"].map(|name| home.join(".ssh").join(name)).to_vec();
+        }
         if let Some(jump) = &profile.jump {
             // A jump host that fails to connect is not retried on its own: the pane's reconnect covers the chain.
             target.jump = Some(Box::new(self.ssh_target(jump, secrets, home, known_hosts)?));
@@ -549,7 +552,11 @@ mod tests {
         let t = list.ssh_target("inner", &secrets, Some(Path::new("/home/holz")), known).unwrap();
         assert!(matches!(&t.auth, SshAuth::Password(p) if p == "pw"));
         assert_eq!(t.startup.as_deref(), Some("tmux attach -t main"));
+        let theirs = [Path::new("/home/holz/.ssh/known_hosts"), Path::new("/home/holz/.ssh/known_hosts2")];
+        assert_eq!(t.person_known_hosts, theirs, "the person's own files are read");
+        assert_eq!(t.known_hosts, known, "and only holzWave's own is written");
         let jump = t.jump.unwrap();
+        assert_eq!(jump.person_known_hosts, theirs, "for every host on the way");
         match &jump.auth {
             SshAuth::Key { path, passphrase } => {
                 assert_eq!(path, Path::new("/home/holz/.ssh/id_ed25519"), "~/ is the home directory");

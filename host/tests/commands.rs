@@ -244,13 +244,13 @@ fn get_layout_for_a_window_that_does_not_exist_answers_the_core_error() {
 }
 
 #[test]
-fn paste_to_a_pane_that_does_not_exist_answers_the_error_of_the_core() {
+fn paste_to_a_pane_that_does_not_exist_says_that_the_pane_is_closed() {
     let world = World::new("paste-error");
-    let own = world.core.paste(4711, "x".into(), false).expect_err("no such pane");
 
     let outcome = world.call("paste", r#"{"pane":4711,"text":"x","allow_unsafe":false}"#);
 
-    assert_eq!(outcome, Outcome::Err(json_string(&own)));
+    // Unlike the other commands, a paste that does not happen speaks to the person and not in the core's words.
+    assert_eq!(outcome, Outcome::Err(json_string(holzwave_core::pane::PASTE_CLOSED)));
 }
 
 #[test]
@@ -546,7 +546,8 @@ fn search_select_and_copy_mode_read_their_tagged_operations() {
 
 // ---- what the browser build does with the commands it does not have -------------------------------------------------
 
-const UNAVAILABLE: [(&str, &str); 8] = [
+const UNAVAILABLE: [(&str, &str); 9] = [
+    ("frame_ack", r#"{"pane":PANE,"seq":1}"#),
     ("tear_off_pane", r#"{"pane":PANE,"at_cursor":false}"#),
     ("tear_off_tab", r#"{"pane":PANE,"at_cursor":false}"#),
     ("release_outside", r#"{"pane":PANE,"kind":"pane"}"#),
@@ -1499,9 +1500,12 @@ fn app_info_names_the_version_the_platform_and_the_host() {
 
     assert_eq!(info["version"], env!("CARGO_PKG_VERSION"));
     assert_eq!(info["os"], std::env::consts::OS);
+    assert_eq!(info["control_socket"], true, "nothing said that the socket for wsh did not open");
     assert_eq!(world.call("app_info", "{}"), same_ok(world.core.app_info()));
     let web = World::hosted("app-info-web", elsewhere(false));
-    assert_eq!(answer(web.call("app_info", "{}"))["os"], "web", "the platform is the host's");
+    let info = answer(web.call("app_info", "{}"));
+    assert_eq!(info["os"], "web", "the platform is the host's");
+    assert_eq!(info["control_socket"], true, "the browser build opens no socket and never reports one as failed");
 }
 
 // ---- the commands that start programs or read the desktop's permission are not available in the browser ----------------
@@ -1812,6 +1816,15 @@ fn a_login_prompt_nobody_asked_changes_nothing() {
 }
 
 #[test]
+fn a_host_key_question_nobody_asked_changes_nothing() {
+    let world = World::new("host-key-answer");
+    assert_eq!(world.call("host_key_answer", r#"{"id":"no-such-prompt","trust":true}"#), Outcome::Ok("false".into()));
+    assert_eq!(world.call("host_key_answer", r#"{"id":"00000000000000000000000000000000","trust":false}"#), Outcome::Ok("false".into()));
+    assert!(matches!(world.call("host_key_answer", r#"{"id":"x","trust":"yes"}"#), Outcome::Err(_)), "trust is a boolean");
+    assert!(matches!(world.call("host_key_answer", r#"{"id":"x"}"#), Outcome::Err(_)), "trust is not left out");
+}
+
+#[test]
 fn wsh_install_answers_the_sentences_of_the_core() {
     let world = World::new("wsh-install");
     let pane = world.focus();
@@ -2088,16 +2101,17 @@ fn rows_expected() -> usize {
     golden_commands().len()
 }
 
-/// The 32 commands the browser build does not have: eight of the first table plan, nine of the second (the two that
+/// The 33 commands the browser build does not have: nine of the first table plan, nine of the second (the two that
 /// carry the window frame choices among them), the six that drive the vault of a phone, the two that hand a file over on
 /// a phone and the seven of the link to a server (the browser is that server's own page). The six that run the sessions of
 /// a server as panes are in both builds: the browser's worker answers them from its own sessions.
-const THE_UNAVAILABLE: [&str; 32] = [
+const THE_UNAVAILABLE: [&str; 33] = [
     "attach_pane",
     "attach_tab",
     "clipboard_text",
     "drag_end",
     "drag_over",
+    "frame_ack",
     "handover_in",
     "handover_out",
     "host_shell_set",
@@ -2404,7 +2418,7 @@ fn surface_file_lists_every_golden_command() {
     let lines = surface_lines();
     let surface_names: BTreeSet<&str> = lines.iter().map(|(name, _)| *name).collect();
 
-    assert_eq!(lines.len(), 147, "one line for each command that was declared");
+    assert_eq!(lines.len(), 150, "one line for each command that was declared");
     assert_eq!(surface_names.len(), lines.len(), "no command twice");
     assert_eq!(surface_names, golden_names);
     for (_, line) in &lines {

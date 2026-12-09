@@ -2430,6 +2430,7 @@ dependencies = [
  "csv",
  "futures-core",
  "getrandom 0.4.4",
+ "hmac 0.13.0",
  "infer",
  "keyring",
  "libghostty-vt",
@@ -2447,6 +2448,7 @@ dependencies = [
  "rustls-platform-verifier",
  "serde",
  "serde_json",
+ "sha1 0.11.0",
  "sha2 0.11.3",
  "sysinfo",
  "tokio",
@@ -2473,6 +2475,8 @@ dependencies = [
  "interprocess",
  "serde",
  "serde_json",
+ "widestring",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

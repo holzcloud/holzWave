@@ -1,13 +1,34 @@
 # SPDX-FileCopyrightText: 2026 holzcloud.ch
 # SPDX-License-Identifier: GPL-3.0-only
-# Licence gate for holzWave: `cargo deny check licenses`.
-# The allow list is the same as the `accepted` list of packaging/notices/about.toml, and
+# Dependency gate for holzWave: `cargo deny check` (advisories, bans, licences, sources), see docs/building.md.
+# The licence allow list is the same as the `accepted` list of packaging/notices/about.toml, and
 # app/src-tauri/tests/notices.rs pins both, so a new licence is one decision in three places.
 
 [graph]
-# Check the same graph the notices cover: every feature of every workspace member.
+# Check the same graph the notices cover: every feature of every workspace member, and every target (no filter).
 all-features = true
 
+# Known vulnerabilities and yanked crates fail the check; an ignore needs a reason here and a note in docs/building.md.
+[advisories]
+yanked = "deny"
+ignore = [
+    { id = "RUSTSEC-2023-0071", reason = "rsa 0.9.10 only through openidconnect 4.1.0 in the server, used to verify the RSA signatures of ID tokens (public-key operations); the Marvin attack needs private-key operations; openidconnect has no release without rsa 0.9" },
+]
+
+# Duplicate versions are reported, not refused; a `*` requirement is refused (own path and git dependencies excepted).
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+# Only crates.io and this one git repository, and a git dependency names a commit (`rev`).
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+required-git-spec = "rev"
+allow-git = ["https://github.com/Uzaaft/libghostty-rs"]
+
+# The licences third-party code may have, each one compatible with GPL-3.0-only.
 [licenses]
 allow = [
     "MIT",

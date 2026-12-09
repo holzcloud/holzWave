@@ -17,6 +17,7 @@ import { initChrome } from "./chrome.js";
 import { initConnections } from "./connections.js";
 import { initSync } from "./sync.js";
 import { initHistory } from "./historyview.js";
+import { initHostKey } from "./hostkey.js";
 import { initLoginPrompt } from "./loginprompt.js";
 import { initLocalNetwork } from "./localnet.js";
 import { initInline } from "./inline.js";
@@ -92,6 +93,7 @@ async function main() {
   initAiSettings({ change, watch: watchSettings });
   initHistory();
   initLoginPrompt();
+  initHostKey();
   await initSidebar();
   // The Context section, the status segments and the pane chips read one answer of the core (docs/design.md 6.11).
   initIntegrationContext({

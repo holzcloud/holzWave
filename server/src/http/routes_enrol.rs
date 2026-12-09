@@ -244,6 +244,8 @@ impl Enrol {
                 address_limit: TOKEN_FAILURES,
                 window_secs: TOKEN_WINDOW_SECS,
                 lock_secs: TOKEN_WINDOW_SECS,
+                // Only a sign-in spaces; the dead tokens are counted per address and locked.
+                account_spacing_secs: 0,
             },
         );
         Arc::new(Enrol { services, throttle, pending: Mutex::new(Pending::default()) })

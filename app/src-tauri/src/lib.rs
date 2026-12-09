@@ -15,9 +15,12 @@
 //! search; it goes to the one window that has the pane), `login-prompt` `{id, connection, host, name, instructions, prompts:
 //! [{text, echo}]}` (the server of a saved connection asks the person a question to log in; every window; `connection`
 //! and `host` are the person's own saved connection, the rest is the server's text as text) and `login-prompt-end` `{id,
-//! outcome}` (`answered`, `cancelled` or `timed_out`; every window) and `integration` `{seq, kind, tool, pane, code}` (something the
+//! outcome}` (`answered`, `cancelled` or `timed_out`; every window), `host-key-prompt` `{id, connection, host, port,
+//! key_type, fingerprint, known_types}` (a host presented a key for the first time and the person decides; `known_types`
+//! names the types of the host's other known keys, empty for a first contact; every window) and
+//! `host-key-prompt-end` `{id, outcome}` (`answered` when trusted, `cancelled` or `timed_out`; every window) and `integration` `{seq, kind, tool, pane, code}` (something the
 //! integrations show changed; `kind` is `tools`, `context`, `profiles` or `held`; every window, and the page asks for the data); command arguments
-//! are snake_case. Every event but `settings`, `ai`, `exit`, `login-prompt`, `login-prompt-end`, `integration` and the `closed` half of `ai-ask` is emitted to one window, the one that holds the pane
+//! are snake_case. Every event but `settings`, `ai`, `exit`, `login-prompt`, `login-prompt-end`, `host-key-prompt`, `host-key-prompt-end`, `integration` and the `closed` half of `ai-ask` is emitted to one window, the one that holds the pane
 //! (or whose layout changed), with `emit_str_to(label, ..)`; a page has to listen with its own label, because a
 //! listener without a target receives the events of every window.
 //!
@@ -430,6 +433,9 @@ pub fn run() {
             let host = platform_host(app)?;
             let parts = AiParts::with_secrets(host.secrets()).protecting(protected);
             let core = AppCore::new_with_host(dir, sink, ShellSpec::default(), Some(parts), None, host);
+            // The page of this shell acknowledges every frame it applied, so a pane has one frame on its way at a time and a
+            // busy one cannot fill the webview's queue. Before any pane starts: it reaches only the panes started afterwards.
+            core.set_frame_acks(true);
             // The on-device model (macOS only): the host learns where it comes from and asks nothing of it until a person acts.
             if let Some(source) = ai_device::system() {
                 core.ai().use_device(source);
@@ -439,6 +445,10 @@ pub fn run() {
                 core.set_resource_dir(resources);
             }
             app.manage(core.clone());
+            // `wsh` finds the app through a socket in a folder only this user can enter; every pane started from now on
+            // gets its address and this run's secret. Without a socket the app works the same, `wsh` just has nothing to
+            // talk to, and each window says so. Before any window is built: a page asks once, when it starts.
+            start_ipc(app.handle(), &core);
             // A phone has one window that the system sizes: no frame is restored, and no second window is built.
             #[cfg(not(target_os = "android"))]
             {
@@ -464,9 +474,6 @@ pub fn run() {
                     }
                 }
             }
-            // `wsh` finds the app through a socket in a folder only this user can enter; every pane started from now on
-            // gets its address and this run's secret. Without a socket the app works the same, `wsh` just has nothing to talk to.
-            start_ipc(app.handle(), &core);
             // Android: the foreground service that keeps shells and connections alive in the background is told how many
             // there are, and its `Stop all` ends them.
             #[cfg(target_os = "android")]
@@ -554,14 +561,21 @@ fn ipc_dir(app: &tauri::AppHandle) -> Option<std::path::PathBuf> {
 
 fn start_ipc(app: &tauri::AppHandle, core: &std::sync::Arc<AppCore>) {
     let dir = ipc_dir(app);
-    let (Some(dir), Ok(token)) = (dir, holzwave_ipc::new_token()) else { return };
+    let (Some(dir), Ok(token)) = (dir, holzwave_ipc::new_token()) else {
+        eprintln!("holzwave: wsh cannot connect to this app: no folder or no secret for its socket");
+        core.ipc_failed();
+        return;
+    };
     match holzwave_ipc::serve(&dir, token.clone(), std::sync::Arc::new(holzwave_host::IpcHandler(core.clone()))) {
         Ok(server) => {
-            core.set_ipc(dir, token);
+            core.set_ipc(dir, token, server.endpoint().map(str::to_owned));
             // Lives as long as the app.
             std::mem::forget(server);
         }
-        Err(e) => eprintln!("holzwave: wsh cannot connect to this app: {e}"),
+        Err(e) => {
+            eprintln!("holzwave: wsh cannot connect to this app: {e}");
+            core.ipc_failed();
+        }
     }
 }
 

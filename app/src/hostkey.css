@@ -1,0 +1,47 @@
+/*
+ * SPDX-FileCopyrightText: 2026 holzcloud.ch
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+
+/* The question about a new host key (hostkey.ts, docs/design.md 6.36). Loaded after dialogs.css and settings.css, whose
+   backdrop, box and buttons it uses (the solid rose button is the one of the link question). Every colour is a `--hw-*` token,
+   so `contrast-high` reaches it, and every size is in rem; a pixel value appears only for the hairline, the 2 px focus ring and
+   the floor of a target. Nothing here moves. */
+/* 45 rem is the width of the picture: the whole fingerprint stands on one line where the window has room for it. */
+.dlg.hostkey { width: min(45rem, calc(100vw - 4rem)); max-height: calc(100vh - 4rem); padding: 1.333rem; border-radius: .667rem;
+               font-size: 1rem; line-height: 1.4; }
+.hostkey .set-title { margin: 0 0 .25rem; font-size: 1rem; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
+.hostkey .hk-host { margin: 0 0 .5rem; color: var(--hw-dim); overflow-wrap: anywhere; }
+.hostkey .hk-new { margin: 0 0 .833rem; }
+/* A host known by a key of another type (6.36): the sentence stands beside a 2 px bar, under the label and the mark `!`, so the
+   warn colour is never the only cue. The bar keeps its colour under forced colours as the text's. */
+.hostkey .hk-other { margin: 0 0 .833rem; padding: .167rem 0 .167rem .667rem; border-left: 2px solid var(--hw-warn); }
+.hostkey .hk-other-head { margin: 0 0 .25rem; color: var(--hw-warn); font-size: calc(11rem / 12); letter-spacing: .1em;
+                          text-transform: uppercase; }
+.hostkey .hk-mark { margin-right: .5rem; font-weight: 700; }
+.hostkey .hk-other-text { margin: 0; overflow-wrap: anywhere; }
+.hostkey .hk-block { min-width: 0; margin: 0; padding: .5rem .833rem .667rem; border: 1px solid var(--hw-line); border-radius: .333rem; }
+.hostkey .hk-legend { padding: 0 .333rem; color: var(--hw-dim); font-size: calc(11rem / 12); letter-spacing: .1em;
+                      text-transform: uppercase; }
+.hostkey .hk-rows { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); gap: .333rem .667rem; margin: 0; }
+.hostkey .hk-rows dt { color: var(--hw-dim); }
+.hostkey .hk-rows dd { margin: 0; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; cursor: text; }
+.hostkey .hk-check { margin: .833rem 0 0; color: var(--hw-dim); }
+.hostkey .hk-command { color: var(--hw-ink-2); overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
+.hostkey .dlg-actions { flex-wrap: wrap; gap: .667rem; margin-top: 1.167rem; }
+.dlg.hostkey button { display: inline-flex; align-items: center; justify-content: center; min-height: max(28px, calc(28rem / 12));
+                      padding: 0 1rem; border-radius: .5rem; font-size: calc(11rem / 12); }
+/* The yes before it takes an answer: the look of a disabled button, a dashed border besides the dim colour. Only paint changes
+   when it turns solid, so nothing moves. */
+.dlg.hostkey button[aria-disabled="true"],
+.dlg.hostkey button[aria-disabled="true"]:hover { color: var(--hw-dim); background: none; border: 1px dashed var(--hw-line);
+                                                  cursor: default; }
+@media (forced-colors: active) {
+  :root .dlg.hostkey button[aria-disabled="true"] { color: GrayText; border-color: GrayText; }
+  :root .hostkey .hk-other { border-left-color: CanvasText; }
+}
+/* `:focus` and not only `:focus-visible`: `Cancel` is focused when the question opens, whatever opened it, and keeps its ring. */
+.dlg.hostkey button:focus { outline: 2px solid var(--hw-ink); outline-offset: 2px; }
+/* A finger presses these on a phone and a tablet, so each is a 44 px target. */
+:root.layout-phone .dlg.hostkey button,
+:root.layout-tablet .dlg.hostkey button { min-width: 44px; min-height: 44px; }

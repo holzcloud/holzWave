@@ -151,7 +151,7 @@ impl<'a> Printer<'a> {
         let _ = match (self.out_error, error.kind()) {
             (Some(_), _) => writeln!(self.err, "wsh: cannot write the answer: {error}"),
             (None, io::ErrorKind::UnexpectedEof) => writeln!(self.err, "wsh: holzWave closed the connection before the answer ended"),
-            (None, _) => writeln!(self.err, "wsh: holzWave does not answer ({error}); is it still running?"),
+            (None, _) => writeln!(self.err, "{}", crate::no_answer(error)),
         };
         1
     }

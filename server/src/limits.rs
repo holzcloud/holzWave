@@ -471,13 +471,16 @@ limits! {
     gate_wait, GATE_WAIT: Duration = secs(8), secs(1), minutes(2);
     /// The most Argon2 verifications that run at once, which bounds the memory a flood of sign-ins can take.
     argon2_concurrency, ARGON2_CONCURRENCY: u32 = 2, 1, 64;
-    /// The wrong passwords per account within the window before the account is locked.
+    /// The wrong passwords for one name within the window before that name is locked for the address they came from; counted
+    /// over all addresses, the number after which the name is spaced.
     password_attempts_per_account, PASSWORD_ATTEMPTS_PER_ACCOUNT: u32 = 5, 1, 1000;
+    /// The time between two attempts for a name that has had that many wrong passwords within the window, from any address.
+    password_account_spacing, PASSWORD_ACCOUNT_SPACING: Duration = secs(10), secs(1), minutes(10);
     /// The wrong passwords per address within the window before the address is locked.
     password_attempts_per_address, PASSWORD_ATTEMPTS_PER_ADDRESS: u32 = 20, 1, 10_000;
     /// The window in which wrong passwords are counted.
     attempt_window, ATTEMPT_WINDOW: Duration = minutes(15), minutes(1), hours(24);
-    /// How long an account or an address stays locked.
+    /// How long an address, or a name for one address, stays locked.
     lock_duration, LOCK_DURATION: Duration = minutes(15), minutes(1), hours(24);
     /// How long a half-finished sign-in (the password was right, the second step is still to come) stays valid.
     pending_signin, PENDING_SIGNIN: Duration = minutes(5), secs(30), hours(1);
@@ -566,6 +569,7 @@ mod tests {
         assert_eq!(d.argon2_concurrency, 2);
         assert_eq!((d.password_attempts_per_account, d.password_attempts_per_address), (5, 20));
         assert_eq!((d.attempt_window, d.lock_duration, d.pending_signin), (minutes(15), minutes(15), minutes(5)));
+        assert_eq!(d.password_account_spacing, secs(10));
         assert_eq!((MAX_PANES, WORKER_IDLE_TIMEOUT, UPLOAD_BYTES), (64, hours(24), 256 << 20));
     }
 

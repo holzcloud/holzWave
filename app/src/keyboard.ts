@@ -13,7 +13,7 @@ import { call, listen } from "./bridge.js";
 import { actionIdFor, setBindingTable, setOs } from "./chords.js";
 import { isConfirmingClose } from "./confirm.js";
 import { gridRect } from "./geometry.js";
-import { chordsOf, isComposingKey, isModifierKey, type KeyPayload, keyPayload } from "./keymap.js";
+import { chordsOf, isComposingKey, isDeadKeyChord, isModifierKey, type KeyPayload, keyPayload } from "./keymap.js";
 import { CONTROL_SELECTOR, isControlKey, isFunctionKeyChord } from "./keyroute.js";
 import {
   anySticky,
@@ -33,6 +33,7 @@ import {
   tap,
 } from "./keyrowstate.js";
 import { offerKey, pushKeyHandler } from "./keystack.js";
+import { refusalSentence } from "./links.js";
 import { confirmPaste, isConfirmingPaste, pasteDecision } from "./paste-confirm.js";
 import { inBar, walkBar } from "./regions.js";
 import { state } from "./state.js";
@@ -106,6 +107,38 @@ function createInput(): HTMLTextAreaElement {
   return box;
 }
 
+// ---- the order of input while a paste is on its way ----------------------------------------------
+//
+// The host runs a paste beside the keys, so a key sent while a paste call is still open could reach the program first and an
+// Enter would run the line without the pasted text. What is typed or pasted for that pane in the meantime waits here.
+
+/** One thing that waits behind a paste: an input call, or a further paste (its calls) with the promise its caller waits on. */
+type Held = { send: () => void } | { paste: () => Promise<void>; done: () => void };
+
+/** By pane with a paste call on its way: what came for it since, in order. A pane without a paste has no entry. */
+const pasteQueue = new Map<number, Held[]>();
+
+/** The most events that wait for one pane. Past it the oldest typed one is dropped. */
+const MAX_HELD = 1024;
+
+/** Add `next` to the events that wait. `false` when there is no room, which is a queue of pastes alone. */
+function hold(waiting: Held[], next: Held): boolean {
+  if (waiting.length >= MAX_HELD) {
+    const oldest = waiting.findIndex((h) => "send" in h);
+    if (oldest < 0) return false;
+    waiting.splice(oldest, 1);
+  }
+  waiting.push(next);
+  return true;
+}
+
+/** Make an input call for `pane` now, or after the paste that is on its way into it. */
+function inOrder(pane: number, send: () => void): void {
+  const waiting = pasteQueue.get(pane);
+  if (waiting) hold(waiting, { send });
+  else send();
+}
+
 // ---- composition and committed text --------------------------------------------------------------
 
 /** An input method composition is active: its keys are the textarea's and its text is not final. */
@@ -127,7 +160,7 @@ const DUPLICATE_MS = 100;
 function sendText(text: string): void {
   const pane = state.view?.focus;
   if (pane === undefined || text === "") return;
-  void call("text", { pane, text }).catch(() => {});
+  inOrder(pane, () => void call("text", { pane, text }).catch(() => {}));
 }
 
 /** Put the textarea at the cursor cell of the focused pane so the system's candidate window opens there. */
@@ -197,10 +230,11 @@ const pressed = new Set<string>();
 
 /**
  * Send one key event for `pane`: the one path of the keyboard, the key row and a soft keyboard's keys, so the core sees one kind of
- * key event. A command that fails is the core's to report, not an error here.
+ * key event. A command that fails is the core's to report, not an error here. While a paste into the pane is on its way the
+ * event waits for it.
  */
 export function sendKeyPayload(pane: number, p: KeyPayload): void {
-  void call("key", {
+  const args = {
     pane,
     code: p.code,
     key: p.key,
@@ -208,7 +242,8 @@ export function sendKeyPayload(pane: number, p: KeyPayload): void {
     repeat: p.repeat,
     release: p.release,
     composing: p.composing,
-  }).catch(() => {});
+  };
+  inOrder(pane, () => void call("key", args).catch(() => {}));
 }
 
 /** Send one key event of the keyboard; `extra` is the modifier bits of a sticky key that the event itself does not carry. */
@@ -219,8 +254,9 @@ function sendKey(pane: number, e: KeyboardEvent, release: boolean, extra = 0): v
 
 function onKeyDown(e: KeyboardEvent): void {
   noteSource({ type: "keydown", key: e.key, code: e.code, keyCode: e.keyCode });
-  // A key that belongs to an input method or a dead-key sequence is the textarea's: no command, no preventDefault.
-  if (isComposingKey(e)) return;
+  // A key that belongs to an input method or a dead-key sequence is the textarea's: no command, no preventDefault. The one
+  // exception is a dead key whose physical key with Alt and Shift is a bound chord.
+  if (isComposingKey(e) && !(isDeadKeyChord(e) && chordsOf(e).some((chord) => actionIdFor(chord) !== undefined))) return;
   composing = false; // a key that is not an input method's proves no composition is running: never stay stuck
   // WebKit fires the keydown of the Enter that committed a composition after compositionend: it is not input.
   if (e.key === "Enter" && performance.now() - endedAt < ENTER_AFTER_COMPOSITION_MS) {
@@ -461,11 +497,15 @@ export function setPasteConfirm(enabled: boolean): void {
   pasteConfirm = enabled;
 }
 
+/** What is said when a paste failed and the host gave no sentence for it. */
+const PASTE_FAILED = "The text could not be pasted.";
+
 /**
  * Paste into `pane` through the core, which decides what is unsafe: bracketed when the program asked, `rejected`
- * for multi-line text it did not ask for. The page only asks the person and, on a yes, sends the text again.
+ * for multi-line text it did not ask for. The page only asks the person and, on a yes, sends the text again. A paste
+ * the host refused is said in the status line in the host's words.
  */
-async function pasteInto(pane: number, text: string): Promise<void> {
+async function sendPaste(pane: number, text: string): Promise<void> {
   try {
     const outcome = await call<unknown>("paste", { pane, text, allow_unsafe: false });
     const step = pasteDecision(outcome, text, pasteConfirm);
@@ -480,14 +520,69 @@ async function pasteInto(pane: number, text: string): Promise<void> {
       if (!yes) return;
     }
     await call("paste", { pane, text, allow_unsafe: true });
-  } catch {
-    // The core reports what it refused (a paste over its size limit, a pane that is gone); the page does not fail.
+  } catch (reason) {
+    showNotice(refusalSentence(reason, PASTE_FAILED));
   }
+}
+
+/**
+ * Run `paste` (the calls of one paste into `pane`) behind a paste that is already on its way into it; the input that follows
+ * waits for this one. The queue is taken before this returns, so a key handled after it waits.
+ */
+function pasteInto(pane: number, paste: () => Promise<void>): Promise<void> {
+  const waiting = pasteQueue.get(pane);
+  if (waiting) {
+    return new Promise((done) => {
+      if (!hold(waiting, { paste, done })) done();
+    });
+  }
+  pasteQueue.set(pane, []);
+  return runPaste(pane, paste);
+}
+
+/** One paste of a pane that has its queue; what waited goes out when its calls settled, whatever their answer. */
+async function runPaste(pane: number, paste: () => Promise<void>): Promise<void> {
+  try {
+    await paste();
+  } finally {
+    release(pane);
+  }
+}
+
+/** Send what waited for `pane`, in order, up to the next paste, which the rest then waits for. */
+function release(pane: number): void {
+  const waiting = pasteQueue.get(pane);
+  if (!waiting) return;
+  for (let next = waiting.shift(); next; next = waiting.shift()) {
+    if ("paste" in next) {
+      void runPaste(pane, next.paste).then(next.done);
+      return;
+    }
+    next.send();
+  }
+  pasteQueue.delete(pane);
 }
 
 /** Paste `text` into `pane` through the one paste path: the core decides, the person is asked where it says so. */
 export function pasteText(pane: number, text: string): Promise<void> {
-  return pasteInto(pane, text);
+  return pasteInto(pane, () => sendPaste(pane, text));
+}
+
+/**
+ * Put `text` on the prompt of `pane` with the unsafe flag off, in the same order as every other paste and key of the pane, and
+ * never ask: a text the core finds unsafe is not written. The answer of the core, or null when the call failed or found no room
+ * in the queue. The caller says what it means (the history list and the sidebar say nothing, the chat says it in words).
+ */
+export function pasteOnPrompt(pane: number, text: string): Promise<unknown> {
+  let answer: unknown = null;
+  const once = async (): Promise<void> => {
+    try {
+      answer = await call<unknown>("paste", { pane, text, allow_unsafe: false });
+    } catch {
+      answer = null;
+    }
+  };
+  return pasteInto(pane, once).then(() => answer);
 }
 
 /** Whether the clipboard data of a paste event holds an image (a file of an `image/` type), whatever else it holds. */
@@ -507,6 +602,23 @@ function sendPasteCue(pane: number): void {
   void call("paste_cue", { pane }).catch(() => {});
 }
 
+/**
+ * A modal layer is on screen: a dialog, a question, the palette or the phone's sheet, each marked `aria-modal`. A layer that stays
+ * in the page while it is closed is hidden and has no box, so it does not count.
+ */
+function modalOnScreen(): boolean {
+  return Array.from(document.querySelectorAll('[aria-modal="true"]')).some((node) => node.getClientRects().length > 0);
+}
+
+/**
+ * No paste may reach the terminal now: a question of the paste or the close is open (one question at a time), or a modal layer
+ * covers the terminal. The one check of every route of the person's paste (the chord, the Edit menu's event, a paste the page
+ * runs itself); a text field of the layer keeps its own paste, because its event never gets this far.
+ */
+function pasteBlocked(): boolean {
+  return isConfirmingPaste() || isConfirmingClose() || modalOnScreen();
+}
+
 function onPaste(e: ClipboardEvent): void {
   if (inOtherField(e.target)) return; // a text field of the page keeps its own paste
   e.preventDefault();
@@ -516,7 +628,7 @@ function onPaste(e: ClipboardEvent): void {
   } else if (performance.now() < fallbackUntil) {
     return; // the late event of a paste the fallback already made
   }
-  if (isConfirmingPaste() || isConfirmingClose()) return; // one question at a time
+  if (pasteBlocked()) return;
   const text = e.clipboardData?.getData("text/plain") ?? "";
   const pane = state.view?.focus;
   if (pane === undefined) return;
@@ -525,7 +637,7 @@ function onPaste(e: ClipboardEvent): void {
     if (holdsImage(e.clipboardData)) sendPasteCue(pane);
     return;
   }
-  void pasteInto(pane, text);
+  void pasteText(pane, text);
 }
 
 // A paste chord is the page's on every platform (Cmd+V on macOS, where the Edit menu is a second route to the same
@@ -583,8 +695,9 @@ async function readClipboardText(): Promise<string> {
 
 /** The clipboard text through the one paste path. Only ever called after the person's own paste chord. */
 async function pasteFromClipboard(): Promise<void> {
-  if (isConfirmingPaste() || isConfirmingClose()) return; // one question at a time
+  if (pasteBlocked()) return;
   const text = await readClipboardText();
+  if (pasteBlocked()) return; // a layer that opened while the clipboard was read covers the terminal now
   const pane = state.view?.focus;
   if (pane === undefined) return;
   if (text === "") {
@@ -594,7 +707,7 @@ async function pasteFromClipboard(): Promise<void> {
     if (state.os === "macos") sendPasteCue(pane);
     return;
   }
-  await pasteInto(pane, text);
+  await pasteText(pane, text);
 }
 
 /** The actions whose chord a text field of the page leaves to the field. */
@@ -616,6 +729,9 @@ function registerLayoutActions(apply: (v: View) => void): void {
   });
   registerAction({ id: "pane.focus_next", title: "Focus next pane", run: () => show(call("cycle_focus", { step: 1 })) });
   registerAction({ id: "pane.focus_prev", title: "Focus previous pane", run: () => show(call("cycle_focus", { step: -1 })) });
+  // The core steps, so presses that arrive before the answer to the first one still count.
+  registerAction({ id: "tab.next", title: "Next tab", run: () => show(call("cycle_tab", { step: 1 })) });
+  registerAction({ id: "tab.prev", title: "Previous tab", run: () => show(call("cycle_tab", { step: -1 })) });
   registerAction({ id: "tab.new", title: "New tab", run: () => show(call("new_tab")) });
   registerAction({
     id: "workspace.new",
@@ -677,7 +793,7 @@ function registerEditActions(): void {
       title: EDIT_TITLES.get(id) ?? id,
       run: () => {
         const pane = state.view?.focus;
-        if (pane !== undefined) void call("send_edit", { pane, action: step });
+        if (pane !== undefined) inOrder(pane, () => void call("send_edit", { pane, action: step }).catch(() => {}));
       },
     });
   }

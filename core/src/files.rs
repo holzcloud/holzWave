@@ -674,6 +674,26 @@ mod tests {
     }
 
     #[test]
+    fn saving_a_file_leaves_the_persons_own_files_beside_it_alone_whatever_their_names() {
+        let d = scratch("write-siblings");
+        let p = d.join("dump");
+        fs::write(&p, "old").unwrap();
+        // Files of the person that look like temporary files of `dump`, and are older than any write takes.
+        let theirs = ["dump.tmp", "dump.2026.11.tmp", "dump.1.2.tmp"];
+        for name in theirs {
+            fs::write(d.join(name), name).unwrap();
+            let file = fs::OpenOptions::new().write(true).open(d.join(name)).unwrap();
+            file.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(60 * 60)).unwrap();
+        }
+        LocalSource::new(Some(d.clone())).write(p.to_str().unwrap(), b"new").unwrap();
+        assert_eq!(fs::read_to_string(&p).unwrap(), "new");
+        for name in theirs {
+            assert_eq!(fs::read_to_string(d.join(name)).ok().as_deref(), Some(name), "{name} is the person's");
+        }
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
     fn a_link_shows_what_it_points_to() {
         #[cfg(unix)]
         {
@@ -702,7 +722,7 @@ mod tests {
 #[cfg(test)]
 mod sftp_tests {
     use super::*;
-    use crate::ssh::{Reconnect, SshAuth};
+    use crate::ssh::{HostKeyPolicy, Reconnect, SshAuth};
     use russh::keys::{Algorithm, PrivateKey};
     use russh::server::{self, Auth, Msg, Server as _, Session};
     use russh::{Channel, ChannelId};
@@ -954,20 +974,33 @@ mod sftp_tests {
         }
     }
 
-    fn serve() -> SocketAddr {
+    /// A running fake server, and a known hosts file that holds its key. The file is removed with the value, so a test
+    /// keeps it for as long as it connects.
+    struct Served {
+        addr: SocketAddr,
+        known_hosts: PathBuf,
+    }
+
+    impl Drop for Served {
+        fn drop(&mut self) {
+            let _ = fs::remove_file(&self.known_hosts);
+        }
+    }
+
+    fn serve() -> Served {
         serve_with(Arc::default())
     }
 
     /// A server whose faults and log the test holds.
-    fn serve_shared() -> (SocketAddr, Arc<Shared>) {
+    fn serve_shared() -> (Served, Arc<Shared>) {
         let shared = Arc::<Shared>::default();
         (serve_with(shared.clone()), shared)
     }
 
-    fn serve_with(shared: Arc<Shared>) -> SocketAddr {
+    fn serve_with(shared: Arc<Shared>) -> Served {
         let key = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap();
         let config = Arc::new(server::Config {
-            keys: vec![key],
+            keys: vec![key.clone()],
             auth_rejection_time: Duration::from_millis(0),
             auth_rejection_time_initial: Some(Duration::from_millis(0)),
             ..Default::default()
@@ -981,12 +1014,24 @@ mod sftp_tests {
                 let _ = Fake(shared).run_on_socket(config, &socket).await;
             });
         });
-        rx.recv().unwrap()
+        let addr: SocketAddr = rx.recv().unwrap();
+        // The port is this server's own for as long as the test process runs, so the name is too.
+        let known_hosts = std::env::temp_dir().join(format!("holzwave-sftp-hosts-{}-{}", std::process::id(), addr.port()));
+        let _ = fs::remove_file(&known_hosts);
+        crate::ssh::learn_host_key("127.0.0.1", addr.port(), key.public_key(), &known_hosts).unwrap();
+        Served { addr, known_hosts }
     }
 
-    fn source(addr: SocketAddr) -> SftpSource {
-        let mut t = SshTarget::new("127.0.0.1", "holz", SshAuth::Password("pw".into()));
-        t.port = addr.port();
+    /// A target for `server` that accepts its pinned key and nothing else.
+    fn pinned(server: &Served, password: &str) -> SshTarget {
+        let mut t = SshTarget::new("127.0.0.1", "holz", SshAuth::Password(password.into()), &server.known_hosts);
+        t.port = server.addr.port();
+        t.host_key = HostKeyPolicy::Strict;
+        t
+    }
+
+    fn source(server: &Served) -> SftpSource {
+        let mut t = pinned(server, "pw");
         t.reconnect = Reconnect { attempts: 0, delay: Duration::from_millis(10) };
         SftpSource::new("Test host", t).unwrap()
     }
@@ -1004,7 +1049,8 @@ mod sftp_tests {
         fs::create_dir(d.join("sub")).unwrap();
         fs::write(d.join("b.txt"), "bb").unwrap();
         fs::write(d.join("A.md"), "a").unwrap();
-        let src = source(serve());
+        let server = serve();
+        let src = source(&server);
         assert_eq!(src.label(), "Test host");
         let l = src.list(d.to_str().unwrap()).unwrap();
         let names: Vec<_> = l.entries.iter().map(|e| (e.name.as_str(), e.kind)).collect();
@@ -1020,7 +1066,8 @@ mod sftp_tests {
     fn a_remote_file_is_read_in_bounds_and_in_ranges() {
         let d = scratch("read");
         fs::write(d.join("f"), b"0123456789").unwrap();
-        let src = source(serve());
+        let server = serve();
+        let src = source(&server);
         let p = d.join("f");
         let p = p.to_str().unwrap();
         assert_eq!(src.read(p, 10).unwrap(), b"0123456789");
@@ -1036,7 +1083,8 @@ mod sftp_tests {
         let d = scratch("write");
         let p = d.join("f.txt");
         fs::write(&p, "old").unwrap();
-        let src = source(serve());
+        let server = serve();
+        let src = source(&server);
         src.write(p.to_str().unwrap(), b"new content").unwrap();
         assert_eq!(fs::read_to_string(&p).unwrap(), "new content");
         let names: Vec<_> = fs::read_dir(&d).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
@@ -1063,9 +1111,9 @@ mod sftp_tests {
         let d = scratch("fail-write");
         let p = d.join("f.txt");
         fs::write(&p, "old").unwrap();
-        let (addr, shared) = serve_shared();
+        let (server, shared) = serve_shared();
         shared.on(&shared.faults.fail_write);
-        let src = source(addr);
+        let src = source(&server);
         assert!(src.write(p.to_str().unwrap(), b"new content").is_err());
         assert_eq!(names(&d), ["f.txt"], "no temporary file stays");
         assert_eq!(fs::read_to_string(&p).unwrap(), "old");
@@ -1077,9 +1125,9 @@ mod sftp_tests {
         let d = scratch("fail-open");
         let p = d.join("f.txt");
         fs::write(&p, "old").unwrap();
-        let (addr, shared) = serve_shared();
+        let (server, shared) = serve_shared();
         shared.on(&shared.faults.fail_open);
-        let src = source(addr);
+        let src = source(&server);
         assert!(src.write(p.to_str().unwrap(), b"new content").is_err());
         assert!(src.write(d.join("fresh.txt").to_str().unwrap(), b"x").is_err());
         assert_eq!(names(&d), ["f.txt"]);
@@ -1092,9 +1140,9 @@ mod sftp_tests {
         let d = scratch("swap");
         let p = d.join("f.txt");
         fs::write(&p, "old").unwrap();
-        let (addr, shared) = serve_shared();
+        let (server, shared) = serve_shared();
         shared.on(&shared.faults.rename_refuses_existing);
-        let src = source(addr);
+        let src = source(&server);
         let target = p.to_str().unwrap();
         src.write(target, b"new content").unwrap();
         assert_eq!(fs::read_to_string(&p).unwrap(), "new content");
@@ -1121,10 +1169,10 @@ mod sftp_tests {
         let d = scratch("swap-restore");
         let p = d.join("f.txt");
         fs::write(&p, "old").unwrap();
-        let (addr, shared) = serve_shared();
+        let (server, shared) = serve_shared();
         shared.on(&shared.faults.rename_refuses_existing);
         shared.on(&shared.faults.fail_into_place);
-        let src = source(addr);
+        let src = source(&server);
         let err = src.write(p.to_str().unwrap(), b"new content").unwrap_err().to_string();
         assert!(err.starts_with("unsupported: sftp:"), "the save did not succeed: {err}");
         assert_eq!(fs::read_to_string(&p).unwrap(), "old", "the old file is back under its name");
@@ -1137,10 +1185,10 @@ mod sftp_tests {
         let d = scratch("swap-aside");
         let p = d.join("f.txt");
         fs::write(&p, "old").unwrap();
-        let (addr, shared) = serve_shared();
+        let (server, shared) = serve_shared();
         shared.on(&shared.faults.rename_refuses_existing);
         shared.on(&shared.faults.fail_move_aside);
-        let src = source(addr);
+        let src = source(&server);
         assert!(src.write(p.to_str().unwrap(), b"new content").is_err());
         assert_eq!(fs::read_to_string(&p).unwrap(), "old");
         assert_eq!(names(&d), ["f.txt"]);
@@ -1152,11 +1200,11 @@ mod sftp_tests {
         let d = scratch("swap-lost");
         let p = d.join("f.txt");
         fs::write(&p, "old").unwrap();
-        let (addr, shared) = serve_shared();
+        let (server, shared) = serve_shared();
         shared.on(&shared.faults.rename_refuses_existing);
         shared.on(&shared.faults.fail_into_place);
         shared.on(&shared.faults.fail_restore);
-        let src = source(addr);
+        let src = source(&server);
         let target = p.to_str().unwrap();
         let err = src.write(target, b"new content").unwrap_err().to_string();
         assert!(err.contains(&format!("the new text is in {target}.holzwave-tmp")), "{err}");
@@ -1170,9 +1218,9 @@ mod sftp_tests {
     #[test]
     fn a_new_file_is_created_without_a_swap() {
         let d = scratch("fresh");
-        let (addr, shared) = serve_shared();
+        let (server, shared) = serve_shared();
         shared.on(&shared.faults.rename_refuses_existing);
-        let src = source(addr);
+        let src = source(&server);
         let target = d.join("fresh.txt");
         let target = target.to_str().unwrap();
         src.write(target, b"x").unwrap();
@@ -1190,11 +1238,11 @@ mod sftp_tests {
             let p = d.join("f.txt");
             fs::write(&p, "old").unwrap();
             fs::set_permissions(&p, fs::Permissions::from_mode(0o640)).unwrap();
-            let (addr, shared) = serve_shared();
+            let (server, shared) = serve_shared();
             if refuses {
                 shared.on(&shared.faults.rename_refuses_existing);
             }
-            source(addr).write(p.to_str().unwrap(), b"new content").unwrap();
+            source(&server).write(p.to_str().unwrap(), b"new content").unwrap();
             assert_eq!(fs::read_to_string(&p).unwrap(), "new content");
             assert_eq!(fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o640, "swap through a refusing server: {refuses}");
             let _ = fs::remove_dir_all(&d);
@@ -1203,10 +1251,8 @@ mod sftp_tests {
 
     #[test]
     fn a_refused_login_is_an_error_with_the_reason() {
-        let addr = serve();
-        let mut t = SshTarget::new("127.0.0.1", "holz", SshAuth::Password("wrong".into()));
-        t.port = addr.port();
-        let src = SftpSource::new("x", t).unwrap();
+        let server = serve();
+        let src = SftpSource::new("x", pinned(&server, "wrong")).unwrap();
         let err = src.home().unwrap_err().to_string();
         assert!(err.contains("refused the login"), "{err}");
     }

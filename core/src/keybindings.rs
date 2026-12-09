@@ -9,17 +9,19 @@
 //!
 //! std only. There are four default tables, chosen by a name (`macos`, `windows`, `web`, anything else is Linux) in
 //! [`actions_for`]; [`actions`] is the one for the OS this build runs on. The `web` table is the Linux table with
-//! three chords moved: a browser keeps `Ctrl+W`, `Ctrl+T`, `Ctrl+N`, `Ctrl+Tab`, `Ctrl+PageUp` and `Ctrl+PageDown`
-//! for itself, and also `Ctrl+Shift+W`, `Ctrl+Shift+T` and `Ctrl+Shift+N` (close window, reopen tab, private
-//! window), which sit under close pane, new tab and new workspace on Linux. See [`WEB_REBINDS`].
+//! five chords moved: a browser keeps `Ctrl+W`, `Ctrl+T`, `Ctrl+N`, `Ctrl+Tab`, `Ctrl+PageUp` and `Ctrl+PageDown`
+//! for itself, and also `Ctrl+Shift+W`, `Ctrl+Shift+T`, `Ctrl+Shift+N` (close window, reopen tab, private window)
+//! and `Ctrl+Shift+Tab`, which sit under close pane, new tab, new workspace and the two tab steps on Linux. See
+//! [`WEB_REBINDS`].
 //!
-//! macOS keeps `Cmd` for everything. Windows and Linux never use `Cmd` (the Super key: the OS claims it) and never a
-//! plain `Ctrl+letter` or `Alt+letter` (those belong to the shell: `Ctrl+C` is SIGINT, `Ctrl+D` is EOF). They use
-//! `Ctrl+Shift`, the terminal convention, with two exceptions: tab numbers are `Alt+Shift+digit` because `Ctrl+Alt`
-//! is AltGr on Windows and would take typing away on a Swiss or German layout, and nothing is on `Ctrl+Shift+E`
-//! because GNOME's input method (IBus) takes it for the emoji picker (the two inline AI actions use `Y` and `G` on every
-//! platform for that reason). The line-editing actions follow what each
-//! shell binds itself: Linux keeps `Ctrl+Left`, `Ctrl+Right` and `Ctrl+Backspace`; on Windows PSReadLine and cmd
+//! Next and previous tab are `Ctrl+Tab` and `Ctrl+Shift+Tab` on every desktop platform, macOS included: the chord of
+//! browsers, of Windows Terminal and of macOS Terminal. macOS keeps `Cmd` for everything else. Windows and Linux never
+//! use `Cmd` (the Super key: the OS claims it) and never a plain `Ctrl+letter` or `Alt+letter` (those belong to the
+//! shell: `Ctrl+C` is SIGINT, `Ctrl+D` is EOF). They use `Ctrl+Shift`, the terminal convention, with two exceptions:
+//! tab numbers are `Alt+Shift+digit` because `Ctrl+Alt` is AltGr on Windows and would take typing away on a Swiss or
+//! German layout, and nothing is on `Ctrl+Shift+E` because GNOME's input method (IBus) takes it for the emoji picker
+//! (the two inline AI actions use `Y` and `G` on every platform for that reason). The line-editing actions follow what
+//! each shell binds itself: Linux keeps `Ctrl+Left`, `Ctrl+Right` and `Ctrl+Backspace`; on Windows PSReadLine and cmd
 //! bind those and Home and End already, so none of the six has a default there.
 
 use std::collections::{BTreeMap, HashMap};
@@ -116,10 +118,15 @@ impl Chord {
     /// (`Alt+Left`, `Ctrl+Backspace`), or a function key alone or with Shift (`F6`, `Shift+F6`: they type no character,
     /// and the page leaves them to a program on the alternate screen). `D`, `Shift+D`, `Ctrl+D`, `Alt+D` and
     /// `Escape` stay with the encoder; `Cmd+D`, `Ctrl+Alt+D` and `Ctrl+Shift+PageDown` are free to bind.
+    ///
+    /// `Ctrl+Tab` is bindable as well: it types no character (the engine sends it as an escape sequence), and browsers
+    /// and tabbed terminals use it for the next tab. `Alt+Tab` stays refused: it is the window switcher of Windows
+    /// and Linux.
     pub fn is_bindable(&self) -> bool {
         self.cmd
             || (self.modifier_count() >= 2 && (self.ctrl || self.alt))
             || (self.modifier_count() == 1 && (self.ctrl || self.alt) && NAVIGATION_KEYS.contains(&self.key.as_str()))
+            || (self.modifier_count() == 1 && self.ctrl && self.key == "Tab")
             || (!self.ctrl && !self.alt && self.is_function_key())
     }
 
@@ -212,7 +219,7 @@ const fn unbound(id: &'static str, title: &'static str) -> ActionInfo {
 }
 
 /// The base part of the macOS default table. Order is the order of the editor, and the other tables keep it.
-static BASE_MACOS: [ActionInfo; 54] = [
+static BASE_MACOS: [ActionInfo; 56] = [
     action("pane.split_right", "Split pane right", "Cmd+D"),
     action("pane.split_down", "Split pane down", "Cmd+Shift+D"),
     action("pane.close", "Close pane", "Cmd+W"),
@@ -267,10 +274,12 @@ static BASE_MACOS: [ActionInfo; 54] = [
     action("region.focus_next", "Focus next region", "F6"),
     action("region.focus_prev", "Focus previous region", "Shift+F6"),
     unbound("bar.focus", "Focus the bar"),
+    action("tab.next", "Next tab", "Ctrl+Tab"),
+    action("tab.prev", "Previous tab", "Ctrl+Shift+Tab"),
 ];
 
 /// The base part for Windows and Linux: the same actions in the same order, on `Ctrl+Shift` (see the module docs).
-static BASE_OTHER: [ActionInfo; 54] = [
+static BASE_OTHER: [ActionInfo; 56] = [
     action("pane.split_right", "Split pane right", "Ctrl+Shift+D"),
     action("pane.split_down", "Split pane down", "Ctrl+Shift+O"),
     action("pane.close", "Close pane", "Ctrl+Shift+W"),
@@ -325,6 +334,8 @@ static BASE_OTHER: [ActionInfo; 54] = [
     action("region.focus_next", "Focus next region", "F6"),
     action("region.focus_prev", "Focus previous region", "Shift+F6"),
     unbound("bar.focus", "Focus the bar"),
+    action("tab.next", "Next tab", "Ctrl+Tab"),
+    action("tab.prev", "Previous tab", "Ctrl+Shift+Tab"),
 ];
 
 /// The line-editing actions with the macOS standard as default: Option moves and deletes by word, Cmd by line.
@@ -359,17 +370,22 @@ static EDIT_ACTIONS_WINDOWS: [ActionInfo; 6] = [
     unbound("edit.delete_to_line_start", "Delete to the start of the line"),
 ];
 
-/// The three defaults of the Linux table that the browser build replaces, as `(action id, chord)`. A browser keeps
+/// The five defaults of the Linux table that the browser build replaces, as `(action id, chord)`. A browser keeps
 /// `Ctrl+Shift+W`, `Ctrl+Shift+T` and `Ctrl+Shift+N` for itself, so close pane, new tab and new workspace move to
-/// `Alt+Shift` and the same letter, next to the `Alt+Shift+digit` tab numbers. Every other row is the Linux row.
+/// `Alt+Shift` and the same letter, next to the `Alt+Shift+digit` tab numbers. It also keeps `Ctrl+Tab` and
+/// `Ctrl+Shift+Tab`, so next and previous tab move to `Alt+Shift` and the two bracket keys. The page matches those by
+/// the physical key, because Shift, Option and the layout change what the key types. A shell or Emacs would read the
+/// two as `M-}` and `M-{`; the person can move or unbind them. Every other row is the Linux row.
 const WEB_REBINDS: &[(&str, &str)] = &[
     ("pane.close", "Alt+Shift+W"),     // Linux: Ctrl+Shift+W, a browser closes its window
     ("tab.new", "Alt+Shift+T"),        // Linux: Ctrl+Shift+T, a browser reopens a closed tab
     ("workspace.new", "Alt+Shift+N"),  // Linux: Ctrl+Shift+N, a browser opens a private window
+    ("tab.next", "Alt+Shift+]"),       // Linux: Ctrl+Tab, a browser shows its next tab
+    ("tab.prev", "Alt+Shift+["),       // Linux: Ctrl+Shift+Tab, a browser shows its previous tab
 ];
 
 /// Every action with its default chord in the table of that name: `macos`, `windows` and `web` (the browser build:
-/// the Linux table with the three chords of [`WEB_REBINDS`]); any other name, `linux` included, is Linux, so the
+/// the Linux table with the five chords of [`WEB_REBINDS`]); any other name, `linux` included, is Linux, so the
 /// spelling is exactly that of `std::env::consts::OS` and of the app's `app_info`. The one place that chooses the
 /// default table: the base part of the platform, then its line-editing actions. Each table is built once.
 pub fn actions_for(os: &str) -> &'static [ActionInfo] {

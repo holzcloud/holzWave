@@ -30,7 +30,7 @@ use crate::auth::totp::{self, TotpError};
 use crate::clock::Clock;
 use crate::limits::Limits;
 use crate::log::{self, Level};
-use crate::auth::throttle::{Policy, Throttle, account_key, address_key};
+use crate::auth::throttle::{Held, Policy, Step, Throttle, account_key, address_key};
 use crate::sealed::Sealer;
 use crate::store::{AccountId, AccountState, Role, Session, Store, StoreError, TokenHash};
 use crate::unlock::{Kek, random};
@@ -286,7 +286,7 @@ impl SignIn {
     /// `signin.locked` instead of `signin.fail`.
     fn fail(&self, step: Stage, target: Option<AccountId>, who: Who<'_>, now: i64, error: SignInError) -> SignInError {
         let account = if error == SignInError::Busy { None } else { who.account };
-        let locked = match self.throttle.record_failure(account, who.address, now) {
+        let locked = match self.throttle.record_signin_failure(account, who.address, now) {
             Ok(counted) => counted.started_lock,
             Err(_) => {
                 log::event(Level::Error, "signin.throttle_failed", &[]);
@@ -313,12 +313,12 @@ impl SignIn {
         error
     }
 
-    /// The error of an attempt made during a lock, or `None` when none applies. Nothing is counted and no line is written, so
-    /// a flood of refused attempts grows nothing.
-    fn locked(&self, account: Option<&str>, address: &str, now: i64) -> Result<(), SignInError> {
-        match self.throttle.check(account, address, now) {
+    /// The error of a password attempt that is locked out or not due yet. Nothing is counted and no line is written, so a
+    /// flood of refused attempts grows nothing.
+    fn admit_password(&self, account: &str, address: &str, now: i64) -> Result<(), SignInError> {
+        match self.throttle.check_signin(account, address, Step::Password, now) {
             Ok(None) => Ok(()),
-            Ok(Some(retry_seconds)) => Err(SignInError::Throttled { retry_seconds }),
+            Ok(Some(held)) => Err(SignInError::Throttled { retry_seconds: held.seconds() }),
             Err(_) => Err(SignInError::Internal),
         }
     }
@@ -383,7 +383,7 @@ impl SignIn {
     /// The first step: checks the user name and the password and, when they are right, answers the token of the
     /// half-signed-in state. Nothing is signed in.
     ///
-    /// In order, each step before anything that costs more: the lock of the name and of the address ([`SignInError::Throttled`],
+    /// In order, each step before anything that costs more: the locks and the spacing ([`SignInError::Throttled`],
     /// no line, no derivation), the size of the input, room for one more pending state ([`SignInError::Busy`]), and then one
     /// derivation. Whatever is wrong after that, the answer is [`SignInError::Invalid`] and a failure is counted under the name
     /// and the address.
@@ -397,7 +397,7 @@ impl SignIn {
         let account = account_key(username);
         let address = address_key(addr);
         let who = Who { account: Some(&account), address: &address, addr };
-        self.locked(who.account, who.address, now)?;
+        self.admit_password(&account, &address, now)?;
         if username.is_empty()
             || username.len() > MAX_USERNAME_BYTES
             || password.is_empty()
@@ -449,12 +449,17 @@ impl SignIn {
 
     /// The second step: checks the six-digit code of the account behind `token` and, only if it is right and unused, makes the
     /// session (method password and code), clears the failures of the name and ends the half-signed-in state. The state is
-    /// gone after every outcome that counts: success, the last wrong code, a lock of the name and expiry. A wrong code counts
-    /// as a failure of the name and of the address. `device` is a short summary of the browser.
+    /// gone after every outcome that counts: success, the last wrong code, a lock and expiry. A code that is only not due yet
+    /// (the name is spaced) keeps the state and costs no try. A wrong code counts as a failure of the name and of the address.
+    /// `device` is a short summary of the browser.
     pub fn finish_totp(&self, token: &str, code: &str, addr: IpAddr, device: &str) -> Result<Grant, SignInError> {
         let now = self.clock.unix();
         let address = address_key(addr);
-        self.locked(None, &address, now)?;
+        match self.throttle.check(None, &address, now) {
+            Ok(None) => {}
+            Ok(Some(retry_seconds)) => return Err(SignInError::Throttled { retry_seconds }),
+            Err(_) => return Err(SignInError::Internal),
+        }
         let anonymous = Who { account: None, address: &address, addr };
         let Ok(hash) = parse_token(token) else {
             return Err(self.fail(Stage::Totp, None, anonymous, now, SignInError::Invalid));
@@ -463,10 +468,21 @@ impl SignIn {
             return Err(self.fail(Stage::Totp, None, anonymous, now, SignInError::Invalid));
         };
         let who = Who { account: Some(&key), address: &address, addr };
-        if let Err(locked) = self.locked(who.account, who.address, now) {
-            // The name was locked after its first step; the state is not kept for a person who cannot go on.
-            self.discard(&hash);
-            return Err(locked);
+        match self.throttle.check_signin(&key, &address, Step::Code, now) {
+            Ok(None) => {}
+            Ok(Some(Held::Locked(retry_seconds))) => {
+                // Locked after its first step; the state is not kept for a person who cannot go on.
+                self.discard(&hash);
+                return Err(SignInError::Throttled { retry_seconds });
+            }
+            Ok(Some(Held::Spaced(retry_seconds))) => {
+                self.release(&hash);
+                return Err(SignInError::Throttled { retry_seconds });
+            }
+            Err(_) => {
+                self.release(&hash);
+                return Err(SignInError::Internal);
+            }
         }
         let checked = self.store.write(|tx| Ok(totp::verify_and_consume(tx, &self.sealer, account, code, now)));
         match checked {
@@ -486,7 +502,7 @@ impl SignIn {
         match self.sessions.create(account, PASSWORD_METHOD, now, device, Some(addr)) {
             Ok(session) => {
                 // Only a finished sign-in clears the name; the address is never cleared by a success.
-                if self.throttle.clear_account(&key).is_err() {
+                if self.throttle.clear_signin(&key, &address).is_err() {
                     log::event(Level::Error, "signin.throttle_failed", &[]);
                 }
                 self.record(
@@ -525,7 +541,7 @@ impl SignIn {
         let key = account_key(&username);
         let address = address_key(addr);
         let who = Who { account: Some(&key), address: &address, addr };
-        self.locked(who.account, who.address, now)?;
+        self.admit_password(&key, &address, now)?;
         if password.is_empty() || password.len() > MAX_PASSWORD_BYTES {
             return Err(self.fail(Stage::StepUp, Some(account), who, now, SignInError::Invalid));
         }
@@ -565,7 +581,7 @@ impl SignIn {
         let key = account_key(username);
         let address = address_key(addr);
         let who = Who { account: Some(&key), address: &address, addr };
-        self.locked(who.account, who.address, now)?;
+        self.admit_password(&key, &address, now)?;
         if password.is_empty() || password.len() > MAX_PASSWORD_BYTES {
             return Err(self.fail(Stage::Change, Some(account), who, now, SignInError::Invalid));
         }
@@ -583,8 +599,9 @@ impl SignIn {
 
     // ---- locks ----
 
-    /// Lifts the lock of `target`'s name: an active administrator `actor` clears the failures counted under the name and the
-    /// next attempt is not throttled on its account. The address counters are not touched. One `account.unlock` line is
+    /// Lifts the locks of `target`'s name: an active administrator `actor` clears the failures counted under the name, its
+    /// locks from every address and its spacing, so the next attempt is not throttled on its account. The address counters are
+    /// not touched. One `account.unlock` line is
     /// written for every call, also when the name was not locked. Anyone who is not an active administrator, and a target that
     /// does not exist, gets [`SignInError::Invalid`] (and a line saying so).
     pub fn unlock_signin(&self, actor: AccountId, addr: Option<IpAddr>, target: AccountId) -> Result<(), SignInError> {
@@ -601,17 +618,18 @@ impl SignIn {
             );
             return Err(SignInError::Invalid);
         };
-        self.throttle.clear_account(&account_key(&name))?;
+        self.throttle.unlock_name(&account_key(&name))?;
         self.record(&Event::new(Action::AccountUnlock, Outcome::Ok, Actor::Account(actor), addr).target(target));
         Ok(())
     }
 
-    /// Whether the password path of the name is locked at `now`. A name that does not exist is answered like one that does.
+    /// Whether the password path of the name is locked from at least one address at `now`. A name that does not exist is
+    /// answered like one that does.
     pub fn is_locked(&self, username: &str, now: i64) -> Result<bool, SignInError> {
         Ok(self.throttle.is_locked(username, now)?)
     }
 
-    /// Unix seconds until which the password path of the name is locked, or `None` when it is not.
+    /// Unix seconds until which the password path of the name is locked from at least one address, or `None` when it is not.
     pub fn locked_until(&self, username: &str, now: i64) -> Result<Option<i64>, SignInError> {
         Ok(self.throttle.locked_until(username, now)?)
     }

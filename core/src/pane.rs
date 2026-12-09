@@ -23,9 +23,10 @@
 //!   not lost.
 //! - The **writer thread** owns the PTY writer behind an unbounded channel. The engine thread never writes to the
 //!   PTY itself: a bounded queue plus a blocking write on the engine thread is a deadlock, for
-//!   example a 4 MiB paste into `cat`. Replies to a program's own queries are dropped when the writer is far behind
-//!   ([`REPLY_BACKLOG`]); what the user typed or pasted never is. A pane that shows a session on a server sends no replies
-//!   at all: the session's engine on the server answers its program.
+//!   example a 4 MiB paste into `cat`. Replies to a program's own queries are dropped when too many of them wait for
+//!   the writer ([`REPLY_BACKLOG`]); what the user typed or pasted never is, and does not count towards that limit, so a
+//!   query is still answered while a large paste drains. A pane that shows a session on a server sends no replies at all:
+//!   the session's engine on the server answers its program.
 //!
 //! # Taps
 //!
@@ -51,7 +52,7 @@ use std::collections::VecDeque;
 use std::io::{ErrorKind, Read, Write};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -88,7 +89,8 @@ pub const MAX_IMAGE_BYTES: u64 = 512 * 1024 * 1024;
 /// The default time between two frames of a pane.
 pub const DEFAULT_FRAME_INTERVAL: Duration = Duration::from_millis(8);
 
-/// Bytes of replies to a program's own queries that may wait for the writer thread. Past it, whole replies are
+/// Bytes of replies to a program's own queries that may wait for the writer thread (typed and pasted bytes are not
+/// counted). Past it, whole replies are
 /// dropped: a program that floods queries while it does not read its input cannot grow memory without
 /// limit, and a query nobody read the answer of is not worth keeping.
 pub const REPLY_BACKLOG: usize = 256 * 1024;
@@ -99,6 +101,23 @@ pub const MAX_TEXT_BYTES: usize = 1 << 20;
 
 /// The most bytes of one paste ([`PaneHandle::paste`]) the actor accepts.
 pub const MAX_PASTE_BYTES: usize = 16 << 20;
+
+/// What a paste that does not happen says to the person, word for word as `docs/design.md` has it
+/// ([`Error::Refused`]). The first names [`MAX_PASTE_BYTES`].
+pub const PASTE_TOO_LARGE: &str = "The text is larger than 16 MiB, so nothing was pasted.";
+/// The engine thread did not answer in time. The paste is in its queue, ahead of anything typed later.
+pub const PASTE_BUSY: &str = "The pane is busy. The text is pasted when it is free.";
+/// The pane is closed, or its program ended and nothing reads what would be pasted.
+pub const PASTE_CLOSED: &str = "The pane is closed, so nothing was pasted.";
+/// A line on the pane's screen: a paste that was [`PASTE_BUSY`] turned out, once the engine thread took it, to be text
+/// that is written only with the person's yes ([`PasteOutcome::Rejected`]), and nobody waited any more to ask for it.
+pub const PASTE_NOT_ASKED: &str =
+    "The text was not pasted: it could run commands, and the pane was too busy to ask. Paste it again.";
+
+/// The text of the [`Error::Pty`] of a request the engine thread did not answer within [`REPLY_TIMEOUT`].
+const PANE_BUSY: &str = "pane busy";
+/// The text of the [`Error::Pty`] of a pane that takes no more messages.
+const PANE_CLOSED: &str = "the pane is closed";
 
 /// How long a call that waits for the engine thread's answer waits at most.
 const REPLY_TIMEOUT: Duration = Duration::from_secs(2);
@@ -138,6 +157,11 @@ const STATUS_SETTLE: Duration = Duration::from_millis(500);
 /// the person can select and copy the error line with the mouse. Nothing else of the screen changes.
 const HELD_MODES_RESET: &[u8] = b"\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1004l\x1b[?1006l";
 
+/// How long a pane with [`PaneSpec::frame_credit`] waits for the acknowledgement of a frame before it takes the frame
+/// for lost (a page that reloaded, a window that went): long enough for a loaded machine, short enough that a pane never
+/// looks frozen for good.
+pub const ACK_WATCHDOG: Duration = Duration::from_secs(2);
+
 /// How a pane is started.
 #[derive(Clone, Debug)]
 pub struct PaneSpec {
@@ -161,6 +185,15 @@ pub struct PaneSpec {
     pub theme: Option<EngineTheme>,
     /// The least time between two frames.
     pub frame_interval: Duration,
+    /// Credit-based flow control: at most one frame is on its way at a time. It is for the desktop, whose page can
+    /// acknowledge every frame it applied ([`PaneHandle::frame_ack`]). Until then the pane sends nothing and the changes
+    /// collect in the engine, so the next frame carries the newest screen however much output there was: a busy program
+    /// cannot pile up frames faster than the page draws them. `false` (the default) sends a frame whenever the screen
+    /// changed and the interval has passed.
+    pub frame_credit: bool,
+    /// How long a frame may stay unacknowledged before the pane gives it up: the next frame is then a full one. The
+    /// default is [`ACK_WATCHDOG`]; not used without [`PaneSpec::frame_credit`].
+    pub ack_watchdog: Duration,
     /// How often the pane asks the shell whether it has exited, besides waiting for the end of its output. `None`
     /// does not ask: the idle pane then wakes for nothing. The default is [`platform::exit_poll`] for this OS, which
     /// is `Some` on Windows only: a pseudo console before Windows 11 24H2 never ends its output pipe.
@@ -191,8 +224,9 @@ pub struct PaneSpec {
     /// No process at all ([`crate::conn::NullLink`]): the page draws this pane's content itself (a file browser, a
     /// preview). The pane is otherwise a pane like any other: it has a header, can be split, moved and closed.
     pub blank: bool,
-    /// Extra environment variables of the local shell (`HOLZWAVE_IPC`, `HOLZWAVE_TOKEN`, `HOLZWAVE_PANE`: what `wsh` finds the
-    /// app by). Not used for an SSH pane: a remote host reaches the app through `tunnel`.
+    /// Extra environment variables of the local shell (`HOLZWAVE_IPC`, `HOLZWAVE_TOKEN`, `HOLZWAVE_PANE`, and on Windows
+    /// `HOLZWAVE_SOCKET`: what `wsh` finds the app by). Not used for an SSH pane: a remote host reaches the app through
+    /// `tunnel`.
     pub env: Vec<(String, String)>,
     /// Hold the pane when its program ends instead of closing it at once. `Some(time)`: a program that ends with a
     /// status that is not zero, with no readable status, or within `time` of the start, leaves the pane open with one
@@ -320,6 +354,8 @@ impl PaneSpec {
             option_as_alt: false,
             theme: None,
             frame_interval: DEFAULT_FRAME_INTERVAL,
+            frame_credit: false,
+            ack_watchdog: ACK_WATCHDOG,
             exit_poll: platform::exit_poll(Os::current()),
             notice: None,
             host_spawn: false,
@@ -608,6 +644,22 @@ fn is_enter(key: &DomKey) -> bool {
         && !key.composing
 }
 
+/// The way back for the answer to a paste, whose caller stops waiting after [`REPLY_TIMEOUT`] and leaves the paste queued.
+/// The caller marks `gone` and the engine thread answers under the same lock, so an answer is either received or known to
+/// have nobody left to receive it: a paste that waited is never refused without a word.
+struct PasteReply {
+    tx: Sender<Result<PasteOutcome>>,
+    gone: Arc<Mutex<bool>>,
+}
+
+impl PasteReply {
+    /// Hand the answer to the caller; false when nobody waits for it any more.
+    fn send(self, outcome: Result<PasteOutcome>) -> bool {
+        let gone = self.gone.lock().unwrap_or_else(PoisonError::into_inner);
+        !*gone && self.tx.send(outcome).is_ok()
+    }
+}
+
 /// A message from the shell to the engine thread.
 enum Control {
     Key(DomKey),
@@ -616,7 +668,7 @@ enum Control {
     /// One line for the screen only (never the shell): what the app has to tell about an act of the person.
     Notice(String),
     /// The engine's answer travels back over `reply`; a dropped sender tells the caller the pane is gone.
-    Paste { text: String, allow_unsafe: bool, reply: Sender<Result<PasteOutcome>> },
+    Paste { text: String, allow_unsafe: bool, reply: PasteReply },
     /// The empty bracketed paste that tells a program something that is not text was pasted.
     PasteCue { reply: Sender<Result<PasteOutcome>> },
     Resize { cols: u16, rows: u16, cell_px: (u32, u32) },
@@ -625,6 +677,8 @@ enum Control {
     Wheel(WheelEvent),
     ScrollToBottom,
     RequestFull,
+    /// The page applied the frame with this sequence number ([`PaneSpec::frame_credit`]).
+    FrameAck(u64),
     SetTheme(EngineTheme),
     SetOptionAsAlt(bool),
     /// Whether pictures may animate: the page's reduced-motion fact, handed to the engine.
@@ -720,6 +774,7 @@ impl PaneHandle {
         spec.cols = spec.cols.clamp(MIN_COLS, MAX_DIM);
         spec.rows = spec.rows.clamp(MIN_ROWS, MAX_DIM);
         spec.frame_interval = spec.frame_interval.max(Duration::from_millis(1));
+        spec.ack_watchdog = spec.ack_watchdog.max(Duration::from_millis(1));
         spec.exit_poll = spec.exit_poll.map(|poll| poll.max(Duration::from_millis(1)));
         spec.cell_px = (spec.cell_px.0.min(MAX_CELL_PX), spec.cell_px.1.min(MAX_CELL_PX));
         spec.image_bytes = spec.image_bytes.min(MAX_IMAGE_BYTES);
@@ -832,7 +887,7 @@ impl PaneHandle {
         if self.shared.queue.push_control(control) {
             Ok(())
         } else {
-            Err(Error::Pty("the pane is closed".into()))
+            Err(Error::Pty(PANE_CLOSED.into()))
         }
     }
 
@@ -891,23 +946,49 @@ impl PaneHandle {
         self.send(make(tx))?;
         match rx.recv_timeout(REPLY_TIMEOUT) {
             Ok(answer) => answer,
-            Err(RecvTimeoutError::Timeout) => Err(Error::Pty("pane busy".into())),
+            Err(RecvTimeoutError::Timeout) => Err(Error::Pty(PANE_BUSY.into())),
             // The pane ended with the request still queued.
-            Err(RecvTimeoutError::Disconnected) => Err(Error::Pty("the pane is closed".into())),
+            Err(RecvTimeoutError::Disconnected) => Err(Error::Pty(PANE_CLOSED.into())),
         }
     }
 
     /// Paste clipboard text the way the program asked for it (bracketed when it enabled mode 2004).
     ///
-    /// Waits for the engine thread's answer for up to two seconds and gives `Error::Pty("pane busy")` after that,
-    /// so it must not be called on the Tauri main thread. [`PasteOutcome::Rejected`] means the text could inject
-    /// commands and nothing was written; the caller asks the user and repeats the call with `allow_unsafe`. Text
-    /// over [`MAX_PASTE_BYTES`] is refused here.
+    /// Waits for the engine thread's answer for up to two seconds, so it must not be called on the Tauri main thread.
+    /// [`PasteOutcome::Rejected`] means the text could inject commands and nothing was written; the caller asks the
+    /// user and repeats the call with `allow_unsafe`. A paste that does not happen is [`Error::Refused`] with
+    /// [`PASTE_TOO_LARGE`] (text over [`MAX_PASTE_BYTES`], refused here), [`PASTE_BUSY`] (no answer in time; the
+    /// paste stays queued) or [`PASTE_CLOSED`]. A queued paste that the engine thread later rejects is not written, and
+    /// the pane says so on its screen with [`PASTE_NOT_ASKED`]: nobody is left to ask the person.
     pub fn paste(&self, text: String, allow_unsafe: bool) -> Result<PasteOutcome> {
         if text.len() > MAX_PASTE_BYTES {
-            return Err(Error::Pty(format!("paste too large (more than {MAX_PASTE_BYTES} bytes)")));
+            return Err(Error::Refused(PASTE_TOO_LARGE.into()));
         }
-        self.request(|reply| Control::Paste { text, allow_unsafe, reply })
+        let (tx, rx) = mpsc::channel();
+        let gone = Arc::new(Mutex::new(false));
+        let reply = PasteReply { tx, gone: gone.clone() };
+        let sent = self.send(Control::Paste { text, allow_unsafe, reply });
+        let answer = sent.and_then(|()| match rx.recv_timeout(REPLY_TIMEOUT) {
+            Ok(answer) => answer,
+            Err(RecvTimeoutError::Disconnected) => Err(Error::Pty(PANE_CLOSED.into())),
+            Err(RecvTimeoutError::Timeout) => {
+                // Under the lock the engine thread answers with, so an answer that comes now is taken, not lost.
+                let mut gone = gone.lock().unwrap_or_else(PoisonError::into_inner);
+                match rx.try_recv() {
+                    Ok(answer) => answer,
+                    Err(TryRecvError::Disconnected) => Err(Error::Pty(PANE_CLOSED.into())),
+                    Err(TryRecvError::Empty) => {
+                        *gone = true;
+                        Err(Error::Pty(PANE_BUSY.into()))
+                    }
+                }
+            }
+        });
+        answer.map_err(|error| match error {
+            Error::Pty(why) if why == PANE_BUSY => Error::Refused(PASTE_BUSY.into()),
+            Error::Pty(why) if why == PANE_CLOSED => Error::Refused(PASTE_CLOSED.into()),
+            other => other,
+        })
     }
 
     /// Tell the program that something that is not text was pasted: an empty bracketed paste when it turned on
@@ -943,6 +1024,12 @@ impl PaneHandle {
     /// Make the next frame a full one: the webview reconnected or saw a gap in the sequence numbers.
     pub fn request_full(&self) -> Result<()> {
         self.send(Control::RequestFull)
+    }
+
+    /// The page applied the frame with sequence number `seq`: with [`PaneSpec::frame_credit`] the pane may send the next
+    /// one. Nothing is answered, and without the credit it changes nothing.
+    pub fn frame_ack(&self, seq: u64) -> Result<()> {
+        self.send(Control::FrameAck(seq))
     }
 
     /// The most output bytes that were ever queued between the PTY reader and the engine thread at once. It exists
@@ -1151,11 +1238,20 @@ impl PaneHandle {
     }
 }
 
+/// One piece of bytes for the writer thread: what a person (or a headless pane's caller) put in, or the engine's answer
+/// to a query of the program, which is counted on its own.
+enum Chunk {
+    Input(Vec<u8>),
+    Reply(Vec<u8>),
+}
+
 /// The path to the PTY writer thread. Everything for the child goes through it.
 struct Writer {
-    tx: Sender<Vec<u8>>,
-    /// Bytes sent and not yet written.
+    tx: Sender<Chunk>,
+    /// Bytes sent and not yet written, of either kind.
     pending: Arc<AtomicUsize>,
+    /// The part of `pending` that is replies: what [`REPLY_BACKLOG`] bounds.
+    replies_pending: Arc<AtomicUsize>,
     /// The engine's answers to the program's queries go to the program. False for a pane that shows a session on a server:
     /// the session's own engine on the server answers its program, and a second answer would reach it as typed input.
     answers: bool,
@@ -1164,16 +1260,29 @@ struct Writer {
 impl Writer {
     /// Bytes the user typed or pasted: always queued.
     fn input(&self, bytes: Vec<u8>) {
-        self.push(bytes);
-    }
-
-    /// An engine reply to a query the program made: dropped, whole, when the writer is [`REPLY_BACKLOG`] behind, and always
-    /// when the pane's engine only draws a session whose program is answered elsewhere ([`Writer::answers`]).
-    fn reply(&self, bytes: Vec<u8>) {
-        if !self.answers || self.pending.load(Ordering::Relaxed) >= REPLY_BACKLOG {
+        if bytes.is_empty() {
             return;
         }
-        self.push(bytes);
+        let n = bytes.len();
+        self.pending.fetch_add(n, Ordering::Relaxed);
+        if self.tx.send(Chunk::Input(bytes)).is_err() {
+            self.pending.fetch_sub(n, Ordering::Relaxed);
+        }
+    }
+
+    /// An engine reply to a query the program made: dropped, whole, when [`REPLY_BACKLOG`] bytes of replies wait already,
+    /// and always when the pane's engine only draws a session whose program is answered elsewhere ([`Writer::answers`]).
+    fn reply(&self, bytes: Vec<u8>) {
+        if bytes.is_empty() || !self.answers || self.replies_pending.load(Ordering::Relaxed) >= REPLY_BACKLOG {
+            return;
+        }
+        let n = bytes.len();
+        self.pending.fetch_add(n, Ordering::Relaxed);
+        self.replies_pending.fetch_add(n, Ordering::Relaxed);
+        if self.tx.send(Chunk::Reply(bytes)).is_err() {
+            self.pending.fetch_sub(n, Ordering::Relaxed);
+            self.replies_pending.fetch_sub(n, Ordering::Relaxed);
+        }
     }
 
     /// Raw input of a headless pane: [`PaneHandle::write_raw`] counted the bytes in `pending` already.
@@ -1182,18 +1291,7 @@ impl Writer {
         if n == 0 {
             return;
         }
-        if self.tx.send(bytes).is_err() {
-            self.pending.fetch_sub(n, Ordering::Relaxed);
-        }
-    }
-
-    fn push(&self, bytes: Vec<u8>) {
-        if bytes.is_empty() {
-            return;
-        }
-        let n = bytes.len();
-        self.pending.fetch_add(n, Ordering::Relaxed);
-        if self.tx.send(bytes).is_err() {
+        if self.tx.send(Chunk::Input(bytes)).is_err() {
             self.pending.fetch_sub(n, Ordering::Relaxed);
         }
     }
@@ -1234,11 +1332,23 @@ fn reader_main(mut reader: Box<dyn Read + Send>, queue: Arc<PaneQueue<Control>>,
     queue.finish();
 }
 
-fn writer_main(mut out: Box<dyn Write + Send>, rx: Receiver<Vec<u8>>, pending: Arc<AtomicUsize>) {
-    for bytes in rx {
+fn writer_main(
+    mut out: Box<dyn Write + Send>,
+    rx: Receiver<Chunk>,
+    pending: Arc<AtomicUsize>,
+    replies_pending: Arc<AtomicUsize>,
+) {
+    for chunk in rx {
+        let (bytes, reply) = match chunk {
+            Chunk::Input(bytes) => (bytes, false),
+            Chunk::Reply(bytes) => (bytes, true),
+        };
         let n = bytes.len();
         let written = out.write_all(&bytes).and_then(|()| out.flush()).is_ok();
         pending.fetch_sub(n, Ordering::Relaxed);
+        if reply {
+            replies_pending.fetch_sub(n, Ordering::Relaxed);
+        }
         if !written {
             break;
         }
@@ -1263,6 +1373,15 @@ struct Actor<E: TerminalEngine, S: FnMut(PaneEvent)> {
     /// Something changed since the last frame.
     dirty: bool,
     last_emit: Option<Instant>,
+    /// [`PaneSpec::frame_credit`].
+    frame_credit: bool,
+    /// The sequence number of the frame the page has not acknowledged yet; always `None` without the credit. While it is
+    /// set no frame is built, so `dirty` stays set and the engine collects the changes.
+    in_flight: Option<u64>,
+    /// When the frame on its way is taken for lost; set together with `in_flight`.
+    ack_due: Option<Instant>,
+    /// [`PaneSpec::ack_watchdog`].
+    ack_watchdog: Duration,
     /// The engine has a selection that this actor made (or believes it made): input clears it.
     selecting: bool,
     /// The process id of the shell, for the working-directory lookup.
@@ -1317,12 +1436,15 @@ impl<E: TerminalEngine, S: FnMut(PaneEvent)> Actor<E, S> {
                 wait = wait.min(deadline.saturating_duration_since(Instant::now()));
             }
             // An animation wakes the pane only for the time the engine named, and only when no frame is waiting anyway:
-            // a dirty pane already waits for its frame interval.
-            if let Some(due) = self.image_due.filter(|_| !self.frame_wanted()) {
+            // a dirty pane already waits for its frame interval, or for the acknowledgement that releases its frame.
+            if let Some(due) = self.image_due.filter(|_| !self.dirty) {
                 wait = wait.min(Duration::from_millis(due.saturating_sub(self.now_ms())));
             }
             if let Some(poll) = self.exit_poll {
                 wait = wait.min(poll.saturating_sub(self.last_exit_check.elapsed()));
+            }
+            if let Some(due) = self.ack_due {
+                wait = wait.min(due.saturating_duration_since(Instant::now()));
             }
             match self.queue.pop(wait) {
                 Popped::Control(Control::Close) | Popped::Closed => return,
@@ -1331,16 +1453,19 @@ impl<E: TerminalEngine, S: FnMut(PaneEvent)> Actor<E, S> {
                 Popped::Finished => {
                     // Everything the shell wrote was fed: show it before the pane goes.
                     if self.dirty {
-                        self.emit_frame();
+                        self.emit_frame_now();
                     }
                     self.hold_if_wanted(None);
                     return;
                 }
-                // Woken by a timer with nothing queued: the next frame, a picture, the directory lookup or the exit poll.
+                // Woken by a timer with nothing queued: the next frame, a picture, the directory lookup, the exit poll or
+                // the acknowledgement that did not come.
                 Popped::Timeout => {
                     self.timer_wakes.fetch_add(1, Ordering::Relaxed);
                 }
             }
+            // On the clock and not on a timeout, like the exit poll below.
+            self.expire_credit();
             // The clock has passed the due time of an animation: a frame is due, built by the rule below.
             if self.image_due.is_some_and(|due| self.now_ms() >= due) {
                 self.dirty = true;
@@ -1364,9 +1489,9 @@ impl<E: TerminalEngine, S: FnMut(PaneEvent)> Actor<E, S> {
         }
     }
 
-    /// Whether a frame is due: the screen changed and the pane draws for a page.
+    /// Whether a frame is due: the screen changed, the pane draws for a page and no frame is waiting to be acknowledged.
     fn frame_wanted(&self) -> bool {
-        self.dirty && !self.headless
+        self.dirty && !self.headless && self.in_flight.is_none()
     }
 
     /// The exit status of the shell if it has exited. Does not block; a child that cannot be asked counts as running.
@@ -1418,11 +1543,14 @@ impl<E: TerminalEngine, S: FnMut(PaneEvent)> Actor<E, S> {
         self.emit_frame();
         (self.sink)(PaneEvent::Held { code });
         loop {
-            let wait = match (self.frame_wanted(), self.last_emit) {
+            let mut wait = match (self.frame_wanted(), self.last_emit) {
                 (true, Some(last)) => self.interval.saturating_sub(last.elapsed()),
                 (true, None) => Duration::ZERO,
                 (false, _) => Duration::from_secs(3600),
             };
+            if let Some(due) = self.ack_due {
+                wait = wait.min(due.saturating_duration_since(Instant::now()));
+            }
             match self.queue.pop_held(wait) {
                 Popped::Control(Control::Close) | Popped::Closed => return,
                 Popped::Control(Control::Key(key)) if is_enter(&key) => return,
@@ -1430,6 +1558,7 @@ impl<E: TerminalEngine, S: FnMut(PaneEvent)> Actor<E, S> {
                 // Output after the end (a pseudo console that still flushes) and the end itself are of no interest.
                 Popped::Output(_) | Popped::Finished | Popped::Timeout => {}
             }
+            self.expire_credit();
             if self.dirty && self.last_emit.is_none_or(|last| last.elapsed() >= self.interval) {
                 self.emit_frame();
             }
@@ -1445,7 +1574,7 @@ impl<E: TerminalEngine, S: FnMut(PaneEvent)> Actor<E, S> {
                 self.writer.pending.fetch_sub(bytes.len(), Ordering::Relaxed);
             }
             Control::Paste { reply, .. } => {
-                let _ = reply.send(Err(Error::Pty("the program has ended".into())));
+                let _ = reply.send(Err(Error::Refused(PASTE_CLOSED.into())));
             }
             // A wheel scrolls the screen locally or does nothing; bytes for the program are dropped.
             Control::Wheel(event) => {
@@ -1476,7 +1605,7 @@ impl<E: TerminalEngine, S: FnMut(PaneEvent)> Actor<E, S> {
             }
         }
         if self.dirty {
-            self.emit_frame();
+            self.emit_frame_now();
         }
         false
     }
@@ -1527,7 +1656,12 @@ impl<E: TerminalEngine, S: FnMut(PaneEvent)> Actor<E, S> {
                     // Nothing was pasted; whatever else was in the buffer is an engine reply.
                     self.writer.reply(bytes);
                 }
-                let _ = reply.send(outcome);
+                let rejected = matches!(outcome, Ok(PasteOutcome::Rejected));
+                if !reply.send(outcome) && rejected {
+                    // The caller stopped waiting (the pane was busy), so nobody asks the person for a yes: the text stays
+                    // unwritten and the screen says so, as it says what else the app has to tell about an act of the person.
+                    self.feed(&notice_line(PASTE_NOT_ASKED));
+                }
             }
             Control::PasteCue { reply } => {
                 let outcome = self.engine.paste_cue();
@@ -1565,9 +1699,17 @@ impl<E: TerminalEngine, S: FnMut(PaneEvent)> Actor<E, S> {
             }
             Control::CwdFound(found) => self.report_cwd(found),
             Control::RequestFull => {
-                self.encoder.request_full();
+                // The page lost track: whatever was on its way no longer matters.
+                self.restart_frames();
                 self.engine.request_full();
                 self.dirty = true;
+            }
+            // An acknowledgement of an older frame says nothing about the one on its way. The main loop sends what has
+            // changed meanwhile, as soon as the frame interval allows.
+            Control::FrameAck(seq) => {
+                if self.in_flight.is_some_and(|sent| seq >= sent) {
+                    self.release_credit();
+                }
             }
             Control::SetTheme(theme) => {
                 if self.engine.set_theme(&theme).is_ok() {
@@ -1639,7 +1781,7 @@ impl<E: TerminalEngine, S: FnMut(PaneEvent)> Actor<E, S> {
             Control::Grid { cols, rows } => self.follow_grid(cols, rows),
             Control::MarkScroll => {
                 // The viewport is read from the last frame: bring it up to date first.
-                self.emit_frame();
+                self.emit_frame_now();
                 let bar = self.last_bar;
                 self.anchor = Some(bar.total.saturating_sub(bar.offset.saturating_add(bar.len)));
             }
@@ -1747,7 +1889,7 @@ impl<E: TerminalEngine, S: FnMut(PaneEvent)> Actor<E, S> {
             return;
         }
         if self.engine.size().ok() != before {
-            self.encoder.request_full();
+            self.restart_frames();
         }
         self.dirty = true;
     }
@@ -1766,7 +1908,7 @@ impl<E: TerminalEngine, S: FnMut(PaneEvent)> Actor<E, S> {
         }
         if self.engine.size().ok() != before {
             // A different grid is a reset for the webview.
-            self.encoder.request_full();
+            self.restart_frames();
         }
         self.dirty = true;
     }
@@ -1804,12 +1946,19 @@ impl<E: TerminalEngine, S: FnMut(PaneEvent)> Actor<E, S> {
     /// The pacing clock is the last frame that was actually *sent*: an attempt that finds nothing new (a key that
     /// only moved the viewport it was already at, an update after output that left every row as it was) must not
     /// use up the interval, or the echo of that key, arriving a fraction of a millisecond later, would wait for it.
+    ///
+    /// With [`PaneSpec::frame_credit`] nothing happens while a frame is on its way: the engine is not asked and the
+    /// encoder not called, so no sequence number is used and the frame after the acknowledgement has the newest screen.
     fn emit_frame(&mut self) {
-        self.dirty = false;
         // A pane that draws for no page builds no frame and asks no picture clock: nothing in it is waiting for one.
         if self.headless {
+            self.dirty = false;
             return;
         }
+        if self.in_flight.is_some() {
+            return;
+        }
+        self.dirty = false;
         // The engine's clock for animated pictures runs once per frame, never per chunk of output, and not at all in a
         // held pane. What it returns is when the next frame is due.
         self.image_due = if self.holding { None } else { self.engine.tick_images(self.now_ms()) };
@@ -1817,12 +1966,46 @@ impl<E: TerminalEngine, S: FnMut(PaneEvent)> Actor<E, S> {
             Ok(update) => {
                 self.last_bar = update.scrollbar;
                 if let Some(frame) = self.encoder.encode(update) {
+                    if self.frame_credit {
+                        self.in_flight = Some(frame.seq);
+                        self.ack_due = Instant::now().checked_add(self.ack_watchdog);
+                    }
                     (self.sink)(PaneEvent::Frame(frame));
                     self.last_emit = Some(Instant::now());
                 }
             }
             // No frame is the symptom of this; without a trace the pane just looks frozen.
             Err(e) => eprintln!("holzwave: pane update failed: {e}"),
+        }
+    }
+
+    /// A frame that cannot wait for the acknowledgement: the last one of a pane that is ending, and the one the scroll
+    /// mark of a remote pane is read from. It is sent although another may be on its way; when there is nothing to send,
+    /// the credit stays as it was.
+    fn emit_frame_now(&mut self) {
+        let waiting = self.in_flight.take();
+        self.emit_frame();
+        self.in_flight = self.in_flight.or(waiting);
+    }
+
+    /// Nothing is on its way any more: the next frame may be sent.
+    fn release_credit(&mut self) {
+        self.in_flight = None;
+        self.ack_due = None;
+    }
+
+    /// The next frame replaces everything the page holds, and it does not wait for an acknowledgement of an older one.
+    fn restart_frames(&mut self) {
+        self.release_credit();
+        self.encoder.request_full();
+    }
+
+    /// The acknowledgement did not come in time: the frame is taken for lost, so that the pane cannot stay frozen. What
+    /// the page holds is unknown, so the next frame is a full one; it goes out now when the screen has changed, and with
+    /// the next change otherwise.
+    fn expire_credit(&mut self) {
+        if self.ack_due.is_some_and(|due| Instant::now() >= due) {
+            self.restart_frames();
         }
     }
 
@@ -1982,7 +2165,9 @@ fn engine_main<E, F, S>(
         None => reader,
     };
 
-    let (tx, rx) = mpsc::channel::<Vec<u8>>();
+    let (tx, rx) = mpsc::channel::<Chunk>();
+    let replies_pending = Arc::new(AtomicUsize::new(0));
+    let writer_replies = replies_pending.clone();
     let reader_queue = queue.clone();
     let reaped = Arc::new(AtomicBool::new(false));
     let reader_reaped = reaped.clone();
@@ -1993,7 +2178,7 @@ fn engine_main<E, F, S>(
         .and_then(|_| {
             thread::Builder::new()
                 .name(format!("hw-pane-{pane}-writer"))
-                .spawn(move || writer_main(writer, rx, writer_pending))
+                .spawn(move || writer_main(writer, rx, writer_pending, writer_replies))
         });
     if let Err(e) = threads {
         let _ = pty.close();
@@ -2004,7 +2189,7 @@ fn engine_main<E, F, S>(
         engine,
         pty: Some(pty),
         encoder: FrameEncoder::new(pane),
-        writer: Writer { tx, pending, answers: spec.remote.is_none() },
+        writer: Writer { tx, pending, replies_pending, answers: spec.remote.is_none() },
         queue,
         reaped,
         sink,
@@ -2014,6 +2199,10 @@ fn engine_main<E, F, S>(
         // colours and the cursor of a pane that is still silent.
         dirty: true,
         last_emit: None,
+        frame_credit: spec.frame_credit,
+        in_flight: None,
+        ack_due: None,
+        ack_watchdog: spec.ack_watchdog,
         selecting: false,
         pid,
         cwd_lookup: spec.cwd_lookup,
@@ -2649,6 +2838,54 @@ mod exit_poll_tests {
     }
 }
 
+/// The scroll mark of a remote pane while a frame is not acknowledged. The mark is private to the crate (a link of a
+/// server session makes it), so it is tested here.
+#[cfg(all(test, feature = "ghostty", unix))]
+mod frame_credit_tests {
+    use super::*;
+
+    #[test]
+    fn the_scroll_mark_sees_the_viewport_although_a_frame_is_on_its_way() {
+        let frames: Arc<Mutex<Vec<crate::wire::FrameMsg>>> = Arc::default();
+        let titled = Arc::new(AtomicBool::new(false));
+        let (sink_frames, sink_titled) = (frames.clone(), titled.clone());
+        let script = "i=0; while [ $i -lt 100 ]; do i=$((i+1)); echo line-$i; done; printf '\\033]2;done\\007'; sleep 8";
+        let mut spec = PaneSpec::new("/bin/sh", 80, 24).args(["-c", script]);
+        spec.frame_credit = true;
+        spec.ack_watchdog = Duration::from_secs(60);
+        let pane = PaneHandle::spawn_ghostty(1, spec, move |event| match event {
+            PaneEvent::Frame(frame) => sink_frames.lock().unwrap().push(frame),
+            PaneEvent::Title(_) => sink_titled.store(true, Ordering::Relaxed),
+            _ => {}
+        })
+        .expect("the pane starts");
+        let wait_until = |condition: &dyn Fn() -> bool| {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !condition() && Instant::now() < deadline {
+                thread::sleep(Duration::from_millis(5));
+            }
+            condition()
+        };
+        // The one frame on its way was built before the person scrolled back.
+        assert!(wait_until(&|| titled.load(Ordering::Relaxed)), "the shell never finished printing");
+        pane.scroll(-10).expect("scroll");
+
+        let link = PaneSink { queue: pane.shared.queue.clone() };
+        link.mark_scroll();
+        pane.scroll_to_bottom().expect("bottom");
+        link.restore_scroll();
+        // Whatever was sent meanwhile, a full frame now shows where the viewport ended up.
+        pane.request_full().expect("full");
+        let from_bottom = || {
+            let (offset, total, len) = frames.lock().unwrap().last().map_or((0, 0, 0), |f| f.scrollbar);
+            total.saturating_sub(offset + len)
+        };
+        assert!(wait_until(&|| from_bottom() == 10), "the viewport is {} rows from the bottom, not 10", from_bottom());
+        pane.close();
+        assert!(pane.join(Duration::from_secs(3)));
+    }
+}
+
 /// The animation clock of the pane against a stand-in engine that only counts: when the pane asks the engine for the
 /// time of the next frame of a picture, when it wakes up for it, and when it asks nothing. The shell and the PTY are
 /// real; the clock is the real monotonic one, so the timing bounds are generous and the counts are exact.
@@ -2818,6 +3055,22 @@ mod image_clock_tests {
     fn end(pane: &PaneHandle) {
         pane.close();
         assert!(pane.join(Duration::from_secs(5)));
+    }
+
+    #[test]
+    fn an_animation_does_not_wake_a_pane_that_waits_for_an_acknowledgement() {
+        let seen = Arc::new(Seen::default());
+        let engine_seen = seen.clone();
+        let mut spec = PaneSpec::new("/bin/sh", 80, 24).args(["-c", "sleep 30"]);
+        spec.frame_credit = true;
+        spec.ack_watchdog = Duration::from_secs(60);
+        let pane = PaneHandle::spawn(1, spec, move |_| Ok(ClockEngine::new(engine_seen, Mode::Every(20))), |_| {})
+            .expect("the pane starts");
+        assert!(wait_until(Duration::from_secs(3), || !seen.ticks().is_empty()));
+        thread::sleep(Duration::from_millis(400));
+        assert_eq!(seen.updates.load(Ordering::Relaxed), 1, "a frame was built while one was on its way");
+        assert!(pane.timer_wakes() < 10, "the waiting pane woke {} times", pane.timer_wakes());
+        end(&pane);
     }
 
     #[test]
@@ -3020,5 +3273,124 @@ mod tap_queue_tests {
         thread::sleep(Duration::from_millis(50));
         assert!(tap.push(b"wake"));
         assert_eq!(reader.join().unwrap(), Some(TapMsg::Bytes(b"wake".to_vec())));
+    }
+}
+
+/// What a paste that does not happen says. The words are the page's, so they are pinned here as text.
+#[cfg(all(test, unix, feature = "ghostty"))]
+mod paste_refusal_tests {
+    use super::*;
+
+    const CLOSED: &str = "The pane is closed, so nothing was pasted.";
+
+    fn start(script: &str, linger: Option<Duration>, on_event: impl FnMut(PaneEvent) + Send + 'static) -> PaneHandle {
+        let mut spec = PaneSpec::new("/bin/sh", 80, 24).args(["-c", script]);
+        spec.linger = linger;
+        PaneHandle::spawn_ghostty(1, spec, on_event).expect("the pane starts")
+    }
+
+    fn refusal(pane: &PaneHandle, text: String) -> String {
+        pane.paste(text, false).expect_err("the paste is refused").to_string()
+    }
+
+    fn end(pane: &PaneHandle) {
+        pane.close();
+        assert!(pane.join(Duration::from_secs(5)));
+    }
+
+    #[test]
+    fn a_paste_over_the_limit_says_how_large_a_paste_may_be() {
+        let pane = start("sleep 30", None, |_| {});
+        assert_eq!(MAX_PASTE_BYTES, 16 * 1024 * 1024, "the sentence names this number");
+        let said = refusal(&pane, "x".repeat(MAX_PASTE_BYTES + 1));
+        assert_eq!(said, "The text is larger than 16 MiB, so nothing was pasted.");
+        end(&pane);
+    }
+
+    #[test]
+    fn a_paste_into_a_closed_pane_says_so() {
+        let pane = start("sleep 30", None, |_| {});
+        end(&pane);
+        assert_eq!(refusal(&pane, "x".into()), CLOSED);
+    }
+
+    #[test]
+    fn a_paste_into_a_pane_whose_program_ended_says_that_nothing_was_pasted() {
+        let held = Arc::new(AtomicBool::new(false));
+        let seen = held.clone();
+        let pane = start("exit 1", Some(Duration::from_secs(30)), move |event| {
+            if matches!(event, PaneEvent::Held { .. }) {
+                seen.store(true, Ordering::Relaxed);
+            }
+        });
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !held.load(Ordering::Relaxed) && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert!(held.load(Ordering::Relaxed), "the pane was never held");
+        assert_eq!(refusal(&pane, "x".into()), CLOSED);
+        end(&pane);
+    }
+
+    #[test]
+    fn a_paste_a_busy_pane_does_not_answer_in_time_says_that_it_still_arrives() {
+        // The sink runs on the engine thread, so a slow one keeps the thread from the paste.
+        let mut once = true;
+        let pane = start("sleep 30", None, move |event| {
+            if matches!(event, PaneEvent::Frame(_)) && std::mem::take(&mut once) {
+                thread::sleep(REPLY_TIMEOUT + Duration::from_secs(1));
+            }
+        });
+        thread::sleep(Duration::from_millis(200));
+        assert_eq!(refusal(&pane, "x".into()), "The pane is busy. The text is pasted when it is free.");
+        end(&pane);
+    }
+
+    /// A pane on `cat` (echo on, no bracketed paste) whose engine thread is held past the wait of a paste by its first
+    /// frame: the sink runs on the engine thread.
+    fn busy_cat() -> PaneHandle {
+        let mut once = true;
+        let pane = start("exec cat", None, move |event| {
+            if matches!(event, PaneEvent::Frame(_)) && std::mem::take(&mut once) {
+                thread::sleep(REPLY_TIMEOUT + Duration::from_secs(1));
+            }
+        });
+        thread::sleep(Duration::from_millis(200));
+        pane
+    }
+
+    /// The screen's text once it contains `want`, or what it showed when five seconds passed.
+    fn screen_once(pane: &PaneHandle, want: &str) -> String {
+        let read = || pane.read_text(TextRegion::Screen, 64 * 1024).ok().flatten().map(|r| r.text).unwrap_or_default();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut shown = read();
+        while !shown.contains(want) && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(20));
+            shown = read();
+        }
+        shown
+    }
+
+    const NOT_ASKED: &str = "The text was not pasted: it could run commands, and the pane was too busy to ask. Paste it again.";
+
+    #[test]
+    fn a_paste_that_could_run_commands_and_waited_for_a_busy_pane_is_not_pasted_and_the_pane_says_so() {
+        let pane = busy_cat();
+        // Two lines to a program that did not ask for bracketed paste: the engine writes them only with the person's yes.
+        assert_eq!(refusal(&pane, "first\nsecond".into()), "The pane is busy. The text is pasted when it is free.");
+        let shown = screen_once(&pane, NOT_ASKED);
+        assert!(shown.contains(NOT_ASKED), "the refusal of a paste nobody waited for was said nowhere: {shown:?}");
+        assert!(!shown.contains("first") && !shown.contains("second"), "the text was written without a yes: {shown:?}");
+        end(&pane);
+    }
+
+    #[test]
+    fn a_safe_paste_that_waited_for_a_busy_pane_arrives_and_nothing_else_is_said() {
+        let pane = busy_cat();
+        assert_eq!(refusal(&pane, "hello".into()), "The pane is busy. The text is pasted when it is free.");
+        let shown = screen_once(&pane, "hello");
+        assert!(shown.contains("hello"), "the paste never arrived: {shown:?}");
+        assert!(!shown.contains("not pasted"), "{shown:?}");
+        end(&pane);
     }
 }

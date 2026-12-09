@@ -38,12 +38,60 @@ export default async function ({ page, url }) {
   await shortcutCase(page, url);
   await editCase(page, url);
   await repeatCase(page, url);
+  await bracketCase(page, url);
   await handlerCase(page, url);
   await inputElementCase(page, url);
   await composeCase(page, url);
   await commitCase(page, url);
   await placementCase(page, url);
   await focusCase(page, url);
+}
+
+/**
+ * The tab chords of the browser build, `Alt+Shift+]` and `Alt+Shift+[`, are matched by the physical key: what the key types
+ * depends on the layout and on Option, and on some layouts it is a dead accent. AltGr and a composition stay typing.
+ */
+async function bracketCase(page, url) {
+  await open(page, url);
+  await page.evaluate(async () => {
+    const chords = await import(new URL("chords.js", location.href).href);
+    chords.setBindingTable([{ action: "tab.next", chord: "Alt+Shift+]" }, { action: "tab.prev", chord: "Alt+Shift+[" }]);
+  });
+  const chord = (code, key, extra = {}) => ({ code, key, altKey: true, shiftKey: true, ...extra });
+  // US, Swiss German and German, on Windows and Linux and with Option on macOS, and a French dead accent.
+  const typed = {
+    BracketRight: ["}", "\u2019", "!", "*", "\uf8ff"],
+    BracketLeft: ["{", "\u201d", "\u00e8", "\u00ff", "\u00dc", "\u00b0", "Dead"],
+  };
+  for (const [code, keys] of Object.entries(typed)) {
+    for (const key of keys) {
+      const before = (await sent(page)).length;
+      assert.equal(await keydown(page, chord(code, key)), true, `${code} typing ${JSON.stringify(key)} is the page's`);
+      assert.deepEqual(
+        (await sent(page)).slice(before),
+        [["cycle_tab", { step: code === "BracketRight" ? 1 : -1 }]],
+        `${code} typing ${JSON.stringify(key)}`,
+      );
+    }
+  }
+  const held = await hold(page, chord("BracketRight", "!"), 2);
+  assert.deepEqual(held, Array(3).fill(["cycle_tab", { step: 1 }]), "a held chord keeps stepping");
+
+  // A dead key that is not that chord stays the input method's: no command and no default prevented.
+  for (const init of [
+    chord("BracketLeft", "Dead", { altKey: false }),
+    chord("BracketLeft", "Dead", { isComposing: true }),
+    chord("KeyE", "Dead"),
+  ]) {
+    const before = (await sent(page)).length;
+    assert.equal(await keydown(page, init), false, JSON.stringify(init));
+    assert.deepEqual((await sent(page)).slice(before), [], JSON.stringify(init));
+  }
+
+  // AltGr types the bracket on these keys of a Swiss German keyboard: it reaches the program and is not the tab chord.
+  const before = (await sent(page)).length;
+  await keydown(page, chord("BracketLeft", "[", { ctrlKey: true, modifierAltGraph: true }));
+  assert.deepEqual((await sent(page)).slice(before).map(([c, a]) => [c, a.key]), [["key", "["]], "AltGr types");
 }
 
 const PAD = 6; // CSS px between a pane's edge and its grid (geometry.ts)
@@ -250,6 +298,10 @@ async function repeatCase(page, url) {
   assert.deepEqual(steps, [["cycle_focus", { step: 1 }], ["cycle_focus", { step: 1 }], ["cycle_focus", { step: 1 }]], "Cmd+] repeats");
   const back = await hold(page, { key: "[", code: "BracketLeft", metaKey: true }, 2);
   assert.deepEqual(back.map(([c, a]) => [c, a.step]), [["cycle_focus", -1], ["cycle_focus", -1], ["cycle_focus", -1]], "Cmd+[ repeats");
+  for (const [shiftKey, step] of [[false, 1], [true, -1]]) {
+    const tabs = await hold(page, { key: "Tab", code: "Tab", ctrlKey: true, shiftKey }, 2);
+    assert.deepEqual(tabs, Array(3).fill(["cycle_tab", { step }]), `a held Ctrl+Tab with shift ${shiftKey} keeps stepping`);
+  }
 
   // Keys for the program: auto-repeat is the program's business, the flag goes to the core.
   await open(page, url);

@@ -228,12 +228,24 @@ function isField(target: EventTarget | null): boolean {
   );
 }
 
+/**
+ * Whether the page's own selection is text inside a dialog (the fingerprint of a host key, 6.36): a copy of it is the
+ * dialog's, with the browser's default, and never the terminal's selection behind the dialog.
+ */
+function selectedInDialog(): boolean {
+  const s = getSelection();
+  if (s === null || s.isCollapsed || s.rangeCount === 0 || s.toString() === "") return false;
+  const node = s.getRangeAt(0).commonAncestorContainer;
+  const at = node instanceof Element ? node : node.parentElement;
+  return at?.closest('[role="dialog"]') != null;
+}
+
 /** Start answering the document's `copy` event from the cache. Capture phase: a bubbling event is not required. */
 export function initSelection(): void {
   document.addEventListener(
     "copy",
     (e: ClipboardEvent) => {
-      if (isField(e.target) || !e.clipboardData) return;
+      if (isField(e.target) || !e.clipboardData || selectedInDialog()) return;
       const pane = state.view?.focus;
       const text = pane === undefined ? "" : selectionText(pane);
       if (text === "") return;

@@ -1,102 +1,17 @@
 // SPDX-FileCopyrightText: 2026 holzcloud.ch
 // SPDX-License-Identifier: GPL-3.0-only
 // Mouse reporting and the wheel on the page side: the wheel always goes to the core as a `wheel` command with
-// grid-relative device pixels, and the core decides what it means.
+// grid-relative device pixels, and the core decides what it means. Presses, releases and motion go to a program that
+// tracks the mouse. Whom a gesture belongs to is in mouse-gesture.test.mjs: one file of all cases did not fit the
+// runner's budget per file on a loaded machine.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { callsOf, emit } from "./lib.mjs";
-
-const PAD = 6; // CSS px between a pane's edge and its grid (geometry.ts)
-const HEADER = 24; // CSS px of a pane's header strip at the base font size (state.headerPx); the grid starts below it
-const BG = 0x14091a;
-const COLS = 20;
-const ROWS = 4;
-const golden = JSON.parse(readFileSync(new URL("../fixtures/protocol.json", import.meta.url), "utf8"));
-
-/** A frame message for `pane`: 20 x 4 cells with the given mode flags. */
-const frame = (pane, seq, modes = {}, over = {}) => ({
-  pane, seq, full: false, cols: COLS, rows: ROWS, fg: 0xf6efe6, bg: BG, cursor: null, scrollbar: [0, ROWS, ROWS],
-  selection: [], matches: [], search: null, copy_cursor: null,
-  modes: { alt: false, bracketed_paste: false, mouse: false, ...modes }, changed: [], ...over,
-});
-
-/** Open the page against the stub with a 20 x 4 mirror for both panes; returns the geometry helpers. */
-async function open(page, url, modes = {}) {
-  await page.goto(`${url}index.html?renderer=canvas`);
-  await page.waitForSelector(".divider");
-  await page.waitForFunction(() => window.__MOCK__.callsOf("start_pane").length >= 2);
-  await page.evaluate(() => document.getElementById("term").focus());
-  const start = (await callsOf(page, "start_pane"))[0];
-  const c = await page.evaluate(() => {
-    const r = document.getElementById("term").getBoundingClientRect();
-    return { left: r.left, top: r.top, width: r.width };
-  });
-  const cw = start.cell_w; // dpr 1: device pixels are CSS pixels
-  const ch = start.cell_h;
-  // Pane 1 is the left half, pane 2 (focused) the right half of the stub's default layout.
-  const origin = (pane) => c.left + (pane === 1 ? 0 : c.width / 2) + PAD;
-  const geo = {
-    cw, ch,
-    /** The page point at the centre of cell (cx, cy) of `pane`. */
-    pt: (pane, cx, cy) => [origin(pane) + (cx + 0.5) * cw, c.top + HEADER + (cy + 0.5) * ch],
-    /** The same point relative to the grid origin, in device pixels (what the core must hear). */
-    grid: (cx, cy) => [Math.round((cx + 0.5) * cw), Math.round((cy + 0.5) * ch)],
-  };
-  await emit(page, "frame", frame(1, 1, modes, { full: true }));
-  await emit(page, "frame", frame(2, 1, modes, { full: true }));
-  return geo;
-}
-
-/** Dispatch one wheel event on the canvas as the browser would; resolves to whether the page cancelled it. */
-const wheel = (page, [x, y], init) =>
-  page.evaluate(
-    ([px, py, i]) => {
-      const e = new WheelEvent("wheel", { clientX: px, clientY: py, bubbles: true, cancelable: true, ...i });
-      document.getElementById("term").dispatchEvent(e);
-      return e.defaultPrevented;
-    },
-    [x, y, init],
-  );
-
-const wheels = (page) => callsOf(page, "wheel");
-const mouseCalls = (page) => callsOf(page, "mouse");
-/** The `mouse` calls that are not hover or drag motion. */
-const buttonCalls = async (page) => (await mouseCalls(page)).filter((a) => a.action !== "motion");
-const motions = async (page) => (await mouseCalls(page)).filter((a) => a.action === "motion");
-const selects = async (page) => (await callsOf(page, "select")).map((a) => ({ pane: a.pane, ...a.op }));
-const reset = (page) => page.evaluate(() => window.__MOCK__.reset());
-
-/** Animation frames: whatever was coalesced into one command has been sent. */
-const frames = (page, n = 2) =>
-  page.evaluate(async (count) => {
-    for (let i = 0; i < count; i++) await new Promise((done) => requestAnimationFrame(() => done()));
-  }, n);
-
-/** Let the multi-click window of the click before run out, so the next click starts a new count. */
-async function fresh(page) {
-  await reset(page);
-  await page.waitForTimeout(450);
-}
-
-/** Dispatch one synthetic pointer event on the canvas at a page point. `init` carries button, buttons, modifiers. */
-const pointer = (page, type, [x, y], init = {}) =>
-  page.evaluate(
-    ([t, px, py, i]) => {
-      const e = new PointerEvent(t, {
-        clientX: px, clientY: py, pointerId: 7, pointerType: "mouse", isPrimary: true, bubbles: true, cancelable: true, ...i,
-      });
-      document.getElementById("term").dispatchEvent(e);
-    },
-    [type, x, y, init],
-  );
-
-/** Open with a frame header on both panes that says whether the program tracks the mouse; pane 2 has the keyboard. */
-const openTracking = (page, url, mouse = true) => open(page, url, { mouse });
-
-/** Make a header change reach the mirror of `pane`: a full frame replaces the mirror whatever its sequence number. */
-const setModes = (page, pane, modes) => emit(page, "frame", frame(pane, 1, modes, { full: true }));
+import { callsOf } from "./lib.mjs";
+import {
+  COLS, ROWS, buttonCalls, frames, fresh, golden, motions, mouseCalls, open, openTracking, pointer, reset, selects, wheel, wheels,
+} from "./mouse-lib.mjs";
 
 export default async function ({ page, url, errors }) {
+  page.setDefaultTimeout(5000);
   await wheelCase(page, url);
   await wheelRemainderCase(page, url);
   await wheelModesCase(page, url);
@@ -104,12 +19,6 @@ export default async function ({ page, url, errors }) {
   await reportCase(page, url);
   await buttonsCase(page, url);
   await motionCase(page, url);
-  await selectionCase(page, url);
-  await cancelCase(page, url);
-  await unfocusedCase(page, url);
-  await contextMenuCase(page, url);
-  await handlerCase(page, url);
-  await gestureModeCase(page, url);
   assert.deepEqual(errors, [], "the page reported errors");
 }
 
@@ -301,169 +210,4 @@ async function motionCase(page, url) {
   const far = (await motions(page)).at(-1);
   assert.deepEqual([far.x, far.y], [COLS * g.cw - 1, ROWS * g.ch - 1], "clamped to the last device pixel of the grid");
   await pointer(page, "pointerup", down, { button: 0, buttons: 0 });
-}
-
-/** Shift, or a program that does not track the mouse, leaves the gesture to the selection exactly as before. */
-async function selectionCase(page, url) {
-  // Shift held: the program tracks the mouse but the user selects.
-  let g = await openTracking(page, url);
-  const at = g.pt(2, 4, 1);
-  await pointer(page, "pointerdown", at, { button: 0, buttons: 1, shiftKey: true });
-  await pointer(page, "pointerup", at, { button: 0, buttons: 0, shiftKey: true });
-  await frames(page);
-  assert.deepEqual((await selects(page)).map((o) => o.kind), ["begin", "clear"], "Shift selects");
-  assert.deepEqual(await buttonCalls(page), [], "Shift sends no press or release");
-  assert.deepEqual(await motions(page), [], "Shift sends no motion either");
-
-  // The program does not track the mouse: selection, and no report of any kind.
-  g = await openTracking(page, url, false);
-  const [x, y] = g.pt(2, 4, 1);
-  await page.mouse.move(x, y);
-  await page.mouse.down();
-  await page.mouse.move(...g.pt(2, 8, 2), { steps: 4 });
-  await page.mouse.up();
-  await frames(page);
-  const ops = await selects(page);
-  assert.equal(ops[0].kind, "begin", "a press begins a selection");
-  assert.ok(ops.some((o) => o.kind === "extend"), "a drag extends it");
-  assert.deepEqual(await mouseCalls(page), [], "nothing is reported to a program that did not ask");
-}
-
-/** A cancelled, lost or blurred pointer sends exactly one release and nothing afterwards. */
-async function cancelCase(page, url) {
-  const g = await openTracking(page, url);
-  const at = g.pt(2, 5, 2);
-  const events = {
-    pointercancel: (p) => pointer(p, "pointercancel", at, { button: 0, buttons: 0 }),
-    lostpointercapture: (p) => pointer(p, "lostpointercapture", at, { button: 0, buttons: 0 }),
-    blur: (p) => p.evaluate(() => window.dispatchEvent(new Event("blur"))),
-  };
-  for (const [name, fire] of Object.entries(events)) {
-    await reset(page);
-    await pointer(page, "pointerdown", at, { button: 0, buttons: 1 });
-    await fire(page);
-    await fire(page); // a second one finds nothing held
-    // The release is already out before any pointerup could send it: a lost pointer never delivers one.
-    assert.deepEqual(
-      (await buttonCalls(page)).map((a) => [a.action, a.button]),
-      [["press", "left"], ["release", "left"]],
-      `${name}: the release is sent by the event itself`,
-    );
-    await pointer(page, "pointerup", at, { button: 0, buttons: 0 });
-    await frames(page);
-    assert.deepEqual(
-      (await buttonCalls(page)).map((a) => [a.action, a.button]),
-      [["press", "left"], ["release", "left"]],
-      `${name}: one release for the held button and none afterwards`,
-    );
-    // The pane is usable again: the next press is reported.
-    await pointer(page, "pointerdown", at, { button: 0, buttons: 1 });
-    await pointer(page, "pointerup", at, { button: 0, buttons: 0 });
-    assert.deepEqual((await buttonCalls(page)).map((a) => a.action), ["press", "release", "press", "release"], `${name}: a new gesture works`);
-  }
-
-  // Blur with no button down sends nothing.
-  await reset(page);
-  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
-  assert.deepEqual(await mouseCalls(page), [], "blur with nothing held sends nothing");
-}
-
-/** The first click on an unfocused pane only focuses it; the next one is reported. */
-async function unfocusedCase(page, url) {
-  const g = await openTracking(page, url);
-  await page.evaluate(() => {
-    window.__MOCK__.on("focus_pane", (a) => {
-      const v = window.__MOCK__.view();
-      v.focus = a.pane;
-      return v;
-    });
-  });
-  const at = g.pt(1, 2, 0);
-  await pointer(page, "pointerdown", at, { button: 0, buttons: 1 });
-  await pointer(page, "pointermove", g.pt(1, 4, 1), { buttons: 1 });
-  await pointer(page, "pointerup", g.pt(1, 4, 1), { button: 0, buttons: 0 });
-  await frames(page);
-  assert.deepEqual(await callsOf(page, "focus_pane"), [{ pane: 1 }], "the click focuses the pane");
-  assert.deepEqual(await mouseCalls(page), [], "the focusing click is not reported, nor are its moves");
-  assert.deepEqual(await selects(page), [], "and it selects nothing");
-
-  await pointer(page, "pointerdown", at, { button: 0, buttons: 1 });
-  await pointer(page, "pointerup", at, { button: 0, buttons: 0 });
-  assert.deepEqual((await buttonCalls(page)).map((a) => [a.pane, a.action]), [[1, "press"], [1, "release"]], "the next press is reported");
-
-  // With Shift the unfocused pane is selected into as before: focus, then begin.
-  const h = await openTracking(page, url);
-  await pointer(page, "pointerdown", h.pt(1, 2, 0), { button: 0, buttons: 1, shiftKey: true });
-  await pointer(page, "pointerup", h.pt(1, 2, 0), { button: 0, buttons: 0, shiftKey: true });
-  await frames(page);
-  assert.deepEqual(await callsOf(page, "focus_pane"), [{ pane: 1 }], "Shift on an unfocused pane focuses it");
-  assert.deepEqual((await selects(page)).map((o) => [o.pane, o.kind]), [[1, "begin"], [1, "clear"]], "and selects as before");
-  assert.deepEqual(await mouseCalls(page), [], "without a report");
-}
-
-/** The browser's context menu stays away while the program tracks the mouse and is left alone otherwise. */
-async function contextMenuCase(page, url) {
-  const menu = (p, at) =>
-    p.evaluate(([x, y]) => {
-      const e = new MouseEvent("contextmenu", { clientX: x, clientY: y, button: 2, bubbles: true, cancelable: true });
-      document.getElementById("term").dispatchEvent(e);
-      return e.defaultPrevented;
-    }, at);
-
-  let g = await openTracking(page, url, true);
-  assert.equal(await menu(page, g.pt(2, 3, 1)), true, "the context menu is prevented over a tracking pane");
-  g = await openTracking(page, url, false);
-  assert.equal(await menu(page, g.pt(2, 3, 1)), false, "and left alone over a pane that does not track");
-}
-
-/** A pushed handler that consumes the event prevents both the report and the selection. */
-async function handlerCase(page, url) {
-  for (const mouse of [true, false]) {
-    const g = await openTracking(page, url, mouse);
-    const at = g.pt(2, 4, 1);
-    await page.evaluate(async () => {
-      const { pushPointerHandler } = await import(new URL("pointer.js", location.href).href);
-      window.__eat = true;
-      window.__pop = pushPointerHandler(() => window.__eat);
-    });
-    await page.mouse.move(...at);
-    await page.mouse.down();
-    await page.mouse.up();
-    await frames(page);
-    assert.deepEqual(await buttonCalls(page), [], `a consumed click is not reported (tracking ${mouse})`);
-    assert.deepEqual(await selects(page), [], `a consumed click selects nothing (tracking ${mouse})`);
-
-    // A release that a handler takes still reaches the program: no button stays stuck.
-    await page.evaluate(() => { window.__eat = false; });
-    await page.mouse.down();
-    await page.evaluate(() => { window.__eat = true; });
-    await page.mouse.up();
-    await frames(page);
-    if (mouse) {
-      assert.deepEqual((await buttonCalls(page)).map((a) => a.action), ["press", "release"], "a consumed release is still sent");
-    }
-    await page.evaluate(() => window.__pop());
-  }
-}
-
-/** The decision of a gesture is fixed at its press: a mode change in between never splits a gesture. */
-async function gestureModeCase(page, url) {
-  const g = await openTracking(page, url, true);
-  const down = g.pt(2, 2, 1);
-  await pointer(page, "pointerdown", down, { button: 0, buttons: 1 });
-  await setModes(page, 2, { mouse: false });
-  await pointer(page, "pointermove", g.pt(2, 5, 2), { buttons: 1 });
-  await pointer(page, "pointerup", g.pt(2, 5, 2), { button: 0, buttons: 0 });
-  await frames(page);
-  assert.deepEqual((await buttonCalls(page)).map((a) => a.action), ["press", "release"], "a reported press is released as reported");
-  assert.deepEqual(await selects(page), [], "and never selects");
-
-  await fresh(page);
-  await pointer(page, "pointerdown", down, { button: 0, buttons: 1 });
-  await setModes(page, 2, { mouse: true });
-  await pointer(page, "pointermove", g.pt(2, 5, 2), { buttons: 1 });
-  await pointer(page, "pointerup", g.pt(2, 5, 2), { button: 0, buttons: 0 });
-  await frames(page);
-  assert.deepEqual(await mouseCalls(page), [], "a selection that began is not reported when the program starts tracking");
-  assert.deepEqual((await selects(page)).map((o) => o.kind), ["begin", "extend"], "it stays a selection");
 }

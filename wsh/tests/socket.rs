@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The real `wsh` binary reaches a real `holzwave_ipc` server through `HOLZWAVE_SOCKET` alone, as it does on a host reached over
-//! SSH, and says its version without any app.
+//! SSH (and, with a pipe name in the variable, on Windows), and says its version without any app. The cases with a socket path
+//! are for macOS and Linux; the cases for Windows have been compiled, not run.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -61,6 +62,7 @@ impl Rig {
     }
 
     /// The socket of the server, as a forward would name it.
+    #[cfg(unix)]
     fn socket(&self) -> PathBuf {
         self.dir.join("ipc.sock")
     }
@@ -108,6 +110,7 @@ fn wsh(vars: &[(&str, &Path)], token: Option<&str>, args: &[&str]) -> Run {
     Run { status, stdout: stdout.join().unwrap(), stderr: stderr.join().unwrap() }
 }
 
+#[cfg(unix)]
 #[test]
 fn socket_alone_reaches_the_app() {
     let rig = Rig::new("alone");
@@ -117,6 +120,7 @@ fn socket_alone_reaches_the_app() {
     assert_eq!(rig.script.seen.lock().unwrap().len(), 1);
 }
 
+#[cfg(unix)]
 #[test]
 fn socket_wins_over_the_folder() {
     let right = Rig::new("right");
@@ -135,6 +139,42 @@ fn socket_wins_over_the_folder() {
     assert_eq!(right.script.seen.lock().unwrap().len(), 1, "no second request reached the right server");
 }
 
+#[cfg(unix)]
+#[test]
+fn a_socket_that_is_not_there_fails_with_the_usual_message() {
+    // The variable decides alone: a running app behind `HOLZWAVE_IPC` is not asked in its place.
+    let rig = Rig::new("missing");
+    let (missing, dir) = (folder("gone").join("ipc.sock"), rig.dir.clone());
+    for args in [&["ping"][..], &["ai", "hello"][..]] {
+        let r = wsh(&[("HOLZWAVE_SOCKET", &missing), ("HOLZWAVE_IPC", &dir)], Some(TOKEN), args);
+        assert_eq!(r.status, 1, "{args:?}");
+        assert!(r.stderr.contains("holzWave does not answer"), "{args:?}: {}", r.stderr);
+        assert!(r.stdout.is_empty(), "{args:?}: {}", r.stdout);
+    }
+    assert!(rig.script.seen.lock().unwrap().is_empty());
+}
+
+#[cfg(windows)]
+#[test]
+fn a_pipe_name_in_the_socket_variable_reaches_the_app() {
+    let rig = Rig::new("pipe");
+    let pipe = PathBuf::from(rig._server.endpoint().expect("Windows listens on a pipe"));
+    let r = wsh(&[("HOLZWAVE_SOCKET", &pipe), ("HOLZWAVE_IPC", &rig.dir)], Some(TOKEN), &["ping"]);
+    assert_eq!((r.status, r.stdout.as_str()), (0, "holzWave\n"), "{}", r.stderr);
+}
+
+#[cfg(windows)]
+#[test]
+fn a_socket_variable_that_is_not_a_pipe_name_is_refused() {
+    let rig = Rig::new("forged");
+    let forged = Path::new(r"\\elsewhere\pipe\holzwave");
+    let r = wsh(&[("HOLZWAVE_SOCKET", forged), ("HOLZWAVE_IPC", &rig.dir)], Some(TOKEN), &["ping"]);
+    assert_eq!(r.status, 1);
+    assert!(r.stderr.contains("not the name of a holzWave pipe"), "{}", r.stderr);
+    assert!(rig.script.seen.lock().unwrap().is_empty());
+}
+
+#[cfg(unix)]
 #[test]
 fn an_empty_socket_variable_is_not_a_socket() {
     let rig = Rig::new("empty");
@@ -143,6 +183,7 @@ fn an_empty_socket_variable_is_not_a_socket() {
     assert_eq!((r.status, r.stdout.as_str()), (0, "holzWave\n"), "{}", r.stderr);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_wrong_token_over_the_socket_is_refused_in_words() {
     let rig = Rig::new("token");
@@ -154,6 +195,7 @@ fn a_wrong_token_over_the_socket_is_refused_in_words() {
     assert!(rig.script.seen.lock().unwrap().is_empty());
 }
 
+#[cfg(unix)]
 #[test]
 fn wsh_ai_streams_through_the_socket() {
     let rig = Rig::new("ai");
@@ -191,6 +233,7 @@ fn neither_variable_says_so() {
     assert!(r.stderr.contains("this is not a holzWave terminal"), "{}", r.stderr);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_socket_path_that_is_too_long_is_said() {
     let long = PathBuf::from(format!("/tmp/{}", "a".repeat(140)));
@@ -199,6 +242,7 @@ fn a_socket_path_that_is_too_long_is_said() {
     assert!(r.stderr.contains("too long"), "{}", r.stderr);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_remote_process_over_the_socket_is_kept_in_its_scope_by_the_server_not_the_client() {
     // `wsh` sends whatever the person typed; the refusal of `hist` and `ai` over a forward is the server's (serve_remote). Here

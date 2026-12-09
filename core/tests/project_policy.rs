@@ -89,6 +89,12 @@ const WORKSPACE_ALLOWLIST: &[(&str, &[Dependency])] = &[
                  connections, which the ssh-agent tests of tests/ssh_agent.rs cannot name without a direct entry; the \
                  crate is already in the lock through russh and reaches no shipped build",
             ),
+            (
+                "hmac",
+                "HMAC-SHA1 of the hashed host names in the person's own known hosts, compared in constant time \
+                 (known_hosts.rs); the format is OpenSSH's and the primitive is not written by hand. Exact version, already \
+                 in the lock through russh's key handling",
+            ),
             ("infer", "content type of a file by its magic bytes (preview.rs)"),
             ("keyring", "OS keychain backend of SecretStore, optional through the keyring feature (secrets.rs)"),
             (
@@ -125,6 +131,11 @@ const WORKSPACE_ALLOWLIST: &[(&str, &[Dependency])] = &[
             ),
             ("serde", "derive of every file format and wire type the user or the page can send"),
             ("serde_json", "JSON of every file format the user can edit and of the wire to the page"),
+            (
+                "sha1",
+                "the hash under that HMAC (known_hosts.rs), for reading hashed host names only: nothing holzWave writes or \
+                 trusts is made with SHA-1. Exact version, already in the lock through russh's key handling and tungstenite",
+            ),
             ("sha2", "SHA-256 content hashes of the sync engine (sync/engine)"),
             ("sysinfo", "the numbers of the local system monitor (monitor.rs)"),
             ("tokio", "runtime of the SSH and SFTP connections (ssh.rs, files.rs)"),
@@ -195,6 +206,18 @@ const WORKSPACE_ALLOWLIST: &[(&str, &[Dependency])] = &[
             ("interprocess", "local sockets: a Unix socket or a named pipe, no TCP"),
             ("serde", "the request and answer lines"),
             ("serde_json", "the request and answer lines"),
+            (
+                "widestring",
+                "the UTF-16 strings of Windows: interprocess takes the security descriptor of the pipe as one, and the user \
+                 id comes back as one (winpipe.rs). Exact version, already in the lock through interprocess, Windows target \
+                 table only",
+            ),
+            (
+                "windows-sys",
+                "Microsoft's declarations of the calls that read which user a process runs as, for the owner-only pipe and \
+                 the check of its server (winpipe.rs); neither std nor interprocess reads a user. Exact version, already in \
+                 the lock through interprocess, Windows target table only, three feature groups",
+            ),
         ],
     ),
     (
@@ -4316,8 +4339,12 @@ fn the_zig_pin_is_read_from_the_lookup_line() {
 /// The prefixes of the ids of the private planning documents (decisions, requirements, threats, review findings), each
 /// written in two pieces so that this file does not match itself. An id is the prefix and two digits (a threat id: two
 /// digits, a dash, two digits), with no letter, digit or dash before it and no digit or dash after it.
-fn planning_id_prefixes() -> [String; 9] {
-    ["D", "A", "T", "DESK", "POL", "WR", "CR", "EXT", "IN"].map(|p| format!("{p}{}", '-'))
+fn planning_id_prefixes() -> [String; 19] {
+    [
+        "D", "A", "T", "R", "DESK", "POL", "WR", "CR", "EXT", "IN", "REM", "SYNC", "WEB", "INT", "WSH", "DIST", "MOB", "PREV",
+        "SPIKE",
+    ]
+    .map(|p| format!("{p}{}", '-'))
 }
 
 /// The planning ids, the name of the research notes in capitals and `Phase <digit>` in `text`, as they appear.
@@ -4361,6 +4388,10 @@ fn the_planning_id_scan_sees_ids_and_skips_near_misses() {
     assert_eq!(planning_ids(&format!("{}: text", ["DE", "SK-24"].concat())), [["DE", "SK-24"].concat()]);
     assert_eq!(planning_ids(&["T-0", "2-56 x"].concat()), [["T-0", "2-56"].concat()]);
     assert_eq!(planning_ids(&["Pha", "se 2"].concat()), [["Pha", "se"].concat()]);
+    for prefix in ["R", "REM", "SYNC", "WEB", "INT", "WSH", "DIST", "MOB", "PREV", "SPIKE"] {
+        let id = format!("{prefix}{}03", '-');
+        assert_eq!(planning_ids(&format!("the record ({id})")), [id.clone()], "{prefix}");
+    }
     for clean in ["UTF-8", "SHA-256", "CRC-32", "2026-12-04", "AD-14", "D-140", "D-1", "phase of the moon", "A-Z"] {
         assert!(planning_ids(clean).is_empty(), "{clean} is not a planning id");
     }

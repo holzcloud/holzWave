@@ -68,7 +68,7 @@ authoritative layout, session or setting, and can be reloaded at any time.
 | `core/` | `holzwave-core` | everything above except the shell | ✅ engine, pty, pane, layout, settings, session, connections, files, sync, the AI chat, the native integrations |
 | `app/src-tauri/` | `holzwave-app` | Tauri command layer, window, plugins | ✅ |
 | `app/src/` | TypeScript | chrome, renderers, input | ✅ |
-| `wsh/` | `wsh` | CLI (`view`, `edit`, `setmeta`, `ping`, `hist`, `init`, `ai`); depends on the small `holzwave-ipc` crate (`ipc/`: protocol, socket server and client, streamed replies) | ✅ |
+| `wsh/` | `wsh` | CLI (`view`, `edit`, `setmeta`, `ping`, `hist`, `init`, `ai`); depends on the small `holzwave-ipc` crate (`ipc/`: protocol, socket server and client, streamed replies, and the protection of the Windows pipe) | ✅ |
 | `plugins/apple-ai/` | `holzwave-apple-ai` | Foundation Models bridge: a Rust crate with a Swift package behind a C interface, macOS only, linked weakly, not a Tauri plugin; the whole AI feature then runs offline on the Mac | ✅ |
 | `host/` | `holzwave-host` | the commands, the state and the host modules of the shell with no Tauri in its tree: the one command table, the registry that answers a command by name, the AI host, the integration host, the windows, the sync runtime. The desktop and the server both use it | built, tested on the Mac and in a Linux container |
 | `server/` | `holzwave-server` | the browser build: the supervisor, the HTTP and WebSocket edge, TLS and ACME, sign-in, the store, the audit log and the worker that runs one person's terminals. One binary with the commands `serve`, `keygen`, `check-config`, `healthcheck` and `worker` (section 16) | built, tested in a Linux container; not run on a real cluster |
@@ -101,7 +101,8 @@ The modules of `holzwave-core` as built (`core/src/`):
 | `conn` | the `Link` trait a pane reads and writes (a PTY, an SSH shell, a session of a holzWave server, nothing for a block pane) and the connection state the page shows | ✅ |
 | `remote` | the client of a holzWave server's sessions (section 16): `proto` (the vocabulary and every bound of the device socket, shared with the server), `ws` (a bearer WebSocket over the core's own TLS stream), `hub` (the one socket of a device and the subscriptions on it) and `link` (a session as the `Link` of a pane) | built |
 | `server_link`, `server_signin` | the per-device link to a server (`server_link.json` and the keychain account `server:token`, a token type that prints only a marker) and the client of the device grant | built |
-| `ssh` | the SSH shell on a pooled connection (`SshLink`, with reconnect and a shell backlog capped at 16 MiB), the login itself, host keys, and the exec primitive: one command on a saved connection without a terminal | ✅ |
+| `ssh` | the SSH shell on a pooled connection (`SshLink`, with reconnect, and output that is taken no faster than the pane shows it), the login itself, the host key check (section 10, "SSH host keys"), and the exec primitive: one command on a saved connection without a terminal | ✅ |
+| `known_hosts` | the read-only lookup of a presented key in the person's own `~/.ssh/known_hosts`: lines parsed by `ssh-key`, names matched by OpenSSH's rules, hashed names with HMAC-SHA1 in constant time | ✅ |
 | `pool` | one login per saved SSH connection, shared by the pane's shell and the SFTP and exec channels: single-flight logins, a wait after a failed background login, idle close, at most 16 connections | ✅ |
 | `connections` | the saved SSH, WSL and Docker connections, their secrets, and which pane runs which connection | ✅ |
 | `blocks` | panes that are not a terminal: a file browser, a preview, the system monitor and a chat | ✅ |
@@ -167,7 +168,8 @@ thread and is driven over a channel (section 5). This shapes the whole concurren
   reader blocks, the kernel's PTY buffer fills and the child blocks in its own `write`. Control messages (keys,
   resize, close) are unbounded, small and handed out before any output, so input is never stuck behind a flood.
   Replies to a program's own queries wait at most 256 KiB for the writer; past that whole replies are dropped, what
-  the user typed or pasted never is.
+  the user typed or pasted never is. Only replies count towards that limit, so a program that asks something while a
+  large paste drains into it still gets its answer.
 - Frames are paced: at most one per 8 ms per pane, and none while nothing changed. The pace counts frames sent, not
   attempts, so a key that changes nothing does not delay the echo of the next one.
 - **Closing is explicit and ends in one place.** A pane ends by `close` (or by dropping the last handle), by the shell
@@ -209,7 +211,7 @@ thread and is driven over a channel (section 5). This shapes the whole concurren
 
 ## 6. The app protocol
 
-The webview talks to the core through a deny-by-default set of 147 commands and 17 events. The tables below list the
+The webview talks to the core through a deny-by-default set of 150 commands and 19 events. The tables below list the
 commands of the terminal core, of the AI chat and of the integrations; the golden lists every command. Seven commands of the
 desktop app (`server_status`, `server_refresh`, `server_sign_in_start`, `server_sign_in_poll`, `server_sign_in_cancel`,
 `server_sign_out` and `sync_use_server`) link the app to a holzWave server, and six more (`server_sessions`,
@@ -227,13 +229,13 @@ snake_case everywhere (`cell_w`, `allow_unsafe`).
 
 | Group | Commands | Answer |
 |---|---|---|
-| Layout | `get_layout`, `split(column)`, `new_tab`, `new_workspace(name)`, `close_pane(pane)`, `focus_pane(pane)`, `cycle_focus(step)`, `select_tab(index)`, `select_workspace(index)`, `set_ratio(split, ratio)` | the new `View` |
+| Layout | `get_layout`, `split(column)`, `new_tab`, `new_workspace(name)`, `close_pane(pane)`, `focus_pane(pane)`, `cycle_focus(step)`, `cycle_tab(step)`, `select_tab(index)`, `select_workspace(index)`, `set_ratio(split, ratio)` | the new `View` |
 | Pane lifecycle | `start_pane(pane, cols, rows, cell_w, cell_h)`, `resize(pane, cols, rows, cell_w, cell_h)` | nothing (`start_pane` waits for the shell to start) |
 | Input | `key(pane, code, key, mods, repeat, release, composing)`, `text(pane, text)`, `paste(pane, text, allow_unsafe)`, `paste_cue(pane)`, `clipboard_text`, `mouse(pane, action, button, x, y, mods)`, `wheel(pane, rows, x, y, mods)` | nothing; `paste` and `paste_cue` answer `written`, `empty` or `rejected`; `clipboard_text` the system clipboard's text (empty when it holds none, an error where the shell has no native clipboard) |
-| Viewport and frames | `scroll(pane, rows)`, `scroll_to_bottom(pane)`, `request_full(pane)`, `image_data(pane, image, generation, offset)`, `set_image_animation(enabled)` | nothing; `image_data` the pixels of a picture as raw bytes (a 16-byte header, then at most 512 KiB); `set_image_animation` takes no pane |
+| Viewport and frames | `scroll(pane, rows)`, `scroll_to_bottom(pane)`, `request_full(pane)`, `frame_ack(pane, seq)`, `image_data(pane, image, generation, offset)`, `set_image_animation(enabled)` | nothing; `image_data` the pixels of a picture as raw bytes (a 16-byte header, then at most 512 KiB); `set_image_animation` takes no pane |
 | Selection, search, copy mode | `select(pane, op)`, `selection_text(pane)`, `copy_selection(pane)`, `search(pane, op)`, `copy_mode(pane, op)` | the text, whether the core's selection was written to the system clipboard (no argument carries text), `{total, current}`, `{active, selecting, yanked}` |
 | Settings | `get_settings`, `set_setting(key, value)`, `reset_setting(key)`, `reload_settings` | the settings view |
-| System | `app_info`, `open_url(url)`, `reveal_path(path, base)` | the version, OS and host name; nothing |
+| System | `app_info`, `open_url(url)`, `reveal_path(path, base)` | the version, OS, host name and whether the socket of `wsh` opened (`control_socket`); nothing |
 | AI conversations | `ai_conversation_new`, `ai_conversation_list`, `ai_conversation_delete(conversation)`, `ai_send(conversation, text, pane, profile, model, offer, picked)`, `ai_cancel(conversation)`, `ai_turn_snapshot(conversation)` | an id (no file exists until the first send); the stored chats with a note for each file that cannot be used; whether the chat was removed; a ticket for the turn (`ai_send` answers at once and the reply arrives as `ai` events); whether a turn was stopped; the whole state of one chat |
 | AI providers and keys | `ai_profiles`, `ai_profile_save(input)`, `ai_profile_remove(profile)`, `ai_key_set(profile, slot, api_key)`, `ai_key_clear(profile, slot)`, `ai_has_key(profile, slot)` | the profile views with the state of the on-device model; the id of the saved profile; whether the profile and its key are gone; nothing; nothing; whether a key is set. A key goes in and never comes out |
 | AI context | `ai_context_state(conversation, pane, profile, model)`, `ai_context_share(conversation, pane, profile, model, shared)`, `ai_context_preview(conversation, pane, profile, model, kinds)` | what the pane can offer and whether it is shared (twice); an offer: labels, sizes and findings, never the text |
@@ -280,6 +282,8 @@ that only bound their numbers and push to the pane's queue.
 | `history-open` | `{pane}`: the shell of that pane asked for the history search (the `^R` binding); the window that has the pane opens the dialog |
 | `login-prompt` | `{id, connection, host, name, instructions, prompts: [{text, echo}]}`: the server of a saved connection asks a question to log in; every window. `connection` and `host` are the person's own saved connection, the rest is the server's text, cleaned and bounded, shown as text only. The page answers with `login_prompt_answer(id, answers)` or `login_prompt_cancel(id)`; an unknown or old id changes nothing |
 | `login-prompt-end` | `{id, outcome}`: the question is over (`answered`, `cancelled` or `timed_out`); every window takes its dialog away |
+| `host-key-prompt` | `{id, connection, host, port, key_type, fingerprint, known_types}`: a host presented a key for the first time; every window. `connection`, `host` and `port` are the person's own saved connection, `key_type` and `fingerprint` (SHA-256) are computed from the key. `known_types` lists the types of the other keys holzWave's own known hosts or `~/.ssh/known_hosts` hold for the host (sorted, at most 8; empty for a host no file knows), and the page refuses a question whose list is not a list of such names. The page answers with `host_key_answer(id, trust)`; an unknown or old id changes nothing |
+| `host-key-prompt-end` | `{id, outcome}`: the question is over (`answered` when the key was trusted, `cancelled` when it was refused, or `timed_out`); every window takes its dialog away |
 | `integration` | `{seq, kind, tool, pane, code}`, to every window: something the integrations show changed. `kind` is `tools`, `context`, `profiles` or `held`; `tool` and `pane` name what it is about, `null` when it is about none; `code` is the status of the tool in a `held` event. It carries no data: the page asks (`integration_tools`, `integration_context`) and is right again even after it missed an event |
 
 **AI events.** A chat turn is a stream of `ai` events with a sequence number that starts at 1 in each turn and goes up by
@@ -313,14 +317,22 @@ Trailing blanks in the default style are not sent; the consumer pads to `cols`.
 
 - `changed` holds only rows whose encoding differs from the last frame sent. The engine reports a full redraw for every
   scroll; the encoder compares rows and turns that back into the rows that really changed.
-- `full` is true only on the first frame, after a size change, after a theme change and after `request_full`. The
-  webview then replaces its mirror of the pane, `changed` carrying every row.
+- `full` is true only on the first frame, after a size change, after a theme change, after `request_full` and after an
+  acknowledgement that stayed away (below). The webview then replaces its mirror of the pane, `changed` carrying every row.
 - `seq` starts at 1 per pane and goes up by exactly one per emitted frame. A frame with no changed row and the same
   header is not emitted and uses no number; a header change alone (cursor, selection, matches) is a frame.
 - **The `request_full` rule.** The page asks for a full frame in two cases: after `start_pane` (a webview that
   reloaded attaches to a pane that is already running and may stay idle), and on a gap, that is a non-full frame
   whose `seq` is not the mirror's plus one or whose size differs. It then ignores the pane's non-full frames until the
   full one arrives, and never patches over a gap.
+- **One frame on its way (the app).** A pane of the app sends a frame and then waits for the page, which calls
+  `frame_ack(pane, seq)` once it has applied it. Until then the changes gather in the engine, and a frame that is not
+  sent uses no number; the acknowledgement releases the newest screen, no sooner than the frame interval allows.
+  `request_full`, a new grid and the last output of an ending pane do not wait. After 2 s without an acknowledgement (a
+  reload, a window that went) the pane stops waiting and its next frame is a full one. The page acknowledges only the
+  panes its window shows: a frame of a pane in another tab is applied but not acknowledged, so a busy hidden pane sends
+  about one full frame every 2 s, and showing it acknowledges the last frame, which releases the newest screen. The
+  browser build has no `frame_ack`: there the server drops a frame that does not fit a slow socket's queue.
 - Frames are events; that is kept and measured (section 12).
 - **Pictures.** `images` is a list of placements and is in a frame only when the list differs from the one last sent for
   that pane, and on a full frame that has any. A placement is one array of sixteen numbers, in this order: image id,
@@ -580,7 +592,9 @@ validation is set aside whole as `integrations.json.bad` and the app starts with
 **Context.** A block passes its selection on every command (`--context=<name>`, `--namespace=<name>`, a subscription
 id, a GAM section as `select <section>` for that one process), so nothing on disk changes. A shell pane gets a small
 overlay kubeconfig that holds names only and no credential, first in `KUBECONFIG`, in a file of mode 0600 below
-`run/kube/` (removed when the pane is gone; a sweep removes the ones whose pane no longer exists). A profile can give Azure and GAM7 a
+`run/kube/` that is named for that pane: the pane is made first and the launch is put together for it, with the selection
+of the pane you acted in, so two shells never share a file (removed when the pane is gone; a sweep removes the ones whose
+pane no longer exists). A profile can give Azure and GAM7 a
 configuration folder of their own below `integrations/`. The tools' own files change only through a confirmed
 `Local` verb that names the file. The tools may still write their own state (a token refresh, a `set-context` you type
 yourself), and a start file of your shell can export `KUBECONFIG` again and replace the overlay.
@@ -640,9 +654,17 @@ A **block pane** is a pane that runs no process: its link is a `NullLink` and th
 or the preview of one file) over the empty terminal. It has a header, a place in the split tree, drag and close like any
 pane, and `pane_blocks.json` remembers what each shows. `core/src/files.rs` has one `FileSource` interface with two
 implementations: this computer, and the files of a saved SSH connection over SFTP. The files, the commands and the shell
-of a saved SSH connection share its one login (`core/src/pool.rs`): a file read does not wait behind the terminal's output
-because every consumer of the connection drains its channel at once, and the shell's backlog is capped at 16 MiB, past which
-the shell is closed and says why while the other channels go on. Reads are bounded, writes are atomic (written aside, renamed over).
+of a saved SSH connection share its one login (`core/src/pool.rs`). Reads are bounded, writes are atomic (written aside,
+renamed over).
+
+The shell is slowed down instead of cut. It stops taking output while more than 4 MiB wait for its pane and goes on below
+1 MiB, so the remote program is held back the way a local program is by its terminal, and no byte is lost. The SSH library
+grants a channel's window when data arrives, so the pause holds the whole connection: a file read, a monitor sample or a
+command on the same saved connection waits while a pane catches up (and can run into its own time limit). A pause in which
+the pane takes nothing for 30 s ends that shell, which says why, so the others go on. A pane that is slow but still moving
+is not ended, and the others wait for it as long as it takes. Keys and size changes still reach the server during a pause.
+A 16 MiB cap remains and only ends a shell whose server goes on sending into a pause. This is tested against an in-process
+server, not yet against a real host over a real network.
 
 Images, video, audio and PDFs are **not** loaded into the page. `file_grant` makes a token (128 random bits) for one file,
 and the `holzfile` URI scheme serves exactly that file from `holzfile://localhost/<token>` (`http://holzfile.localhost/`
@@ -676,7 +698,7 @@ hosts are covered; another system is shown as not supported.
 | The PTY | input injected by page content | strict CSP, no untrusted HTML in the main page, previews sandboxed |
 | Layout / settings files | corrupt or hostile file crashes the app | validated on load, fall back to a fresh state |
 | Paste | control sequences run commands | bracketed paste; warn on multi-line paste to a shell that does not support it |
-| A pooled SSH session | one login shared by a pane, the files and the commands: a command runner learns a host key, a wrong password is tried again and again, a stopped pane stalls the others, or idle logins pile up | a command runner (a monitor, the agent) never learns a host key and a changed key is refused for everyone; a background login waits 15 s after a refused login and 3 s after a lost connection, while a person's own open is never held back; the shell's backlog is capped at 16 MiB and the shell is closed past it; a session unused for 120 s is closed, and at most 16 connections are kept |
+| A pooled SSH session | one login shared by a pane, the files and the commands: a command runner learns a host key, a wrong password is tried again and again, a stopped pane stalls the others, or idle logins pile up | a command runner (a monitor, the agent) never learns a host key and never waits behind the question about a new one, a person is asked before a new key is written, and a changed or revoked key, an unreadable known hosts file or a key that cannot be written is refused ("SSH host keys" below); a background login waits 15 s after a refused login and 3 s after a lost connection, while a person's own open is never held back; a pane that is behind holds the connection's other channels instead of losing its shell, and a pause in which it takes nothing ends after 30 s, with 16 MiB as the most that can ever wait for it; a session unused for 120 s is closed, and at most 16 connections are kept |
 | A login prompt | the server of a connection asks a question (a one-time code, a PAM prompt) and writes the text itself, so it can imitate a holzWave question, put markup or hidden characters in it, ask without end, or be answered by a background poller that locks an account; an answer ends up in a log, a file or the keychain | the server's text is untrusted: the core removes control, direction and zero-width characters and bounds it (60, 300 and 200 characters, at most 5 questions a round, 3 rounds, 120 s), and the page sets it as text only under the fixed sentence "This text comes from the server, not from holzWave."; the title and the host of the dialog come from the person's own saved connection by its id, never from the server; an answer is moved into that one login and never stored, logged or part of a `Debug` text, and a connection of this kind cannot hold a saved secret; a background opener (a monitor, a command) never asks and never waits behind a person, so only a pane or a file browser raises the dialog, once for the pane, the files and the commands. Tested against an in-process server; not yet against a real one-time-code host |
 | wsh over an SSH tunnel | a process on a remote host asks the app for more than a preview, or another user of that host reaches the socket | one Unix socket per remote pane is forwarded in reverse over the pooled login; `sshd` creates it with an owner-only mode and its path holds 128 random bits; a per-pane token is checked first; the protocol crate's remote scope accepts `ping`, `view`, `edit` and `setmeta` only and takes the pane from the forward, never from the request; at most 4 connections per pane, 1 MiB per connection, 10 s of silence, 30 s of life and 20 requests per 10 s; opt-in per connection, no TCP fallback, a new socket path for every start of a shell, and `wsh` is put on a host only by one explicit act of the person |
 | Everything the app is | telemetry, an update channel or an account arrives through a dependency or a plugin | none exists; `core/tests/project_policy.rs` pins the dependency lists and the closure of the app, scans first-party sources and the page for network APIs and fails on a CI workflow |
@@ -701,6 +723,31 @@ hosts are covered; another system is shown as not supported.
 | A device feature that is off | a probe learns that the feature exists, or an old token keeps using it | every path of a feature that is off answers as a path that does not exist, before any credential is read; turning remote sessions off closes every device socket with 1001 (`server/tests/device_access.rs`, `server/tests/remote_sessions.rs`) |
 | Sessions on the server | one person attaches to another's session, an old number opens a new session after a restart, a flood fills the worker, terminal bytes reach a log | a session number is the worker's own and another person's answers `not_found` like one that never existed; the next number is recorded in the person's data folder before it is handed out and is never used again, so a number from before a restart of the server or of the worker answers `not_found` also after new sessions were made (`server/tests/remote_sessions.rs`, the record's edges in the unit tests of `server/src/worker/sessions.rs`); requests, input and output are bounded and a reader that falls behind gets a fresh snapshot; one writer per session, input of a watcher is dropped; no terminal byte or token reaches a log, the audit files or the database (`server/tests/remote_sessions.rs`, `server/tests/session_host.rs`) |
 | Sealed deployment | an operator weakens the pod and the server then runs without isolation | the server refuses to start when the helper lacks its capabilities, and never runs with a reduced set; `allowPrivilegeEscalation: false` and `no-new-privileges` are absent on purpose because they stop file capabilities; the checker `scripts/web-deploy-check.mjs` judges Compose and the chart (`sh scripts/web-container-test.sh image`) |
+
+### SSH host keys
+
+Every login, to the host and to each jump host on the way, checks the key the server presents:
+
+1. **holzWave's own `known_hosts`** (the configuration folder, [config.md](config.md)) comes first. It is the only known
+   hosts file holzWave writes.
+2. **The person's `~/.ssh/known_hosts`** (and `known_hosts2`) comes second and is **read only**: a key verified with
+   `ssh` needs no question. Hashed names, `*` and `?` patterns, negated patterns and `[host]:port` entries are matched as
+   OpenSSH documents them. A key marked `@revoked` there is refused even when holzWave's own file trusts it;
+   `@cert-authority` lines and lines that do not parse are passed over. A different key of the same kind there refuses
+   the host, also when holzWave's own file has the presented key: versions up to `0.0.1-beta3` wrote every first key into
+   that file without asking, so it does not outweigh a key the person verified with `ssh`. Keys of other kinds are no
+   conflict, so a host with several keys (one kind in each file) still connects.
+3. **A key neither file knows** stops a person's own open (a pane, a file browser), which asks with the key's type and
+   SHA-256 fingerprint (design 6.36) and writes the key into holzWave's file only after a yes. A command runner (a
+   monitor, the agent) never asks and never learns a key: it refuses.
+
+A changed key is refused for all of them, without a question. The refusal names the file and the line of the other key
+and the SHA-256 fingerprint of the presented one, and tells the person to delete that line when the host's owner confirms
+the fingerprint; holzWave deletes nothing, in either file. A known hosts file that exists and cannot be read (the
+person's too; one over 4 MiB counts) refuses the connection, because a change or a revocation in it would go unnoticed.
+The kinds of key already known for a host are asked for first, so a host with several keys presents the one that was
+verified. Not read: `/etc/ssh/ssh_known_hosts`, and a `UserKnownHostsFile` named in `~/.ssh/config`. Host certificates
+are not supported.
 
 ### AI chat
 
@@ -767,9 +814,8 @@ the same account can read it (for example `ps eww`) while that tool runs. A cred
 in your kubeconfig on its own. A start file of your shell can export `KUBECONFIG` again and replace the overlay of a pane, so
 the chip says what holzWave set and not what the shell then did. The network and telemetry behaviour of the tools is theirs.
 The production guard follows the selection of the pane the request comes from, so a switch of the tool's own default toward a
-production context from a pane that is not on one shows that target on its card and needs one press. The overlay of a shell pane
-is named for the pane it was opened from, so two shells opened from one pane share a file (a known defect, recorded by an
-ignored test). A compromised page could press a button on a card; that is bounded by the page controls and the hash, as for the AI chat. A
+production context from a pane that is not on one shows that target on its card and needs one press. A compromised page
+could press a button on a card; that is bounded by the page controls and the hash, as for the AI chat. A
 name that is made of blank-looking letters outside the format category of Unicode (such as U+3164) is accepted; nothing
 executes it, and the card spells the characters it shows. The Flatpak build and mobile run no integration, so they have no
 such exposure.
@@ -788,7 +834,7 @@ such exposure.
 
 **What answers on the app's side.** The sink of a pane's tunnel is made for that pane and answers `ping`, `setmeta title`, `view` and `edit` for it. `view` and `edit` need an absolute path that the pane's own saved connection finds to be a regular file over SFTP; the preview or the editor opens beside the pane with that connection as its source, and a path of this computer is never read. When a pane starts, the app records where its saved connection points (the host, the port and the user). A connection that is edited to another host afterwards is refused, with one fixed sentence, for every request of that pane and for the install below, because the process that asks is on the old host and a path would otherwise be resolved on the new one.
 
-**How `wsh` finds the socket, and how it gets onto a host.** On this computer `wsh` finds the app through `HOLZWAVE_IPC` (the folder of its socket). On a host reached over SSH the start line sets `HOLZWAVE_SOCKET` (the path of the forwarded socket) with the token and the pane, and not `HOLZWAVE_IPC`: `wsh` prefers `HOLZWAVE_SOCKET` when it is set (Unix only), and the history hooks, which test `HOLZWAVE_IPC`, stay off on that host. `wsh version` prints the version without an app. The binary gets onto a host by one explicit act, the palette action `Install wsh on this host` for the focused pane of a saved SSH connection: the app asks the host `uname -sm` (a fixed command), accepts Linux on `x86_64` or `aarch64` only, skips the upload when `wsh version` there already says the app's version, and otherwise uploads the static build that the release scripts bundled (read from two fixed names in the resource folder, never downloaded and never built on the host) over the connection's pooled SFTP to `~/.holzwave/bin/wsh`, with the folders at mode 0700 and the file at mode 0755, written aside and swapped in so that an old file is never removed before the new one is in place, runs `wsh version` there to check it, and says the result as a line on the pane. Nothing is installed at connect or on a timer, nothing but that file and its two folders is created, and no startup file of the account is changed (the start line appends `~/.holzwave/bin` to `PATH` itself). A host that is not Linux, another processor, a build of the app without the bundled files, a host without SFTP and a server that refuses the upload each get one sentence on the pane and keep running; a failed upload leaves no temporary file.
+**How `wsh` finds the socket, and how it gets onto a host.** On macOS and Linux `wsh` finds the app of this computer through `HOLZWAVE_IPC` (the folder of its socket, which only its user can enter). On Windows the app listens on a named pipe, and the pipes of Windows share one namespace for the whole machine, so the pipe's name (`holzwave-` and 128 random bits as hex) is new with every run of the app and cannot be created by another user in advance; every pane gets it in `HOLZWAVE_SOCKET`, `wsh` connects to a name of exactly that shape and refuses any other value, and `HOLZWAVE_IPC` stays set because the PowerShell hook tests it. A name that is new is not a name that stays secret, so two more things protect the pipe (`ipc/src/winpipe.rs`). The app creates it with an owner-only security descriptor: the user the app runs as gets access, network logons are denied, nobody else is named, and the pipe refuses remote clients. And before `wsh` sends the token or anything else, it checks that the process serving the pipe runs as the same user; when it does not, or when Windows will not say, `wsh` prints `wsh: the program serving this pipe is not yours` and sends nothing. The Windows side was compiled for Windows from a Mac and never run on Windows. On a host reached over SSH the start line sets `HOLZWAVE_SOCKET` (the path of the forwarded socket) with the token and the pane, and not `HOLZWAVE_IPC`: `wsh` prefers `HOLZWAVE_SOCKET` when it is set, and the history hooks, which test `HOLZWAVE_IPC`, stay off on that host. `wsh version` prints the version without an app. The binary gets onto a host by one explicit act, the palette action `Install wsh on this host` for the focused pane of a saved SSH connection: the app asks the host `uname -sm` (a fixed command), accepts Linux on `x86_64` or `aarch64` only, skips the upload when `wsh version` there already says the app's version, and otherwise uploads the static build that the release scripts bundled (read from two fixed names in the resource folder, never downloaded and never built on the host) over the connection's pooled SFTP to `~/.holzwave/bin/wsh`, with the folders at mode 0700 and the file at mode 0755, written aside and swapped in so that an old file is never removed before the new one is in place, runs `wsh version` there to check it, and says the result as a line on the pane. Nothing is installed at connect or on a timer, nothing but that file and its two folders is created, and no startup file of the account is changed (the start line appends `~/.holzwave/bin` to `PATH` itself). A host that is not Linux, another processor, a build of the app without the bundled files, a host without SFTP and a server that refuses the upload each get one sentence on the pane and keep running; a failed upload leaves no temporary file.
 
 **What was run against a real OpenSSH.** `sh scripts/ssh-loopback-check.sh` starts a throwaway `sshd` on loopback that allows Unix socket forwarding, builds `wsh`, saves a connection to it with `wsh` ticked in an app core, starts a pane and types the real `wsh` into the real remote shell: `ping`, `setmeta title`, `view` and `edit` of a file of that host work through the forward; `ai`, `hist add` and a wrong token are refused; the socket exists with an owner-only mode while the pane runs and nothing listens on it after the pane closed. That is the build of the computer that runs the check, started by its absolute path, so nothing is installed into a home. What it does not show is a Linux host, another processor, the static Linux builds through the tunnel (they are run in a container by the release scripts) and a server of another make; a real Linux host was not tried.
 ### The platform seam
@@ -930,6 +976,11 @@ All of it runs locally; GitHub builds only on request.
   time and throughput kind is within 10 percent of its value before, and the one metric that is new, the memory of a pane that
   holds pictures up to the default cap, is about 69 MiB on the Mac and 66 MiB in the container, beyond an empty pane. A single
   picture of 64 MiB costs several times its size while it arrives (289 MiB measured at the default cap), which this figure does not show.
+
+  The two `server.memory_pane_*` rows in both tables are about a third too low. They were recorded while the server
+  measurement made only 33 of its 50 panes and still divided by 50. It makes 50 panes now and measures about 0.42 MiB for an
+  empty pane and 6.8 MiB for a full scrollback on the Mac; the tables and the baseline files have not been recorded again, and
+  the container has not measured the corrected run.
 
   Apple M1 Max, 10 cores, macOS (`perf/before-darwin-arm64.json` and `perf/baseline-darwin-arm64.json`):
 

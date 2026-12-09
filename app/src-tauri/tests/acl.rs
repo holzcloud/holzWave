@@ -196,8 +196,8 @@ fn every_row_of_the_table_is_in_the_handler_the_manifest_and_the_capability() {
         assert!(permissions.contains(&permission_of(row.name)), "the row {} is not granted by the capability", row.name);
     }
     // The rows of the table and the commands of the AI and the integrations that are still written out.
-    assert_eq!(COMMANDS.len(), 147);
-    assert_eq!(handler.len(), 147);
+    assert_eq!(COMMANDS.len(), 150);
+    assert_eq!(handler.len(), 150);
     assert_eq!(handler.iter().filter(|name| lookup(name).is_none()).count(), 0);
 }
 
@@ -559,7 +559,9 @@ fn key_command_problems(commands_rs: &str, names: &BTreeSet<String>) -> Vec<Stri
             problems.push(format!("{name} is in the manifest but is not a command function of commands.rs"));
             continue;
         };
-        if name.contains("key") && name != "key" && answer != "Result<(), AiFault>" && answer != "Result<bool, AiFault>" {
+        // `host_key_answer` is about a host's public key and answers whether the question was still waiting.
+        let flag_of_a_host_key = name == "host_key_answer" && answer == "Result<bool, String>";
+        if name.contains("key") && name != "key" && !flag_of_a_host_key && answer != "Result<(), AiFault>" && answer != "Result<bool, AiFault>" {
             problems.push(format!("{name} answers `{answer}`: a command named for a key may answer nothing or a flag, never data"));
         }
         if name.starts_with("ai_") {

@@ -328,6 +328,16 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Conn<S> {
         tokio::time::timeout(PATIENCE, write).await.expect("write in time").expect("write");
     }
 
+    /// Writes as much of a request as the server takes. A server that refuses a body that is too long may answer and close
+    /// before it has all of it, so the write can fail; the answer is what the caller judges.
+    pub async fn send_what_is_taken(&mut self, bytes: &[u8]) {
+        let write = async {
+            self.stream.write_all(bytes).await?;
+            self.stream.flush().await
+        };
+        let _ = tokio::time::timeout(PATIENCE, write).await.expect("write in time");
+    }
+
     /// Reads one answer. `head_only` is true for the answer to a `HEAD` request. `None` when the connection ends before a
     /// status line.
     pub async fn reply(&mut self, head_only: bool) -> Option<Reply> {

@@ -15,6 +15,7 @@ const STATUS = ".chat-status";
 export default async function ({ page, url, errors }) {
   page.setDefaultTimeout(5000);
   await insertCase(page, url);
+  await orderCase(page, url);
   await refusedCase(page, url);
   await hostileCase(page, url);
   await streamCase(page, url);
@@ -97,6 +98,28 @@ async function insertCase(page, url) {
   await page.locator("#sidebar button.chat-insert").click();
   await page.waitForFunction(() => window.__MOCK__.callsOf("paste").length === 1);
   assert.deepEqual(await pastesOf(page), [{ pane: 1, text: CLEAN, allow_unsafe: false }]);
+}
+
+/** The line waits behind a paste that is still on its way into the same pane, as every paste does, and then goes once. */
+async function orderCase(page, url) {
+  await chatPage(page, url);
+  await scriptReply(page, { text: "x", html: REPLY });
+  await page.evaluate(async () => {
+    window.__held = [];
+    window.__MOCK__.on("paste", () => new Promise((ok) => window.__held.push(ok)));
+    const mod = await import(new URL("keyboard.js", location.href).href);
+    void mod.pasteText(1, "first");
+  });
+  await page.waitForFunction(() => window.__held.length === 1);
+  await page.locator("button.chat-insert").click();
+  await page.waitForTimeout(100);
+  assert.deepEqual((await pastesOf(page)).map((p) => p.text), ["first"], "the line waits for the paste before it");
+  await page.evaluate(() => window.__held.shift()("written"));
+  await page.waitForFunction(() => window.__held.length === 1);
+  assert.deepEqual(await pastesOf(page), [{ pane: 1, text: "first", allow_unsafe: false }, { pane: 1, text: CLEAN, allow_unsafe: false }]);
+  await page.evaluate(() => window.__held.shift()("written"));
+  await page.waitForFunction(() => document.querySelector(".chat-status")?.textContent?.startsWith("Inserted"));
+  assert.equal((await pastesOf(page)).length, 2, "exactly one paste of the line");
 }
 
 async function refusedCase(page, url) {

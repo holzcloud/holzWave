@@ -4,7 +4,7 @@
 // (facts only) and which canonical chords an event can stand for. No DOM, so node imports it.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { chordsOf, codeOf, isComposingKey, isModifierKey, keyPayload, primaryChord } from "../../dist/keymap.js";
+import { chordsOf, codeOf, isComposingKey, isDeadKeyChord, isModifierKey, keyPayload, primaryChord } from "../../dist/keymap.js";
 
 /** A KeyboardEvent-like object; every modifier is off unless `extra` turns it on. */
 const ev = (code, key, extra = {}) => ({
@@ -211,4 +211,57 @@ test("the_altgr_key_itself_is_a_modifier_and_is_not_forwarded", () => {
   assert.equal(isModifierKey(ev("AltRight", "AltGraph")), true);
   // Windows sends a Control keydown before the AltGraph one.
   assert.equal(isModifierKey(ev("ControlLeft", "Control", { ctrlKey: true })), true);
+});
+
+// ---- the tab steps --------------------------------------------------------------------------------
+
+test("Tab with Ctrl is the chord of the next tab, with Shift of the previous one", () => {
+  assert.deepEqual(chordsOf(ev("Tab", "Tab", { ctrlKey: true })), ["Ctrl+Tab"]);
+  assert.deepEqual(chordsOf(ev("Tab", "Tab", { ctrlKey: true, shiftKey: true })), ["Ctrl+Shift+Tab"]);
+  // An engine that names no key for the shifted Tab still has the physical one.
+  assert.deepEqual(chordsOf(ev("Tab", "Unidentified", { ctrlKey: true, shiftKey: true })), ["Ctrl+Shift+Tab"]);
+});
+
+// What the two bracket positions type with Alt and Shift: [layout, code, key]. The macOS values are Option and Shift.
+const BRACKETS = [
+  ["US", "BracketRight", "}"],
+  ["US", "BracketLeft", "{"],
+  ["US on macOS", "BracketRight", "\u2019"],
+  ["US on macOS", "BracketLeft", "\u201d"],
+  ["Swiss German", "BracketRight", "!"],
+  ["Swiss German", "BracketLeft", "\u00e8"],
+  ["Swiss German on macOS", "BracketRight", "\u2019"],
+  ["Swiss German on macOS", "BracketLeft", "\u00ff"],
+  ["German", "BracketRight", "*"],
+  ["German", "BracketLeft", "\u00dc"],
+  ["German on macOS", "BracketRight", "\uf8ff"],
+  ["German on macOS", "BracketLeft", "\u00b0"],
+  ["French", "BracketLeft", "Dead"],
+];
+
+test("Alt and Shift on a bracket position is the bracket chord, whatever the layout types there", () => {
+  for (const [layout, code, key] of BRACKETS) {
+    const wanted = code === "BracketRight" ? "Alt+Shift+]" : "Alt+Shift+[";
+    const event = ev(code, key, { altKey: true, shiftKey: true });
+    assert.equal(chordsOf(event)[0], wanted, `${layout} ${code} typing ${JSON.stringify(key)}`);
+    assert.equal(primaryChord(event), wanted, `the editor records the same for ${layout} ${code}`);
+  }
+});
+
+test("AltGr and Shift on a bracket position is not the tab chord: the layout types with AltGr", () => {
+  for (const [code, key] of [["BracketLeft", "["], ["BracketRight", "]"]]) {
+    const event = ev(code, key, { ctrlKey: true, altKey: true, shiftKey: true, getModifierState: (n) => n === "AltGraph" });
+    assert.ok(!chordsOf(event).some((c) => c.startsWith("Alt+") || c.startsWith("Ctrl+")), chordsOf(event).join(" "));
+  }
+});
+
+test("a dead key is a chord only with Alt and Shift and outside a composition", () => {
+  const dead = (extra) => ev("BracketLeft", "Dead", extra);
+  assert.equal(isDeadKeyChord(dead({ altKey: true, shiftKey: true })), true);
+  for (const extra of [{}, { shiftKey: true }, { altKey: true }, { ctrlKey: true, shiftKey: true }, { altKey: true, shiftKey: true, isComposing: true }]) {
+    assert.equal(isDeadKeyChord(dead(extra)), false, JSON.stringify(extra));
+  }
+  assert.equal(isDeadKeyChord(dead({ altKey: true, shiftKey: true, getModifierState: (n) => n === "AltGraph" })), false, "AltGr is not Alt");
+  assert.equal(isDeadKeyChord(ev("BracketLeft", "{", { altKey: true, shiftKey: true })), false, "an ordinary key is no dead key");
+  assert.equal(isDeadKeyChord(ev("KeyA", "Process", { altKey: true, shiftKey: true })), false, "an input method's key stays its own");
 });

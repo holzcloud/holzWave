@@ -186,6 +186,27 @@ AI chat, AI chat states, AI sidebar, attention marks, drag) and a platform switc
 
 **Size tokens for touch:** minimum target 44 px on mobile and 28 px on desktop; the accessory row keys are 44 px high. The buttons of the title bar are the exception: they keep the size of the other bar buttons at every width, also in a window of 640 px and narrower.
 
+**Status-line notices that no section owns.** They use the notice of rule 5 (on a phone the notice line of 6.6). Each is plain, with no mark, and the sentence is set as text.
+
+| Sentence | When |
+|---|---|
+| `The text is larger than 16 MiB, so nothing was pasted.` | a paste over 16 MiB |
+| `The pane is busy. The text is pasted when it is free.` | the pane did not take the paste within its wait; the text still arrives, unless it could run commands (below) |
+| `The pane is closed, so nothing was pasted.` | the pane closed before it took the paste, or its program has ended |
+| `The text could not be pasted.` | a paste failed without a sentence of its own |
+| `wsh cannot reach holzWave: its control socket did not open. Restart holzWave to try again.` | once, when a window becomes ready, if the app could not open the socket that `wsh` talks to |
+
+A paste that waited for a busy pane is checked when the pane takes it, like every paste. Text that could run commands (more
+than one line for a program that did not ask for bracketed paste) is written only after the person's yes, and by then
+nobody is left to ask: it is not written, and the pane says so on its screen, in the warn colour of its other notice lines,
+`The text was not pasted: it could run commands, and the pane was too busy to ask. Paste it again.` Pasted again, it is
+handled as any paste is, with the question when `Confirm multi-line paste` is on.
+
+While a modal layer is open (a dialog, a question, the palette, the phone's sheet: everything marked `aria-modal`), no paste
+reaches the terminal behind it, whatever the route: the paste chords, the Edit menu, the `paste` event, and a `Paste` the page
+runs itself, which reads the clipboard. The paste goes nowhere and says nothing, like every other key a layer takes. A text
+field of the layer (the login prompt, a form, the palette's field) keeps its own paste.
+
 ### 6.1 The window: three levels
 
 holzWave has three nested levels, and each one has its own shape and place so that they cannot be confused.
@@ -252,6 +273,8 @@ Each view is a state of the same window. Overlays use the 24 px radius and the s
 | Copy mode | ![](design/copy-mode.png) | keyboard selection, hint letters on hashes and paths, a solid status line with the keys |
 | Connections | ![](design/connections.png) | list and form: host, user, login (`Key file`, `Password`, `Agent` or `Code or password prompt`), secret from the OS keychain, jump host, reconnect policy, startup command, use wsh on this host; above them, when a server is known, its row and its sessions (6.34) |
 | Login prompt | ![](design/login-prompt.png) | the question of a server that asks for a one-time code or a password prompt (6.22): the title and host of your own saved connection, the fixed sentence that the text comes from the server, its words in a bordered block with one field per question, `Cancel` and `Send` |
+| Host key | ![](design/host-key.png) | the question for a host key seen for the first time (6.36): the title and host of your own saved connection, the fixed sentence, the type and the SHA-256 fingerprint in a bordered block, the `ssh-keygen` line that checks it, `Cancel` focused and `Trust and connect` solid rose |
+| Host key, another type known | ![](design/host-key-other.png) | the same question for a host that holzWave or `~/.ssh/known_hosts` knows by a key of another type (6.36): in place of the fixed sentence, the mark `!` and the label `ANOTHER KEY KNOWN` over the sentence that names the known types, beside a warn bar |
 | Settings | ![](design/settings.png) | themes (built-in and custom), font, UI scale, accessibility as `System / On / Off` |
 | Shortcuts | ![](design/shortcuts.png) | the key binding editor, see 6.4 |
 | Previews | ![](design/previews.png) | file browser (local and SFTP) with image, PDF and video panes, see 6.5 |
@@ -507,7 +530,7 @@ window runs in a web page (6.30); they say what the page is specified to do.
 | **Under Wayland there is no tear-off by the pointer and no window position restore** | Wayland gives a client no global coordinates; a pane or tab dragged out of the window is expected to cancel (not checked on a real Wayland desktop), the palette actions `Move pane to new window` and `Move tab to new window` work, and the compositor places every window. Under XWayland (`GDK_BACKEND=x11`) the pointer numbers are expected to be usable: a way to test, not a default | none planned |
 | **The UI text size follows the OS on Windows and GNOME only**; macOS, KDE and every other desktop use `ui_scale` alone | macOS has no such signal in its web view; the other desktops have no source this build reads (described above in section 5) | other desktops: not planned |
 | **Fonts**: JetBrains Mono is bundled and first everywhere, so the cell size is the same; a glyph it lacks falls back through the OS: SF Mono and Menlo, then Cascadia Mono and Consolas, then DejaVu Sans Mono and Noto Sans Mono. **Emoji need a colour emoji font on Linux** (for example `fonts-noto-color-emoji`), else they are boxes | the fallback is the OS's (DirectWrite, fontconfig); nothing is bundled for it | a bundled emoji font: not planned |
-| **Key tables are per platform** and keep plain `Ctrl+letter` for the shell: `Ctrl+Shift` chords, tab numbers on `Alt+Shift+digit`, no use of the Super key, no default for the six line-editing actions on Windows. `keybindings` overrides do not travel between platforms | `Ctrl+Alt` is AltGr on Windows, and the shell already binds the line-editing keys ([config.md](config.md)) | settings sync must translate them |
+| **Key tables are per platform** and keep plain `Ctrl+letter` for the shell: `Ctrl+Shift` chords, tab numbers on `Alt+Shift+digit`, no use of the Super key, no default for the six line-editing actions on Windows. Next and previous tab are `Ctrl+Tab` and `Ctrl+Shift+Tab` on macOS, Windows and Linux alike; whether the web views of the built app hand them to the page was not tried (tests of the core and the host, Playwright in WebKit and Chromium, and the browser build against a real server only). `keybindings` overrides do not travel between platforms | `Ctrl+Alt` is AltGr on Windows, and the shell already binds the line-editing keys ([config.md](config.md)) | settings sync must translate them |
 | **The clipboard shortcuts are fixed**: `Ctrl+Shift+C` and `Ctrl+Insert` copy, `Ctrl+Shift+V` and `Shift+Insert` paste, and `Ctrl+V` also pastes on Windows, as in Windows Terminal, so a program that wants that key itself (vim's visual block) does not receive it. Plain `Ctrl+C` always reaches the program. None of them is rebindable in this phase | there is no native Edit menu off macOS | rebinding: not planned |
 | **The Option row of the settings dialog exists only on macOS**; `option_as_alt` has no meaning elsewhere. AltGr is typed as the character it makes and never as a chord | Option is a macOS key; Windows reports AltGr as `Ctrl` and `Alt` together | none |
 | **Reveal opens the containing folder on Linux** (`xdg-open`), where macOS and Windows select the file; links and files go to the platform's own opener (`open`, `rundll32 url.dll,FileProtocolHandler` and `explorer /select,`, `xdg-open`). A `\\server\share`, device or quoted path is refused on Windows before any file-system call | `xdg-open` has no select; a network path would contact the host | none |
@@ -524,7 +547,7 @@ window runs in a web page (6.30); they say what the page is specified to do.
 | **Android: the biometric prompt and the notification are drawn by Android.** The app fixes its own words and shapes around them (6.6); the prompt and the notification differ by device and Android version | the system owns both, and an app that drew its own would look like a fake prompt | none planned |
 | **Android: what the phone and tablet layouts show has been run on an arm64 emulator only; nothing here has been seen on a device.** Soft and hardware keyboards, touch feel and real screen sizes are not run | the author has no Android device, so only what an emulator shows has been looked at | a run on a device, when there is one |
 | **Browser: no window buttons and no title-bar drag region.** The browser draws its own bar above the page, and the page's bar starts at the left edge with the first workspace pill | a page cannot draw or move the window it is shown in (6.30) | none planned |
-| **Browser: its own chord table, and the keyboard lock in full screen.** The defaults leave out the chords a browser keeps for itself (`Ctrl+W`, `Ctrl+T`, `Ctrl+N`, `Ctrl+Tab`, the same with `Shift`, `Ctrl+PageUp`, `Ctrl+PageDown`); labels use `Ctrl` and `Alt`. The browser table is the Linux table except that `pane.close`, `tab.new` and `workspace.new` sit on `Alt+Shift+W`, `Alt+Shift+T` and `Alt+Shift+N`, because the browser keeps `Ctrl+Shift+W`, `Ctrl+Shift+T` and `Ctrl+Shift+N` (close window, reopen tab, private window). In full screen a Chromium browser is asked to pass those chords and `Escape` to the page (`navigator.keyboard.lock()`), after the person chose `Toggle full screen` in the palette (6.30); other browsers keep their chords. Every chord can be changed in the settings | the browser takes those chords before the page sees them; a keyboard lock exists only in Chromium and only in full screen | a browser that offers a lock outside full screen |
+| **Browser: its own chord table, and the keyboard lock in full screen.** The defaults leave out the chords a browser keeps for itself (`Ctrl+W`, `Ctrl+T`, `Ctrl+N`, `Ctrl+Tab`, the same with `Shift`, `Ctrl+PageUp`, `Ctrl+PageDown`); labels use `Ctrl` and `Alt`. The browser table is the Linux table except that `pane.close`, `tab.new` and `workspace.new` sit on `Alt+Shift+W`, `Alt+Shift+T` and `Alt+Shift+N`, because the browser keeps `Ctrl+Shift+W`, `Ctrl+Shift+T` and `Ctrl+Shift+N` (close window, reopen tab, private window), and that `tab.next` and `tab.prev` sit on `Alt+Shift+]` and `Alt+Shift+[`, because it keeps `Ctrl+Tab` and `Ctrl+Shift+Tab`. The two are matched by the position of the key, whatever the layout types there, and take `M-}` and `M-{` from shells and Emacs ([config.md](config.md)). In full screen a Chromium browser is asked to pass those chords and `Escape` to the page (`navigator.keyboard.lock()`), after the person chose `Toggle full screen` in the palette (6.30); other browsers keep their chords. Every chord can be changed in the settings | the browser takes those chords before the page sees them; a keyboard lock exists only in Chromium and only in full screen | a browser that offers a lock outside full screen |
 | **Browser: the clipboard is the browser's.** Copy and paste use the asynchronous clipboard API on a user gesture and the `paste` event where the API refuses; a terminal program can write the clipboard (OSC 52) only after a gesture and the existing setting, and can never read it | a browser lets a page read or write the clipboard only on a gesture, and a program in a pane must not be able to read it | none planned |
 | **Browser: no tear-off.** One window `main` is mirrored by every browser tab of the person; `Move pane to new window` and `Move tab to new window` are absent | the person's windows live on the server and every tab shows the same set | none planned |
 | **Browser: no text-scale signal from the system.** The UI scale is the `ui_scale` setting alone, as on macOS | a web page has no OS text size to read; the browser's zoom is a separate setting | none planned |
@@ -2698,7 +2721,7 @@ line then says `Browser shortcuts are off in full screen. Hold Escape to leave.`
 nothing about locking; a lock that the browser refuses says nothing either.
 
 **Keys.** The browser keeps some chords for itself; the web build has its own table of defaults without them and labels them with `Ctrl` and
-`Alt` (section 7). The shortcuts view and the palette show the chords of that table (close pane `Alt+Shift+W`, new tab `Alt+Shift+T`, new workspace `Alt+Shift+N`); a chord that has none shows `–`.
+`Alt` (section 7). The shortcuts view and the palette show the chords of that table (close pane `Alt+Shift+W`, new tab `Alt+Shift+T`, new workspace `Alt+Shift+N`, next tab `Alt+Shift+]`, previous tab `Alt+Shift+[`); a chord that has none shows `–`.
 
 ![The web window](design/web-window.png)
 ![The browser as a platform](design/platforms/web.png)
@@ -3101,3 +3124,101 @@ A failure that the first screen meets (the app could not start the request) is s
 **Accessibility.** The step and the page are dialogs (`aria-modal`), the focus stays inside and returns to where it was (when the server row was redrawn while the step was open, to the first button of the row, never to the terminal behind the Connections view), the code is real text (not an image) and the two switches are `role="switch"` with `aria-checked`. States are words and shapes or the mark `!` with an underline, so colour is never alone. Hairlines use `--hw-line` and dim text `--hw-ink-2` under `contrast-high`; under `forced-colors` the boxes, the switches and the dashed outline keep their borders; nothing moves. Every size is in `rem`, every target at least 28 px high (44 px on a phone).
 
 **Not drawn.** A list of tokens or their values, a button that shows or copies a token, a second server, a password or passkey field in the app (the login is the browser's), a setting for the lifetime of a device, and a control that moves files from one sync target to the other.
+
+### 6.36 A host key seen for the first time
+
+An SSH server proves who it is with its host key. A key that holzWave has not seen before is shown to the person, who decides
+whether to trust it. The dialog has the shape of the login prompt (6.22): the floating layer of 6.3, the title style of the
+Settings dialog, the buttons of every dialog and one hairline block.
+
+**When it appears.** Only when a person opened a pane or a file browser on a saved SSH connection and the host's key is in
+neither holzWave's own known hosts nor the person's `~/.ssh/known_hosts`. A jump host is checked the same way. A monitor, a
+command of the assistant or any other background use of the connection never raises it and never learns a key: it refuses
+with the sentence of 6.5, `The host key is not known yet. Connect to this host once, then try again.` A key that differs
+from a known one of the same kind, in either file, is never asked about, also when the other file holds it: the connection
+is refused with the sentence the pane already shows for it, which says that the host key CHANGED and what to do.
+
+**A host known by another type of key.** A host can have keys of several types (`ssh-ed25519`, `ecdsa-sha2-nistp256`,
+`ssh-rsa`), and a server in the middle can offer only a type that is not known yet. When the key the host presents is of a
+type neither file knows for it, but a key of another type is known in either file, the dialog appears as for a first
+contact, with one difference: it does not say that holzWave has never seen the host. In place of the fixed sentence of item 2
+it shows the mark `!` and the label `Another key known` (in capitals) over the sentence `holzWave knows another key of this
+host, of the type TYPE, but not this one. A host can have keys of several types, but someone may also be intercepting the
+connection. Check the fingerprint with the host's owner before you trust it.` With several known types the start reads
+`holzWave knows other keys of this host, of the types TYPES, but not this one.`, where `TYPES` is `A and B` or `A, B and C`.
+The types are sorted and named once each, at most eight; a revoked key names nothing. The label and the sentence stand beside
+a 2 px bar in the warn colour, and the label and the mark are in the warn colour too, so the colour is never the only cue.
+Everything else is as for a first contact: the focus starts on `Cancel`, `Trust and connect` takes no answer for its first
+second, and a yes remembers the new key in holzWave's own known hosts beside the other one. A background use refuses as
+for any unknown key, and `~/.ssh/known_hosts` is never written.
+
+**Refusals without a dialog.** The person's own `~/.ssh/known_hosts` (and `known_hosts2`) is read and never written. In the
+pane each of these sentences stands after `Connection to HOST failed: `.
+
+- Another key than the known one: `the host key of HOST CHANGED (line N of FILE). Someone may be intercepting the
+  connection. If the host's owner says its key is now FINGERPRINT, delete line N of FILE and connect again`. `FILE` is the
+  path of the file that holds the known key, the person's or holzWave's own; `FINGERPRINT` is `SHA256:` and the digest of
+  the key the host presents. holzWave deletes no line itself.
+- A key the person's file marks as revoked: `the host key of HOST is marked as revoked (line N of FILE), so no connection
+  was made`.
+- A known hosts file that is there and cannot be read: `the known hosts file could not be read: REASON`. `REASON` names
+  the person's file when it is theirs.
+
+**What it holds, top to bottom.**
+
+1. The title `Host key of NAME`, and under it the line `Host: HOST`, with `:PORT` after it when the port is not 22. An IPv6
+   address with a port is written in brackets, `[ADDRESS]:PORT` (`[2001:db8::1]:2222`), so the port cannot be read as a
+   part of the address; without a port it stands as it was saved. Both come
+   from the person's own saved connection (the jump host's own saved connection when the jump host presents the key). The
+   server never writes either.
+2. The fixed sentence `holzWave has not seen this host's key before. Check the fingerprint with the host's owner before you
+   trust it.` For a host known by a key of another type, the marked sentence described above stands here instead.
+3. A hairline block with the legend `The host presents`: the row `Type` with the key type as OpenSSH names it
+   (`ssh-ed25519`), and the row `Fingerprint` with `SHA256:` and the base64 digest in mono. The whole fingerprint is shown,
+   can be selected and wraps inside the block; it is never cut.
+4. The line `On the host, ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub prints the same fingerprint.` The file name
+   follows the type: `ssh_host_ed25519_key.pub` for `ssh-ed25519`, `ssh_host_ecdsa_key.pub` for the `ecdsa-sha2-` types and
+   `ssh_host_rsa_key.pub` for `ssh-rsa`. Another type has no such line.
+5. The buttons `Cancel` and `Trust and connect` (the solid one), at the right.
+
+**The key comes from the network.** The type and the fingerprint are set as text, never as markup, and nothing the server
+sends is a title or a label. The known types come from the known hosts files; the page reads them as strictly as the rest: a
+list of at most eight type names of the shape OpenSSH writes, none twice and none the presented type, or the whole question
+is refused.
+
+**Keys.** The focus starts on `Cancel`, so `Enter` right after the dialog opens never trusts a key; `Trust and connect` is
+reached with `Tab`. `Tab` and `Shift+Tab` stay in the dialog. `Escape` cancels. A fingerprint selected with the mouse is
+copied with `Cmd+C` or `Ctrl+C` (or the copy shortcut of the keymap) on every platform; it is the fingerprint that is
+copied, never the terminal's selection behind the dialog, and the copy answers nothing. No other key reaches the terminal
+while the dialog is open. The dialog has `role="dialog"`,
+`aria-modal` and a label that names the title. When the dialog closes, the focus returns to where it was.
+
+**Not at once.** `Trust and connect` takes no answer for the first second of a question, so that a `Tab` and `Enter` typed
+ahead, or the second press of a double click on the question before, cannot trust a key. This holds for every question, also
+for one that waited its turn. During that second the button has the look of a disabled button (a dashed border and the dim
+colour, as `Connect` in 6.9) and says so to a screen reader with `aria-disabled`; it stays in the `Tab` order, a press on it
+does nothing, and nothing is remembered to be run later. Then it turns solid by itself, in the same place and at the same
+size. There is no countdown and no new word. A key that is held down does not count: the repeats of `Enter` or `Space` never
+press the button. `Cancel` and `Escape` work from the start.
+
+**How it ends.** `Trust and connect` remembers the key in holzWave's own known hosts and connects; nothing is written to
+`~/.ssh`. `Cancel`, `Escape` or two minutes without an answer end the connection, the dialog goes and the pane says
+`The host key was not trusted, so no connection was made. Press Enter to try again.` A file browser that asked shows the
+failed connection as it shows any other. A second key that arrives while one dialog is open waits and is shown after the
+first has ended.
+
+**When the key cannot be remembered.** A yes that cannot be written to holzWave's own known hosts ends the connection too,
+and the pane says `Connection to HOST failed: its host key could not be saved, so no connection was made: REASON`, where
+`REASON` is what the system said.
+
+**Accessibility.** Hairlines use `--hw-line` and the dim text `--hw-ink-2` under `contrast-high`; the 2 px focus ring holds
+for both buttons; nothing moves; under forced colours the dialog, the block and the buttons keep their borders (the button
+that takes no answer yet is dashed, in `GrayText`, and the bar of a host known by another type keeps its width in the text
+colour). The mark `!` is hidden from a screen reader, which reads the label and the sentence. The fingerprint is real text,
+not a picture. Every size is in `rem`, and each button is at least 28 px high (44 px on a phone).
+
+![Host key](design/host-key.png)
+
+![Host key, another type known](design/host-key-other.png)
+
+**Not drawn.** A `remember for all hosts` choice, a way to accept a changed key and a countdown.

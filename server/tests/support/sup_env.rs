@@ -679,7 +679,8 @@ struct FakeInner {
 /// On systems other than Linux only one fake helper lives at a time. The tests pass descriptors through datagram sockets
 /// there, and macOS closes sockets of other threads' pairs while the descriptors of a test that ended are collected
 /// (a link shows end of stream a moment after it was handed out, only when helper tests run side by side). On Linux the
-/// tests run side by side, as everywhere else.
+/// tests run side by side, as everywhere else. The same collector also runs when any other test of the process closes a
+/// socket, so the fake keeps a second handle on a worker's end while it travels: an end that is held is not collected.
 struct Turn;
 
 #[cfg(not(target_os = "linux"))]
@@ -945,9 +946,11 @@ impl FakeInner {
                     (config.no_ready, config.wipe_status)
                 };
                 if mode == Mode::Serve {
+                    // A second handle on the end that is about to travel, kept until the client wrote on it (see `Turn`).
+                    let in_flight = ours.try_clone().expect("a clone");
                     std::thread::Builder::new()
                         .name(format!("fake-worker-{pid}"))
-                        .spawn(move || scripted_worker(theirs, no_ready))
+                        .spawn(move || scripted_worker(theirs, no_ready, in_flight))
                         .expect("a fake worker thread");
                     self.answer(Answer::spawned(id, pid).to_bytes(), Some(OwnedFd::from(ours)));
                 } else {
@@ -962,10 +965,14 @@ impl FakeInner {
     }
 }
 
-/// A worker that says `Ready` to `Init` and ends at `Shutdown`.
-fn scripted_worker(mut link: StdStream, no_ready: bool) {
+/// A worker that says `Ready` to `Init` and ends at `Shutdown`. `in_flight` is dropped with the first frame: the client has
+/// the descriptor then.
+fn scripted_worker(mut link: StdStream, no_ready: bool, in_flight: StdStream) {
+    let mut in_flight = Some(in_flight);
     loop {
-        match read_frame(&mut link) {
+        let frame = read_frame(&mut link);
+        in_flight.take();
+        match frame {
             Ok(Some(Frame::Ctl(Ctl::Init { .. }))) if !no_ready => {
                 let _ = write_frame(&mut link, &Frame::Note(Note::Ready));
             }

@@ -13,6 +13,7 @@
 //! - [`ai`]: the AI chat core; [`ai::http`] builds the one HTTP client that reaches a provider.
 //! - [`engine`]: the [`TerminalEngine`] trait and the screen model it produces.
 //! - `images`: the limits of the Kitty graphics protocol and the bounded PNG decoder (with the `ghostty` feature).
+//! - `known_hosts`: the read-only lookup of a host key in the person's own `~/.ssh/known_hosts`.
 //! - [`layout`]: the pure tab and pane layout model.
 //! - [`links`]: hyperlinks (OSC 8) as bounded, cleaned spans, and the one function that decides what an address may be.
 //! - [`platform`]: the per-OS decisions (default shell, locale, polling) as pure functions of an `Os`.
@@ -58,6 +59,7 @@ pub mod history;
 pub mod host_shell;
 pub mod integrate;
 pub mod keybindings;
+mod known_hosts;
 pub mod monitor;
 pub mod layout;
 pub mod links;

@@ -10,10 +10,15 @@
 //! at once, because trying again cannot change them.
 //!
 //! The shell runs on the session of a [`Connection`] (see [`crate::pool`]): a pane, a file browser and a command runner
-//! of one saved connection share one login. Closing a pane closes its channel and leaves the session to the others. The
-//! output of the shell is handed to the pane through a counted queue that is capped at [`MAX_BACKLOG`]: past the cap the
-//! shell's channel is closed and the pane says why, so one pane that is slow or stopped cannot stall the other channels
-//! of the host.
+//! of one saved connection share one login. Closing a pane closes its channel and leaves the session to the others.
+//!
+//! The output of the shell is handed to the pane through a counted queue. When more than [`HIGH_WATER`] bytes wait for
+//! the pane, the shell's channel is no longer read until fewer than [`LOW_WATER`] wait, so the remote program is slowed
+//! down the way a local program is by its terminal and no byte is lost. `russh` grants a channel's window when data
+//! arrives, so the only thing that can slow the server is its session task waiting for this channel to be read: while a
+//! pane catches up, the other channels of the connection wait too. That is bounded: a pause in which the pane takes
+//! nothing for [`STALL_LIMIT`] ends the shell, and the pane says why. What is typed and a new size still leave during a
+//! pause. [`MAX_BACKLOG`] stays as the last resort for a server that does not stop.
 //!
 //! A pane may also carry a [`Tunnel`] ([`SshLink::attach_with`]): the socket of the app is forwarded back from the host over
 //! the same login ([`crate::pool::Connection::forward`]), and the shell is started by one constant exec line that sets the
@@ -22,7 +27,10 @@
 //! the sink, so a slow or hostile peer cannot hold up the other channels of the login.
 //!
 //! Secrets (a key's passphrase, a password) are given by the caller in [`SshAuth`] and are never written to disk or
-//! to the screen here. Host keys are checked against a `known_hosts` file ([`HostKeyPolicy`]).
+//! to the screen here. Host keys are checked against holzWave's own `known_hosts` file and then against the person's
+//! `~/.ssh/known_hosts`, which is only read ([`HostKeyPolicy`]). A key neither knows is shown to the person
+//! ([`Prompter::confirm_host_key`]) and remembered in holzWave's file only after their yes; a changed or revoked key, and
+//! a file that cannot be read or written, end the login.
 //!
 //! A third way to log in is the user's ssh-agent ([`SshAuth::Agent`]): the agent signs the server's challenge, so the
 //! private key never enters this program and agent forwarding is never offered to the host. It is an explicit choice
@@ -47,9 +55,9 @@ use std::time::Duration;
 use russh::client::{self, Handle};
 use russh::keys::agent::AgentIdentity;
 use russh::keys::agent::client::{AgentClient, AgentStream};
-use russh::keys::{PrivateKeyWithHashAlg, PublicKey, PublicKeyOrCertificate, known_hosts, load_secret_key};
+use russh::keys::{Algorithm, HashAlg, PrivateKeyWithHashAlg, PublicKey, PublicKeyOrCertificate, known_hosts, load_secret_key};
 use russh::{Channel, ChannelMsg, ChannelOpenFailure, ChannelReadHalf, ChannelWriteHalf, Sig};
-use tokio::sync::{mpsc as tmpsc, watch};
+use tokio::sync::{Notify, mpsc as tmpsc, watch};
 
 use crate::conn::{ConnState, Link, SharedState};
 use crate::pool::{
@@ -61,9 +69,31 @@ use crate::{Error, Result};
 /// The most input kept while the connection is down. More is dropped, so a stuck key cannot fill the memory.
 pub const MAX_BUFFERED: usize = 64 * 1024;
 
-/// The most shell output that may wait for the pane to read it, in bytes. Past it the shell's channel is closed (the
-/// connection's other channels go on) and the pane says that the output piled up faster than it could be shown.
+/// The most shell output that may wait for the pane to read it, in bytes: the last resort. The reading pauses at
+/// [`HIGH_WATER`], far below it, so only a server that keeps sending into a paused channel reaches it. Past it the
+/// shell's channel is closed and the pane says that the output piled up faster than it could be shown.
 pub const MAX_BACKLOG: usize = 16 * 1024 * 1024;
+
+/// With this much shell output waiting for the pane, the shell's channel is no longer read.
+pub const HIGH_WATER: usize = 4 * 1024 * 1024;
+
+/// A paused shell is read again once less than this waits for the pane.
+pub const LOW_WATER: usize = 1024 * 1024;
+
+/// A pause in which the pane takes not one byte for this long ends the shell, so a stopped pane cannot hold the other
+/// channels of its connection for longer.
+pub const STALL_LIMIT: Duration = Duration::from_secs(30);
+
+/// How many messages a paused shell still takes after it sent something. `russh` reads and writes in one task, which
+/// waits while the channel is full: what is typed would sit behind the pause. Taking a few messages lets that task go
+/// round and send it. Each time it goes round it sends what waits with a chance of at least one half.
+const LET_THROUGH: u32 = 16;
+
+/// Nothing is let through any more once this much waits, so typing during a pause never reaches [`MAX_BACKLOG`].
+const LET_THROUGH_CEILING: usize = MAX_BACKLOG - 1024 * 1024;
+
+/// What a pane that did not take the output is told.
+const OUTPUT_PILED_UP: &str = "the output arrived faster than the pane could show it";
 
 /// How long closing a shell channel may take before it is let go of.
 const CHANNEL_CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
@@ -183,10 +213,59 @@ impl std::fmt::Debug for PromptAnswer {
     }
 }
 
+/// What a pane or a file browser says when the person did not trust a new host key, or when there is nobody to ask.
+pub const HOST_KEY_NOT_TRUSTED: &str = "The host key was not trusted, so no connection was made.";
+
+/// A host key seen for the first time, for the person. `connection` is the id of the saved connection, stamped by the
+/// program that owns the profiles; `host` and `port` are what the person saved. The type and the fingerprint are
+/// computed here from the presented key: nothing in a round is a text the server wrote.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HostKeyRound {
+    pub connection: String,
+    pub host: String,
+    pub port: u16,
+    /// The key type as OpenSSH names it, such as `ssh-ed25519`.
+    pub key_type: String,
+    /// `SHA256:` and the base64 digest, as `ssh-keygen -lf` prints it.
+    pub fingerprint: String,
+    /// The types of the other keys that holzWave's own known hosts or the person's `~/.ssh/known_hosts` hold for this host (not
+    /// the revoked ones), as OpenSSH names them, sorted, each once and at most [`MAX_KNOWN_TYPES`]. Empty for a host none of the
+    /// files knows: the first contact. Never a text the server wrote.
+    pub known_types: Vec<String>,
+}
+
+/// The most types of other known keys a question names. Every type OpenSSH has fits.
+pub const MAX_KNOWN_TYPES: usize = 8;
+
+/// Whether `name` has the shape of a key type as OpenSSH writes one, as the page reads it.
+fn is_key_type_name(name: &str) -> bool {
+    (1..=64).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_alphanumeric() || b"@._+-".contains(&b))
+}
+
+/// What the person decided about a new host key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HostKeyAnswer {
+    /// Remember the key and connect.
+    Trust,
+    /// Do not connect: the person said no, gave no answer, or could not be asked.
+    Refuse,
+}
+
 /// Who asks the person. Called from a blocking task and never from a runtime worker, so it may block until the person
 /// answers (the caller stops waiting after [`PROMPT_WAIT`]).
 pub trait Prompter: Send + Sync {
     fn ask(&self, round: PromptRound) -> PromptAnswer;
+
+    /// Whether to trust a host key seen for the first time. A prompter that cannot ask refuses.
+    fn confirm_host_key(&self, _round: HostKeyRound) -> HostKeyAnswer {
+        HostKeyAnswer::Refuse
+    }
+}
+
+impl std::fmt::Debug for dyn Prompter {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Prompter")
+    }
 }
 
 /// Text the server wrote, made safe to show: control characters become spaces, the characters that change the direction or
@@ -255,16 +334,16 @@ fn clean_line(text: &str, max_chars: usize) -> String {
     clean_server_text(text, max_chars).replace('\n', " ")
 }
 
-/// What to do with a host key the `known_hosts` file does not know.
+/// What to do with a host key that no known hosts file knows. No policy skips the check: a key that differs from a known
+/// one, and a revoked key, are refused under each of them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum HostKeyPolicy {
-    /// Learn it and go on (trust on first use); a key that differs from a known one is always refused.
+    /// Show it to the person through [`SshTarget::host_key_prompter`] and remember it only when they trust it. With
+    /// nobody to ask it is refused.
     #[default]
-    AcceptNew,
+    Ask,
     /// Refuse an unknown key.
     Strict,
-    /// Accept any key. For tests only.
-    AcceptAny,
 }
 
 /// How often and how fast a lost connection is made again.
@@ -294,9 +373,15 @@ pub struct SshTarget {
     /// A line typed into the shell once it runs, such as `tmux attach -t main`.
     pub startup: Option<String>,
     pub reconnect: Reconnect,
-    /// The file that holds the known host keys. `None` accepts any key.
-    pub known_hosts: Option<PathBuf>,
+    /// The file that holds the known host keys. Every connection checks the server's key against it.
+    pub known_hosts: PathBuf,
+    /// The person's own known hosts files, as OpenSSH keeps them. They are only ever read: a key in one of them needs no
+    /// question, and their changed and revoked keys are refused.
+    pub person_known_hosts: Vec<PathBuf>,
     pub host_key: HostKeyPolicy,
+    /// Who is asked about a new key of this host under [`HostKeyPolicy::Ask`], whatever the login method. A profile's
+    /// target has none until [`crate::connections::Connections::set_prompter`] put one in.
+    pub host_key_prompter: Option<Arc<dyn Prompter>>,
     /// The `TERM` the remote shell is told.
     pub term: String,
 }
@@ -315,7 +400,8 @@ impl SshTarget {
         false
     }
 
-    pub fn new(host: impl Into<String>, user: impl Into<String>, auth: SshAuth) -> Self {
+    /// A target on port 22. `known_hosts` is the file its host key is checked against: there is no target without one.
+    pub fn new(host: impl Into<String>, user: impl Into<String>, auth: SshAuth, known_hosts: impl Into<PathBuf>) -> Self {
         Self {
             host: host.into(),
             port: 22,
@@ -324,8 +410,10 @@ impl SshTarget {
             jump: None,
             startup: None,
             reconnect: Reconnect::default(),
-            known_hosts: None,
+            known_hosts: known_hosts.into(),
+            person_known_hosts: Vec::new(),
             host_key: HostKeyPolicy::default(),
+            host_key_prompter: None,
             term: "xterm-256color".into(),
         }
     }
@@ -550,12 +638,16 @@ pub(crate) enum Outcome {
 /// The hand-over of the shell's output to the pane: a standard channel (the pane's reader blocks on it) and the count of
 /// the bytes that are queued in it and not yet read.
 ///
-/// The loop that owns the shell's channel is the only sender and never waits for the pane: a push that would take the
-/// queue past [`MAX_BACKLOG`] is refused instead, and the loop ends the shell. So the session task of the connection is
-/// never held by a slow pane.
+/// The loop that owns the shell's channel is the only sender and never blocks on the pane: it stops reading the channel
+/// at [`HIGH_WATER`] and waits to be told that the pane took bytes ([`pump_output`]). A push that would take the queue
+/// past [`MAX_BACKLOG`] is refused, and the loop ends the shell.
 struct Backlog {
     tx: mpsc::Sender<Vec<u8>>,
     queued: Arc<AtomicUsize>,
+    /// Signalled by the reader every time it hands bytes on.
+    taken: Arc<Notify>,
+    /// [`STALL_LIMIT`]; tests shorten it.
+    stall: Duration,
 }
 
 /// What became of a chunk of shell output.
@@ -576,7 +668,16 @@ impl Backlog {
     fn new() -> (Self, ChanReader) {
         let (tx, rx) = mpsc::channel::<Vec<u8>>();
         let queued = Arc::new(AtomicUsize::new(0));
-        (Self { tx, queued: queued.clone() }, ChanReader { rx, pending: Vec::new(), pos: 0, queued })
+        let taken = Arc::new(Notify::new());
+        (
+            Self { tx, queued: queued.clone(), taken: taken.clone(), stall: STALL_LIMIT },
+            ChanReader { rx, pending: Vec::new(), pos: 0, queued, taken },
+        )
+    }
+
+    /// The bytes that wait for the pane.
+    fn waiting(&self) -> usize {
+        self.queued.load(Ordering::SeqCst)
     }
 
     /// Queue a chunk of the shell's output, unless it would pass the cap.
@@ -612,6 +713,8 @@ struct ChanReader {
     pos: usize,
     /// The bytes in the queue that this reader has not handed on yet.
     queued: Arc<AtomicUsize>,
+    /// Told after bytes were handed on, so a paused shell knows that the pane moves.
+    taken: Arc<Notify>,
 }
 
 impl Read for ChanReader {
@@ -631,6 +734,10 @@ impl Read for ChanReader {
         self.pos += n;
         // What was handed on is no longer waiting. Every byte was counted before it was queued, so this cannot underflow.
         self.queued.fetch_sub(n, Ordering::SeqCst);
+        if n > 0 {
+            // A permit is kept when nobody waits, so a signal between the check and the wait is not lost.
+            self.taken.notify_one();
+        }
         Ok(n)
     }
 }
@@ -683,7 +790,13 @@ impl SshLink {
     /// tunnel's sink. A server that refuses the forward or the line leaves the pane a plain shell with one line that says
     /// why. The forward is asked for again after a reconnect and cancelled when the pane closes.
     pub fn attach_with(connection: Arc<Connection>, cols: u16, rows: u16, tunnel: Option<Tunnel>) -> Result<Self> {
-        let (backlog, reader) = Backlog::new();
+        Self::attach_stalling(connection, cols, rows, tunnel, STALL_LIMIT)
+    }
+
+    /// [`SshLink::attach_with`] with the stall limit given, so a test does not wait for [`STALL_LIMIT`].
+    fn attach_stalling(connection: Arc<Connection>, cols: u16, rows: u16, tunnel: Option<Tunnel>, stall: Duration) -> Result<Self> {
+        let (mut backlog, reader) = Backlog::new();
+        backlog.stall = stall;
         let queued = backlog.queued.clone();
         let (cmd_tx, cmd_rx) = tmpsc::unbounded_channel::<Cmd>();
         let state = SharedState::new(ConnState::Connecting);
@@ -804,7 +917,11 @@ async fn run(
             Outcome::Exit(code) => return code,
             Outcome::Closed => return 0,
             Outcome::Fatal(why) => {
-                let text = format!("Connection to {} failed: {why}.", target.host);
+                // The sentence about a key that was not trusted stands on its own.
+                let text = match why.as_str() {
+                    HOST_KEY_NOT_TRUSTED => why,
+                    _ => format!("Connection to {} failed: {why}.", target.host),
+                };
                 if !wait_for_enter(&text, &mut cmd, &out, &state, &mut size, &mut buffered).await {
                     return 255;
                 }
@@ -875,12 +992,118 @@ fn keep(buffered: &mut Vec<u8>, bytes: &[u8]) {
     buffered.extend_from_slice(&bytes[..bytes.len().min(room)]);
 }
 
+/// The host whose new key a login is asking the person about, while it is asking. The time bounds of a login stand still
+/// meanwhile (see [`within`]) and a background opener does not wait behind the question.
+pub(crate) type HostKeyAsking = watch::Sender<Option<String>>;
+
+/// Marks the question as open until it is dropped.
+struct Asking<'a>(&'a HostKeyAsking);
+
+impl<'a> Asking<'a> {
+    fn about(asking: &'a HostKeyAsking, host: &str) -> Self {
+        asking.send_replace(Some(host.to_owned()));
+        Self(asking)
+    }
+}
+
+impl Drop for Asking<'_> {
+    fn drop(&mut self) {
+        self.0.send_replace(None);
+    }
+}
+
+/// Run `future` for at most `limit`, not counting the time in which a person is asked about a host key (the question has a
+/// bound of its own). `None` when the time ran out.
+pub(crate) async fn within<F: std::future::Future>(limit: Duration, asking: &HostKeyAsking, future: F) -> Option<F::Output> {
+    let mut seen = asking.subscribe();
+    let mut left = limit;
+    tokio::pin!(future);
+    loop {
+        let paused = seen.borrow_and_update().is_some();
+        let since = tokio::time::Instant::now();
+        tokio::select! {
+            output = &mut future => return Some(output),
+            Ok(()) = seen.changed() => {
+                if !paused {
+                    left = left.saturating_sub(since.elapsed());
+                }
+            }
+            () = tokio::time::sleep(left), if !paused => return None,
+        }
+    }
+}
+
+/// What a login says when it may not ask and the key is not in the file.
+pub(crate) fn host_key_unknown(host: &str) -> String {
+    format!("the host key of {host} is not known")
+}
+
+/// What a login says about a `key` that differs from the one on `line` of the known hosts `file`, and what the person can
+/// do: when the host's owner confirms the fingerprint, the old line goes. holzWave never deletes it, in either file: the
+/// person's own is only read, and in its own a refusal must not undo itself.
+fn host_key_changed(host: &str, key: &PublicKey, line: usize, file: &Path) -> String {
+    let (file, fingerprint) = (file.display(), key.fingerprint(HashAlg::Sha256));
+    format!(
+        "the host key of {host} CHANGED (line {line} of {file}). Someone may be intercepting the connection. If the host's \
+         owner says its key is now {fingerprint}, delete line {line} of {file} and connect again"
+    )
+}
+
+/// What a login says when a known hosts file cannot be used.
+fn known_hosts_unreadable(why: impl std::fmt::Display) -> String {
+    format!("the known hosts file could not be read: {why}")
+}
+
+/// Whether the known hosts file at `path` vouches for `key`: `Ok(false)` when it says nothing about this host, and the
+/// reason of a refusal when the key changed or the file cannot be read. A file that does not exist yet says nothing; one
+/// that exists and cannot be opened must not pass for an empty one, which is what the library's own check makes of it.
+fn known_key(host: &str, port: u16, key: &PublicKey, path: &Path) -> std::result::Result<bool, String> {
+    if let Err(e) = std::fs::File::open(path)
+        && e.kind() != io::ErrorKind::NotFound
+    {
+        return Err(known_hosts_unreadable(e));
+    }
+    match known_hosts::check_known_hosts_path(host, port, key, path) {
+        Ok(known) => Ok(known),
+        Err(russh::keys::Error::KeyChanged { line }) => Err(host_key_changed(host, key, line, path)),
+        Err(e) => Err(known_hosts_unreadable(e)),
+    }
+}
+
+/// The order in which the kinds of host key are asked for: those already known for the host first, as `ssh` does, so
+/// that a host the person trusted by one kind is not met with another one it also has. The SHA-1 form of RSA is never
+/// moved up.
+fn known_first(order: &[Algorithm], known: &[Algorithm]) -> Vec<Algorithm> {
+    // A line of a file says `ssh-rsa` for every RSA key, whichever hash the login then uses.
+    let rsa = |a: &Algorithm| matches!(a, Algorithm::Rsa { .. });
+    let up = |a: &&Algorithm| {
+        !matches!(a, Algorithm::Rsa { hash: None }) && known.iter().any(|k| k == *a || (rsa(k) && rsa(a)))
+    };
+    order.iter().filter(up).chain(order.iter().filter(|a| !up(a))).cloned().collect()
+}
+
+/// The kinds of key known for the host of `target`: those of holzWave's own file, or else those of the person's files.
+fn known_algorithms(target: &SshTarget) -> Vec<Algorithm> {
+    let own = known_hosts::known_host_keys_path(&target.host, target.port, &target.known_hosts).unwrap_or_default();
+    if own.is_empty() {
+        crate::known_hosts::algorithms(&target.host, target.port, &target.person_known_hosts)
+    } else {
+        own.iter().map(|(_, key)| key.algorithm()).collect()
+    }
+}
+
 /// The host key check of one connection.
 pub(crate) struct Client {
     host: String,
     port: u16,
-    known_hosts: Option<PathBuf>,
+    known_hosts: PathBuf,
+    /// The person's own files, only read.
+    person_known_hosts: Vec<PathBuf>,
     policy: HostKeyPolicy,
+    /// Who is asked about a new key, and how long they have.
+    prompter: Option<Arc<dyn Prompter>>,
+    wait: Duration,
+    asking: Arc<HostKeyAsking>,
     /// Why the key was refused, for the message.
     refused: Arc<Mutex<Option<String>>>,
     /// The forwarded sockets of this login: what a channel the server opens may be bridged to.
@@ -915,28 +1138,99 @@ impl client::Handler for Client {
         let PublicKeyOrCertificate::PublicKey { key, .. } = key else {
             return refuse("the server offered a certificate, which is not supported".into());
         };
-        let (Some(path), policy) = (&self.known_hosts, self.policy) else {
-            return Ok(true);
-        };
-        if policy == HostKeyPolicy::AcceptAny {
-            return Ok(true);
-        }
-        match known_hosts::check_known_hosts_path(&self.host, self.port, key, path) {
+        match self.vouched(key) {
             Ok(true) => Ok(true),
-            Ok(false) => match policy {
-                HostKeyPolicy::Strict => refuse(format!("the host key of {} is not known", self.host)),
-                _ => {
-                    // Trust on first use: remember it.
-                    let _ = known_hosts::learn_known_hosts_path(&self.host, self.port, key, path);
-                    Ok(true)
-                }
+            Ok(false) => match self.policy {
+                HostKeyPolicy::Strict => refuse(host_key_unknown(&self.host)),
+                HostKeyPolicy::Ask => match self.ask_and_learn(key).await {
+                    Ok(()) => Ok(true),
+                    Err(why) => refuse(why),
+                },
             },
-            Err(russh::keys::Error::KeyChanged { line }) => refuse(format!(
-                "the host key of {} CHANGED (line {line} of the known hosts file). Someone may be intercepting the connection",
-                self.host
-            )),
-            Err(e) => refuse(format!("the known hosts file could not be read: {e}")),
+            Err(why) => refuse(why),
         }
+    }
+}
+
+impl Client {
+    /// Whether a known hosts file vouches for `key`: holzWave's own, and the person's, which is only read. `Ok(false)`
+    /// when neither says anything about it, and the reason of a refusal otherwise. A revocation of the person outweighs
+    /// everything, and a key that differs from one of the same kind in either file is refused, also when the other file
+    /// has it: holzWave's own may hold a key an earlier version learned without asking, so it does not outweigh a key the
+    /// person verified with `ssh`. Keys of other kinds are no conflict, so a host with several keys still connects.
+    fn vouched(&self, key: &PublicKey) -> std::result::Result<bool, String> {
+        use crate::known_hosts::Verdict;
+        let own = known_key(&self.host, self.port, key, &self.known_hosts)?;
+        let theirs = crate::known_hosts::lookup(&self.host, self.port, key, &self.person_known_hosts)
+            .map_err(known_hosts_unreadable)?;
+        match theirs {
+            Verdict::Revoked { file, line } => Err(format!(
+                "the host key of {} is marked as revoked (line {line} of {}), so no connection was made",
+                self.host,
+                file.display()
+            )),
+            Verdict::Changed { file, line } => Err(host_key_changed(&self.host, key, line, &file)),
+            Verdict::Known => Ok(true),
+            Verdict::Unknown => Ok(own),
+        }
+    }
+
+    /// The types of the keys the files hold for this host besides the type of `key` (see [`HostKeyRound::known_types`]). Read
+    /// after [`Client::vouched`], which already refused for a file that cannot be read, so such a file only names nothing.
+    /// A key of the same type cannot be among them: it would have been refused as a changed key.
+    fn other_known_types(&self, key: &PublicKey) -> Vec<String> {
+        let own = known_hosts::known_host_keys_path(&self.host, self.port, &self.known_hosts).unwrap_or_default();
+        let theirs = crate::known_hosts::algorithms(&self.host, self.port, &self.person_known_hosts);
+        let presented = key.algorithm();
+        let mut types: Vec<String> = own
+            .iter()
+            .map(|(_, known)| known.algorithm())
+            .chain(theirs)
+            .filter(|algorithm| *algorithm != presented)
+            .map(|algorithm| algorithm.as_str().to_owned())
+            .filter(|name| is_key_type_name(name))
+            .collect();
+        types.sort();
+        types.dedup();
+        types.truncate(MAX_KNOWN_TYPES);
+        types
+    }
+
+    /// Ask the person about a key the file does not know, and remember it when they trust it. `Err` is the reason there is
+    /// no connection: nothing is written without a yes, and no login follows a key that could not be written.
+    async fn ask_and_learn(&self, key: &PublicKey) -> std::result::Result<(), String> {
+        let not_trusted = || HOST_KEY_NOT_TRUSTED.to_owned();
+        let Some(prompter) = self.prompter.clone() else { return Err(not_trusted()) };
+        let round = HostKeyRound {
+            // The program that owns the profiles stamps the connection's id (see `Connections::set_prompter`).
+            connection: String::new(),
+            host: self.host.clone(),
+            port: self.port,
+            key_type: key.algorithm().as_str().to_owned(),
+            fingerprint: key.fingerprint(HashAlg::Sha256).to_string(),
+            known_types: self.other_known_types(key),
+        };
+        let answer = {
+            let _open = Asking::about(&self.asking, &self.host);
+            // A blocking task: the prompter waits for a person. On a timeout the task is let go of and ends by itself.
+            let asked = tokio::task::spawn_blocking(move || prompter.confirm_host_key(round));
+            tokio::time::timeout(self.wait, asked).await
+        };
+        if !matches!(answer, Ok(Ok(HostKeyAnswer::Trust))) {
+            return Err(not_trusted());
+        }
+        // The files may have changed while the person decided: another key for this host is a change, not a second key.
+        if self.vouched(key)? {
+            return Ok(());
+        }
+        // The pane puts `Connection to HOST failed: ` in front, so the sentence does not name the host again.
+        let not_saved = |why: &dyn std::fmt::Display| format!("its host key could not be saved, so no connection was made: {why}");
+        known_hosts::learn_known_hosts_path(&self.host, self.port, key, &self.known_hosts).map_err(|e| not_saved(&e))?;
+        // The library drops the error of its last write, so the key is read back.
+        if !known_key(&self.host, self.port, key, &self.known_hosts)? {
+            return Err(not_saved(&"the file did not keep it"));
+        }
+        Ok(())
     }
 }
 
@@ -945,31 +1239,33 @@ fn is_fatal(error: &russh::Error) -> bool {
     matches!(error, russh::Error::UnknownKey | russh::Error::NotAuthenticated | russh::Error::KeyChanged { .. })
 }
 
-/// Open a session to `target`, going through its jump host if it has one, and log in. The pane's connection loop uses it
-/// directly; everything else gets its session from a [`crate::pool::Connection`], which calls it.
-pub(crate) async fn open(target: &SshTarget, forwards: &Arc<Forwards>) -> std::result::Result<Handle<Client>, Outcome> {
-    open_waiting(target, forwards, PROMPT_WAIT).await
-}
-
-/// [`open`] with the time a person has for each round of questions as an argument, so that a test can shorten it; the
-/// program passes [`PROMPT_WAIT`] (through [`open`]) and nothing else.
-async fn open_waiting(
+/// Open a session to `target`, going through its jump host if it has one, and log in. Everything gets its session from a
+/// [`crate::pool::Connection`], which calls it. `wait` is how long a person has for each round of questions and for a new
+/// host key; the program passes [`PROMPT_WAIT`] and a test shortens it. `asking` says while a host key is asked about.
+pub(crate) async fn open_waiting(
     target: &SshTarget,
     forwards: &Arc<Forwards>,
     wait: Duration,
+    asking: &Arc<HostKeyAsking>,
 ) -> std::result::Result<Handle<Client>, Outcome> {
-    let config = Arc::new(client::Config {
+    let mut config = client::Config {
         keepalive_interval: Some(Duration::from_secs(15)),
         keepalive_max: 3,
         nodelay: true,
         ..Default::default()
-    });
+    };
+    config.preferred.key = known_first(&config.preferred.key, &known_algorithms(target)).into();
+    let config = Arc::new(config);
     let refused = Arc::new(Mutex::new(None));
     let handler = |t: &SshTarget| Client {
         host: t.host.clone(),
         port: t.port,
         known_hosts: t.known_hosts.clone(),
+        person_known_hosts: t.person_known_hosts.clone(),
         policy: t.host_key,
+        prompter: t.host_key_prompter.clone(),
+        wait,
+        asking: asking.clone(),
         refused: refused.clone(),
         forwards: forwards.clone(),
     };
@@ -978,7 +1274,7 @@ async fn open_waiting(
 
     let mut session = if let Some(jump) = &target.jump {
         // Only the target's own login serves forwards; a jump host's registry stays empty, so it rejects every one.
-        let via = Box::pin(open_waiting(jump, &Arc::new(Forwards::default()), wait)).await?;
+        let via = Box::pin(open_waiting(jump, &Arc::new(Forwards::default()), wait, asking)).await?;
         let channel = via
             .channel_open_direct_tcpip(target.host.clone(), target.port as u32, "127.0.0.1", 0)
             .await
@@ -989,9 +1285,9 @@ async fn open_waiting(
         // refusal is the plain sentence instead of a timeout. Nowhere else is a gate installed, and this returns at once.
         crate::reach::ensure(&target.host, target.port).await.map_err(Outcome::Fatal)?;
         let connect = client::connect(config, (target.host.as_str(), target.port), handler(target));
-        match tokio::time::timeout(CONNECT_TIMEOUT, connect).await {
-            Ok(result) => result,
-            Err(_) => return Err(Outcome::Lost("the connection timed out".into())),
+        match within(CONNECT_TIMEOUT, asking, connect).await {
+            Some(result) => result,
+            None => return Err(Outcome::Lost("the connection timed out".into())),
         }
     }
     .map_err(|e| match why_refused() {
@@ -1524,52 +1820,116 @@ async fn shell(
         let _ = channel.data_bytes(kept).await;
     }
 
-    let mut exit: Option<u32> = None;
-    let outcome = loop {
+    // Reading and writing are apart, because either may wait for the other: a write waits when the session task is
+    // behind, and the session task waits while this channel is not read. One loop for both could stand still for good.
+    let (mut read, write) = channel.split();
+    let sent = Notify::new();
+    let outcome = {
+        let (queue, mut queued) = tmpsc::unbounded_channel::<Cmd>();
+        let commands = async move {
+            loop {
+                match cmd.recv().await {
+                    None | Some(Cmd::Close) => break,
+                    Some(next) => {
+                        if let Cmd::Resize { cols, rows, px_w, px_h } = next {
+                            *size = (cols, rows, px_w, px_h);
+                        }
+                        let _ = queue.send(next);
+                    }
+                }
+            }
+            // What was typed before the close goes out first; a connection that takes nothing is not waited for long.
+            drop(queue);
+            tokio::time::sleep(CHANNEL_CLOSE_TIMEOUT).await;
+            Outcome::Closed
+        };
+        let writes = async {
+            while let Some(next) = queued.recv().await {
+                let done = match next {
+                    Cmd::Data(bytes) => write.data_bytes(bytes).await,
+                    Cmd::Resize { cols, rows, px_w, px_h } => write.window_change(cols as u32, rows as u32, px_w, px_h).await,
+                    Cmd::Close => break,
+                };
+                if let Err(e) = done {
+                    return Outcome::Lost(e.to_string());
+                }
+                sent.notify_one();
+            }
+            Outcome::Closed
+        };
         tokio::select! {
-            msg = cmd.recv() => match msg {
-                None | Some(Cmd::Close) => break Outcome::Closed,
-                Some(Cmd::Data(bytes)) => {
-                    if let Err(e) = channel.data_bytes(bytes).await {
-                        break Outcome::Lost(e.to_string());
-                    }
-                }
-                Some(Cmd::Resize { cols, rows, px_w, px_h }) => {
-                    *size = (cols, rows, px_w, px_h);
-                    if let Err(e) = channel.window_change(cols as u32, rows as u32, px_w, px_h).await {
-                        break Outcome::Lost(e.to_string());
-                    }
-                }
-            },
-            msg = channel.wait() => match msg {
-                Some(ChannelMsg::Data { data } | ChannelMsg::ExtendedData { data, .. }) => match out.push(data.to_vec()) {
-                    Pushed::Queued => {}
-                    Pushed::Gone => break Outcome::Closed,
-                    // The pane cannot keep up. Ending the shell keeps the connection's other channels moving, and trying
-                    // again would only restart the flood, so the pane fails and waits for Enter.
-                    Pushed::Full => break Outcome::Fatal("the output arrived faster than the pane could show it".into()),
-                },
-                Some(ChannelMsg::ExitStatus { exit_status }) => exit = Some(exit_status),
-                Some(ChannelMsg::ExitSignal { .. }) => exit = Some(128),
-                Some(ChannelMsg::Eof | ChannelMsg::Close) => break Outcome::Exit(exit.unwrap_or(0)),
-                Some(_) => {}
-                // The channel's stream ended without a close: the network went away.
-                None => break match exit {
-                    Some(code) => Outcome::Exit(code),
-                    None => Outcome::Lost("the connection was reset".into()),
-                },
-            },
+            outcome = writes => outcome,
+            outcome = commands => outcome,
+            outcome = pump_output(&mut read, out, &sent) => outcome,
         }
     };
+    // First of all: a session task that waits to hand this channel more goes on once nobody reads it.
+    drop(read);
     // The forward ends with the shell, before its channel goes: the sink is forgotten and the server is asked to cancel.
     if let Some(guard) = guard {
         guard.cancel().await;
     }
     // Only the shell's channel ends here; the login belongs to the connection.
     if matches!(outcome, Outcome::Closed | Outcome::Exit(_) | Outcome::Fatal(_)) {
-        close_channel(&channel).await;
+        let _ = tokio::time::timeout(CHANNEL_CLOSE_TIMEOUT, write.close()).await;
     }
     outcome
+}
+
+/// Hand the shell's output to the pane until the shell ends, no faster than the pane takes it.
+///
+/// Above [`HIGH_WATER`] the channel is not read until the pane is below [`LOW_WATER`] again; `sent` is signalled after
+/// something was written to the channel, and then [`LET_THROUGH`] more messages are taken so that it can leave. A pause
+/// in which the pane takes nothing for the stall limit ends the shell.
+async fn pump_output(read: &mut ChannelReadHalf, out: &Backlog, sent: &Notify) -> Outcome {
+    let mut exit: Option<u32> = None;
+    let mut paused = false;
+    let mut let_through = 0u32;
+    let stall = tokio::time::sleep(out.stall);
+    tokio::pin!(stall);
+    loop {
+        // Registered before the count is looked at, so bytes taken in between still wake the wait.
+        let mut taken = std::pin::pin!(out.taken.notified());
+        if paused {
+            taken.as_mut().enable();
+            if out.waiting() < LOW_WATER {
+                paused = false;
+                let_through = 0;
+            }
+        }
+        let take = !paused || (let_through > 0 && out.waiting() < LET_THROUGH_CEILING);
+        tokio::select! {
+            () = taken, if paused => stall.as_mut().reset(tokio::time::Instant::now() + out.stall),
+            () = sent.notified(), if paused => let_through = LET_THROUGH,
+            // Trying again would only restart the flood, so the pane fails and waits for Enter.
+            () = &mut stall, if paused => return Outcome::Fatal(OUTPUT_PILED_UP.into()),
+            msg = read.wait(), if take => match msg {
+                Some(ChannelMsg::Data { data } | ChannelMsg::ExtendedData { data, .. }) => {
+                    match out.push(data.to_vec()) {
+                        Pushed::Queued => {}
+                        Pushed::Gone => return Outcome::Closed,
+                        // The server kept sending into a paused channel until the last bound.
+                        Pushed::Full => return Outcome::Fatal(OUTPUT_PILED_UP.into()),
+                    }
+                    if paused {
+                        let_through = let_through.saturating_sub(1);
+                    } else if out.waiting() >= HIGH_WATER {
+                        paused = true;
+                        stall.as_mut().reset(tokio::time::Instant::now() + out.stall);
+                    }
+                }
+                Some(ChannelMsg::ExitStatus { exit_status }) => exit = Some(exit_status),
+                Some(ChannelMsg::ExitSignal { .. }) => exit = Some(128),
+                Some(ChannelMsg::Eof | ChannelMsg::Close) => return Outcome::Exit(exit.unwrap_or(0)),
+                Some(_) => {}
+                // The channel's stream ended without a close: the network went away.
+                None => return match exit {
+                    Some(code) => Outcome::Exit(code),
+                    None => Outcome::Lost("the connection was reset".into()),
+                },
+            },
+        }
+    }
 }
 
 /// Check a public key against a known hosts file; used by the connection manager to show a fingerprint.
@@ -1747,35 +2107,21 @@ impl Tail {
     }
 }
 
-/// A copy of `target` in which this host and every jump host checks host keys strictly. Refuses a host without a known
-/// hosts file and a host set to accept any key.
+/// A copy of `target` in which this host and every jump host checks host keys strictly, for the pool's
+/// [`crate::pool::Open::Pinned`] opener.
 ///
-/// Why: [`Client::check_server_key`] learns an unknown key under [`HostKeyPolicy::AcceptNew`] and accepts every key when
-/// there is no file. For a shell the user types into that is trust on first use; an action an agent takes must never be
-/// the first contact with a host. A host can therefore be used by exec only after the user's own pane or file
-/// browser learned its key.
-fn require_pinned_hosts(target: &SshTarget) -> Result<SshTarget> {
-    pin_hosts(target).map_err(exec_error)
-}
-
-/// [`require_pinned_hosts`] with the reason as plain text, for the pool's [`crate::pool::Open::Pinned`] opener.
-pub(crate) fn pin_hosts(target: &SshTarget) -> std::result::Result<SshTarget, String> {
-    fn pin(target: &mut SshTarget) -> std::result::Result<(), String> {
-        if target.known_hosts.is_none() {
-            return Err(format!("{} has no known_hosts file, so its host key cannot be checked", target.host));
-        }
-        if target.host_key == HostKeyPolicy::AcceptAny {
-            return Err(format!("{} is set to accept any host key", target.host));
-        }
-        target.host_key = HostKeyPolicy::Strict;
-        match target.jump.as_deref_mut() {
-            Some(jump) => pin(jump),
-            None => Ok(()),
-        }
-    }
+/// Why: under [`HostKeyPolicy::Ask`] the person is asked about an unknown key. A pane or a file browser is their own act;
+/// an action an agent takes must never be the first contact with a host, and nothing in the background raises a question.
+/// A host can therefore be used by exec only after the user's own pane or file browser learned its key.
+pub(crate) fn pin_hosts(target: &SshTarget) -> SshTarget {
     let mut pinned = target.clone();
-    pin(&mut pinned)?;
-    Ok(pinned)
+    let mut next = Some(&mut pinned);
+    while let Some(hop) = next {
+        hop.host_key = HostKeyPolicy::Strict;
+        hop.host_key_prompter = None;
+        next = hop.jump.as_deref_mut();
+    }
+    pinned
 }
 
 /// A refusal or failure of an exec: a fixed phrase or the reason the login gave, never the command or a credential.
@@ -1835,7 +2181,7 @@ async fn stop(channel: &Channel<client::Msg>) {
 ///
 /// The commands run on the session of a [`Connection`] (see [`crate::pool`]), so a host that a file browser or a monitor
 /// already logged in to costs no second login. The session is opened as [`Open::Pinned`]: jump hosts, authentication and
-/// the host key check are `open`'s, and a key is never learned (see [`require_pinned_hosts`]); a session that a person's
+/// the host key check are `open`'s, and a key is never learned (see [`pin_hosts`]); a session that a person's
 /// own open made serves the commands too. Output and time are bounded, and the result says how a command ended. The
 /// connection is kept for the next call.
 pub struct SshExec {
@@ -1846,18 +2192,13 @@ impl SshExec {
     /// Prepare an exec primitive for `target` on a connection of its own. Opens no socket: nothing connects before the
     /// first call of [`SshExec::exec`].
     ///
-    /// Fails for a host (or jump host) without a known hosts file and for one set to accept any key: the host key of an
-    /// exec connection is always checked and never learned.
+    /// The host key of an exec connection, and of every jump host on the way, is always checked and never learned.
     pub fn new(label: impl Into<String>, target: SshTarget) -> Result<Self> {
-        require_pinned_hosts(&target)?;
         Self::on(Connection::standalone(label, target)?)
     }
 
     /// Prepare an exec primitive on a connection that others share (the one of a saved profile).
-    ///
-    /// Fails at once, as [`SshExec::new`] does, for a target that cannot be pinned.
     pub fn on(conn: Arc<Connection>) -> Result<Self> {
-        require_pinned_hosts(conn.target())?;
         Ok(Self { conn })
     }
 
@@ -2007,7 +2348,17 @@ mod tests {
         /// Cut the first connection a moment after the shell starts.
         drop_first: bool,
         resizes: Arc<Mutex<Vec<(u32, u32)>>>,
+        /// The answer to the shell line `flood` is this many bytes of [`pattern`]; 0 makes it an ordinary line.
+        flood: usize,
+        /// Everything the shell was sent.
+        inputs: Arc<Mutex<Vec<u8>>>,
         index: usize,
+    }
+
+    /// The bytes of a flood from offset `at` on: a pattern whose period does not divide a packet size, so a lost, doubled
+    /// or swapped packet changes the digest.
+    fn pattern(at: usize, len: usize) -> Vec<u8> {
+        (at..at + len).map(|i| (i % 251) as u8).collect()
     }
 
     impl server::Server for Fake {
@@ -2079,8 +2430,22 @@ mod tests {
         }
 
         async fn data(&mut self, channel: ChannelId, data: &[u8], session: &mut Session) -> std::result::Result<(), Self::Error> {
+            self.inputs.lock().unwrap().extend_from_slice(data);
             let text = String::from_utf8_lossy(data).to_string();
-            if text.trim() == "exit" {
+            if text.trim() == "flood" && self.flood > 0 {
+                // From a task of its own, as fast as the connection takes it, so the handler returns at once.
+                let (handle, total) = (session.handle(), self.flood);
+                tokio::spawn(async move {
+                    let mut sent = 0;
+                    while sent < total {
+                        let n = (total - sent).min(32 * 1024);
+                        if handle.data(channel, pattern(sent, n)).await.is_err() {
+                            return;
+                        }
+                        sent += n;
+                    }
+                });
+            } else if text.trim() == "exit" {
                 session.exit_status_request(channel, 3)?;
                 session.close(channel)?;
             } else {
@@ -2093,12 +2458,19 @@ mod tests {
     struct Running {
         addr: SocketAddr,
         key: PrivateKey,
+        /// The folder of the known hosts file that holds `key`.
+        hosts: Scratch,
         resizes: Arc<Mutex<Vec<(u32, u32)>>>,
         connections: Arc<AtomicUsize>,
+        inputs: Arc<Mutex<Vec<u8>>>,
     }
 
     /// Start the fake server on a thread of its own; it runs until the process ends.
     fn serve(drop_first: bool) -> Running {
+        serve_with(drop_first, 0)
+    }
+
+    fn serve_with(drop_first: bool, flood: usize) -> Running {
         let key = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap();
         let config = Arc::new(server::Config {
             keys: vec![key.clone()],
@@ -2108,7 +2480,9 @@ mod tests {
         });
         let resizes = Arc::new(Mutex::new(Vec::new()));
         let connections = Arc::new(AtomicUsize::new(0));
-        let mut fake = Fake { connections: connections.clone(), drop_first, resizes: resizes.clone(), index: 0 };
+        let inputs = Arc::new(Mutex::new(Vec::new()));
+        let mut fake =
+            Fake { connections: connections.clone(), drop_first, resizes: resizes.clone(), flood, inputs: inputs.clone(), index: 0 };
         let (tx, rx) = mpsc::channel();
         thread::spawn(move || {
             let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
@@ -2118,13 +2492,31 @@ mod tests {
                 let _ = fake.run_on_socket(config, &socket).await;
             });
         });
-        Running { addr: rx.recv().unwrap(), key, resizes, connections }
+        let addr = rx.recv().unwrap();
+        let hosts = pin_server(addr, &key);
+        Running { addr, key, hosts, resizes, connections, inputs }
     }
 
-    fn target(addr: SocketAddr) -> SshTarget {
-        let mut t = SshTarget::new("127.0.0.1", "holz", SshAuth::Password("pw".into()));
+    /// A known hosts file that holds `key` for the server at `addr`, in a folder of its own.
+    fn pin_server(addr: SocketAddr, key: &PrivateKey) -> Scratch {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let dir = scratch_dir(&format!("hosts-{}", NEXT.fetch_add(1, Ordering::Relaxed)));
+        learn_host_key("127.0.0.1", addr.port(), key.public_key(), &dir.path().join("known_hosts")).unwrap();
+        dir
+    }
+
+    /// A password target for the server at `addr`, checked against `known_hosts` with the default policy.
+    fn target(addr: SocketAddr, known_hosts: &Path) -> SshTarget {
+        let mut t = SshTarget::new("127.0.0.1", "holz", SshAuth::Password("pw".into()), known_hosts);
         t.port = addr.port();
         t.reconnect = Reconnect { attempts: 3, delay: Duration::from_millis(100) };
+        t
+    }
+
+    /// [`target`] for `server` with its key pinned: nothing else is accepted.
+    fn pinned(server: &Running) -> SshTarget {
+        let mut t = target(server.addr, &server.hosts.path().join("known_hosts"));
+        t.host_key = HostKeyPolicy::Strict;
         t
     }
 
@@ -2162,11 +2554,12 @@ mod tests {
     #[test]
     fn a_login_asks_a_person_when_it_or_a_jump_host_is_interactive() {
         let asks = || SshAuth::Interactive { prompter: None };
-        let plain = SshTarget::new("a.example", "holz", SshAuth::Password("pw".into()));
+        let unused = "/nonexistent/known_hosts";
+        let plain = SshTarget::new("a.example", "holz", SshAuth::Password("pw".into()), unused);
         assert!(!plain.asks_a_person());
-        assert!(SshTarget::new("b.example", "holz", asks()).asks_a_person());
-        let mut middle = SshTarget::new("m.example", "holz", asks());
-        middle.jump = Some(Box::new(SshTarget::new("j.example", "holz", SshAuth::Password("pw".into()))));
+        assert!(SshTarget::new("b.example", "holz", asks(), unused).asks_a_person());
+        let mut middle = SshTarget::new("m.example", "holz", asks(), unused);
+        middle.jump = Some(Box::new(SshTarget::new("j.example", "holz", SshAuth::Password("pw".into()), unused)));
         let mut outer = plain.clone();
         outer.jump = Some(Box::new(middle));
         assert!(outer.asks_a_person(), "a jump host that asks counts");
@@ -2219,7 +2612,7 @@ mod tests {
     fn no_answer_in_time_ends_the_login() {
         let key = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap();
         let config = Arc::new(server::Config {
-            keys: vec![key],
+            keys: vec![key.clone()],
             auth_rejection_time: Duration::from_millis(0),
             auth_rejection_time_initial: Some(Duration::from_millis(0)),
             ..Default::default()
@@ -2235,14 +2628,18 @@ mod tests {
         });
         let addr = rx.recv().unwrap();
         let prompter: Arc<dyn Prompter> = Arc::new(Asleep);
+        let hosts = pin_server(addr, &key);
         let target = {
-            let mut t = SshTarget::new("127.0.0.1", "holz", SshAuth::Interactive { prompter: Some(prompter) });
+            let auth = SshAuth::Interactive { prompter: Some(prompter) };
+            let mut t = SshTarget::new("127.0.0.1", "holz", auth, hosts.path().join("known_hosts"));
             t.port = addr.port();
+            t.host_key = HostKeyPolicy::Strict;
             t
         };
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         let started = Instant::now();
-        let result = rt.block_on(open_waiting(&target, &Arc::new(Forwards::default()), Duration::from_millis(200)));
+        let asking = Arc::new(HostKeyAsking::new(None));
+        let result = rt.block_on(open_waiting(&target, &Arc::new(Forwards::default()), Duration::from_millis(200), &asking));
         match result {
             Err(Outcome::Fatal(why)) => assert_eq!(why, PROMPT_TIMED_OUT),
             Err(Outcome::Lost(why)) => panic!("unexpected: {why}"),
@@ -2294,7 +2691,7 @@ mod tests {
     #[test]
     fn a_login_gives_a_shell_that_echoes_and_ends_with_its_code() {
         let server = serve(false);
-        let mut link = SshLink::connect(target(server.addr), 100, 30).unwrap();
+        let mut link = SshLink::connect(pinned(&server), 100, 30).unwrap();
         let mut out = Out::new(link.take_reader().unwrap());
         let mut writer = link.take_writer().unwrap();
         out.until("welcome 0", 10);
@@ -2316,7 +2713,7 @@ mod tests {
     #[test]
     fn what_is_typed_reaches_the_shell() {
         let server = serve(false);
-        let mut link = SshLink::connect(target(server.addr), 80, 24).unwrap();
+        let mut link = SshLink::connect(pinned(&server), 80, 24).unwrap();
         let mut out = Out::new(link.take_reader().unwrap());
         let mut writer = link.take_writer().unwrap();
         out.until("welcome 0", 10);
@@ -2328,7 +2725,7 @@ mod tests {
     #[test]
     fn a_wrong_password_keeps_the_pane_open_with_the_reason_and_enter_tries_again() {
         let server = serve(false);
-        let mut t = target(server.addr);
+        let mut t = pinned(&server);
         t.auth = SshAuth::Password("wrong".into());
         let mut link = SshLink::connect(t, 80, 24).unwrap();
         let mut out = Out::new(link.take_reader().unwrap());
@@ -2359,7 +2756,7 @@ mod tests {
     #[test]
     fn a_lost_connection_is_made_again_and_the_typing_in_between_is_kept() {
         let server = serve(true);
-        let mut link = SshLink::connect(target(server.addr), 80, 24).unwrap();
+        let mut link = SshLink::connect(pinned(&server), 80, 24).unwrap();
         let mut out = Out::new(link.take_reader().unwrap());
         let mut writer = link.take_writer().unwrap();
         out.until("welcome 0", 10);
@@ -2377,7 +2774,8 @@ mod tests {
     fn a_pane_gives_up_after_its_attempts_and_waits_for_enter() {
         // Nothing listens on this port: bind and drop to find a free one.
         let port = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap().port();
-        let mut t = SshTarget::new("127.0.0.1", "holz", SshAuth::Password("pw".into()));
+        // No key is ever checked, so the file is never read.
+        let mut t = SshTarget::new("127.0.0.1", "holz", SshAuth::Password("pw".into()), "/nonexistent/known_hosts");
         t.port = port;
         t.reconnect = Reconnect { attempts: 2, delay: Duration::from_millis(50) };
         let mut link = SshLink::connect(t, 80, 24).unwrap();
@@ -2391,6 +2789,41 @@ mod tests {
         assert_eq!(boxed.close().unwrap(), 255);
     }
 
+    /// A person who trusts every new key.
+    struct Trusting;
+
+    impl Prompter for Trusting {
+        fn ask(&self, _round: PromptRound) -> PromptAnswer {
+            PromptAnswer::Cancelled
+        }
+
+        fn confirm_host_key(&self, _round: HostKeyRound) -> HostKeyAnswer {
+            HostKeyAnswer::Trust
+        }
+    }
+
+    #[test]
+    fn the_time_of_a_question_does_not_count_against_a_bound() {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        rt.block_on(async {
+            let asking = HostKeyAsking::new(None);
+            let ms = Duration::from_millis;
+            // 400 ms of work under a bound of 300 ms, 250 ms of them spent waiting for the person.
+            let work = async {
+                tokio::time::sleep(ms(50)).await;
+                {
+                    let _open = Asking::about(&asking, "host.example");
+                    tokio::time::sleep(ms(250)).await;
+                }
+                tokio::time::sleep(ms(100)).await;
+                1
+            };
+            assert_eq!(within(ms(300), &asking, work).await, Some(1));
+            // Without a question the bound holds.
+            assert_eq!(within(ms(50), &asking, tokio::time::sleep(ms(400))).await, None);
+        });
+    }
+
     #[test]
     fn host_keys_are_learned_once_and_a_change_is_refused() {
         let dir = std::env::temp_dir().join(format!("holzwave-ssh-{}", std::process::id()));
@@ -2400,8 +2833,7 @@ mod tests {
 
         let strict = {
             let server = serve(false);
-            let mut t = target(server.addr);
-            t.known_hosts = Some(known.clone());
+            let mut t = target(server.addr, &known);
             t.host_key = HostKeyPolicy::Strict;
             t
         };
@@ -2410,8 +2842,8 @@ mod tests {
         out.until("is not known", 10);
 
         let first = serve(false);
-        let mut t = target(first.addr);
-        t.known_hosts = Some(known.clone());
+        let mut t = target(first.addr, &known);
+        t.host_key_prompter = Some(Arc::new(Trusting));
         let mut link = SshLink::connect(t, 80, 24).unwrap();
         let mut out = Out::new(link.take_reader().unwrap());
         out.until("welcome 0", 10);
@@ -2424,8 +2856,7 @@ mod tests {
         let rewritten = learned.replace(&format!("[127.0.0.1]:{}", first.addr.port()), &format!("[127.0.0.1]:{}", second.addr.port()));
         let rewritten = if rewritten == learned { learned.replace("127.0.0.1", &format!("[127.0.0.1]:{}", second.addr.port())) } else { rewritten };
         std::fs::write(&known, rewritten).unwrap();
-        let mut t = target(second.addr);
-        t.known_hosts = Some(known.clone());
+        let t = target(second.addr, &known);
         let mut link = SshLink::connect(t, 80, 24).unwrap();
         let mut out = Out::new(link.take_reader().unwrap());
         out.until("CHANGED", 10);
@@ -2607,6 +3038,125 @@ mod tests {
         assert_eq!(backlog.queued.load(Ordering::SeqCst), 0);
         assert!(!backlog.notice("gone"));
         assert_eq!(backlog.queued.load(Ordering::SeqCst), 0);
+    }
+
+    /// Read the greeting of the fake shell, ask for the flood and return without reading any of it.
+    fn start_flood(link: &mut SshLink) -> (Box<dyn Read + Send>, Box<dyn Write + Send>) {
+        let mut reader = link.take_reader().unwrap();
+        let mut writer = link.take_writer().unwrap();
+        let mut greeting = vec![0u8; b"welcome 0\r\n".len()];
+        reader.read_exact(&mut greeting).unwrap();
+        assert_eq!(greeting, b"welcome 0\r\n");
+        writer.write_all(b"flood\n").unwrap();
+        (reader, writer)
+    }
+
+    /// Read exactly `total` bytes of the flood, on a thread so that a stall fails the test instead of hanging it, and
+    /// return how many arrived and their SHA-256.
+    fn digest_of(mut reader: Box<dyn Read + Send>, total: usize) -> (usize, [u8; 32]) {
+        use sha2::{Digest, Sha256};
+        let (tx, rx) = mpsc::channel();
+        thread::spawn(move || {
+            let (mut got, mut hash, mut buf) = (0, Sha256::new(), vec![0u8; 64 * 1024]);
+            while got < total {
+                let want = buf.len().min(total - got);
+                match reader.read(&mut buf[..want]) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => {
+                        hash.update(&buf[..n]);
+                        got += n;
+                    }
+                }
+            }
+            let _ = tx.send((got, <[u8; 32]>::from(hash.finalize())));
+        });
+        rx.recv_timeout(Duration::from_secs(90)).expect("the flood was never read to its end")
+    }
+
+    #[test]
+    fn a_flood_into_a_held_pane_slows_the_server_down_and_arrives_whole() {
+        use sha2::{Digest, Sha256};
+        const TOTAL: usize = 64 * 1024 * 1024;
+        let server = serve_with(false, TOTAL);
+        let mut link = SshLink::connect(pinned(&server), 80, 24).unwrap();
+        let (reader, _writer) = start_flood(&mut link);
+        // The pane does not read for a while.
+        thread::sleep(Duration::from_secs(2));
+        assert_eq!(link.state(), ConnState::Connected, "a held pane is not ended");
+        assert!(link.backlog_bytes() < MAX_BACKLOG / 2, "the server was not slowed down: {} bytes wait", link.backlog_bytes());
+        let (got, digest) = digest_of(reader, TOTAL);
+        assert_eq!(got, TOTAL, "every byte arrived");
+        assert_eq!(digest, <[u8; 32]>::from(Sha256::digest(pattern(0, TOTAL))), "in order and unchanged");
+        assert_eq!(link.state(), ConnState::Connected);
+        assert_eq!(server.connections.load(Ordering::SeqCst), 1, "the session stayed up");
+        Box::new(link).close().unwrap();
+    }
+
+    fn wait_for(what: &str, secs: u64, condition: impl Fn() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(secs);
+        while !condition() {
+            assert!(Instant::now() < deadline, "no {what} within {secs} s");
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn typing_and_a_new_size_reach_the_server_while_the_pane_is_held() {
+        let server = serve_with(false, 64 * 1024 * 1024);
+        let mut link = SshLink::connect(pinned(&server), 80, 24).unwrap();
+        let (_reader, mut writer) = start_flood(&mut link);
+        wait_for("the pause", 10, || link.backlog_bytes() >= HIGH_WATER);
+        // Long enough for the server to fill the channel behind the pause.
+        thread::sleep(Duration::from_millis(500));
+        writer.write_all(b"\x03").unwrap();
+        wait_for("the typed byte at the server", 10, || server.inputs.lock().unwrap().contains(&3));
+        link.resize_px(132, 43, 0, 0).unwrap();
+        wait_for("the new size at the server", 10, || server.resizes.lock().unwrap().contains(&(132, 43)));
+        assert_eq!(link.state(), ConnState::Connected);
+        assert!(link.backlog_bytes() >= HIGH_WATER, "the pane is still held");
+        assert!(link.backlog_bytes() < MAX_BACKLOG, "{} bytes wait", link.backlog_bytes());
+        Box::new(link).close().unwrap();
+    }
+
+    fn stalling_link(server: &Running, stall: Duration) -> SshLink {
+        let target = pinned(server);
+        let connection = Connection::standalone(target.host.clone(), target).unwrap();
+        SshLink::attach_stalling(connection, 80, 24, None, stall).unwrap()
+    }
+
+    #[test]
+    fn a_pane_that_takes_nothing_for_the_stall_limit_ends_the_shell_with_the_sentence() {
+        const STALL: Duration = Duration::from_secs(1);
+        let server = serve_with(false, 64 * 1024 * 1024);
+        let mut link = stalling_link(&server, STALL);
+        let (reader, _writer) = start_flood(&mut link);
+        wait_for("the pause", 10, || link.backlog_bytes() >= HIGH_WATER);
+        let paused = Instant::now();
+        wait_for("the end of the shell", 10, || link.state() == ConnState::Failed);
+        assert!(paused.elapsed() >= STALL / 2, "ended after only {:?}", paused.elapsed());
+        assert!(link.backlog_bytes() < MAX_BACKLOG / 2, "ended by the stall, not by the cap: {}", link.backlog_bytes());
+        // The pane reads on: the sentence is after what was queued.
+        let mut out = Out::new(reader);
+        out.until("the output arrived faster than the pane could show it. Press Enter to try again.", 30);
+        Box::new(link).close().unwrap();
+    }
+
+    #[test]
+    fn a_pane_that_reads_slowly_is_not_stalled() {
+        const STALL: Duration = Duration::from_secs(1);
+        let server = serve_with(false, 64 * 1024 * 1024);
+        let mut link = stalling_link(&server, STALL);
+        let (mut reader, _writer) = start_flood(&mut link);
+        wait_for("the pause", 10, || link.backlog_bytes() >= HIGH_WATER);
+        // For three stall limits the pane takes a little at a time and never gets below the low mark.
+        let mut buf = vec![0u8; 16 * 1024];
+        for _ in 0..30 {
+            thread::sleep(Duration::from_millis(100));
+            assert!(reader.read(&mut buf).unwrap() > 0);
+        }
+        assert_eq!(link.state(), ConnState::Connected, "a pane that moves is not ended");
+        assert!(link.backlog_bytes() >= LOW_WATER);
+        Box::new(link).close().unwrap();
     }
 
     #[test]
@@ -2935,13 +3485,12 @@ mod tests {
         Scratch(dir)
     }
 
-    /// A saved connection to the exec server the way `profiles.rs` builds one: a known hosts file, trust on first use,
+    /// A saved connection to the exec server the way `profiles.rs` builds one: a known hosts file, the asking policy,
     /// and the server's key already learned (as if the user's own pane had connected before).
     fn exec_target(server: &ExecServer, dir: &std::path::Path) -> SshTarget {
         let known = dir.join("known_hosts");
-        let mut t = target(server.addr);
-        t.known_hosts = Some(known.clone());
-        t.host_key = HostKeyPolicy::AcceptNew;
+        let mut t = target(server.addr, &known);
+        t.host_key = HostKeyPolicy::Ask;
         learn_host_key("127.0.0.1", server.addr.port(), server.key.public_key(), &known).unwrap();
         t
     }
@@ -2950,22 +3499,13 @@ mod tests {
     fn exec_target_untrusted(server: &ExecServer, dir: &std::path::Path) -> SshTarget {
         let known = dir.join("known_hosts");
         std::fs::write(&known, "").unwrap();
-        let mut t = target(server.addr);
-        t.known_hosts = Some(known);
-        t.host_key = HostKeyPolicy::AcceptNew;
+        let mut t = target(server.addr, &known);
+        t.host_key = HostKeyPolicy::Ask;
         t
     }
 
     fn run_default(exec: &SshExec, command: &str) -> ExecResult {
         exec.exec(command, &ExecLimits::default(), &ExecCancel::new()).unwrap()
-    }
-
-    /// The error of a target `SshExec::new` refuses (`SshExec` has no `Debug`, so `unwrap_err` cannot be used).
-    fn refusal(target: SshTarget) -> String {
-        match SshExec::new("Test host", target) {
-            Err(e) => e.to_string(),
-            Ok(_) => panic!("the target was accepted"),
-        }
     }
 
     /// Poll `condition` until it holds, or fail after five seconds.
@@ -3020,8 +3560,8 @@ mod tests {
         let server = serve_exec();
         let dir = scratch_dir("learn");
         let target = exec_target_untrusted(&server, dir.path());
-        assert_eq!(target.host_key, HostKeyPolicy::AcceptNew, "the policy the caller gave would have learned the key");
-        let known = target.known_hosts.clone().unwrap();
+        assert_eq!(target.host_key, HostKeyPolicy::Ask, "the policy the caller gave would have asked and could have learned the key");
+        let known = target.known_hosts.clone();
         let exec = SshExec::new("Test host", target).unwrap();
         let error = exec.exec("say hello", &ExecLimits::default(), &ExecCancel::new()).unwrap_err().to_string();
         assert!(error.contains("is not known"), "{error}");
@@ -3037,66 +3577,33 @@ mod tests {
         let known = dir.path().join("known_hosts");
         // The first server's key is known under the second server's name.
         learn_host_key("127.0.0.1", second.addr.port(), first.key.public_key(), &known).unwrap();
-        let mut t = target(second.addr);
-        t.known_hosts = Some(known);
-        t.host_key = HostKeyPolicy::AcceptNew;
+        let mut t = target(second.addr, &known);
+        t.host_key = HostKeyPolicy::Ask;
         let exec = SshExec::new("Test host", t).unwrap();
         let error = exec.exec("say hello", &ExecLimits::default(), &ExecCancel::new()).unwrap_err().to_string();
         assert!(error.contains("CHANGED"), "{error}");
         assert!(second.seen.commands().is_empty());
     }
 
-    #[test]
-    fn exec_refuses_targets_whose_keys_it_cannot_check() {
-        let mut no_file = SshTarget::new("alpha.example", "holz", SshAuth::Password("pw".into()));
-        no_file.known_hosts = None;
-        let error = refusal(no_file.clone());
-        assert!(error.contains("alpha.example") && error.contains("known_hosts"), "{error}");
-
-        let mut any = no_file.clone();
-        any.known_hosts = Some("/nonexistent/known_hosts".into());
-        any.host_key = HostKeyPolicy::AcceptAny;
-        let error = refusal(any.clone());
-        assert!(error.contains("alpha.example") && error.contains("any host key"), "{error}");
-
-        // The same two checks apply to a jump host, and the error names it.
-        let mut good = no_file.clone();
-        good.known_hosts = Some("/nonexistent/known_hosts".into());
-        let mut jump_no_file = SshTarget::new("bastion.example", "holz", SshAuth::Password("pw".into()));
-        jump_no_file.known_hosts = None;
-        let mut via = good.clone();
-        via.jump = Some(Box::new(jump_no_file));
-        let error = refusal(via);
-        assert!(error.contains("bastion.example") && error.contains("known_hosts"), "{error}");
-        let mut jump_any = SshTarget::new("bastion.example", "holz", SshAuth::Password("pw".into()));
-        jump_any.known_hosts = Some("/nonexistent/known_hosts".into());
-        jump_any.host_key = HostKeyPolicy::AcceptAny;
-        let mut via = good;
-        via.jump = Some(Box::new(jump_any));
-        let error = refusal(via);
-        assert!(error.contains("bastion.example") && error.contains("any host key"), "{error}");
-    }
+    // There is no case for a target without a known hosts file or one that accepts any key: the type rules both out.
 
     #[test]
     fn exec_pins_every_host_of_a_jump_chain() {
         let known = std::path::PathBuf::from("/nonexistent/known_hosts");
-        let mut inner = SshTarget::new("inner.example", "holz", SshAuth::Password("pw".into()));
-        inner.known_hosts = Some(known.clone());
-        let mut middle = SshTarget::new("middle.example", "holz", SshAuth::Password("pw".into()));
-        middle.known_hosts = Some(known.clone());
+        let inner = SshTarget::new("inner.example", "holz", SshAuth::Password("pw".into()), &known);
+        let mut middle = SshTarget::new("middle.example", "holz", SshAuth::Password("pw".into()), &known);
         middle.jump = Some(Box::new(inner));
-        let mut outer = SshTarget::new("outer.example", "holz", SshAuth::Password("pw".into()));
-        outer.known_hosts = Some(known);
+        let mut outer = SshTarget::new("outer.example", "holz", SshAuth::Password("pw".into()), &known);
         outer.jump = Some(Box::new(middle));
 
-        let pinned = require_pinned_hosts(&outer).unwrap();
+        let pinned = pin_hosts(&outer);
         assert_eq!(pinned.host_key, HostKeyPolicy::Strict);
         let middle = pinned.jump.as_deref().unwrap();
         assert_eq!(middle.host_key, HostKeyPolicy::Strict);
         assert_eq!(middle.jump.as_deref().unwrap().host_key, HostKeyPolicy::Strict);
         // The caller's target is untouched: the pinned one is a copy.
-        assert_eq!(outer.host_key, HostKeyPolicy::AcceptNew);
-        assert_eq!(outer.jump.as_deref().unwrap().host_key, HostKeyPolicy::AcceptNew);
+        assert_eq!(outer.host_key, HostKeyPolicy::Ask);
+        assert_eq!(outer.jump.as_deref().unwrap().host_key, HostKeyPolicy::Ask);
     }
 
     #[test]
@@ -3439,11 +3946,11 @@ mod tests {
             var("HOLZWAVE_TEST_SSH_HOST"),
             var("HOLZWAVE_TEST_SSH_USER"),
             SshAuth::Key { path: var("HOLZWAVE_TEST_SSH_KEY").into(), passphrase: None },
+            var("HOLZWAVE_TEST_SSH_KNOWN_HOSTS"),
         );
         if let Ok(port) = std::env::var("HOLZWAVE_TEST_SSH_PORT") {
             t.port = port.parse().expect("HOLZWAVE_TEST_SSH_PORT is a port number");
         }
-        t.known_hosts = Some(var("HOLZWAVE_TEST_SSH_KNOWN_HOSTS").into());
         t.host_key = HostKeyPolicy::Strict;
         let exec = SshExec::new("Real host", t).unwrap();
 

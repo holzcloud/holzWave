@@ -288,14 +288,14 @@ mod tests {
                 pane: Some(pane),
                 cmd: Cmd::Ai { prompt: prompt.to_owned(), stdin_bytes: piped.len() as u32 },
             };
-            let (dir, shared, body) = (socket.0.clone(), heard.clone(), piped.to_owned());
+            let (at, shared, body) = (server.client_endpoint(), heard.clone(), piped.to_owned());
             let client = std::thread::spawn(move || {
                 let mut on_event = |event: &Event| {
                     shared.events.lock().expect("events").push(event.clone());
                     Ok(())
                 };
                 let outcome =
-                    holzwave_ipc::stream_request(&dir, &request, body.as_bytes(), &mut on_event).expect("the stream runs");
+                    holzwave_ipc::stream_request_at(&at, &request, body.as_bytes(), &mut on_event).expect("the stream runs");
                 *shared.end.lock().expect("end") = Some(outcome);
             });
             Stream { heard, client, _server: server, _socket: socket }

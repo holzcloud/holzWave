@@ -257,6 +257,38 @@ What has not been run:
 - Pictures and hyperlinks in the terminal were not tried with a real program that sends pictures or links, and no release
   has been signed yet (Windows and macOS stay unsigned).
 
+Changed after `0.0.1-beta3`, in no release yet, and not run for real:
+
+- On Windows the pipe that `wsh` talks over has a random name per start, admits only its own user and is checked by `wsh`
+  before it is used. This was compiled for Windows and never run there.
+- A first connection to an SSH host now shows the fingerprint of its host key and asks, and a key that differs from one
+  of the same type in `~/.ssh/known_hosts` is refused even when an earlier version learned it. When a key of another type
+  of that host is already known, the dialog says so and names that type instead of calling the host new. The dialog was
+  tested against a test server and a mock page, never with a real host over a real network.
+- A host key that `0.0.1-beta3` learned without asking stays trusted and is not shown again, unless `~/.ssh/known_hosts`
+  holds a different key of the same type for that host or marks that key as revoked.
+- While a dialog, a question, the palette or the phone's sheet is open, a paste from the clipboard no longer reaches the
+  terminal behind it; a text field of that layer still takes it. This was tested in WebKit and Chromium, not in the built
+  app.
+- A paste into a pane that does not answer within two seconds waits and is pasted when the pane is free. If it is text
+  that could run commands, it is not pasted and a line in the pane says so, because nobody is left to ask. This was not
+  tried with a real busy program.
+- `Next tab` and `Previous tab` are new, in the palette and on `Ctrl+Tab` and `Ctrl+Shift+Tab`; while bound, a program
+  does not receive these keys. The browser build uses `Alt+Shift+]` and `Alt+Shift+[`, which take `M-}` and `M-{` away from
+  shells and Emacs. `Ctrl+Tab` was not tried in the built app on any system.
+- The window says so when the socket that `wsh` talks to did not open. No real failed socket was tried.
+- The desktop paces the frames of its panes. This was not watched with many busy panes in a real window.
+- A slow SSH pane now slows its host down, sync fills a new target after an account change (also another account on the same server), and a program that uses the
+  Kitty keyboard protocol gets the line-editing keys itself. These were tested with stand-ins, not with a real host, a
+  real Nextcloud or a real shell that asks for that protocol.
+- A sync record written by `0.0.1-beta3` does not name its target and is taken to belong to the current one. If a target
+  stayed empty after an account change, turn sync off and connect again.
+- The web build's protection against being locked out of your own name covers guessing from one address only. Many
+  addresses guessing one name (about 18 or more) can take nearly every password attempt, and someone who knows the
+  password has about 2.6 % per day to guess a one-time code from many addresses. The figures are calculated, not measured
+  ([docs/server.md](docs/server.md#sessions-and-limits)). The new sign-in limits were not run behind a real proxy.
+- Android shares this code and was not built with it.
+
 ## Documentation
 
 [Architecture](docs/architecture.md) · [Design](docs/design.md) · [Building](docs/building.md) ·

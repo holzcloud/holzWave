@@ -59,7 +59,7 @@ fn table() -> Vec<Case> {
         case("signin.fail", "a wrong password for a known name", "fail", "anonymous", "account", &[]),
         case("signin.locked", "the attempt that finds the account locked after its failures reached the limit", "fail", "anonymous", "account", &[]),
         case("signout", "POST /auth/logout of a person who has a second session", "ok", "account", "none", &[]),
-        case("session.expired", "the first lookup of a session after its idle time", "ok", "account", "account", &[]),
+        case("session.expired", "the first lookup of a session after its idle time", "ok", "account", "account", &["secrets.lock", "secrets.lock"]),
         case("session.step_up", "POST /auth/step-up with the password", "ok", "account", "none", &[]),
         case("account.create", "POST /api/admin/invitations with a username", "ok", "account", "account", &[]),
         case("account.invite", "POST /api/admin/invitations without a username", "ok", "account", "none", &[]),
@@ -371,6 +371,9 @@ async fn trigger(action: &str) -> (Vec<Row>, Vec<String>) {
             env.advance(1801);
             let r = env.api(&w.bob_session, "GET", "/api/me", None).await;
             assert_eq!(r.status, 401);
+            // The idle time has passed for both people, so each loses the open store; the gate writes those lines on its
+            // own task, after the answer.
+            env.eventually("a lock line for each person", || env.lock_lines() == 2).await;
         }
         "session.step_up" => {
             let r = env.api(&w.bob_session, "POST", "/auth/step-up", Some(&json!({"password": w.bob.password}))).await;

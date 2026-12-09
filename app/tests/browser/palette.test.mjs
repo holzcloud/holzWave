@@ -17,6 +17,7 @@ export default async function ({ page, url, errors }) {
   await noLeakCase(page, url);
   await emptyCase(page, url);
   await pointerCase(page, url);
+  await tabStepCase(page, url);
   await toggleCase(page, url);
   await heldChordCase(page, url);
   await radiusAndShadowCase(page, url);
@@ -265,6 +266,20 @@ async function pointerCase(page, url) {
   assert.equal(await isOpen(page), false, "a click outside closes");
   assert.equal(await page.evaluate(() => window.__MOCK__.calls.length), 0, "and runs nothing");
   assert.equal(await page.evaluate(() => document.activeElement?.id), "ime");
+}
+
+/** The two tab steps are rows of the palette: each sends its step, closes the palette and gives the keyboard back. */
+async function tabStepCase(page, url) {
+  await open(page, url);
+  for (const [title, step] of [["Next tab", 1], ["Previous tab", -1]]) {
+    await openPalette(page);
+    await reset(page);
+    await page.locator(".palette-row").filter({ has: page.getByText(title, { exact: true }) }).click();
+    await page.waitForFunction(() => window.__MOCK__.callsOf("cycle_tab").length >= 1);
+    assert.deepEqual((await callsOf(page, "cycle_tab")).at(-1), { step }, title);
+    assert.equal(await isOpen(page), false, `${title} closes the palette`);
+    assert.equal(await page.evaluate(() => document.activeElement?.id), "ime");
+  }
 }
 
 /** The shortcut that opened the palette also closes it. */

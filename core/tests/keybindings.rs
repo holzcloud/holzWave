@@ -80,8 +80,8 @@ fn parse_exposes_modifiers_and_key_as_fields() {
 fn all_actions(os: &str) -> &'static [ActionInfo] {
     // 15 named defaults, nine tab and nine workspace selections, the history and sidebar actions, the three chat actions
     // that have a chord, the thirteen that are unbound until the user binds them (two of them open the integrations), the two
-    // region actions that have a chord and the one that has none, and the six line-editing actions.
-    assert_eq!(actions_for(os).len(), 15 + 9 + 9 + 2 + 3 + 13 + 3 + 6, "the {os} table holds 60 actions");
+    // region actions that have a chord and the one that has none, the two tab steps, and the six line-editing actions.
+    assert_eq!(actions_for(os).len(), 15 + 9 + 9 + 2 + 3 + 13 + 3 + 2 + 6, "the {os} table holds 62 actions");
     actions_for(os)
 }
 
@@ -111,6 +111,8 @@ fn the_default_table_holds_every_action_of_the_decisions() {
         ("font.decrease", "Cmd+-"),
         ("font.reset", "Cmd+0"),
         ("settings.open", "Cmd+,"),
+        ("tab.next", "Ctrl+Tab"),
+        ("tab.prev", "Ctrl+Shift+Tab"),
     ]
     .iter()
     .map(|(a, c)| ((*a).to_string(), (*c).to_string()))
@@ -256,6 +258,8 @@ fn windows_and_linux_use_ctrl_shift_and_the_decided_chords() {
         ("font.decrease", "Ctrl+Shift+-"),
         ("font.reset", "Ctrl+Shift+0"),
         ("settings.open", "Ctrl+Shift+,"),
+        ("tab.next", "Ctrl+Tab"),
+        ("tab.prev", "Ctrl+Shift+Tab"),
     ]
     .iter()
     .map(|(a, c)| ((*a).to_string(), (*c).to_string()))
@@ -302,8 +306,9 @@ fn no_windows_or_linux_default_takes_the_super_key_or_plain_typing() {
             let Some(d) = a.default else { continue };
             let c = chord(d);
             assert!(!c.cmd, "{d} of {} on {os} uses the Super key", a.id);
-            // A single Ctrl or Alt on a printable key belongs to the shell (Ctrl+C is SIGINT). A function key types nothing.
-            if c.modifier_count() == 1 && !is_function_key(&c.key) {
+            // A single Ctrl or Alt on a printable key belongs to the shell (Ctrl+C is SIGINT). A function key types nothing,
+            // and neither does Ctrl+Tab, the chord of the next tab.
+            if c.modifier_count() == 1 && !is_function_key(&c.key) && d != "Ctrl+Tab" {
                 assert!(NAVIGATION.contains(&c.key.as_str()), "{d} of {} on {os} is a plain Ctrl or Alt key", a.id);
             }
             // Ctrl+Alt is AltGr on Windows: a printable key with both would take typing away.
@@ -429,6 +434,37 @@ fn a_single_alt_or_ctrl_on_a_navigation_key_is_bindable_but_not_on_a_letter() {
     // Option+7 types a bracket on a Swiss layout: a letter, digit or symbol with one Alt or Ctrl stays typing.
     for text in ["Alt+D", "Alt+7", "Ctrl+D", "Alt+[", "Alt+Space", "Alt+Enter", "Alt+Tab", "Shift+Left", "Alt+F5", "Ctrl+F5"] {
         assert!(!chord(text).is_bindable(), "{text} must stay with the terminal");
+    }
+}
+
+#[test]
+fn ctrl_tab_is_bindable_and_alt_tab_is_not() {
+    assert!(chord("Ctrl+Tab").is_bindable(), "the default of the next tab types no character");
+    for text in ["Alt+Tab", "Tab", "Shift+Tab", "Ctrl+Enter", "Ctrl+Space", "Ctrl+Escape", "Alt+PageDown", "Ctrl+PageDown"] {
+        assert!(!chord(text).is_bindable(), "{text} must stay with the terminal");
+    }
+}
+
+#[test]
+fn the_tab_steps_follow_the_region_actions_on_every_platform() {
+    for os in ["macos", "windows", "linux", "web"] {
+        let table = all_actions(os);
+        let at = table.iter().position(|a| a.id == "bar.focus").expect("bar.focus is in the table");
+        let got: Vec<(&str, &str, Option<&str>)> = table[at + 1..at + 3].iter().map(|a| (a.id, a.title, a.default)).collect();
+        let (next, prev) = if os == "web" { ("Alt+Shift+]", "Alt+Shift+[") } else { ("Ctrl+Tab", "Ctrl+Shift+Tab") };
+        assert_eq!(got, [("tab.next", "Next tab", Some(next)), ("tab.prev", "Previous tab", Some(prev))], "{os}");
+    }
+}
+
+#[test]
+fn a_tab_step_can_be_moved_and_unbound_like_any_other() {
+    for os in ["macos", "windows", "linux", "web"] {
+        let map = overrides(&[("tab.next", "Ctrl+Alt+Shift+Right"), ("tab.prev", "")]);
+        let (kb, warnings) = Keybindings::resolve_for(os, &map);
+        assert!(warnings.is_empty(), "{os}: {warnings:?}");
+        assert_eq!(kb.action_of(&chord("Ctrl+Alt+Shift+Right")), Some("tab.next"), "{os}");
+        assert_eq!(kb.chord_of("tab.prev"), None, "{os}");
+        assert_eq!(kb.action_of(&chord("Ctrl+Tab")), None, "{os}: the old chord is free again");
     }
 }
 
@@ -755,10 +791,10 @@ fn pinned_lines() -> Vec<String> {
 #[test]
 fn the_three_existing_tables_are_what_they_were() {
     // The file was written from the tables as they were before the browser table existed; the three actions that move the
-    // keyboard between the regions of the window were added after the integration actions.
+    // keyboard between the regions of the window were added after the integration actions, and the two tab steps after them.
     let pinned: Vec<&str> = include_str!("fixtures/keybindings-defaults.txt").lines().collect();
     let now = pinned_lines();
-    assert_eq!(pinned.len(), 3 * 60, "the pinned file holds three tables of 60 rows");
+    assert_eq!(pinned.len(), 3 * 62, "the pinned file holds three tables of 62 rows");
     for (index, (want, got)) in pinned.iter().zip(&now).enumerate() {
         assert_eq!(want, got, "line {} of the pinned defaults differs", index + 1);
     }
@@ -779,10 +815,12 @@ fn web_table_is_the_linux_table_with_the_same_rows_in_the_same_order() {
 }
 
 #[test]
-fn web_table_moves_close_pane_new_tab_and_new_workspace_to_alt_shift() {
+fn web_table_moves_five_actions_to_alt_shift() {
     assert_eq!(default_of(WEB, "pane.close"), Some("Alt+Shift+W"));
     assert_eq!(default_of(WEB, "tab.new"), Some("Alt+Shift+T"));
     assert_eq!(default_of(WEB, "workspace.new"), Some("Alt+Shift+N"));
+    assert_eq!(default_of(WEB, "tab.next"), Some("Alt+Shift+]"));
+    assert_eq!(default_of(WEB, "tab.prev"), Some("Alt+Shift+["));
 }
 
 #[test]
@@ -796,11 +834,12 @@ fn web_table_resolves_to_its_own_chords() {
 
 /// The chords a browser keeps for itself, whatever the page says: close tab, new tab, new window, next tab, and the
 /// shifted and paged relatives of the same (close window, reopen tab, private window, previous and next tab).
-const BROWSER_KEEPS: [&str; 9] = [
+const BROWSER_KEEPS: [&str; 10] = [
     "Ctrl+W",
     "Ctrl+T",
     "Ctrl+N",
     "Ctrl+Tab",
+    "Ctrl+Shift+Tab",
     "Ctrl+Shift+W",
     "Ctrl+Shift+T",
     "Ctrl+Shift+N",
@@ -824,11 +863,11 @@ fn web_table_holds_none_of_the_chords_a_browser_keeps() {
 }
 
 #[test]
-fn web_table_reserved_set_check_can_fail_the_linux_table_holds_three_of_them() {
+fn web_table_reserved_set_check_can_fail_the_linux_table_holds_five_of_them() {
     // The reason for the browser table, and the proof that the check above is able to find something.
     let holders = holders_of_browser_chords("linux");
     println!("Reserved: the Linux table holds browser chords for {holders:?}");
-    assert_eq!(holders, ["pane.close", "tab.new", "workspace.new"]);
+    assert_eq!(holders, ["pane.close", "tab.new", "workspace.new", "tab.next", "tab.prev"]);
 }
 
 #[test]
@@ -890,10 +929,20 @@ fn web_table_new_chords_are_alt_shift_letters_that_no_other_default_uses() {
         })
         .collect();
     assert_eq!(alt_shift_letters, ["Alt+Shift+W", "Alt+Shift+T", "Alt+Shift+N"]);
+    // The two on a symbol are the tab steps; the others on this pair of modifiers are the tab numbers.
+    let alt_shift_symbols: Vec<&str> = all_actions(WEB)
+        .iter()
+        .filter_map(|a| a.default)
+        .filter(|d| {
+            let c = chord(d);
+            c.alt && c.shift && !c.ctrl && !c.cmd && !c.key.chars().all(|ch| ch.is_ascii_alphanumeric())
+        })
+        .collect();
+    assert_eq!(alt_shift_symbols, ["Alt+Shift+]", "Alt+Shift+["]);
 }
 
 #[test]
-fn web_table_differs_from_the_linux_table_in_exactly_three_rows() {
+fn web_table_differs_from_the_linux_table_in_exactly_five_rows() {
     let mut different = Vec::new();
     for (w, l) in all_actions(WEB).iter().zip(all_actions("linux")) {
         assert_eq!(w.id, l.id);
@@ -907,6 +956,8 @@ fn web_table_differs_from_the_linux_table_in_exactly_three_rows() {
             ("pane.close", Some("Alt+Shift+W"), Some("Ctrl+Shift+W")),
             ("tab.new", Some("Alt+Shift+T"), Some("Ctrl+Shift+T")),
             ("workspace.new", Some("Alt+Shift+N"), Some("Ctrl+Shift+N")),
+            ("tab.next", Some("Alt+Shift+]"), Some("Ctrl+Tab")),
+            ("tab.prev", Some("Alt+Shift+["), Some("Ctrl+Shift+Tab")),
         ]
     );
 }

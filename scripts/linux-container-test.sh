@@ -13,6 +13,9 @@
 # built first as for `app`), `all` runs the whole workspace. Everything after `--` goes to
 # the test binaries, for example `-- --test-threads=1` or a test name.
 #
+# `CARGO_BUILD_JOBS`, when set, is passed into the container for the test and `perf` runs: on a Docker VM with about 8 GB
+# of memory `CARGO_BUILD_JOBS=2` is needed, or the linker is killed.
+#
 # `perf` runs no test suite: it runs the two ignored release measurements, `holzwave-core --test perf` and
 # `holzwave-server --test perf` (the reference of the server; `sh scripts/perf-check.sh container` and
 # `perf-record.sh container` are its users), after the page has been built. It prints one `PERF-MACHINE {json}` line

@@ -23,7 +23,7 @@ use holzwave_core::pane::PaneSpec;
 use holzwave_core::pool::Connection;
 use holzwave_core::profiles::{Auth, Profile};
 use holzwave_core::secrets::MemoryStore;
-use holzwave_core::ssh::{ExecCancel, ExecLimits, MAX_BACKLOG, SshExec, SshLink, learn_host_key};
+use holzwave_core::ssh::{ExecCancel, ExecLimits, HIGH_WATER, MAX_BACKLOG, STALL_LIMIT, SshExec, SshLink, learn_host_key};
 
 /// A scratch directory that is removed when the test ends, also when it fails.
 struct Scratch(PathBuf);
@@ -434,65 +434,71 @@ fn the_backlog_counter_is_exact() {
 }
 
 #[test]
-fn a_pane_that_never_reads_cannot_stall_the_files_of_the_host() {
-    let w = World::new("flood-never", |o| o.shell_flood(64 * 1024 * 1024), true, "pw");
+fn the_files_wait_while_a_pane_catches_up_and_then_go_on() {
+    const SIZE: usize = 12 * 1024 * 1024;
+    let w = World::new("flood-catch-up", |o| o.shell_flood(SIZE), true, "pw");
     let files = w.files();
-    let exec = w.exec();
+    assert_eq!(names(&files, w.root()).len(), 2);
     let mut link = SshLink::attach(w.connection(), 80, 24).unwrap();
     let reader = link.take_reader().unwrap();
     let mut input = link.take_writer().unwrap();
     wait_until("the shell", 10, || link.backlog_bytes() > 0);
     input.write_all(b"flood\n").unwrap();
+    wait_until("the pause", 20, || link.backlog_bytes() >= HIGH_WATER);
 
-    // The pane's output is never read. While the flood runs, the files and the commands of the host go on.
-    let started = Instant::now();
-    let (mut during, mut highest, mut slowest) = (0, 0usize, Duration::ZERO);
-    while link.state() != ConnState::Failed {
-        assert!(started.elapsed() < Duration::from_secs(20), "the flood never reached the cap; backlog {}", link.backlog_bytes());
-        let before = link.backlog_bytes();
-        let t = Instant::now();
-        assert_eq!(names(&files, w.root()).len(), 2);
-        assert_eq!(run(&exec, "echo busy"), "ran:echo busy");
-        slowest = slowest.max(t.elapsed());
-        assert!(t.elapsed() < Duration::from_secs(2), "a listing and a command took {:?} during the flood", t.elapsed());
-        if before > 64 * 1024 && before < MAX_BACKLOG {
-            during += 1;
-        }
-        highest = highest.max(link.backlog_bytes());
-        // The backlog never passes the cap by more than a chunk (in fact by nothing but a notice).
-        assert!(highest <= MAX_BACKLOG + 16 * 1024, "the backlog grew to {highest}");
-    }
-    eprintln!("flood: {during} rounds during the flood, slowest {slowest:?}, highest backlog {highest} of {MAX_BACKLOG}");
-    assert!(during >= 1, "no listing completed while the flood ran");
-    assert!(link.backlog_bytes() <= MAX_BACKLOG + 16 * 1024);
-    // Still fine after the cut.
-    assert_eq!(names(&files, w.root()).len(), 2);
+    // Long enough for the server to fill the channel behind the pause; a listing asked for then waits for the pane.
+    std::thread::sleep(Duration::from_millis(500));
+    let root = w.root().to_owned();
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(names(&files, &root).len());
+    });
+    assert!(rx.recv_timeout(Duration::from_secs(1)).is_err(), "the listing did not wait for the pane");
+    assert!(link.backlog_bytes() < MAX_BACKLOG / 2, "the server was not slowed down: {}", link.backlog_bytes());
+
+    let (seen, tail) = read_until(reader, "flood done\r\n", 60);
+    assert_eq!(seen, flood_text(SIZE).len(), "every byte arrived");
+    assert!(!tail.contains('\x1b'), "no notice: the pane was not cut");
+    assert_eq!(rx.recv_timeout(Duration::from_secs(20)).expect("the listing"), 2);
+    assert_eq!(link.state(), ConnState::Connected);
     assert_eq!(w.logins(), 1);
-    drop(reader);
     Box::new(link).close().unwrap();
 }
 
+/// This one takes [`STALL_LIMIT`] to run: it is the real bound that is checked.
 #[test]
-fn past_the_cap_the_shell_is_closed_and_the_pane_says_why() {
-    let w = World::new("flood-cap", |o| o.shell_flood(64 * 1024 * 1024), true, "pw");
+fn a_pane_that_never_reads_holds_the_files_only_until_the_stall_limit() {
+    let w = World::new("flood-never", |o| o.shell_flood(64 * 1024 * 1024), true, "pw");
     let files = w.files();
+    let exec = w.exec();
+    assert_eq!(names(&files, w.root()).len(), 2);
     let mut link = SshLink::attach(w.connection(), 80, 24).unwrap();
     let reader = link.take_reader().unwrap();
     let mut input = link.take_writer().unwrap();
     wait_until("the shell", 10, || link.backlog_bytes() > 0);
     input.write_all(b"flood\n").unwrap();
-    wait_until("the cap", 20, || link.state() == ConnState::Failed);
-    assert_eq!(link.try_wait().unwrap(), None, "the pane stays open and waits for Enter");
-    assert!(link.backlog_bytes() >= MAX_BACKLOG - 16 * 1024, "the pane was cut at the cap, not before: {}", link.backlog_bytes());
-    // The session stays up for the files.
+    wait_until("the pause", 20, || link.backlog_bytes() >= HIGH_WATER);
+
+    let paused = Instant::now();
+    // Long enough for the server to fill the channel behind the pause.
+    std::thread::sleep(Duration::from_millis(500));
     assert_eq!(names(&files, w.root()).len(), 2);
+    assert_eq!(run(&exec, "echo after"), "ran:echo after");
+    let held = paused.elapsed();
+    assert!(held < STALL_LIMIT + Duration::from_secs(15), "the files were held for {held:?}");
+    wait_until("the end of the shell", 15, || link.state() == ConnState::Failed);
+    assert!(held + Duration::from_secs(2) >= STALL_LIMIT, "the files did not wait for the pause: {held:?}");
+    assert!(paused.elapsed() + Duration::from_secs(2) >= STALL_LIMIT, "ended early, after {:?}", paused.elapsed());
+    assert_eq!(link.try_wait().unwrap(), None, "the pane stays open and waits for Enter");
+    assert!(link.backlog_bytes() < MAX_BACKLOG / 2, "ended by the stall, not by the cap: {}", link.backlog_bytes());
+    // The session stays up for the files.
     assert_eq!(w.logins(), 1);
     assert_eq!(w.count(|s| &s.disconnects), 0);
 
     // The reader resumes: the screen holds the sentence, after what was already queued.
     let sentence = "Connection to 127.0.0.1 failed: the output arrived faster than the pane could show it. Press Enter to try again.";
     let (seen, tail) = read_until(reader, sentence, 30);
-    assert!(seen >= MAX_BACKLOG - 32 * 1024, "the reader got the whole backlog first: {seen} bytes");
+    assert!(seen >= HIGH_WATER, "the reader got the whole backlog first: {seen} bytes");
     assert!(tail.contains(sentence), "the sentence is missing: {tail:?}");
     assert_eq!(link.backlog_bytes(), 0, "the reader drained the backlog");
     Box::new(link).close().unwrap();
@@ -503,7 +509,7 @@ fn the_pane_attach_and_the_standalone_connect_both_work() {
     // `connect` makes a connection of its own and ends its login when the pane closes; `attach` leaves the login.
     let w = World::plain("standalone");
     let mut target = w.server.target(holzwave_core::ssh::SshAuth::Password("pw".into()));
-    target.known_hosts = Some(w.known());
+    target.known_hosts = w.known();
     let mut link = SshLink::connect(target, 80, 24).unwrap();
     let mut out = Out::new(link.take_reader().unwrap());
     out.until("welcome 0", 10);

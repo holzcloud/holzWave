@@ -31,6 +31,8 @@ fn a_session_that_logged_in_while_unlocked_keeps_running_when_the_vault_locks() 
     vault.unlock().expect("a new vault is created");
 
     let server = ssh_server::start(Options::password());
+    // The person has connected to this host before: its key is among the known ones, so nothing is asked.
+    server.trust(&dir.join(holzwave_core::connections::KNOWN_HOSTS_FILE));
     let store: Arc<dyn SecretStore> = vault.clone();
     let (connections, _) = Connections::load(&dir, store, None, &[]);
     let mut profile = Profile::new("pw", "with password", "127.0.0.1");

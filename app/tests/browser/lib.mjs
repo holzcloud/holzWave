@@ -23,6 +23,9 @@ export function setBackend(name) {
 /** The backend the current test runs on. */
 export const currentBackend = () => backend;
 
+/** A page made by `newPage` copied, cut or wrote the clipboard since the last `clearClipboard`. */
+let clipboardWritten = false;
+
 /** playwright-core as installed for app/package.json. */
 export function loadPlaywright() {
   return createRequire(new URL("package.json", APP))("playwright-core");
@@ -67,12 +70,57 @@ export async function newPage(browser, { viewport = { width: 1000, height: 640 }
       true,
     );
   });
+  // A copy, a cut or a write of the async clipboard API is noted, so the runner empties the clipboard afterwards (`clearClipboard`).
+  await page.exposeFunction("__noteClipboardWrite__", () => {
+    clipboardWritten = true;
+  });
+  await page.addInitScript(() => {
+    const note = () => void window.__noteClipboardWrite__?.();
+    for (const type of ["copy", "cut"]) window.addEventListener(type, note, true);
+    const clip = navigator.clipboard;
+    for (const name of ["writeText", "write"]) {
+      const real = clip?.[name];
+      if (typeof real !== "function") continue;
+      clip[name] = function (...args) {
+        note();
+        return real.apply(this, args);
+      };
+    }
+  });
   await page.addInitScript((name) => {
     window.__HW_BACKEND__ = name;
   }, backend);
   await page.addInitScript({ path: MOCK_PATH });
   if (backend === "ws") await page.addInitScript({ path: WS_MOCK_PATH });
   return { page, errors };
+}
+
+/**
+ * Empty the clipboard of `browser` when a page wrote it. The clipboard of a headless engine belongs to the browser, not to a page
+ * or a context, so text a test copied would otherwise still be there for every later test in the same engine (a paste chord would
+ * paste it). A copy from a blank page of its own writes the empty text: what a fresh browser pastes.
+ */
+export async function clearClipboard(browser) {
+  if (!clipboardWritten) return;
+  clipboardWritten = false;
+  const page = await browser.newPage();
+  try {
+    await page.setContent("<textarea></textarea>");
+    await page.focus("textarea");
+    await page.evaluate(() => {
+      window.addEventListener(
+        "copy",
+        (e) => {
+          e.clipboardData.setData("text/plain", "");
+          e.preventDefault();
+        },
+        { once: true },
+      );
+    });
+    await page.keyboard.press("ControlOrMeta+c");
+  } finally {
+    await page.close().catch(() => {});
+  }
 }
 
 /**

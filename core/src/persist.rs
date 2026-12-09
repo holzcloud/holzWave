@@ -7,19 +7,21 @@
 //! std only. The three functions work on paths; [`Debounced`] decouples "something changed" (cheap, called from
 //! a pointer move) from "write it to disk" (a serialise and an fsync).
 
+use std::ffi::{OsStr, OsString};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use crate::platform::{Os, rename_retries};
 
-/// `path` with `suffix` appended to its file name: `layout.json` and `.tmp` give `layout.json.tmp`.
+/// `path` with `suffix` appended to its file name: `layout.json` and `.bad` give `layout.json.bad`.
 fn sibling(path: &Path, suffix: &str) -> PathBuf {
-    let mut name = path.file_name().map(std::ffi::OsString::from).unwrap_or_default();
+    let mut name = path.file_name().map(OsString::from).unwrap_or_default();
     name.push(suffix);
     path.with_file_name(name)
 }
@@ -30,9 +32,148 @@ pub fn bad_path(path: &Path) -> PathBuf {
     sibling(path, ".bad")
 }
 
+/// How old a temporary file must be before a later write of the same target removes it. No write takes this long,
+/// so such a file is what a crash or a power loss left behind.
+const TEMP_MAX_AGE: Duration = Duration::from_secs(10 * 60);
+
+/// How many names a write tries for its temporary file before it gives up.
+const TEMP_TRIES: u32 = 8;
+
+/// The longest part of a target's name that goes into the name of its temporary file, in bytes. The process id, the
+/// number and [`TEMP_SUFFIX`] are added to it, and file systems stop at 255.
+const TEMP_STEM_MAX: usize = 200;
+
+/// The end of the name of every temporary file a write makes. Its own word and not `.tmp`, which other programs and people
+/// use too: a write also saves files in a person's folders (the editor), and the sweep of its leftovers must never take a
+/// file holzWave did not make.
+const TEMP_SUFFIX: &str = ".hw-tmp";
+
+/// Numbers the temporary files of this process.
+static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// The start of the temporary names of the target called `name`: the name itself, cut when it is very long.
+fn temp_stem(name: &OsStr) -> OsString {
+    match name.to_str() {
+        Some(text) if text.len() > TEMP_STEM_MAX => {
+            let end = (0..=TEMP_STEM_MAX).rev().find(|&i| text.is_char_boundary(i)).unwrap_or(0);
+            OsString::from(&text[..end])
+        }
+        _ => name.to_owned(),
+    }
+}
+
+/// The temporary file number `number` of this process for `path`: `<file name>.<process id>.<number>.hw-tmp`.
+fn temp_path(path: &Path, number: u64) -> PathBuf {
+    let mut name = temp_stem(path.file_name().unwrap_or_default());
+    name.push(format!(".{}.{number}{TEMP_SUFFIX}", std::process::id()));
+    path.with_file_name(name)
+}
+
+/// Whether `entry` is the name of a temporary file a write of the target called `name` makes:
+/// `<name>.<digits>.<digits>.hw-tmp`.
+fn is_temp_of(entry: &OsStr, name: &OsStr) -> bool {
+    let stem = temp_stem(name);
+    let Some(numbers) = entry
+        .as_encoded_bytes()
+        .strip_prefix(stem.as_encoded_bytes())
+        .and_then(|rest| rest.strip_prefix(b"."))
+        .and_then(|rest| rest.strip_suffix(TEMP_SUFFIX.as_bytes()))
+    else {
+        return false;
+    };
+    let digits = |part: &[u8]| !part.is_empty() && part.iter().all(u8::is_ascii_digit);
+    let mut parts = numbers.split(|&byte| byte == b'.');
+    matches!((parts.next(), parts.next(), parts.next()), (Some(pid), Some(number), None) if digits(pid) && digits(number))
+}
+
+/// Whether `entry` is `<name>.tmp`, the single temporary name that versions up to `0.0.1-beta3` wrote. Another program
+/// or a person may use that name as well, so only [`remove_temps`] takes it, for a file of the app's own folders.
+fn is_old_temp_of(entry: &OsStr, name: &OsStr) -> bool {
+    entry.as_encoded_bytes().strip_prefix(name.as_encoded_bytes()) == Some(b".tmp".as_slice())
+}
+
+/// Remove temporary files of `path` and say whether one was removed. With an `age`, only regular files of a write's own
+/// name that were last written longer ago than that; without one, everything of such a name or of the old single name
+/// that is not a directory. A link is never followed. One entry that cannot be removed does not keep the others; its
+/// error is returned at the end.
+fn remove_temps_older_than(path: &Path, age: Option<Duration>) -> io::Result<bool> {
+    let Some(name) = path.file_name() else { return Ok(false) };
+    let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let entries = match fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e),
+    };
+    let mut removed = false;
+    let mut failed = None;
+    for entry in entries {
+        let outcome = entry.and_then(|entry| {
+            let entry_name = entry.file_name();
+            if !(is_temp_of(&entry_name, name) || (age.is_none() && is_old_temp_of(&entry_name, name))) {
+                return Ok(false);
+            }
+            // The entry's own metadata: for a link it describes the link, not what it points to.
+            let meta = entry.metadata()?;
+            let goes = match age {
+                Some(age) => meta.is_file() && meta.modified()?.elapsed().is_ok_and(|since| since > age),
+                None => !meta.is_dir(),
+            };
+            if goes {
+                fs::remove_file(entry.path())?;
+            }
+            Ok(goes)
+        });
+        match outcome {
+            Ok(gone) => removed |= gone,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => failed = Some(e),
+        }
+    }
+    failed.map_or(Ok(removed), Err)
+}
+
+/// Remove every temporary file that writes of `path` left behind, whatever its age, and say whether one was there. That
+/// includes the single `<name>.tmp` of versions up to `0.0.1-beta3`.
+///
+/// For deleting a file of the app's own folders for good: no later write of it will come to sweep them away. Never for a
+/// file in a person's folder, where `<name>.tmp` may be theirs. The caller makes sure that nothing is writing `path` at
+/// this moment.
+pub fn remove_temps(path: &Path) -> io::Result<bool> {
+    remove_temps_older_than(path, None)
+}
+
+/// Create the temporary file of one write, owner-only when `private`. `create_new` refuses whatever is already at a
+/// name (a planted link would otherwise redirect the write); the next number is tried then, and nothing there is
+/// removed or opened.
+fn create_temp(path: &Path, private: bool, mut number: impl FnMut() -> u64) -> io::Result<(PathBuf, File)> {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    if private {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    #[cfg(not(unix))]
+    let _ = private;
+    let mut tries = 1;
+    loop {
+        let tmp = temp_path(path, number());
+        match options.open(&tmp) {
+            Ok(file) => return Ok((tmp, file)),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists && tries < TEMP_TRIES => tries += 1,
+            Err(e) => return Err(e),
+        }
+    }
+}
+
 /// Write `bytes` to `path` so that a crash or power loss leaves either the old or the new content, never a
-/// truncated file: the bytes go to `<path>.tmp` next to it, are flushed to disk (`sync_all`), and only then
+/// truncated file: the bytes go to a temporary file next to it, are flushed to disk (`sync_all`), and only then
 /// renamed over the target.
+///
+/// Every write has a temporary file of its own (`<path>.<process id>.<number>.hw-tmp`), so two writers of one file, two
+/// threads or two processes, do not collide: the file ends up as the whole content of one of them. A crash can leave
+/// such a file behind; a later write of the same target removes it once it is 10 minutes old. No file of another name is
+/// ever removed, so a write into a person's folder leaves their own files alone, whatever they are called.
 ///
 /// Missing parent directories are created. On failure nothing is left behind and the error is returned; the
 /// caller decides whether to log it, nobody may ignore it silently.
@@ -61,28 +202,12 @@ fn write_atomic_with(path: &Path, bytes: &[u8], private: bool) -> io::Result<()>
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
         fs::create_dir_all(dir)?;
     }
-    let tmp = sibling(path, ".tmp");
-    let written = (|| {
-        // A leftover from an earlier crash goes first, and `create_new` then refuses anything planted in the
-        // meantime (a symlink would otherwise redirect the write).
-        match fs::remove_file(&tmp) {
-            Ok(()) => {}
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            Err(e) => return Err(e),
-        }
-        let mut options = OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        if private {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        #[cfg(not(unix))]
-        let _ = private;
-        let mut file = options.open(&tmp)?;
-        file.write_all(bytes)?;
-        file.sync_all()
-    })();
+    // Best effort: a leftover that cannot be removed does not stop this write.
+    let _ = remove_temps_older_than(path, Some(TEMP_MAX_AGE));
+    let (tmp, mut file) = create_temp(path, private, || TEMP_SEQ.fetch_add(1, Ordering::Relaxed))?;
+    let written = file.write_all(bytes).and_then(|()| file.sync_all());
+    // Closed before the rename.
+    drop(file);
     let result = written.and_then(|()| {
         retry_on_sharing_violation(rename_retries(Os::current()), std::thread::sleep, || fs::rename(&tmp, path))
     });
@@ -297,5 +422,41 @@ fn worker(shared: &Shared) {
         if due {
             run(&mut job);
         }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    /// A link planted at the very name a write is about to use is not followed and not removed.
+    #[test]
+    fn a_link_planted_at_the_next_temporary_name_is_not_followed() {
+        let dir = std::env::temp_dir().join(format!("holzwave-persist-planted-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("layout.json");
+        let target = dir.join("elsewhere");
+        fs::write(&target, b"untouched").unwrap();
+        std::os::unix::fs::symlink(&target, temp_path(&path, 7)).unwrap();
+
+        // The write takes the next name.
+        let mut next = 7..;
+        let (tmp, file) = create_temp(&path, true, || next.next().unwrap()).unwrap();
+        drop(file);
+        assert_eq!(tmp, temp_path(&path, 8));
+        assert_eq!(fs::read(&target).unwrap(), b"untouched");
+
+        // With every name it may try taken, it fails and leaves all of them as they are.
+        for number in 9..7 + u64::from(TEMP_TRIES) {
+            std::os::unix::fs::symlink(&target, temp_path(&path, number)).unwrap();
+        }
+        let mut next = 7..;
+        let error = create_temp(&path, true, || next.next().unwrap()).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(next.next(), Some(7 + u64::from(TEMP_TRIES)), "one try per name, no more");
+        assert!(fs::symlink_metadata(temp_path(&path, 7)).unwrap().file_type().is_symlink());
+        assert_eq!(fs::read(&target).unwrap(), b"untouched");
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

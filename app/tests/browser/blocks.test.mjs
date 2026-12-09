@@ -143,6 +143,9 @@ async function browserCase(page, url) {
   assert.equal((await page.evaluate(() => window.__MOCK__.callsOf("files_list"))).length, before);
 }
 
+// A 3 by 2 pixel grey PNG (hand made, 68 bytes).
+const TINY_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAAAAAC4HznGAAAAC0lEQVR4nGNggAAAAAgAAbdYc5UAAAAASUVORK5CYII=";
+
 const DIGEST_READ = "a".repeat(64);
 const DIGEST_SAVED = "b".repeat(64);
 
@@ -244,11 +247,18 @@ async function previewCase(page, url) {
   await page.keyboard.press("Escape");
   await page.waitForSelector(".md h1");
 
-  // An image comes from the granted URL, is revoked with the pane, and the file is never read into the page.
-  await open(page, url, [PREVIEW("/home/holz/a.png")], { __OPEN: opened({ name: "a.png", content: "image", mime: "image/png", size: 5, text: null }), __GRANT: GRANT });
+  // An image comes from the granted URL, is revoked with the pane, and the file is never read into the page. The test
+  // serves the bytes, under the form of the granted URL that is plain http (the policy of the app allows both forms), so
+  // the image really loads and the page says its size. An image that cannot load is no thing to wait for: WebKit may give
+  // it no box at all, and then it counts as hidden for ever.
+  const served = { ...GRANT, url: `http://holzfile.localhost/${GRANT.token}` };
+  const body = Buffer.from(TINY_PNG, "base64");
+  await page.route(served.url, (route) => route.fulfill({ contentType: "image/png", body }));
+  await open(page, url, [PREVIEW("/home/holz/a.png")], { __OPEN: opened({ name: "a.png", content: "image", mime: "image/png", size: 5, text: null }), __GRANT: served });
+  await page.waitForFunction(() => document.querySelector('.block[data-pane="2"] .bk-status')?.textContent.endsWith(" · 3×2"));
   const img = page.locator(".bk-image");
-  await img.waitFor();
-  assert.equal(await img.getAttribute("src"), GRANT.url);
+  assert.equal(await img.isVisible(), true, "the image is shown");
+  assert.equal(await img.getAttribute("src"), served.url);
   assert.equal((await page.evaluate(() => window.__MOCK__.callsOf("file_grant"))).length, 1);
   assert.equal((await page.evaluate(() => window.__MOCK__.callsOf("file_read"))).length, 0, "no command reads a file into the page");
 
@@ -315,10 +325,11 @@ async function editFlagCase(page, url) {
   await page.waitForSelector(".md h1");
   assert.equal(await page.locator(".bk-editor").count(), 0);
 
-  // An image has no editor: the flag changes nothing.
+  // An image has no editor: the flag changes nothing. Nothing serves this URL in a browser, so the case waits for the
+  // element the page made and not for a picture (it stays to show that the policy lets the `holzfile` scheme through).
   const GRANT = { url: "holzfile://localhost/0123456789abcdef0123456789abcdef", token: "0123456789abcdef0123456789abcdef", mime: "image/png", size: 5 };
   await open(page, url, [flagged("/srv/a.png")], { __OPEN: opened({ name: "a.png", content: "image", mime: "image/png", size: 5, text: null }), __GRANT: GRANT });
-  await page.locator(".bk-image").waitFor();
+  await page.locator(".bk-image").waitFor({ state: "attached" });
   assert.equal(await page.locator(".bk-editor").count(), 0);
 }
 

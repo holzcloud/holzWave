@@ -48,6 +48,12 @@ pub fn login_prompt_cancel(core: &AppCore, id: String) -> bool {
     core.login_prompt_cancel(&id)
 }
 
+/// The person decided about a host key seen for the first time: trust it and connect, or do not connect. True when the
+/// question was waiting; an unknown, old or malformed id changes nothing.
+pub fn host_key_answer(core: &AppCore, id: String, trust: bool) -> Result<bool, String> {
+    Ok(core.host_key_answer(&id, trust))
+}
+
 /// Put the bundled `wsh` on the host of the saved SSH connection the focused pane runs, verify it there and say the result
 /// as a line on the pane. The page names the pane and never a host; the core resolves the connection, and nothing is
 /// installed without this call. The answer is the sentence the pane shows.

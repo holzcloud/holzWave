@@ -299,7 +299,7 @@ impl WsEnv {
     pub async fn plain(&self, request: Request) -> Reply {
         let head_only = request.method == "HEAD";
         let mut conn = Conn::new(self.tls().await);
-        conn.send(&request.bytes()).await;
+        conn.send_what_is_taken(&request.bytes()).await;
         conn.reply(head_only).await.expect("an answer")
     }
 

@@ -164,7 +164,7 @@ fn a_gated_verb_cannot_run_without_a_ticket() {
                 views += 1;
             }
             if !(read && verb.output == Output::Terminal) {
-                let fault = m.service.launch(tool.as_str(), verb.id, Some(1), &request).expect_err("a launch of a verb that is no read terminal");
+                let fault = m.service.launch(tool.as_str(), verb.id, Some(1), 2, &request).expect_err("a launch of a verb that is no read terminal");
                 assert_eq!(fault.code, FaultCode::Refused, "launch {} {}", tool.as_str(), verb.id);
                 terminals += 1;
             }

@@ -466,10 +466,11 @@ const NOT_PLAIN = /[\p{C}\p{Zl}\p{Zp}]/u;
  * never repeat the address or the path, so a plain string is said as it is, cut at 200 characters (code points). Anything else
  * (an object, an empty or blank string, a string with a control, format or line-separator character such as a bidirectional
  * override) is the one fixed sentence: the page does not guess what such a value means and never shows what a program could have
- * put in it. The caller puts the result in as text.
+ * put in it. The caller puts the result in as text. `otherwise` is the fixed sentence of another command that is told the same
+ * way (a refused paste).
  */
-export function refusalSentence(reason: unknown): string {
-  if (typeof reason !== "string" || reason.trim() === "" || NOT_PLAIN.test(reason)) return LINK_REFUSED;
+export function refusalSentence(reason: unknown, otherwise = LINK_REFUSED): string {
+  if (typeof reason !== "string" || reason.trim() === "" || NOT_PLAIN.test(reason)) return otherwise;
   const points = Array.from(reason);
   return points.length > MAX_REFUSAL ? points.slice(0, MAX_REFUSAL).join("") : reason;
 }

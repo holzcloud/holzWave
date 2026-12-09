@@ -17,9 +17,11 @@
 //! `wsh hist add` and `wsh hist open` are for the hooks and the key binding: the first reports a command the shell ran, the
 //! second asks the app to open its history search for this pane.
 //!
-//! It finds the app through variables holzWave sets in every pane it starts: `HOLZWAVE_IPC` (the folder of the socket) on this
-//! computer, or `HOLZWAVE_SOCKET` (the path of one socket: the end of a forward) on a host reached over SSH, which wins when
-//! both are set, and in both cases `HOLZWAVE_TOKEN` and `HOLZWAVE_PANE`. Outside a holzWave terminal it says so and does nothing.
+//! It finds the app through variables holzWave sets in every pane it starts. `HOLZWAVE_SOCKET` wins when it is set: on a host
+//! reached over SSH it is the path of the forwarded socket, and on Windows it is the name of the app's pipe, new with every run
+//! of the app (a value of any other shape is refused). Otherwise `HOLZWAVE_IPC` (macOS, Linux) is the folder of the socket. In
+//! every case `HOLZWAVE_TOKEN` and `HOLZWAVE_PANE` come along. Outside a holzWave terminal it says so and does nothing.
+//! The Windows side has been compiled, not run.
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -127,12 +129,12 @@ fn version_text() -> String {
 }
 
 /// Where the app is: its endpoint, the token and the pane this terminal is, from the variables holzWave sets in every pane it
-/// starts. `HOLZWAVE_SOCKET` (a path, set on a host reached over SSH) wins over `HOLZWAVE_IPC` (a folder).
+/// starts. `HOLZWAVE_SOCKET` (a path on a host reached over SSH, a pipe name on Windows) wins over `HOLZWAVE_IPC` (a folder).
 fn app_env() -> Result<(Endpoint, String, Option<u64>), (u8, String)> {
     let socket = std::env::var_os("HOLZWAVE_SOCKET").filter(|s| !s.is_empty());
     let dir = std::env::var_os("HOLZWAVE_IPC");
     let endpoint = match (socket, dir) {
-        (Some(socket), _) if cfg!(unix) => Endpoint::Socket(socket.into()),
+        (Some(socket), _) => Endpoint::Socket(socket.into()),
         (_, Some(dir)) => Endpoint::Dir(dir.into()),
         _ => return Err((1, NOT_HOLZWAVE.into())),
     };
@@ -162,8 +164,17 @@ fn run() -> Result<String, (u8, String)> {
     let cmd = parse(&args, &cwd).map_err(|e| (2, e))?;
     let (endpoint, token, pane) = app_env()?;
     let answer = holzwave_ipc::request_at(&endpoint, &Request { token, pane, cmd })
-        .map_err(|e| (1, format!("wsh: holzWave does not answer ({e}); is it still running?")))?;
+        .map_err(|e| (1, no_answer(&e)))?;
     printable(answer)
+}
+
+/// The line of an error that stands in the way of an answer. A pipe that belongs to someone else is not an app that does
+/// not answer, so that refusal is said by itself.
+fn no_answer(error: &std::io::Error) -> String {
+    if error.to_string() == holzwave_ipc::FOREIGN_SERVER {
+        return format!("wsh: {error}");
+    }
+    format!("wsh: holzWave does not answer ({error}); is it still running?")
 }
 
 /// What `wsh` prints of an answer of the app: the message with everything a terminal could act on removed (a file name with
@@ -201,6 +212,15 @@ mod tests {
 
     fn args(s: &[&str]) -> Vec<String> {
         s.iter().map(|a| (*a).to_owned()).collect()
+    }
+
+    #[test]
+    fn a_pipe_served_by_another_user_is_said_as_such_and_not_as_a_silent_app() {
+        use std::io::{Error, ErrorKind};
+        let foreign = Error::new(ErrorKind::PermissionDenied, holzwave_ipc::FOREIGN_SERVER);
+        assert_eq!(no_answer(&foreign), "wsh: the program serving this pipe is not yours");
+        let denied = Error::new(ErrorKind::PermissionDenied, "access is denied");
+        assert_eq!(no_answer(&denied), "wsh: holzWave does not answer (access is denied); is it still running?");
     }
 
     #[test]

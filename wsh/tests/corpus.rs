@@ -10,14 +10,14 @@
 //! `char::from_u32`; this is test code only.
 
 use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use holzwave_ipc::{Cmd, Gone, Handler, Server, Sink, serve};
+use holzwave_ipc::{Cmd, Endpoint, Gone, Handler, Server, Sink, serve};
 
 const TOKEN: &str = "corpus-token";
 
@@ -70,7 +70,7 @@ impl Handler for Script {
 
 /// A running server and its handler.
 struct Rig {
-    dir: PathBuf,
+    at: Endpoint,
     script: Arc<Script>,
     _server: Server,
 }
@@ -79,7 +79,7 @@ fn rig(tag: &str, script: Script) -> Rig {
     let dir = folder(tag);
     let script = Arc::new(script);
     let server = serve(&dir, TOKEN.into(), script.clone()).expect("the server starts");
-    Rig { dir, script, _server: server }
+    Rig { at: server.client_endpoint(), script, _server: server }
 }
 
 /// What a run of the binary left, as bytes.
@@ -90,10 +90,15 @@ struct Run {
 }
 
 /// The binary with the variables of a holzWave terminal.
-fn wsh(dir: &Path, args: &[&str]) -> Command {
+fn wsh(at: &Endpoint, args: &[&str]) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_wsh"));
-    command.args(args).env_remove("HOLZWAVE_IPC").env_remove("HOLZWAVE_TOKEN").env_remove("HOLZWAVE_PANE");
-    command.env("HOLZWAVE_IPC", dir).env("HOLZWAVE_TOKEN", TOKEN).env("HOLZWAVE_PANE", "7");
+    command.args(args).env_remove("HOLZWAVE_IPC").env_remove("HOLZWAVE_SOCKET").env_remove("HOLZWAVE_TOKEN").env_remove("HOLZWAVE_PANE");
+    command.env("HOLZWAVE_TOKEN", TOKEN).env("HOLZWAVE_PANE", "7");
+    // The server is named the way the app names itself to a pane: by its folder, on Windows by its pipe.
+    match at {
+        Endpoint::Dir(dir) => command.env("HOLZWAVE_IPC", dir),
+        Endpoint::Socket(pipe) => command.env("HOLZWAVE_SOCKET", pipe),
+    };
     command
 }
 
@@ -207,7 +212,7 @@ fn escape_payloads_in_text_notes_and_errors_never_reach_the_terminal() {
     // Notes are cut at 1024 bytes by the socket; every piece is far below that.
     let script = Script { texts: texts.clone(), notes: texts.clone(), fail: Some(texts.concat()), ..Script::default() };
     let rig = rig("esc", script);
-    let result = run(wsh(&rig.dir, &["ai", "why"]), b"");
+    let result = run(wsh(&rig.at, &["ai", "why"]), b"");
     let stdout = text_of(&result.stdout, "standard output");
     let stderr = text_of(&result.stderr, "standard error");
     assert_eq!(result.status, 1, "the status of an answer that ended with an error");
@@ -234,23 +239,23 @@ fn wsh_has_no_command_that_decides_and_reserves_the_flags_that_would() {
         "settle", "send-once", "ai-decide",
     ];
     for word in words {
-        let result = run(wsh(&rig.dir, &[word]), b"");
+        let result = run(wsh(&rig.at, &[word]), b"");
         assert_ne!(result.status, 0, "{word}: the binary accepted it");
         let stderr = text_of(&result.stderr, "standard error");
         assert!(stderr.contains("usage:"), "{word}: no usage text");
         // The same word with the arguments a decision would carry.
-        let with = run(wsh(&rig.dir, &[word, "call_1", "0123456789abcdef"]), b"");
+        let with = run(wsh(&rig.at, &[word, "call_1", "0123456789abcdef"]), b"");
         assert_ne!(with.status, 0, "{word}: the binary accepted it with arguments");
     }
     for flag in ["--yes", "--approve", "--consent", "--allow", "--profile", "--model", "--offer", "--picked"] {
-        let result = run(wsh(&rig.dir, &["ai", flag, "why"]), b"");
+        let result = run(wsh(&rig.at, &["ai", flag, "why"]), b"");
         assert_eq!(result.status, 2, "ai {flag}: the status");
         assert!(text_of(&result.stderr, "standard error").contains("unknown option"), "ai {flag}: no usage text");
     }
     assert_eq!(rig.script.calls.load(Ordering::SeqCst), 0, "the handler was called by a word that decides");
 
     // The positive control: an ordinary ask reaches the handler once.
-    let result = run(wsh(&rig.dir, &["ai", "why"]), b"");
+    let result = run(wsh(&rig.at, &["ai", "why"]), b"");
     assert_eq!(result.status, 0, "{}", text_of(&result.stderr, "standard error"));
     assert_eq!(text_of(&result.stdout, "standard output"), "ok\n");
     assert_eq!(rig.script.calls.load(Ordering::SeqCst), 1, "an ordinary ask was not called once");

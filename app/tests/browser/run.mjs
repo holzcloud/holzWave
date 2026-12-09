@@ -16,6 +16,8 @@
 // A failing test names where it waited: the line gets `(at <file>:<line>)`, the first stack frame inside tests/browser that is
 // not the runner, so a flake can be traced to one wait. When that frame is a helper (`*-lib.mjs`), the first frame of a
 // `*.test.mjs` file follows as `from <file>:<line>`.
+// The clipboard of a headless engine belongs to the browser and outlives a page: after a test whose page copied or wrote it, the
+// runner empties it (`clearClipboard` in lib.mjs), so a later test's paste chord never pastes what an earlier test copied.
 // A test file default-exports `async ({ engine, page, url, errors }) => {}` and fails by throwing. It also fails
 // when the page reported an uncaught error or a Content-Security-Policy violation (`errors`).
 import { existsSync, readdirSync } from "node:fs";
@@ -23,7 +25,7 @@ import { basename } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { startServer } from "./serve.mjs";
-import { BACKENDS, DIST_DIR, ENGINES, launch, newPage, readCsp, setBackend } from "./lib.mjs";
+import { BACKENDS, clearClipboard, DIST_DIR, ENGINES, launch, newPage, readCsp, setBackend } from "./lib.mjs";
 
 const TEST_TIMEOUT_MS = 30_000;
 
@@ -154,6 +156,10 @@ try {
             report(false, name, engine, Date.now() - t0, `${e?.message ?? e}${whereFailed(e)}`, backend);
           } finally {
             await page?.close().catch(() => {});
+            // What a test copied must not be pasted by a later one: the engine's clipboard outlives the page.
+            await withTimeout(clearClipboard(browser), TEST_TIMEOUT_MS, "emptying the clipboard").catch((e) =>
+              console.log(`NOTE the clipboard of ${engine} could not be emptied after ${name}: ${oneLine(e?.message ?? e)}`),
+            );
           }
         }
       }

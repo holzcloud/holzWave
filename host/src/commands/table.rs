@@ -113,6 +113,12 @@ macro_rules! host_commands {
                 run: terminal::request_full, web: same
             }
             {
+                name: frame_ack, shell: generated, group: terminal, scope: none, mode: sync, cap: CAP_DEFAULT,
+                args: [pane: PaneId, seq: u64],
+                answers: (), fails: String,
+                run: terminal::frame_ack, web: unavailable
+            }
+            {
                 name: image_data, shell: generated, group: terminal, scope: none, mode: async, cap: CAP_DEFAULT,
                 args: [pane: PaneId, image: u32, generation: u64, offset: u64],
                 answers: raw tauri::ipc::Response, fails: String,
@@ -207,6 +213,12 @@ macro_rules! host_commands {
                 args: [step: i32],
                 answers: View, fails: String,
                 run: layout::cycle_focus, web: same
+            }
+            {
+                name: cycle_tab, shell: generated, group: layout, scope: window, mode: sync, cap: CAP_DEFAULT,
+                args: [step: i32],
+                answers: View, fails: String,
+                run: layout::cycle_tab, web: same
             }
             {
                 name: select_tab, shell: generated, group: layout, scope: window, mode: sync, cap: CAP_DEFAULT,
@@ -447,6 +459,12 @@ macro_rules! host_commands {
                 args: [id: String],
                 answers: bool,
                 run: connections::login_prompt_cancel, web: same
+            }
+            {
+                name: host_key_answer, shell: generated, group: connections, scope: none, mode: async, cap: CAP_DEFAULT,
+                args: [id: String, trust: bool],
+                answers: bool, fails: String,
+                run: connections::host_key_answer, web: same
             }
             {
                 name: wsh_install, shell: generated, group: connections, scope: none, mode: async, cap: CAP_DEFAULT,

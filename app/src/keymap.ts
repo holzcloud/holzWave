@@ -107,6 +107,16 @@ export function isComposingKey(e: KeyLike): boolean {
   return e.isComposing === true || e.keyCode === 229 || e.key === "Process" || e.key === "Dead";
 }
 
+/**
+ * A dead key pressed with Alt and Shift outside a composition. `isComposingKey` gives a dead key to the input method, but
+ * with these two modifiers the physical key may still name a bound chord: `Alt+Shift+[` sits on a dead accent on a French
+ * keyboard. The caller takes the key only when a chord of it is bound.
+ */
+export function isDeadKeyChord(e: KeyLike): boolean {
+  const m = held(e);
+  return e.key === "Dead" && e.isComposing !== true && m.alt && m.shift;
+}
+
 const MODIFIER_NAMES: ReadonlySet<string> = new Set([
   "Shift", "Control", "Alt", "Meta", "AltGraph", "CapsLock", "Fn", "FnLock", "NumLock", "ScrollLock", "Hyper",
   "Super", "Symbol", "SymbolLock", "OS",

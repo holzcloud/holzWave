@@ -3,12 +3,25 @@
 
 //! The local socket between the running app and `wsh`.
 //!
-//! The app listens on a socket in a directory only its user can enter (a Unix domain socket; a named pipe on Windows), and
-//! hands every pane it starts three variables: `HOLZWAVE_IPC` (the directory), `HOLZWAVE_TOKEN` (a random secret of this
-//! run of the app) and `HOLZWAVE_PANE`. A request is one line of JSON and so is the answer. A request without the token
-//! is refused before anything is read from it, so only a process that was started inside a pane (or that can read its
-//! environment, which is the same user) can control the app. Every size is bounded and every field is checked here,
-//! before the app's handler sees it.
+//! The app listens on a Unix domain socket in a directory only its user can enter (macOS, Linux), or on a named pipe
+//! (Windows). It hands every pane it starts these variables:
+//!
+//! | Variable | macOS, Linux | Windows | A host reached over SSH |
+//! |---|---|---|---|
+//! | `HOLZWAVE_IPC` | the directory of the socket | a directory of the app; the shell hooks test that it is set | not set |
+//! | `HOLZWAVE_SOCKET` | not set | the name of the pipe ([`random_pipe_name`]) | the path of the forwarded socket |
+//! | `HOLZWAVE_TOKEN` | a random secret of this run | the same | a random secret of the pane |
+//! | `HOLZWAVE_PANE` | the pane | the same | the same |
+//!
+//! The pipes of Windows share one namespace for the whole machine, so the name of the pipe is new with every run and
+//! carries 128 random bits: another user cannot create it before the app does. It is not a secret once the pipe exists,
+//! so two more things guard it: the pipe is created with a security descriptor that admits only the user of the app and
+//! denies network logons (remote clients are refused as well), and a client goes on only when the process that serves the
+//! pipe runs as its own user ([`FOREIGN_SERVER`]). The Windows side has been compiled, not run.
+//!
+//! A request is one line of JSON and so is the answer. A request without the token is refused before anything is read from
+//! it, so only a process that was started inside a pane (or that can read its environment, which is the same user) can
+//! control the app. Every size is bounded and every field is checked here, before the app's handler sees it.
 //!
 //! # Streaming commands
 //!
@@ -54,6 +67,8 @@ use interprocess::local_socket::{GenericFilePath, GenericNamespaced, ListenerOpt
 use serde::{Deserialize, Serialize};
 
 mod stream;
+#[cfg(any(windows, test))]
+mod winpipe;
 pub use stream::{Event, Gone, Outcome, Sink, stream_request, stream_request_at};
 pub use stream::{MAX_CHUNK, MAX_NOTE, MAX_OUTPUT, MAX_REPLY};
 
@@ -82,6 +97,10 @@ pub const REMOTE_REFUSED: &str = "not available over a remote connection";
 pub const REMOTE_REQUESTS: usize = 20;
 /// The window of [`REMOTE_REQUESTS`].
 pub const REMOTE_WINDOW: Duration = Duration::from_secs(10);
+
+/// What a Windows client says when the program at the other end of the pipe does not run as the client's own user, or
+/// when that cannot be found out. Nothing has been sent to it then.
+pub const FOREIGN_SERVER: &str = "the program serving this pipe is not yours";
 
 /// Refusal texts that tests and clients rely on.
 const PROMPT_TOO_LONG: &str = "the prompt is longer than 16384 bytes or has a NUL";
@@ -223,6 +242,21 @@ pub fn new_token() -> io::Result<String> {
     }))
 }
 
+/// What every name of a pipe starts with.
+const PIPE_PREFIX: &str = "holzwave-";
+
+/// A new name for the pipe of one run on Windows: `holzwave-` and 128 random bits as 32 lowercase hex digits.
+pub fn random_pipe_name() -> io::Result<String> {
+    Ok(format!("{PIPE_PREFIX}{}", new_token()?))
+}
+
+/// Whether `name` has exactly the shape [`random_pipe_name`] gives. A Windows client connects to no other name, so a value
+/// of `HOLZWAVE_SOCKET` cannot point it at a path, another machine or a pipe of another program's naming.
+pub fn is_pipe_name(name: &str) -> bool {
+    name.strip_prefix(PIPE_PREFIX)
+        .is_some_and(|bits| bits.len() == 32 && bits.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
+}
+
 /// Compare two secrets without stopping at the first difference.
 fn same(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
@@ -233,14 +267,16 @@ fn same(a: &str, b: &str) -> bool {
     diff == 0
 }
 
-/// Where the app listens, as a client finds it: the folder that holds the socket of this computer (`HOLZWAVE_IPC`), or the path
-/// of one socket (`HOLZWAVE_SOCKET`, the end of a reverse forward on a remote host). This is the one place that decides how a
-/// name is made from either; [`connect`], [`request`] and [`stream_request`] are the folder forms of the `_at` functions.
+/// Where the app listens, as a client finds it: the folder that holds the socket of this computer (`HOLZWAVE_IPC`), or one
+/// socket by itself (`HOLZWAVE_SOCKET`: the end of a reverse forward on a remote host, or the pipe of this computer on
+/// Windows). This is the one place that decides how a name is made from either; [`connect`], [`request`] and
+/// [`stream_request`] are the folder forms of the `_at` functions.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Endpoint {
-    /// The folder of the app's socket (`ipc.sock` in it on Unix, a pipe made from the folder on Windows).
+    /// The folder of the app's socket (`ipc.sock` in it). Windows picks its pipe name at random, so a folder does not lead
+    /// to the pipe there and connecting to this fails.
     Dir(PathBuf),
-    /// The path of a Unix socket. A pipe of Windows has no path, so this is not supported there.
+    /// The path of a Unix socket; on Windows the name of a pipe, which must pass [`is_pipe_name`].
     Socket(PathBuf),
 }
 
@@ -253,33 +289,56 @@ impl From<&Path> for Endpoint {
 /// The longest socket path: `sun_path` is about 104 bytes on macOS and 108 on Linux.
 const MAX_SOCKET_PATH: usize = 100;
 
-fn endpoint_name(endpoint: &Endpoint) -> io::Result<interprocess::local_socket::Name<'static>> {
-    match endpoint {
-        Endpoint::Dir(dir) => name(dir),
-        Endpoint::Socket(_) if cfg!(windows) => {
-            Err(io::Error::new(io::ErrorKind::Unsupported, "a socket path is not supported on Windows"))
-        }
-        Endpoint::Socket(path) => {
-            if path.as_os_str().len() > MAX_SOCKET_PATH {
-                return Err(io::Error::other("the socket path is too long"));
-            }
-            path.as_path().to_fs_name::<GenericFilePath>().map(interprocess::local_socket::Name::into_owned)
-        }
-    }
+/// A socket before it becomes a name of the system. The platform is an argument, so the Windows rules are tested everywhere.
+#[derive(Debug, PartialEq, Eq)]
+enum Address {
+    /// The file of a Unix domain socket.
+    File(PathBuf),
+    /// The name of a Windows pipe, without the `\\.\pipe\` in front.
+    Pipe(String),
 }
 
-fn name(dir: &Path) -> io::Result<interprocess::local_socket::Name<'static>> {
-    if cfg!(windows) {
-        // A named pipe is not in the file system; the directory's last parts make it the user's own.
-        let tag: String = dir.to_string_lossy().chars().filter(|c| c.is_ascii_alphanumeric()).collect();
-        let tag = &tag[tag.len().saturating_sub(48)..];
-        format!("holzwave-{tag}").to_ns_name::<GenericNamespaced>().map(interprocess::local_socket::Name::into_owned)
-    } else {
+impl Address {
+    /// What a new server listens on. On Windows a fresh random name, in which the folder has no part.
+    fn listen(windows: bool, dir: &Path) -> io::Result<Address> {
+        if windows { random_pipe_name().map(Address::Pipe) } else { Address::in_folder(dir) }
+    }
+
+    /// What a client of `endpoint` connects to.
+    fn of(windows: bool, endpoint: &Endpoint) -> io::Result<Address> {
+        match endpoint {
+            Endpoint::Dir(_) if windows => Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "HOLZWAVE_SOCKET is not set, and on Windows the folder does not name the pipe",
+            )),
+            Endpoint::Dir(dir) => Address::in_folder(dir),
+            Endpoint::Socket(name) if windows => match name.to_str().filter(|name| is_pipe_name(name)) {
+                Some(name) => Ok(Address::Pipe(name.to_owned())),
+                None => Err(io::Error::new(io::ErrorKind::InvalidInput, "HOLZWAVE_SOCKET is not the name of a holzWave pipe")),
+            },
+            Endpoint::Socket(path) => {
+                if path.as_os_str().len() > MAX_SOCKET_PATH {
+                    return Err(io::Error::other("the socket path is too long"));
+                }
+                Ok(Address::File(path.clone()))
+            }
+        }
+    }
+
+    fn in_folder(dir: &Path) -> io::Result<Address> {
         let path = dir.join("ipc.sock");
         if path.as_os_str().len() > MAX_SOCKET_PATH {
             return Err(io::Error::other("the socket path is too long; set XDG_RUNTIME_DIR to a shorter one"));
         }
-        path.to_fs_name::<GenericFilePath>().map(interprocess::local_socket::Name::into_owned)
+        Ok(Address::File(path))
+    }
+
+    fn name(&self) -> io::Result<interprocess::local_socket::Name<'static>> {
+        let name = match self {
+            Address::File(path) => path.as_path().to_fs_name::<GenericFilePath>(),
+            Address::Pipe(pipe) => pipe.as_str().to_ns_name::<GenericNamespaced>(),
+        };
+        name.map(interprocess::local_socket::Name::into_owned)
     }
 }
 
@@ -425,11 +484,27 @@ pub fn serve_remote(
 pub struct Server {
     stop: Arc<AtomicBool>,
     dir: PathBuf,
+    /// The name of the pipe it listens on (Windows only).
+    pipe: Option<String>,
 }
 
 impl Server {
     pub fn dir(&self) -> &Path {
         &self.dir
+    }
+
+    /// On Windows the name of the pipe of this run, which the panes get in `HOLZWAVE_SOCKET`. `None` elsewhere, where the
+    /// folder says where the socket is.
+    pub fn endpoint(&self) -> Option<&str> {
+        self.pipe.as_deref()
+    }
+
+    /// How a client reaches this server, on every platform.
+    pub fn client_endpoint(&self) -> Endpoint {
+        match &self.pipe {
+            Some(pipe) => Endpoint::Socket(pipe.into()),
+            None => Endpoint::Dir(self.dir.clone()),
+        }
     }
 }
 
@@ -437,7 +512,7 @@ impl Drop for Server {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
         // A connection wakes the blocked accept; the socket file goes.
-        let _ = connect(&self.dir);
+        let _ = connect_endpoint(&self.client_endpoint());
         let _ = std::fs::remove_file(self.dir.join("ipc.sock"));
     }
 }
@@ -478,12 +553,13 @@ impl Drop for Slot {
     }
 }
 
-/// Make the directory (only its user may enter it) and listen in it, with the default [`Limits`].
+/// Make the directory (only its user may enter it) and listen in it, with the default [`Limits`]. On Windows the server
+/// listens on a new pipe name ([`Server::endpoint`]) and not in the directory.
 pub fn serve(dir: &Path, token: String, handler: Arc<dyn Handler>) -> io::Result<Server> {
     serve_with(dir, token, handler, Limits::default())
 }
 
-/// Make the directory (only its user may enter it) and listen in it.
+/// [`serve`] with other [`Limits`].
 pub fn serve_with(dir: &Path, token: String, handler: Arc<dyn Handler>, limits: Limits) -> io::Result<Server> {
     make_private_dir(dir)?;
     let socket = dir.join("ipc.sock");
@@ -491,7 +567,16 @@ pub fn serve_with(dir: &Path, token: String, handler: Arc<dyn Handler>, limits: 
     if !cfg!(windows) {
         let _ = std::fs::remove_file(&socket);
     }
-    let listener = ListenerOptions::new().name(name(dir)?).create_sync()?;
+    let address = Address::listen(cfg!(windows), dir)?;
+    // A named pipe turns remote clients away unless it is asked to take them, which is never done here.
+    let options = ListenerOptions::new().name(address.name()?);
+    // Without the descriptor the pipe would get the default one of Windows, so a failure to build it stops the server.
+    #[cfg(windows)]
+    let options = {
+        use interprocess::os::windows::local_socket::ListenerOptionsExt as _;
+        options.security_descriptor(winpipe::owner_only()?)
+    };
+    let listener = options.create_sync()?;
     let stop = Arc::new(AtomicBool::new(false));
     let flag = stop.clone();
     let active = Arc::new(AtomicUsize::new(0));
@@ -516,7 +601,11 @@ pub fn serve_with(dir: &Path, token: String, handler: Arc<dyn Handler>, limits: 
             });
         }
     })?;
-    Ok(Server { stop, dir: dir.to_path_buf() })
+    let pipe = match address {
+        Address::Pipe(pipe) => Some(pipe),
+        Address::File(_) => None,
+    };
+    Ok(Server { stop, dir: dir.to_path_buf(), pipe })
 }
 
 #[cfg(unix)]
@@ -532,14 +621,19 @@ fn make_private_dir(dir: &Path) -> io::Result<()> {
     std::fs::create_dir_all(dir)
 }
 
-/// Connect to the app whose socket is in `dir`.
+/// Connect to the app whose socket is in `dir`. Not on Windows, where a folder names no pipe ([`Endpoint::Dir`]).
 pub fn connect(dir: &Path) -> io::Result<Stream> {
     connect_endpoint(&Endpoint::from(dir))
 }
 
-/// Connect to the app at `endpoint`.
+/// Connect to the app at `endpoint`. On Windows a pipe that is served by another user is refused ([`FOREIGN_SERVER`]).
 pub fn connect_endpoint(endpoint: &Endpoint) -> io::Result<Stream> {
-    Stream::connect(endpoint_name(endpoint)?)
+    let stream = Stream::connect(Address::of(cfg!(windows), endpoint)?.name()?)?;
+    // Before the caller can write a byte: a request carries the token, and a server that has read from a pipe may act in
+    // the name of its client.
+    #[cfg(windows)]
+    winpipe::check_server_owner(&stream)?;
+    Ok(stream)
 }
 
 /// Send one request and read the answer. A command that streams needs [`stream_request`].
@@ -591,23 +685,25 @@ mod tests {
     fn a_command_with_the_token_reaches_the_handler_and_its_answer_comes_back() {
         let d = dir("a");
         let echo = Arc::new(Echo(Mutex::default()));
-        let _server = serve(&d, "secret".into(), echo.clone()).unwrap();
-        let ok = request(&d, &req("secret", Some(3), Cmd::View { path: "/a/b".into() })).unwrap();
+        let server = serve(&d, "secret".into(), echo.clone()).unwrap();
+        let at = server.client_endpoint();
+        let ok = request_at(&at, &req("secret", Some(3), Cmd::View { path: "/a/b".into() })).unwrap();
         assert_eq!(ok, Response { ok: true, message: "done".into() });
         assert_eq!(echo.0.lock().unwrap().as_slice(), &[(Some(3), Cmd::View { path: "/a/b".into() })]);
-        let err = request(&d, &req("secret", None, Cmd::View { path: "/boom".into() })).unwrap();
+        let err = request_at(&at, &req("secret", None, Cmd::View { path: "/boom".into() })).unwrap();
         assert_eq!(err, Response { ok: false, message: "no such file".into() });
-        assert!(request(&d, &req("secret", None, Cmd::Ping)).unwrap().ok);
+        assert!(request_at(&at, &req("secret", None, Cmd::Ping)).unwrap().ok);
     }
 
     #[test]
     fn a_wrong_or_missing_token_is_refused_and_the_handler_never_runs() {
         let d = dir("b");
         let echo = Arc::new(Echo(Mutex::default()));
-        let _server = serve(&d, "secret".into(), echo.clone()).unwrap();
-        let r = request(&d, &req("guess", None, Cmd::Ping)).unwrap();
+        let server = serve(&d, "secret".into(), echo.clone()).unwrap();
+        let at = server.client_endpoint();
+        let r = request_at(&at, &req("guess", None, Cmd::Ping)).unwrap();
         assert!(!r.ok && r.message.contains("refused"));
-        let mut stream = connect(&d).unwrap();
+        let mut stream = connect_endpoint(&at).unwrap();
         stream.write_all(b"{\"cmd\":\"view\",\"path\":\"/x\"}\n").unwrap();
         let answer = read_line(&mut stream).unwrap();
         assert!(answer.contains("refused"), "{answer}");
@@ -618,20 +714,21 @@ mod tests {
     fn malformed_oversized_and_unknown_requests_are_answered_not_crashed_on() {
         let d = dir("c");
         let echo = Arc::new(Echo(Mutex::default()));
-        let _server = serve(&d, "secret".into(), echo.clone()).unwrap();
+        let server = serve(&d, "secret".into(), echo.clone()).unwrap();
+        let at = server.client_endpoint();
         for (line, expect) in [
             ("not json\n".to_owned(), "not a valid request"),
             ("{\"token\":\"secret\",\"cmd\":\"rm\"}\n".to_owned(), "unknown command"),
             (format!("{}\n", "x".repeat(MAX_LINE + 10)), "too long"),
         ] {
-            let mut stream = connect(&d).unwrap();
+            let mut stream = connect_endpoint(&at).unwrap();
             stream.write_all(line.as_bytes()).unwrap();
             let answer = read_line(&mut stream).unwrap();
             assert!(answer.contains(expect), "{answer}");
         }
-        let bad = request(&d, &req("secret", None, Cmd::Setmeta { key: "cwd".into(), value: "x".into() })).unwrap();
+        let bad = request_at(&at, &req("secret", None, Cmd::Setmeta { key: "cwd".into(), value: "x".into() })).unwrap();
         assert!(!bad.ok);
-        let bad = request(&d, &req("secret", None, Cmd::Edit { path: "a\0b".into() })).unwrap();
+        let bad = request_at(&at, &req("secret", None, Cmd::Edit { path: "a\0b".into() })).unwrap();
         assert!(!bad.ok);
         assert!(echo.0.lock().unwrap().is_empty());
     }
@@ -640,6 +737,82 @@ mod tests {
     fn tokens_are_32_hex_characters_and_differ() {
         let (a, b) = (new_token().unwrap(), new_token().unwrap());
         assert!(a.len() == 32 && a.bytes().all(|c| c.is_ascii_hexdigit()) && a != b);
+    }
+
+    #[test]
+    fn a_pipe_name_is_the_prefix_and_128_random_bits_and_differs_each_time() {
+        let (a, b) = (random_pipe_name().unwrap(), random_pipe_name().unwrap());
+        assert_ne!(a, b);
+        for name in [a, b] {
+            let hex = name.strip_prefix("holzwave-").unwrap_or_default();
+            assert!(hex.len() == 32 && hex.bytes().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f')), "{name}");
+            assert!(is_pipe_name(&name), "{name}");
+        }
+    }
+
+    #[test]
+    fn only_that_shape_is_a_pipe_name() {
+        let hex = "0123456789abcdef0123456789abcdef";
+        assert!(is_pipe_name(&format!("holzwave-{hex}")));
+        for other in [
+            String::new(),
+            "holzwave-".to_owned(),
+            hex.to_owned(),
+            "/tmp/holzwave/ipc.sock".to_owned(),
+            format!("holzwave-{}", &hex[1..]),
+            format!("holzwave-{hex}0"),
+            format!("holzwave-{}", hex.to_uppercase()),
+            format!("Holzwave-{hex}"),
+            format!("holzwave-{}g", &hex[1..]),
+            format!("holzwave-{}\\", &hex[1..]),
+            format!("holzwave-{}\0", &hex[1..]),
+            format!("holzwave-{}\u{e9}", &hex[2..]),
+            format!("holzwave-{hex}\n"),
+            format!(r"\\.\pipe\holzwave-{hex}"),
+            format!(r"\\host\pipe\holzwave-{hex}"),
+        ] {
+            assert!(!is_pipe_name(&other), "{other:?}");
+        }
+    }
+
+    #[test]
+    fn what_windows_listens_on_does_not_come_from_the_folder() {
+        let dir = Path::new("/Users/someone/AppData/Roaming/holzwave/ipc");
+        let names: Vec<String> = (0..2)
+            .map(|_| match Address::listen(true, dir).unwrap() {
+                Address::Pipe(name) => name,
+                Address::File(path) => panic!("Windows listens on a pipe, not on {path:?}"),
+            })
+            .collect();
+        assert!(is_pipe_name(&names[0]) && is_pipe_name(&names[1]) && names[0] != names[1], "{names:?}");
+        assert_eq!(Address::listen(false, Path::new("/run/x")).unwrap(), Address::File("/run/x/ipc.sock".into()));
+    }
+
+    #[test]
+    fn a_client_on_windows_takes_a_pipe_name_and_nothing_else() {
+        let name = random_pipe_name().unwrap();
+        let named = Endpoint::Socket(name.clone().into());
+        assert_eq!(Address::of(true, &named).unwrap(), Address::Pipe(name));
+        let forged = Address::of(true, &Endpoint::Socket("/tmp/x/ipc.sock".into())).unwrap_err();
+        assert_eq!(forged.kind(), io::ErrorKind::InvalidInput);
+        assert_eq!(forged.to_string(), "HOLZWAVE_SOCKET is not the name of a holzWave pipe");
+        let folder = Address::of(true, &Endpoint::Dir("/tmp/x".into())).unwrap_err();
+        assert_eq!(folder.kind(), io::ErrorKind::Unsupported);
+        assert_eq!(folder.to_string(), "HOLZWAVE_SOCKET is not set, and on Windows the folder does not name the pipe");
+        // Elsewhere both stay what they were: a path.
+        let socket = Address::of(false, &Endpoint::Socket("/tmp/f.sock".into())).unwrap();
+        assert_eq!(socket, Address::File("/tmp/f.sock".into()));
+        let dir = Address::of(false, &Endpoint::Dir("/tmp/d".into())).unwrap();
+        assert_eq!(dir, Address::File("/tmp/d/ipc.sock".into()));
+    }
+
+    #[test]
+    fn a_server_names_a_pipe_on_windows_only_and_is_reached_either_way() {
+        let d = dir("ep");
+        let server = serve(&d, "secret".into(), Arc::new(Echo(Mutex::default()))).unwrap();
+        assert_eq!(server.endpoint().is_some(), cfg!(windows));
+        assert!(server.endpoint().is_none_or(is_pipe_name));
+        assert!(request_at(&server.client_endpoint(), &req("secret", None, Cmd::Ping)).unwrap().ok);
     }
 
     #[test]
@@ -715,8 +888,9 @@ mod tests {
     fn history_open_reaches_the_handler_with_the_pane() {
         let d = dir("ho");
         let echo = Arc::new(Echo(Mutex::default()));
-        let _server = serve(&d, "secret".into(), echo.clone()).unwrap();
-        let answer = request(&d, &req("secret", Some(3), Cmd::HistOpen)).unwrap();
+        let server = serve(&d, "secret".into(), echo.clone()).unwrap();
+        let at = server.client_endpoint();
+        let answer = request_at(&at, &req("secret", Some(3), Cmd::HistOpen)).unwrap();
         assert!(answer.ok, "{answer:?}");
         assert_eq!(echo.0.lock().unwrap().as_slice(), &[(Some(3), Cmd::HistOpen)]);
     }
@@ -725,8 +899,9 @@ mod tests {
     fn a_stream_command_needs_the_stream_client() {
         let d = dir("s");
         let echo = Arc::new(Echo(Mutex::default()));
-        let _server = serve(&d, "secret".into(), echo.clone()).unwrap();
-        let err = request(&d, &req("secret", None, Cmd::Ai { prompt: "hi".into(), stdin_bytes: 0 })).unwrap_err();
+        let server = serve(&d, "secret".into(), echo.clone()).unwrap();
+        let at = server.client_endpoint();
+        let err = request_at(&at, &req("secret", None, Cmd::Ai { prompt: "hi".into(), stdin_bytes: 0 })).unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
         assert!(echo.0.lock().unwrap().is_empty(), "nothing was sent");
         assert!(!Cmd::Ping.is_stream() && Cmd::Ai { prompt: String::new(), stdin_bytes: 3 }.is_stream());

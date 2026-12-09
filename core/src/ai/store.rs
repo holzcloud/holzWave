@@ -41,7 +41,7 @@ use serde::{Deserialize, Serialize, Serializer};
 
 use super::provider::Detail;
 use super::types::{Message, Part, Size};
-use crate::persist::{bad_path, read_limited, write_atomic_private};
+use crate::persist::{bad_path, read_limited, remove_temps, write_atomic_private};
 
 /// The version of the file form this build writes and reads.
 ///
@@ -649,14 +649,14 @@ fn sort_newest_first(chats: &mut [ConversationSummary]) {
 
 // ---- the directory store ------------------------------------------------------------------------------------------
 
-/// Chats as files in one directory: `<id>.json`, with `<id>.json.tmp` while a write is in flight and `<id>.json.bad`
-/// for a file that could not be used.
+/// Chats as files in one directory: `<id>.json`, with a temporary `<id>.json.<process id>.<number>.hw-tmp` while a write
+/// is in flight and `<id>.json.bad` for a file that could not be used.
 ///
 /// Nothing touches the disk at construction; the directory is created, owner-only, at the first save.
 pub struct JsonDirStore {
     dir: PathBuf,
     max_chats: usize,
-    /// Serialises writers, so the fixed temporary name of one chat cannot collide.
+    /// Serialises writers, so the count against `max_chats` holds and a delete never meets a write.
     write: Mutex<()>,
 }
 
@@ -787,13 +787,15 @@ impl ConversationStore for JsonDirStore {
     fn delete(&self, id: &ConversationId) -> Result<bool, StoreError> {
         let _held = lock(&self.write);
         let mut removed = false;
-        for path in [self.path_of(id), self.sibling_of(id, ".tmp"), self.sibling_of(id, ".bad")] {
+        for path in [self.path_of(id), self.sibling_of(id, ".bad")] {
             match fs::remove_file(&path) {
                 Ok(()) => removed = true,
                 Err(e) if e.kind() == io::ErrorKind::NotFound => {}
                 Err(e) => return Err(e.into()),
             }
         }
+        // What an interrupted write left behind holds the chat's text too.
+        removed |= remove_temps(&self.path_of(id))?;
         Ok(removed)
     }
 

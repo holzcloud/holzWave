@@ -372,15 +372,16 @@ impl IntegrationHost {
     }
 
     /// A terminal for a verb that only reads and opens one. Blocking: it may read the default verb once for the overlay of
-    /// a shell.
+    /// a shell. `pane` is where the person acted, `into` the pane that was made for the launch.
     pub fn launch(
         &self,
         tool: &str,
         verb: &str,
         pane: Option<PaneId>,
+        into: PaneId,
         args: &BTreeMap<String, String>,
     ) -> Result<holzwave_core::integrate::run::Launch, IntegrationFault> {
-        self.service.launch(tool, verb, pane, args).map_err(IntegrationFault::from)
+        self.service.launch(tool, verb, pane, into, args).map_err(IntegrationFault::from)
     }
 
     /// The pane `pane` was opened for a launch: it has a selection to show while it lives, and the windows are told.
@@ -1035,7 +1036,7 @@ mod tests {
         facts.inherited = std::env::vars_os().filter(|(name, _)| name != "PATH" && name != "HOME").chain(own).collect();
         let (core, rec) = machine.core_over(facts);
         // A plain pane would get the socket and the token of the app; a launch must not.
-        core.set_ipc(machine.root.clone(), "the-token-of-this-run".to_owned());
+        core.set_ipc(machine.root.clone(), "the-token-of-this-run".to_owned(), None);
         core.integration_select("kube", Some(3), &with_context("dev")).expect("a selection of the pane the person is in");
 
         let card = core.integration_prepare("kube", "exec", Some(3), &args(&[("pod", "api-0")])).expect("a card");
@@ -1065,8 +1066,61 @@ mod tests {
         assert!(env.keys().all(|name| !name.starts_with("HOLZWAVE_")), "no variable of the app: {:?}", env.keys());
         assert!(!String::from_utf8_lossy(&fake.env_bytes()).contains("app-secret"));
         assert!(!String::from_utf8_lossy(&fake.env_bytes()).contains("the-token-of-this-run"));
-        assert!(wait_until(std::time::Duration::from_secs(20), || core.pane_held(pane).is_some()), "a tool that ends at once is held");
-        assert!(rec.integration_events().iter().any(|(_, e)| e.kind == IntegrationChange::Held && e.pane == Some(pane)));
+        // The pane is recorded as held before the windows are told, so the event is what is waited for, not the record.
+        let told = || rec.integration_events().iter().any(|(_, e)| e.kind == IntegrationChange::Held && e.pane == Some(pane));
+        assert!(wait_until(std::time::Duration::from_secs(20), told), "the windows are told that the tool's pane is held");
+        assert!(core.pane_held(pane).is_some(), "a tool that ends at once is held");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn every_shell_launch_reads_the_overlay_of_its_own_pane_and_a_refused_one_leaves_nothing() {
+        let machine = Machine::new("shells");
+        let _kubectl = fake_cli::FakeCli::new(&machine.bin, "kubectl").prints(&fixture("kubectl/config_view.json"));
+        // The person's shell records the environment the pane gave it.
+        let shell = fake_cli::FakeCli::new(&machine.bin, "myshell");
+        let program = shell.path().to_str().expect("a path").to_owned();
+        let facts = machine.facts().with_shell(holzwave_core::platform::ShellLaunch { program, args: Vec::new() });
+        let (core, _rec) = machine.core_over(facts);
+        let acted = core.view_in("main").expect("the main window").focus;
+        core.integration_select("kube", Some(acted), &with_context("dev")).expect("a selection");
+        let open = || core.integration_launch("main", "kube", "shell", Some(acted), &args(&[]), "right").expect("a shell");
+
+        let first = open();
+        assert_ne!(first.pane, acted);
+        core.start_pane(first.pane, 80, 24, 0, 0).expect("the pane starts");
+        assert!(wait_until(std::time::Duration::from_secs(60), || ran(&shell)), "the shell ran in the pane");
+        let overlay = kube::overlay_path(&machine.data, first.pane);
+        assert_eq!(shell.env()["KUBECONFIG"].split(':').next(), overlay.to_str(), "its own overlay comes first");
+        assert!(overlay.is_file());
+        assert!(!kube::overlay_path(&machine.data, acted).exists(), "none for the pane the person acted in");
+
+        core.focus_pane_in("main", acted).expect("back to the pane the person works in");
+        let second = open();
+        let other = kube::overlay_path(&machine.data, second.pane);
+        assert!(overlay.is_file() && other.is_file() && overlay != other, "one file for each shell");
+        core.close_pane_in("main", first.pane).expect("the first shell closes");
+        assert!(!overlay.exists(), "its overlay goes with it");
+        assert!(other.is_file(), "and the other stays");
+
+        // A launch that is refused leaves no pane, no tab and no file, and the person stays where they were, also when
+        // that is not the last tab.
+        core.new_tab_in("main").expect("a second tab");
+        let before = core.focus_pane_in("main", acted).expect("back to the first tab");
+        let files = || std::fs::read_dir(machine.data.join("run").join("kube")).expect("the directory").count();
+        let files_before = files();
+        for placement in ["tab", "right", "down"] {
+            let fault = core
+                .integration_launch("main", "kube", "nonesuch", Some(acted), &args(&[]), placement)
+                .expect_err("an unknown verb");
+            assert_eq!(fault.code, FaultCode::Refused, "{placement}");
+            let after = core.view_in("main").expect("the main window");
+            assert_eq!(after.tabs.len(), before.tabs.len(), "{placement}: no tab is left");
+            assert_eq!(after.focus, acted, "{placement}: the focus is where it was");
+            let ids = |view: &crate::state::View| view.panes.iter().map(|(id, _)| *id).collect::<Vec<_>>();
+            assert_eq!(ids(&after), ids(&before), "{placement}: no pane is left");
+        }
+        assert_eq!(files(), files_before);
     }
 
     #[cfg(unix)]

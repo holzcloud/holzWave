@@ -14,11 +14,13 @@
 mod common;
 
 use std::io::Read;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use common::{ascii, engine};
 use holzwave_core::engine::PasteOutcome;
+use holzwave_core::pane::{PaneEvent, PaneHandle, PaneSpec, REPLY_BACKLOG};
 use holzwave_core::pty::Pty;
 use holzwave_core::TerminalEngine;
 
@@ -296,4 +298,111 @@ printf '\r\nROW=%s COL=%s\r\n' "$row" "$col""#;
     }
     let _ = pty.wait();
     assert!(screen.contains("ROW=2 COL=5"), "the shell saw: {screen:?}");
+}
+
+/// A pane on `/bin/sh -c script` whose terminal is raw, for a program that does not read its input until the test lets
+/// it. The script gets a file of the test's own as `$1`; `step` creates the files it waits for (`$1.<name>`), and
+/// `titled` waits until the program says where it is.
+struct Deaf {
+    pane: PaneHandle,
+    titles: mpsc::Receiver<String>,
+    dir: PathBuf,
+    got: PathBuf,
+}
+
+impl Deaf {
+    fn start(name: &str, script: &str) -> Deaf {
+        let dir = std::env::temp_dir().join(format!("holzwave-replies-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a directory for the test");
+        let got = dir.join("got");
+        let script = format!(
+            "stty raw -echo\nwait_for() {{ while [ ! -f \"$f.$1\" ]; do sleep 0.05; done; }}\n\
+             say() {{ printf '\\033]2;%s\\007' \"$1\"; }}\nf=$1\n{script}\nexec cat > \"$f\""
+        );
+        let spec = PaneSpec::new("/bin/sh", 80, 24).args(["-c", &script, "sh", got.to_str().expect("a UTF-8 path")]);
+        let (tx, titles) = mpsc::channel();
+        let pane = PaneHandle::spawn_ghostty(1, spec, move |event| {
+            if let PaneEvent::Title(title) = event {
+                let _ = tx.send(title);
+            }
+        })
+        .expect("the pane starts");
+        Deaf { pane, titles, dir, got }
+    }
+
+    fn titled(&self, want: &str) {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while let Ok(title) = self.titles.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+            if title == want {
+                return;
+            }
+        }
+        panic!("the program never said {want}");
+    }
+
+    fn step(&self, name: &str) {
+        let mut file = self.got.clone().into_os_string();
+        file.push(format!(".{name}"));
+        std::fs::write(Path::new(&file), b"").expect("the next step");
+    }
+
+    /// What the program read, once it holds `at_least` bytes or has stopped growing.
+    fn read_by_the_program(&self, at_least: usize) -> Vec<u8> {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let mut seen = 0;
+        let mut since = Instant::now();
+        loop {
+            let bytes = std::fs::read(&self.got).unwrap_or_default();
+            if bytes.len() != seen {
+                (seen, since) = (bytes.len(), Instant::now());
+            }
+            let still = seen > 0 && since.elapsed() >= Duration::from_secs(2);
+            if bytes.len() >= at_least || still || Instant::now() >= deadline {
+                return bytes;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+}
+
+impl Drop for Deaf {
+    fn drop(&mut self) {
+        self.pane.close();
+        self.pane.join(Duration::from_secs(5));
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+#[test]
+fn a_query_is_answered_while_a_large_paste_waits_for_the_program() {
+    const PASTED: usize = 2 << 20;
+    const DA1: &[u8] = b"\x1b[?62;22c";
+    let deaf = Deaf::start("paste", "say ready\nwait_for ask\nprintf '\\033[c'\nsay asked\nwait_for read");
+    deaf.titled("ready");
+    assert_eq!(deaf.pane.paste("x".repeat(PASTED), false).expect("paste"), PasteOutcome::Written);
+    deaf.step("ask");
+    deaf.titled("asked");
+    deaf.step("read");
+
+    let bytes = deaf.read_by_the_program(PASTED + DA1.len());
+    assert_eq!(bytes.len(), PASTED + DA1.len(), "the paste and the answer to the query");
+    assert!(bytes[..PASTED].iter().all(|b| *b == b'x'), "the paste is whole and comes first");
+    assert_eq!(&bytes[PASTED..], DA1);
+}
+
+#[test]
+fn replies_a_program_does_not_read_stay_bounded_and_whole() {
+    const REPLY: &[u8] = b"\x1bP>|libghostty\x1b\\";
+    // 40 times 1024 XTVERSION queries ask for 640 KiB of replies.
+    let flood = "q=$(printf '\\033[>q')\ns=$q\ni=0\nwhile [ $i -lt 10 ]; do s=$s$s; i=$((i+1)); done\n\
+                 i=0\nwhile [ $i -lt 40 ]; do printf '%s' \"$s\"; i=$((i+1)); done\nsay flooded\nwait_for read";
+    let deaf = Deaf::start("flood", flood);
+    deaf.titled("flooded");
+    deaf.step("read");
+
+    let bytes = deaf.read_by_the_program(40 * 1024 * REPLY.len());
+    // One batch of the engine (at most 64 KiB) may go past the limit that is checked before it is queued.
+    assert!(bytes.len() >= REPLY_BACKLOG, "the first replies are kept: {} bytes", bytes.len());
+    assert!(bytes.len() <= REPLY_BACKLOG + 128 * 1024, "kept {} bytes", bytes.len());
+    assert!(bytes.chunks(REPLY.len()).all(|reply| reply == REPLY), "a reply was cut or dropped in the middle");
 }

@@ -470,9 +470,8 @@ async fn throttle_a_lock_that_arrives_between_the_steps_ends_the_pending_state()
     let f = fixture("th-between");
     f.person("alice").await;
     let token = f.signin.begin_password("alice", PASSWORD, ADDR).await.expect("first step");
-    let elsewhere: IpAddr = IpAddr::V4(Ipv4Addr::new(198, 51, 100, 9));
     for _ in 0..5 {
-        f.signin.begin_password("alice", WRONG, elsewhere).await.expect_err("wrong");
+        wrong(&f, "alice").await;
     }
     let lines = f.lines().len();
     let outcome = f.signin.finish_totp(token.expose(), &f.code("alice"), ADDR, DEVICE);
@@ -616,9 +615,10 @@ async fn throttle_purge_removes_ended_windows_and_keeps_a_lock() {
             break;
         }
     }
-    assert_eq!(total, 6, "five names and the address; the locked name stays");
+    assert_eq!(total, 12, "six names, five names from the address and the address; the locked one stays");
     assert!(f.signin.is_locked("alice", now).expect("state"), "a purge during a lock keeps the lock");
-    assert_eq!(f.failures(&account_key("alice")), 5);
+    let refused = f.signin.begin_password("alice", PASSWORD, ADDR).await;
+    assert!(matches!(refused, Err(SignInError::Throttled { .. })), "{refused:?}");
 }
 
 #[tokio::test]
@@ -636,6 +636,194 @@ async fn throttle_purge_removes_old_pending_states_a_few_at_a_time() {
     assert_eq!(f.signin.purge(late, 2).expect("purge").pending, 1);
     assert_eq!(f.signin.pending_count(), 0);
     assert_eq!(f.signin.wiped_count(), 3, "every state let go of its material");
+}
+
+// ---- a stranger cannot keep a person out ----
+
+/// The default of `limits.password_account_spacing`, in seconds.
+const SPACING: u64 = 10;
+const STRANGER: IpAddr = IpAddr::V4(Ipv4Addr::new(203, 0, 113, 66));
+
+fn elsewhere(n: u8) -> IpAddr {
+    IpAddr::V4(Ipv4Addr::new(198, 51, 100, n))
+}
+
+/// Five wrong passwords for `name`, each from an address of its own: the name reaches its limit and no address does.
+async fn guess_from_five_addresses(f: &Fixture, name: &str) {
+    for n in 1..=5 {
+        let outcome = f.signin.begin_password(name, WRONG, elsewhere(n)).await;
+        assert_eq!(outcome.expect_err("wrong"), SignInError::Invalid, "address {n}");
+    }
+}
+
+#[tokio::test]
+async fn throttle_a_strangers_wrong_passwords_do_not_keep_the_person_out() {
+    let f = fixture("th-stranger");
+    let alice = f.person("alice").await;
+    for _ in 0..5 {
+        f.signin.begin_password("alice", WRONG, STRANGER).await.expect_err("wrong");
+    }
+    let token = f.signin.begin_password("alice", PASSWORD, ADDR).await.expect("the person, from another address");
+    f.signin.finish_totp(token.expose(), &f.code("alice"), ADDR, DEVICE).expect("signed in");
+    assert_eq!(f.session_rows(alice), 1);
+}
+
+#[tokio::test]
+async fn throttle_the_stranger_stays_locked_for_that_name() {
+    let f = fixture("th-stranger-locked");
+    f.person("alice").await;
+    for _ in 0..5 {
+        f.signin.begin_password("alice", WRONG, STRANGER).await.expect_err("wrong");
+    }
+    let derivations = f.gate.derivations();
+    let sixth = f.signin.begin_password("alice", PASSWORD, STRANGER).await;
+    assert_eq!(sixth.expect_err("locked"), SignInError::Throttled { retry_seconds: 900 });
+    assert_eq!(f.gate.derivations(), derivations);
+    // The person's sign-in does not lift the stranger's lock.
+    let token = f.signin.begin_password("alice", PASSWORD, ADDR).await.expect("first step");
+    f.signin.finish_totp(token.expose(), &f.code("alice"), ADDR, DEVICE).expect("signed in");
+    let after = f.signin.begin_password("alice", PASSWORD, STRANGER).await;
+    assert!(matches!(after, Err(SignInError::Throttled { .. })), "{after:?}");
+}
+
+#[tokio::test]
+async fn throttle_guessing_from_many_addresses_is_spaced_and_never_locks_the_name() {
+    let f = fixture("th-spacing");
+    let alice = f.person("alice").await;
+    guess_from_five_addresses(&f, "alice").await;
+    assert!(!f.signin.is_locked("alice", f.clock.unix()).expect("state"), "no address reached the limit");
+    let first = f.signin.begin_password("alice", WRONG, elsewhere(6)).await;
+    assert_eq!(first.expect_err("let through"), SignInError::Invalid, "one attempt per spacing");
+    let derivations = f.gate.derivations();
+    let lines = f.lines().len();
+    for n in 7..=20 {
+        let outcome = f.signin.begin_password("alice", WRONG, elsewhere(n)).await;
+        assert_eq!(outcome.expect_err("held"), SignInError::Throttled { retry_seconds: SPACING }, "address {n}");
+    }
+    assert_eq!((f.gate.derivations(), f.lines().len()), (derivations, lines), "a held attempt costs and writes nothing");
+    f.clock.advance(4);
+    let early = f.signin.begin_password("alice", PASSWORD, elsewhere(21)).await;
+    assert_eq!(early.expect_err("held"), SignInError::Throttled { retry_seconds: SPACING - 4 });
+    f.clock.advance(6);
+    // The right password from a fresh address, in its slot, signs in; the code is not held by the password's slot.
+    let token = f.signin.begin_password("alice", PASSWORD, elsewhere(22)).await.expect("its slot");
+    f.signin.finish_totp(token.expose(), &f.code("alice"), elsewhere(22), DEVICE).expect("signed in");
+    assert_eq!(f.session_rows(alice), 1);
+    assert_eq!(f.count("signin.locked"), 0);
+}
+
+#[tokio::test]
+async fn throttle_the_spacing_is_the_same_for_a_name_that_does_not_exist() {
+    async fn seen(f: &Fixture, name: &str) -> Vec<Seen> {
+        let mut seen = Vec::new();
+        for (wait, n) in [(0, 1), (0, 2), (0, 3), (0, 4), (0, 5), (0, 6), (0, 7), (4, 8), (6, 9)] {
+            f.clock.advance(wait);
+            let lines = f.lines().len();
+            let derivations = f.gate.derivations();
+            let error = f.signin.begin_password(name, WRONG, elsewhere(n)).await.expect_err("wrong");
+            let shapes = f.lines()[lines..]
+                .iter()
+                .map(|l| format!("{} {} {} {}", l["action"], l["result"], l["actor"], l["detail"]))
+                .collect();
+            seen.push((format!("{error:?}"), f.gate.derivations() - derivations, shapes));
+        }
+        seen
+    }
+    let known = fixture("th-spacing-known");
+    known.person("alice").await;
+    let unknown = fixture("th-spacing-unknown");
+    unknown.person("carol").await;
+    let a = seen(&known, "alice").await;
+    assert_eq!(a, seen(&unknown, "nobody").await);
+    assert!(a[6].0.starts_with("Throttled") && a[8].0 == "Invalid", "{a:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn throttle_of_racing_attempts_on_a_spaced_name_exactly_one_is_let_through() {
+    let f = fixture("th-spacing-race");
+    f.person("alice").await;
+    guess_from_five_addresses(&f, "alice").await;
+    let tasks: Vec<_> = (0..16)
+        .map(|n| {
+            let signin = f.signin.clone();
+            tokio::spawn(async move { signin.begin_password("alice", WRONG, elsewhere(20 + n)).await.expect_err("wrong") })
+        })
+        .collect();
+    let mut through = 0;
+    for task in tasks {
+        match task.await.expect("task") {
+            SignInError::Invalid => through += 1,
+            SignInError::Throttled { retry_seconds } => assert!(retry_seconds <= SPACING),
+            other => panic!("{other:?}"),
+        }
+    }
+    assert_eq!(through, 1);
+}
+
+#[tokio::test]
+async fn throttle_wrong_codes_from_many_addresses_are_spaced_and_a_held_one_keeps_the_state() {
+    let f = fixture("th-spacing-code");
+    let alice = f.person("alice").await;
+    let mut tokens = Vec::new();
+    for n in 1..=6 {
+        tokens.push(f.signin.begin_password("alice", PASSWORD, elsewhere(n)).await.expect("first step"));
+    }
+    for n in 1..=6 {
+        let outcome = f.signin.finish_totp(tokens[usize::from(n - 1)].expose(), &f.wrong_code("alice"), elsewhere(n), DEVICE);
+        assert_eq!(outcome.expect_err("wrong code"), SignInError::Invalid, "address {n}");
+    }
+    let held = f.signin.finish_totp(tokens[0].expose(), &f.wrong_code("alice"), elsewhere(11), DEVICE);
+    assert_eq!(held.expect_err("held"), SignInError::Throttled { retry_seconds: SPACING });
+    assert_eq!(f.signin.pending_count(), 6, "a held code costs no try");
+    f.clock.advance(10);
+    f.signin.finish_totp(tokens[0].expose(), &f.code("alice"), elsewhere(1), DEVICE).expect("the same state, later");
+    assert_eq!(f.session_rows(alice), 1);
+}
+
+#[tokio::test]
+async fn throttle_a_strangers_guessing_does_not_end_a_half_finished_sign_in() {
+    let f = fixture("th-stranger-between");
+    f.person("alice").await;
+    let token = f.signin.begin_password("alice", PASSWORD, ADDR).await.expect("first step");
+    for _ in 0..5 {
+        f.signin.begin_password("alice", WRONG, STRANGER).await.expect_err("wrong");
+    }
+    f.signin.finish_totp(token.expose(), &f.code("alice"), ADDR, DEVICE).expect("signed in");
+}
+
+#[tokio::test]
+async fn throttle_an_unlock_lifts_every_address_of_the_name_and_the_spacing() {
+    let f = fixture("th-unlock-all");
+    let alice = f.person("alice").await;
+    let root = f.admin("root");
+    for address in [STRANGER, ADDR] {
+        for _ in 0..5 {
+            let _ = f.signin.begin_password("alice", WRONG, address).await;
+            f.clock.advance(10);
+        }
+    }
+    let _ = f.signin.begin_password("alice", WRONG, elsewhere(1)).await;
+    assert!(f.signin.is_locked("alice", f.clock.unix()).expect("state"));
+    let held = f.signin.begin_password("alice", PASSWORD, elsewhere(2)).await;
+    assert!(matches!(held, Err(SignInError::Throttled { .. })), "{held:?}");
+
+    f.signin.unlock_signin(root, Some(ADDR), alice).expect("unlock");
+    assert!(!f.signin.is_locked("alice", f.clock.unix()).expect("state"));
+    for address in [STRANGER, ADDR, elsewhere(2), elsewhere(3)] {
+        f.signin.begin_password("alice", PASSWORD, address).await.expect("nothing holds the name");
+    }
+}
+
+#[tokio::test]
+async fn throttle_a_name_locked_by_an_older_server_is_held_for_one_spacing_at_most() {
+    let f = fixture("th-older-lock");
+    f.person("alice").await;
+    // An older server locked the name itself, for everyone.
+    let rule = holzwave_server::store::ThrottleRule { window_secs: 900, limit: 5, lock_secs: 900 };
+    for _ in 0..5 {
+        f.store.write(|tx| tx.throttle_fail(&account_key("alice"), NOW, &rule)).expect("count");
+    }
+    f.signin.begin_password("alice", PASSWORD, ADDR).await.expect("not locked any more");
 }
 
 // ---- step-up ----
@@ -870,16 +1058,17 @@ async fn throttle_every_refusal_of_the_first_step_looks_the_same() {
             .join(" | ");
         rows.push((case.to_owned(), format!("{error:?} / {error}"), f.gate.derivations() - derivations, shape));
     }
-    // The locked name: one that exists and one that does not, each after the same number of wrong passwords.
+    // The held name: one that exists and one that does not, each after the same wrong passwords from several addresses (the
+    // sixth takes the one attempt of the spacing).
     for name in ["frank", "ghost"] {
-        for n in 0..5 {
+        for n in 0..6 {
             f.signin.begin_password(name, WRONG, IpAddr::V4(Ipv4Addr::new(198, 51, 100, 10 + n))).await.expect_err("wrong");
         }
     }
-    for (case, name) in [("locked, known", "frank"), ("locked, unknown", "ghost")] {
+    for (case, name) in [("held, known", "frank"), ("held, unknown", "ghost")] {
         let lines = f.lines().len();
         let derivations = f.gate.derivations();
-        let error = f.signin.begin_password(name, PASSWORD, ADDR).await.expect_err("locked");
+        let error = f.signin.begin_password(name, PASSWORD, ADDR).await.expect_err("held");
         let shape = f.lines()[lines..].iter().map(|l| l.to_string()).collect::<Vec<_>>().join(" | ");
         rows.push((case.to_owned(), format!("{error:?} / {error}"), f.gate.derivations() - derivations, shape));
     }

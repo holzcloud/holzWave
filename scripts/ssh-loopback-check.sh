@@ -6,7 +6,7 @@
 # (direct-tcpip); one SFTP listing; one strict exec command; and the tunnel of `wsh`: a reverse forward of a Unix socket
 # (the server runs with AllowStreamLocalForwarding yes, set below) through which the real `wsh` binary, typed into the
 # pane of a saved connection, pings, renames the pane and opens a preview and an editor of a file of that host, while
-# `wsh ai`, `wsh hist add` and a wrong token are refused (the ignored test `wsh_tunnel_live` of holzwave-app); and a login
+# `wsh ai`, `wsh hist add` and a wrong token are refused (the ignored test `wsh_tunnel_live` of holzwave-host); and a login
 # through a real ssh-agent (a throwaway one on a private socket in the folder below, loaded with two throwaway keys; the
 # user's own agent and their own SSH_AUTH_SOCK are never used or touched). The
 # in-process tests of core/tests/ssh_auth.rs, ssh_agent.rs and tunnel.rs prove the same paths against a fake server; this
@@ -18,15 +18,17 @@
 # an sshd_config that listens on 127.0.0.1 only, on a free port, and lets only the current user in with those keys,
 # starts /usr/sbin/sshd -D -e as the current user (no sudo, no root), learns its host key with ssh-keyscan and runs the
 # ignored tests of core/tests/ssh_live.rs against it. The server and the folder are removed on every way out of the
-# script (normal end, failure, Ctrl-C, a signal). It never reads or writes the user's own ssh folder or their own
-# known hosts file, and it generates nothing that outlives the run, with one exception that is not the script's to
+# script (normal end, failure, Ctrl-C, a signal). It writes nothing into the user's own ssh folder. The one thing read
+# there is the user's own known hosts files, which the app core of the tunnel test reads as the app does. The pane of
+# that test is the user's own login shell, so what the test types may land in its history. The script generates nothing
+# that outlives the run, with one exception that is not the script's to
 # clean: the tunnel tests make a socket file /tmp/holzwave-<32 hex>.sock through the server, the tests remove theirs when
 # they pass, and a run that failed in the middle may leave an empty, owner-only one (the OpenSSH of this Mac leaves the
 # file after a forward ends; nothing listens on it).
 #
 # Needs: ssh-keygen, ssh-keyscan, ssh-agent, ssh-add, /usr/sbin/sshd, an sftp-server binary (/usr/libexec/sftp-server, /usr/lib/openssh/
 # sftp-server or /usr/lib/ssh/sftp-server) and the Rust toolchain. The tests of the SSH client build without the engine;
-# the test of the tunnel is a test of the app crate and needs Zig 0.17 (scripts/env.sh finds it).
+# the test of the tunnel is a test of the host crate and needs Zig 0.17 (scripts/env.sh finds it).
 # Present on macOS and on most Linux hosts. The passphrases of the generated keys are throwaway text and reach the test
 # only through its environment.
 #
@@ -37,7 +39,8 @@
 # home), and another processor. The static Linux builds of `wsh` are run in a container by scripts/wsh-linux.sh.
 #
 # Exit status: 0 when every check passed (the last line is "ssh-loopback-check: ok"), 1 when a check failed, 2 when a
-# tool is missing. A missing tool is a failed gate, never a skip. The script installs nothing.
+# tool is missing. A missing tool is a failed gate, never a skip, and so is a test run in which no test ran. The script
+# installs nothing.
 
 here=$(cd "$(dirname "$0")" && pwd)
 cd "$here/.." || exit 2
@@ -258,10 +261,20 @@ else
     fail "wsh did not build"
 fi
 
-if cargo test --locked --offline -p holzwave-core --no-default-features --test ssh_live \
-    -- --ignored --nocapture --test-threads=1 &&
-    cargo test --locked --offline -p holzwave-app --lib \
-        -- --ignored --nocapture --test-threads=1 wsh_tunnel_live; then
+# Run ignored tests and require that at least one ran: cargo is content with a filter that matches nothing.
+run_ignored() {
+    cargo test --locked --offline "$@" >"$dir/tests.log" 2>&1
+    status=$?
+    cat "$dir/tests.log"
+    [ "$status" -eq 0 ] || return 1
+    grep -Eq '^test result: ok\. [1-9][0-9]* passed' "$dir/tests.log" || {
+        echo "ssh-loopback-check: no test ran: cargo test $*" >&2
+        return 1
+    }
+}
+
+if run_ignored -p holzwave-core --no-default-features --test ssh_live -- --ignored --nocapture --test-threads=1 &&
+    run_ignored -p holzwave-host --lib -- --ignored --nocapture --test-threads=1 wsh_tunnel_live; then
     result=0
 else
     result=1

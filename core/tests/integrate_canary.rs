@@ -215,9 +215,9 @@ fn the_canary_is_only_in_the_child_environment() {
         sweep.add("the pane rows", format!("{:?}", service.pane_rows()));
         sweep.add("the notes", service.notes().join("\n"));
     }
-    let launch = service_with_shell.launch("kube", "shell", Some(7), &args(&[])).expect("the shell launches");
+    let launch = service_with_shell.launch("kube", "shell", Some(7), 8, &args(&[])).expect("the shell launches");
     sweep.add("the shell launch", format!("{launch:?} {:?} {:?} {:?}", launch.program, launch.args, launch.env));
-    let overlay = rig.data.join("run").join("kube").join("7.json");
+    let overlay = rig.data.join("run").join("kube").join("8.json");
     let overlay_text = std::fs::read_to_string(&overlay).expect("the overlay exists");
     assert!(overlay_text.contains("kind-test"), "the overlay names the context: {overlay_text}");
     sweep.add("the overlay of the shell pane", overlay_text);
@@ -265,13 +265,13 @@ fn the_canary_is_only_in_the_child_environment() {
     argument_lists.push(argv_of(&pods).join(" "));
 
     // A launch: the pane gets the plain value in its variables and the secret in its own list, for the profile's pane only.
-    let logs = service.launch("kube", "logs", Some(3), &args(&[("pod", "api-0")])).expect("a launch with the profile");
+    let logs = service.launch("kube", "logs", Some(3), 30, &args(&[("pod", "api-0")])).expect("a launch with the profile");
     assert_eq!(logs.secrets.len(), 1, "the pane of the profile gets the secret");
     assert!(logs.env.iter().any(|(name, value)| name == "AWS_PROFILE" && value == PLAIN), "and the plain value");
     assert!(!logs.env.iter().any(|(_, value)| value.contains(SECRET)), "the secret is not among the plain variables");
     sweep.add_allowing("the launch with the profile (variables)", format!("{:?} {:?}", logs.env, logs.args), &[PLAIN]);
     sweep.add("the launch with the profile (Debug)", format!("{logs:?}"));
-    let bare = service.launch("kube", "logs", Some(4), &args(&[("pod", "api-0")])).expect("a launch without the profile");
+    let bare = service.launch("kube", "logs", Some(4), 31, &args(&[("pod", "api-0")])).expect("a launch without the profile");
     assert!(bare.secrets.is_empty() && !bare.env.iter().any(|(name, _)| name == "AWS_PROFILE"), "a pane without the profile gets neither");
     sweep.add("the launch without the profile", format!("{bare:?} {:?} {:?}", bare.env, bare.args));
     let exec = service.prepare("kube", "exec", Some(3), &args(&[("pod", "api-0")])).expect("a card for a session");
@@ -396,7 +396,7 @@ fn the_environment_policy_holds_end_to_end() {
     }
 
     // The launch of a pane inherits by itself: it carries the names to remove, the denied ones that are present, and not the credentials.
-    let launch = service.launch("kube", "logs", Some(1), &args(&[("pod", "api-0")])).expect("a launch");
+    let launch = service.launch("kube", "logs", Some(1), 32, &args(&[("pod", "api-0")])).expect("a launch");
     let mut expected: Vec<String> = DENIED.iter().map(|name| (*name).to_owned()).collect();
     expected.sort();
     assert_eq!(launch.env_remove, expected, "the launch lists the denied names that were present and not PATH");

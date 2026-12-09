@@ -21,7 +21,8 @@ export default async function ({ page, url }) {
   await headerTextCase(page, url);
   await gridCase(page, url);
   await scaleCase(page, url);
-  await clockCase(page, url); // last: it installs a fake clock that stays on the page
+  await clockCase(page, url); // it installs a fake clock that stays on the page
+  await controlSocketCase(page, url); // after clockCase: it moves that clock on
 }
 
 /** Two workspaces, three tabs and one pane; every tab names the pane that has its focus. */
@@ -248,6 +249,31 @@ async function clockCase(page, url) {
   assert.deepEqual(await texts(page, "#bar .clock"), ["10:16"]);
   await page.clock.fastForward(60_000);
   assert.deepEqual(await texts(page, "#bar .clock"), ["10:17"]);
+}
+
+/** The sentence of docs/design.md for an app whose socket for `wsh` did not open. */
+const NO_CONTROL_SOCKET = "wsh cannot reach holzWave: its control socket did not open. Restart holzWave to try again.";
+
+async function controlSocketCase(page, url) {
+  const record = readFileSync(join(APP_DIR, "../docs/design.md"), "utf8");
+  assert.ok(record.includes(`| \`${NO_CONTROL_SOCKET}\` |`), "the design record has the sentence in its table of notices");
+  const notice = () => texts(page, "#status .seg.notice");
+
+  await open(page, url, { ...INFO, control_socket: false });
+  assert.deepEqual(await notice(), [NO_CONTROL_SOCKET], "a window that is ready says it");
+  assert.equal(await page.locator("#status .seg.notice *").count(), 0, "the sentence is set as text");
+  // It goes by itself like every notice and is not said again.
+  await page.clock.fastForward(6_000);
+  assert.deepEqual(await notice(), [""], "the notice goes");
+  await showView(page, BAR_VIEW);
+  assert.deepEqual(await notice(), [""], "a new layout does not bring it back");
+
+  // The socket opened, or a value that is not the boolean `false`: nothing is said. An answer without the field, as an
+  // older host gives it, is every other case of this file (statusCase asserts the empty segment).
+  for (const control_socket of [true, 0]) {
+    await open(page, url, { ...INFO, control_socket });
+    assert.deepEqual(await notice(), [""], `control_socket ${JSON.stringify(control_socket)}: no notice`);
+  }
 }
 
 async function platformCase(page, url) {

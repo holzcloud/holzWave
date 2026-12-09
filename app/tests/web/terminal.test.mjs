@@ -4,7 +4,7 @@
 // command in the page and reads what the shell printed from the server's own protocol, on a second socket of the same
 // session (the oracle). With HW_SELF_CHECK=1 it also runs two deliberately wrong expectations and requires that both fail.
 import { Authenticator } from "./totp.mjs";
-import { runTest, openPage, oracle, poll, check, equal, focusedPane } from "./lib.mjs";
+import { runTest, openPage, oracle, poll, check, equal, focusedPane, runEntry } from "./lib.mjs";
 import { secretOfLink } from "./totp.mjs";
 
 const SELF_CHECK = process.env.HW_SELF_CHECK === "1";
@@ -139,6 +139,47 @@ await runTest("terminal", {}, async ({ engine, harness, open }) => {
   await again.keyboard.press("Alt+Shift+W");
   await poll(async () => ((await socketAgain.layout()).panes.length === panesBefore ? true : undefined), "the close-pane chord of the web table closes the new pane");
   const chordPanes = `${panesBefore} -> ${split.panes.length} -> ${panesBefore}`;
+
+  // ---- next and previous tab -------------------------------------------------------------------------------------------------------------
+  const tabsBefore = (await socketAgain.layout()).tabs.length;
+  // The tab at `index` of the server's layout is the shown one, with the one tab this block added.
+  const shownTab = (index, what) =>
+    poll(async () => {
+      const { tabs } = await socketAgain.layout();
+      return tabs.length === tabsBefore + 1 && tabs[index].active ? true : undefined;
+    }, what);
+  await again.keyboard.press("Alt+Shift+T");
+  await shownTab(tabsBefore, "the new-tab chord of the web table adds a tab and shows it");
+  await runEntry(again, "Next tab");
+  await shownTab(0, "Next tab goes from the last tab to the first");
+  await runEntry(again, "Previous tab");
+  await shownTab(tabsBefore, "Previous tab goes from the first tab to the last");
+  // The chords of the web table, as a US keyboard sends them: Shift turns the bracket into a brace.
+  await again.keyboard.press("Alt+Shift+BracketRight");
+  await shownTab(0, "Alt+Shift+] goes from the last tab to the first");
+  await again.keyboard.press("Alt+Shift+BracketLeft");
+  await shownTab(tabsBefore, "Alt+Shift+[ goes from the first tab to the last");
+  // The browser keeps Ctrl+Tab and the web table binds nothing to it, so a page that is handed it leaves the tabs alone.
+  await again.keyboard.press("Control+Tab");
+  await again.keyboard.press("Alt+Shift+BracketLeft");
+  await shownTab(tabsBefore - 1, "one step back after Control+Tab: Control+Tab moved nothing");
+  // The palette and the key binding editor name the chords as the server's table has them.
+  const labels = {};
+  await runEntry(again, "Edit key bindings");
+  for (const title of ["Next tab", "Previous tab"]) {
+    const row = again.locator(".kb-row").filter({ has: again.getByText(title, { exact: true }) });
+    labels[title] = await row.locator(".kb-chord").textContent();
+  }
+  equal(JSON.stringify(labels), JSON.stringify({ "Next tab": "Alt+Shift+]", "Previous tab": "Alt+Shift+[" }), "the key binding editor");
+  await again.keyboard.press("Escape");
+  await again.locator(".kb-list").waitFor({ state: "hidden" });
+  await again.keyboard.press("Control+Shift+P");
+  await again.keyboard.type("tab");
+  for (const [title, chord] of Object.entries(labels)) {
+    const row = again.locator(".palette-row").filter({ has: again.getByText(title, { exact: true }) });
+    equal(await row.locator(".palette-chord").textContent(), chord, `the palette row ${title}`);
+  }
+  await again.keyboard.press("Escape");
   await socketAgain.close();
   await socketSecond.close();
   await socketThird.close();
@@ -178,6 +219,6 @@ await runTest("terminal", {}, async ({ engine, harness, open }) => {
   console.log(
     `tracer: screens passed: set-up, authenticator, recovery, application; panes in the layout: ${panes}; ` +
       `the screen has the line hw-roundtrip; requests: ${recorder.requests}, hosts: ${[...recorder.hosts].join(", ")}; ` +
-      `sockets: ${recorder.sockets.length}; engine: ${engine}; reattach: markers in order, late line after ${lateAfter.toFixed(1)} s; second tab and second browser see the same output; chords: Control+W ignored, panes ${chordPanes}`,
+      `sockets: ${recorder.sockets.length}; engine: ${engine}; reattach: markers in order, late line after ${lateAfter.toFixed(1)} s; second tab and second browser see the same output; chords: Control+W ignored, panes ${chordPanes}; tabs: last -> first -> last by palette and by Alt+Shift+] and [, Control+Tab ignored, editor labels read`,
   );
 });
