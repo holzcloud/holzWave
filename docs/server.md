@@ -88,6 +88,11 @@ Building the image yourself stays supported and is the way to run a change of yo
 docker build -f packaging/docker/Dockerfile -t holzwave-server .
 ```
 
+If you moved the range of the people's user ids (`workers.uid_min` and `workers.uid_max`) away from 20000 to 29999, add the two
+build arguments `--build-arg PERSON_UID_MIN=<first> --build-arg PERSON_UID_MAX=<last>` with the same two numbers: the image has
+a name for every id of its range, and a shell of a person whose id is outside it shows a placeholder name (see the limits at
+the end of this guide).
+
 Wherever this guide says `holzwave-server`, the image you pulled has the longer name `ghcr.io/holzcloud/holzwave-server:<version>`.
 
 ## The server key
@@ -612,8 +617,17 @@ A reverse proxy in front of the server may compress the page files; the WebSocke
 - One container serves one trust domain. People share the container's network and process view, so a person can see the
   processes of the others and reach the same network; `/tmp` is one directory for all of them (a person's own temporary files
   are in their home). Run a separate container for people who must be kept apart.
-- A person's user id has no entry in the container's `passwd` file, so a shell may show a placeholder name in its prompt
-  (bash prints `I have no name!`).
+- The image has a name for every user id of the default person range: `u20000` to `u29999` (group and user id are the same
+  number, the home is `/data/homes/<id>`), so the prompt, `id` and `whoami` agree. The entries are written into the image when
+  it is built, so nothing is written or run at start and a read-only root file system and any orchestrator work. They hold no
+  password (the file has no shadow line, so they are not logins) and nothing else that is secret. If `workers.uid_min` and
+  `workers.uid_max` are outside that range, build the image again with
+  `--build-arg PERSON_UID_MIN=<first> --build-arg PERSON_UID_MAX=<last>`, the same two numbers as in the configuration; the
+  build refuses a minimum below 1000, a range the wrong way round, a range with more than 100000 ids, a range that holds 10001
+  (the server's own id) or the id of another entry of the image. A person whose id has no entry gets a placeholder name:
+  bash prints `I have no name!` and `whoami` fails. `getent passwd` lists the 10000 names, and they show in `ls -l` of the files
+  in the shared `/tmp`. Every program that looks a name up reads these files from the top, which costs about a millisecond for
+  10000 names.
 - The audit files are not rotated.
 - The namespace needs the Pod Security level `baseline`, and `allowPrivilegeEscalation: false` stops the server from starting.
 - A program's clipboard escape sequence does nothing in the browser, as on the desktop. Download works for images, video, audio

@@ -1360,8 +1360,8 @@ Rules for the whole file:
 | `sessions.idle` | 30m | 1m to 30d | A session that is not used for this long ends. |
 | `sessions.absolute` | 1d | 5m to 90d | A session ends this long after it began, however busy; `idle` may not be longer. |
 | `sessions.step_up` | 5m | 30s to 1h | How long a fresh sign-in counts for a change of a credential. |
-| `workers.uid_min` | 20000 | 1000 or more, below `uid_max` | The first user id of the range a person's worker runs as. The range may not contain the user id of the server. |
-| `workers.uid_max` | 29999 | below the largest user id | The last user id of the range. The range is the most people the server can hold. |
+| `workers.uid_min` | 20000 | 1000 or more, below `uid_max` | The first user id of the range a person's worker runs as. The range may not contain the user id of the server. The image has a name (`u<id>`) for every id of the default range; for another range build it again with `--build-arg PERSON_UID_MIN=` and `--build-arg PERSON_UID_MAX=` set to the same two numbers as `uid_min` and `uid_max`, or a shell of an id outside the names shows a placeholder name (see [Limits of this build](server.md#limits-of-this-build)). |
+| `workers.uid_max` | 29999 | below the largest user id | The last user id of the range. The range is the most people the server can hold. The image names the ids 20000 to 29999; a range outside it needs the image built again with `--build-arg PERSON_UID_MIN=` and `--build-arg PERSON_UID_MAX=` set to the same two numbers as `uid_min` and `uid_max`, and the build accepts at most 100000 ids (see [Limits of this build](server.md#limits-of-this-build)). |
 | `workers.idle_timeout` | 1d | 1m to 90d | A worker, and with it every pane of the person, ends this long after the person's last socket closed. |
 | `workers.max_panes` | 64 | 1 to 1024 | The most panes one person holds. |
 | `workers.max_scrollback_lines` | 10000 | 100 to 1000000 | The scrollback lines of a pane. |
