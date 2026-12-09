@@ -20,8 +20,9 @@
                line-height: 1.4; }
 .dlg-line { min-height: 1.4em; white-space: pre; overflow: hidden; text-overflow: clip; }
 .dlg-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
-.dlg button { all: unset; box-sizing: border-box; cursor: pointer; padding: 6px 12px; border: 1px solid var(--hw-line);
-              border-radius: 6px; color: var(--hw-ink-2); font-size: 11px; letter-spacing: .1em; text-transform: uppercase; }
+.dlg button { all: unset; box-sizing: border-box; cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+              min-height: var(--hw-hit); padding: 6px 12px; border: 1px solid var(--hw-line); border-radius: 6px; color: var(--hw-ink-2);
+              font-size: 11px; letter-spacing: .1em; text-transform: uppercase; }
 .dlg button:hover { color: var(--hw-ink); background: var(--hw-rose-wash); }
 .dlg button.dlg-ok { color: var(--hw-ink); background: var(--hw-line); }
 .dlg button:focus-visible { outline: 2px solid var(--hw-ink); outline-offset: 2px; }
