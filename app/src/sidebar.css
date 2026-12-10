@@ -67,28 +67,33 @@
 .cx-profiles { padding: 0 .333rem; min-height: var(--hw-hit); background: none; border: 1px solid transparent; border-radius: .333rem;
                color: var(--hw-dim); cursor: pointer; }
 .cx-profiles:hover { border-color: var(--hw-line); color: var(--hw-ink); }
-.cx-row { padding: .25rem 0 .5rem; }
-.cx-head { display: flex; align-items: baseline; gap: .5rem; min-width: 0; }
+/* A row is one line of the hit floor: the mark, the value buttons and a dim `▾`. The tool's name is not drawn (it is the row's accessible name and title). */
+.cx-row { padding: 0; }
+.cx-r1 { display: flex; align-items: center; gap: .5rem; box-sizing: border-box; min-width: 0; min-height: var(--hw-hit); }
 .cx-mark { flex: none; min-width: 1.5rem; color: var(--hw-ink-2); }
-.cx-label { flex: none; color: var(--hw-ink-2); font-size: calc(11rem / 12); font-weight: 500; letter-spacing: .1em; text-transform: uppercase; }
-.cx-words { display: flex; flex: 1 1 auto; justify-content: flex-end; flex-wrap: wrap; gap: .5rem; min-width: 0; }
-.cx-word { color: var(--hw-dim); }
+.cx-caret { flex: none; color: var(--hw-dim); }
+.cx-caret[hidden] { display: none; }
+/* The line under the row, drawn only in a state with a word, a reason or a button. */
+.cx-state { margin: 0 0 .25rem 2rem; color: var(--hw-dim); min-width: 0; }
+.cx-state[hidden], .cx-words:empty, .cx-acts:empty { display: none; }
+.cx-word { display: block; color: var(--hw-dim); font-size: calc(11rem / 12); overflow-wrap: anywhere; }
 .cx-word[data-kind="production"], .cx-word[data-kind="missing"], .cx-word[data-kind="signed_out"] { color: var(--hw-warn); text-decoration: underline; }
 .cx-word[data-kind="production"]::before, .cx-word[data-kind="missing"]::before, .cx-word[data-kind="signed_out"]::before { content: "! "; font-weight: 700; }
-.cx-acts { display: flex; flex-wrap: wrap; gap: .333rem; margin: .25rem 0 0 2rem; }
-.cx-acts:empty { display: none; }
+.cx-acts { display: flex; flex-wrap: wrap; gap: .333rem; margin: 0; }
 #sidebar button.cx-act, #sidebar button.cx-value, #sidebar button.ig-pathbtn { box-sizing: border-box; background: none; color: var(--hw-ink-2);
                                                                          border: 1px solid var(--hw-line); border-radius: .5rem; cursor: pointer; }
 #sidebar button.cx-act { display: inline-flex; align-items: center; justify-content: center; min-width: var(--hw-hit); min-height: var(--hw-hit); padding: 0 .5rem; }
 #sidebar button.cx-act:hover, #sidebar button.cx-value:hover, #sidebar button.ig-pathbtn:hover { background: var(--hw-rose-wash); color: var(--hw-ink); }
-.cx-sel { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem; margin-left: 2rem; min-width: 0; color: var(--hw-ink); }
+.cx-sel { display: flex; flex: 0 1 auto; align-items: center; gap: .25rem; min-width: 0; color: var(--hw-ink); }
+.cx-sel.cx-plain { padding: 0 .5rem; }
 .cx-sep { color: var(--hw-dim); }
-#sidebar button.cx-value { max-width: 100%; min-width: var(--hw-hit); min-height: var(--hw-hit); padding: 0 .5rem; text-align: center; overflow: hidden; text-overflow: ellipsis;
+#sidebar button.cx-value { flex: 0 10 auto; max-width: 100%; min-width: var(--hw-hit); min-height: var(--hw-hit); padding: 0 .5rem; text-align: center; overflow: hidden; text-overflow: ellipsis;
                            white-space: nowrap; color: var(--hw-ink); }
 #sidebar button.cx-value[aria-expanded="true"] { background: var(--hw-rose-wash); border-color: var(--hw-rose); }
-#sidebar button.cx-small { font-size: calc(11rem / 12); color: var(--hw-ink-2); }
+#sidebar button.cx-small { flex: 0 1 auto; font-size: calc(11rem / 12); color: var(--hw-ink-2); }
 .cx-row[data-stale="true"] .cx-sel, .cx-row[data-stale="true"] button.cx-value { color: var(--hw-dim); }
-.cx-reason, .cx-note { margin: .25rem 0 0 2rem; color: var(--hw-dim); overflow-wrap: anywhere; }
+.cx-reason, .cx-note { margin: 0 0 .25rem 2rem; color: var(--hw-dim); font-size: calc(11rem / 12); overflow-wrap: anywhere; }
+.cx-state .cx-reason { margin: 0; }
 .cx-reason { color: var(--hw-warn); text-decoration: underline; }
 .cx-reason::before { content: "! "; font-weight: 700; }
 .cx-line { margin: 0; color: var(--hw-dim); overflow-wrap: anywhere; }

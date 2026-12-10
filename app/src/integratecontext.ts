@@ -254,12 +254,18 @@ function rowFor(tool: ToolId): HTMLElement {
   if (node) return node;
   node = el("div", "cx-row");
   node.dataset.tool = tool;
-  const head = el("div", "cx-head", node);
-  el("span", "cx-mark", head).setAttribute("aria-hidden", "true");
-  el("span", "cx-label", head);
-  el("span", "cx-words", head);
-  el("div", "cx-sel", node);
-  el("div", "cx-acts", node);
+  // The tool's name is not drawn: it is the accessible name and the title of the row (set in `drawRow`).
+  node.setAttribute("role", "group");
+  const first = el("div", "cx-r1", node);
+  el("span", "cx-mark", first).setAttribute("aria-hidden", "true");
+  el("div", "cx-sel", first);
+  const caret = el("span", "cx-caret", first);
+  caret.setAttribute("aria-hidden", "true");
+  caret.textContent = "▾";
+  // The line under the row, drawn only while the row has a word, a reason or a button for its state.
+  const state = el("div", "cx-state", node);
+  el("div", "cx-words", state);
+  el("div", "cx-acts", state);
   rowEls.set(tool, node);
   return node;
 }
@@ -280,13 +286,19 @@ function needsPath(row: ContextRow, entry: ToolEntry | null): boolean {
 /** The values of a row as buttons; they are rebuilt only when their shape changes, so the keyboard stays where it was. */
 function drawSel(node: HTMLElement, row: ContextRow, entry: ToolEntry | null): void {
   const sel = node.querySelector(".cx-sel") as HTMLElement;
+  const caret = node.querySelector<HTMLElement>(".cx-caret");
   sel.title = selectionValues(row).join(" · ");
+  // A tool that is not there has no list to open: its dash is plain text and has no `▾`.
+  sel.classList.toggle("cx-plain", row.state === "not_found");
+  if (caret) caret.hidden = row.state === "not_found";
   if (row.state === "not_found") {
     delete sel.dataset.shape;
     setText(sel, selectionText(row));
     return;
   }
-  const kinds = chooseable(row, entry);
+  // Nothing selected is one dash, not one for each value the tool could have.
+  const all = chooseable(row, entry);
+  const kinds = selectionValues(row).length === 0 ? all.slice(0, 1) : all;
   const shape = kinds.join(",");
   if (sel.dataset.shape !== shape) {
     const active = document.activeElement instanceof HTMLElement && sel.contains(document.activeElement) ? document.activeElement.dataset.select : undefined;
@@ -311,7 +323,7 @@ function drawSel(node: HTMLElement, row: ContextRow, entry: ToolEntry | null): v
   }
 }
 
-/** The buttons at the end of the first line: `Shell` for a Kubernetes row, `Set path` for a tool that is not there. */
+/** The buttons of the line under the row: `Shell` for a Kubernetes row, `Set path` for a tool that is not there. */
 function drawActs(node: HTMLElement, row: ContextRow, entry: ToolEntry | null): void {
   const acts = node.querySelector(".cx-acts") as HTMLElement;
   const wantShell =
@@ -376,7 +388,7 @@ function drawReason(node: HTMLElement, entry: ToolEntry | null): void {
     reason?.remove();
     return;
   }
-  if (!reason) reason = el("p", "cx-reason", node);
+  if (!reason) reason = el("p", "cx-reason", node.querySelector(".cx-state") as HTMLElement);
   setText(reason, text);
 }
 
@@ -386,7 +398,8 @@ function drawRow(row: ContextRow): void {
   setAttr(node, "data-state", row.state);
   setAttr(node, "data-stale", row.stale || failing ? "true" : null);
   setText(node.querySelector(".cx-mark") as HTMLElement, glyphOf(row.tool));
-  setText(node.querySelector(".cx-label") as HTMLElement, labelOf(row.tool));
+  setAttr(node, "aria-label", labelOf(row.tool));
+  setAttr(node, "title", labelOf(row.tool));
   const words = node.querySelector(".cx-words") as HTMLElement;
   // A tool that cannot be used says it with the core's reason under the row, not with a word of the page's own.
   const list = rowWords(row).filter((w) => !(w.kind === "missing" && entry?.state === "unusable"));
@@ -405,6 +418,9 @@ function drawRow(row: ContextRow): void {
   drawSel(node, row, entry);
   drawActs(node, row, entry);
   drawReason(node, entry);
+  // The line under the row is there only while there is something to say or press.
+  const under = node.querySelector<HTMLElement>(".cx-state");
+  if (under) under.hidden = under.querySelector(".cx-word, .cx-act, .cx-reason") === null;
   drawPath(node, row, entry);
   drawNote(node, row);
 }
@@ -476,13 +492,13 @@ function togglePicker(tool: ToolId, kind: SelectKind, opener: HTMLElement): void
   if (!row || !node) return;
   opener.setAttribute("aria-expanded", "true");
   // The list goes under the values and their buttons.
-  const acts = node.querySelector(".cx-acts");
+  const under = node.querySelector(".cx-state");
   const reach = reachOf(tool);
   // The last entry: the Local verb that makes the value the tool's own setting, found from the core's list, asks first.
   const local = localVerbFor(toolOf(tool), kind);
   const value = valueOf(row, kind);
   const list = openPicker({
-    tool, kind, pane: reach, current: value, host: node, before: acts?.nextSibling ?? null,
+    tool, kind, pane: reach, current: value, host: node, before: under?.nextSibling ?? null,
     choose: (key) => void choose(tool, kind, key),
     escape: () => {
       closePicker();
