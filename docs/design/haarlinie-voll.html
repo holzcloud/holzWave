@@ -129,7 +129,7 @@ p.lead{margin:6px 0 0;color:var(--ink2);max-width:70ch}
 .ph-b{align-self:flex-start;flex:none;width:var(--hit);height:var(--hit);display:flex;align-items:center;justify-content:center;color:var(--ink3)}
 .ph-b.on{background:var(--wash);color:var(--ink)}
 /* The pane menu (docs/design.md section 5, Pane menu): a floating layer under the header's `⋯`, right-aligned with it. */
-.pn-menu{position:absolute;z-index:7;right:var(--hit);top:var(--hit);width:192px;padding:4px 0;border-radius:8px}
+.pn-menu{position:absolute;z-index:7;right:var(--hit);top:var(--hit);width:max-content;min-width:192px;padding:4px 0;border-radius:8px}
 .pn-menu .it{min-height:var(--hit);align-items:center;padding:0 12px}
 .pn-menu .it .ch{color:var(--ink3);font-size:10px}
 .pn-menu .it.off{color:var(--ink3)}
@@ -1070,10 +1070,10 @@ const fwBtn=(kind,state='')=>`<span class="fw-b${state?' '+state:''}" role="img"
 const fwGroup=(style,kinds=['min','max','x'],states={},extra='')=>`<div class="fw ${style}${extra}">${kinds.map(k=>fwBtn(k,states[k]||'')).join('')}</div>`;
 const wcRight=()=>{const os=$('#root').dataset.os;return os==='win'?`<div class="wc win rwc">${fwGroup('flat')}</div>`:os==='lin'?`<div class="wc lin rwc">${fwGroup('round')}</div>`:''};
 /* The pane menu (docs/design.md section 5, Pane menu). The chords are those of the running platform (the core's table, `chord()` below); a blank where the action has none.
-   The view draws a workspace of one tab, so both `Move to ... tab` entries are dim (and `aria-disabled`); the highlighted entry is the chosen state of rule 4 (wash and a 2 px bar). */
+   The view draws a workspace of one tab, so both `Move to ... tab` entries are dim (and `aria-disabled`) and say `one tab` in the place of a chord, their second cue (rule 5); the highlighted entry is the chosen state of rule 4 (wash and a 2 px bar). */
 const paneMenu=(os)=>{
   const it=(w,k,o={})=>`<div class="it ${o.on?'on':''} ${o.off?'off':''} ${o.c||''}" role="menuitem"${o.off?' aria-disabled="true"':''}><span>${w}</span><span class="ch">${k}</span></div>`;
-  return `<div class="float pn-menu" role="menu" aria-label="Pane actions">${it('Split right',chord(os,['⌘D','Ctrl+Shift+D']),{on:1})}${it('Split down',chord(os,['⇧⌘D','Ctrl+Shift+O']))}<div class="pn-rule" role="separator"></div>${it('Rename…','')}${it('Move to next tab','',{off:1})}${it('Move to previous tab','',{off:1})}${it('Move to new window','',{c:'deskonly'})}<div class="pn-rule" role="separator"></div>${it('Close pane',chord(os,['⌘W','Ctrl+Shift+W','Alt+Shift+W']))}</div>`;
+  return `<div class="float pn-menu" role="menu" aria-label="Pane actions">${it('Split right',chord(os,['⌘D','Ctrl+Shift+D']),{on:1})}${it('Split down',chord(os,['⇧⌘D','Ctrl+Shift+O']))}<div class="pn-rule" role="separator"></div>${it('Rename…','')}${it('Move to next tab','one tab',{off:1})}${it('Move to previous tab','one tab',{off:1})}${it('Move to new window','',{c:'deskonly'})}<div class="pn-rule" role="separator"></div>${it('Close pane',chord(os,['⌘W','Ctrl+Shift+W','Alt+Shift+W']))}</div>`;
 };
 /* The two controls that end a pane header (docs/design.md 6.1): `⋯` opens the pane menu, `×` closes the pane (it detaches a pane that shows a server session, 6.34). */
 const phB=(g,name,o={})=>`<span class="ph-b ${o.open?'on':''}" role="button"${o.t?' data-target':''} title="${name}" aria-label="${name}"${o.menu?` aria-haspopup="menu" aria-expanded="${o.open?'true':'false'}"`:''}>${g}</span>`;
