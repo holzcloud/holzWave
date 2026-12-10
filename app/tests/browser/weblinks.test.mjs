@@ -7,12 +7,12 @@
 import assert from "node:assert/strict";
 import { boot, openAi, sendText } from "./ai-lib.mjs";
 import { callsOf, emit } from "./lib.mjs";
+import { headerPx } from "./mouse-lib.mjs";
 
 export const backends = ["ws"];
 export const backendNote = "the web paths of links exist only on the web backend; the desktop's are in links.test.mjs";
 
 const PAD = 6; // CSS px between a pane's edge and its grid (geometry.ts)
-const HEADER = 24; // CSS px of a pane's header strip at the base font size
 const BG = 0x14091a;
 const MODES = { alt: false, bracketed_paste: false, mouse: false };
 const COLS = 60;
@@ -92,6 +92,7 @@ async function open(page, url, { rows = ROWS } = {}) {
     return { left: r.left, top: r.top, width: r.width };
   });
   const origin = (pane) => c.left + (pane === 1 ? 0 : c.width / 2) + PAD;
+  const HEADER = await headerPx(page); // the grid starts below the pane's header strip
   await emit(page, "frame", frame(1, 1, rows));
   await emit(page, "frame", frame(2, 1, rows));
   await page.evaluate(() => window.__MOCK__.reset());

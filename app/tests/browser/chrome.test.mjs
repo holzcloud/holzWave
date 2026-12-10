@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { APP_DIR, callsOf, currentBackend, emit } from "./lib.mjs";
+import { headerPx } from "./mouse-lib.mjs";
 
 export default async function ({ page, url }) {
   await barCase(page, url);
@@ -47,7 +48,6 @@ const INFO = { version: "0.0.1-alpha1", os: "linux", hostname: "woodbox" };
 
 const PAD = 6; // CSS px between a pane's edge and its grid (geometry.ts)
 const ROW_PX = 18; // one cell row: ceil(14 px font * 1.25)
-const HEADER = 24; // CSS px of a pane's header strip at the base font size
 const ROSE = "rgb(255, 143, 184)";
 
 /** The canvas box in page pixels. */
@@ -983,6 +983,7 @@ async function tokenCase(page, url) {
 async function headerCase(page, url) {
   await open(page, url);
   const c = await canvasBox(page);
+  const HEADER = await headerPx(page);
   const strips = await heads(page);
   assert.deepEqual(strips.map((h) => h.pane), ["1", "2"], "one header per visible pane, in layout order");
   for (const h of strips) {
@@ -1083,6 +1084,7 @@ async function headerTextCase(page, url) {
   assert.equal(await page.locator("#overlay img, #overlay b").count(), 0, "a title was parsed as markup");
   assert.equal(await page.evaluate(() => window.__pwned), undefined);
   const [h1, h2] = await heads(page);
+  const HEADER = await headerPx(page);
   assert.equal(h1.title, bad);
   assert.equal(h1.ctx, `/srv/${bad}`);
   assert.equal(h2.height, HEADER, "a huge title does not make the strip grow");
@@ -1110,6 +1112,7 @@ async function headerTextCase(page, url) {
 async function gridCase(page, url) {
   await open(page, url);
   const c = await canvasBox(page);
+  const HEADER = await headerPx(page);
   const started = (await callsOf(page, "start_pane")).sort((a, b) => a.pane - b.pane);
   const rows = Math.floor((c.height - HEADER - PAD) / ROW_PX);
   assert.deepEqual(started.map((s) => s.rows), [rows, rows], "the grid is sized below the header");

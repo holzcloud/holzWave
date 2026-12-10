@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { APP_DIR, callsOf, emit } from "./lib.mjs";
+import { headerPx } from "./mouse-lib.mjs";
 
 export default async function ({ page, url, errors }) {
   await bootCase(page, url);
@@ -22,7 +23,6 @@ export default async function ({ page, url, errors }) {
 const golden = JSON.parse(readFileSync(join(APP_DIR, "tests/fixtures/protocol.json"), "utf8"));
 
 const PAD = 6; // CSS px between a pane's edge and its grid (geometry.ts)
-const HEADER = 20; // CSS px of a pane's header strip at the base font size
 
 /** Papier as core/src/theme.rs defines it; the aubergine view is the golden sample. */
 const PAPIER = {
@@ -131,6 +131,7 @@ const cursorFrame = (seq, bg) => ({
 async function cursorPoint(page) {
   const start = (await callsOf(page, "start_pane")).find((a) => a.pane === 2);
   const width = await page.evaluate(() => document.getElementById("term").clientWidth);
+  const HEADER = await headerPx(page); // the grid starts below the pane's header strip
   return [width / 2 + PAD + start.cell_w / 2, HEADER + start.cell_h / 2];
 }
 

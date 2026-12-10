@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { APP_DIR, callsOf, emit } from "./lib.mjs";
+import { headerPx } from "./mouse-lib.mjs";
 
 export default async function ({ page, url, errors }) {
   page.setDefaultTimeout(5000); // a dialog that never appears fails here, not at the runner's 30 s limit
@@ -35,7 +36,6 @@ const FILES_TODO = "Check that the settings files exist and can be read, then ch
 const REFUSED = "That value is not allowed. Use a value inside the range shown.";
 
 const PAD = 6; // CSS px between a pane's edge and its grid (geometry.ts)
-const HEADER = 24; // CSS px of a pane's header strip at the base root font size of 12 px
 
 /** Papier, enough of it for the dialog's theme change to have a palette to show. */
 const PAPIER = {
@@ -538,6 +538,7 @@ async function fitCase(page, url) {
   assert.deepEqual(calls.map((c) => c.pane).sort(), [1, 2], "resize goes to every visible pane, once");
 
   const size = await canvasSize(page);
+  const HEADER = await headerPx(page); // the grid starts below the pane's header strip
   for (const c of calls) {
     assert.equal(c.cell_h, 25, "ceil(20 px * 1.25)");
     assert.ok(c.cell_w > first.cell_w, `the cell is wider: ${c.cell_w} vs ${first.cell_w}`);
@@ -561,11 +562,13 @@ async function fitCase(page, url) {
   assert.equal((await callsOf(page, "resize")).length, resizes + 2, "an out-of-range size must not change the cells");
 }
 
-/** UI scale 150 % is an 18 px root font size and a 36 px header; the grid below it is fitted again. */
+/** UI scale 150 % is an 18 px root font size and a header 1.5 times as high as at 100 %; the grid below it is fitted again. */
 async function scaleCase(page, url) {
   await open(page, url);
   const resizes = (await callsOf(page, "resize")).length;
-  assert.equal(await pageState(page, "headerPx"), HEADER);
+  const base = await pageState(page, "headerPx"); // the header at 100 %
+  const scaled = Math.round(base * 1.5); // a whole pixel, as the header is
+  assert.ok(scaled > base, "the header grows with the scale");
 
   const view = AUBERGINE();
   view.settings.ui_scale = 150;
@@ -577,23 +580,23 @@ async function scaleCase(page, url) {
     header: document.documentElement.style.getPropertyValue("--hw-header"),
   }));
   assert.equal(css.root, "18px", "12 px base times 150 %");
-  assert.equal(css.header, "36px");
-  assert.equal(await pageState(page, "headerPx"), 36);
+  assert.equal(css.header, `${scaled}px`);
+  assert.equal(await pageState(page, "headerPx"), scaled);
 
   const size = await canvasSize(page);
   const calls = (await callsOf(page, "resize")).slice(resizes);
   for (const c of calls) {
-    assert.equal(c.rows, Math.floor((size.h - 36 - PAD) / 18), `pane ${c.pane}: rows below a 36 px header`);
+    assert.equal(c.rows, Math.floor((size.h - scaled - PAD) / 18), `pane ${c.pane}: rows below a header of ${scaled} px`);
   }
   // The header strips are as high as the state says.
   const heads = await page.evaluate(() => [...document.querySelectorAll("#overlay .panehead")].map((n) => n.getBoundingClientRect().height));
-  assert.deepEqual(heads, [36, 36]);
+  assert.deepEqual(heads, [scaled, scaled]);
 
   // Back to 100 %: the stylesheet's own size is back and the header too.
   const normal = AUBERGINE();
   await emit(page, "settings", normal);
   await page.waitForFunction(() => getComputedStyle(document.documentElement).fontSize === "12px");
-  assert.equal(await pageState(page, "headerPx"), HEADER);
+  assert.equal(await pageState(page, "headerPx"), base);
 }
 
 /** "Confirm multi-line paste" drives the paste decision: off sends a rejected paste again without asking. */
