@@ -44,7 +44,7 @@ export default async function ({ page, url, errors }) {
       order.push(await focusedName(page));
       await page.keyboard.press("Tab");
     }
-    assert.deepEqual(order, ["Change", "Replace", "Add passkey", "Remove", "Remove", "Set", "Make a new code", "Sign out", "Sign out", "Sign out everywhere", "Close", "Change"]);
+    assert.deepEqual(order, ["Change", "Replace", "Add passkey", "Remove MacBook", "Remove Phone", "Set", "Make a new code", "Sign out", "Sign out", "Sign out everywhere", "Close", "Change"]);
     await page.keyboard.press("Shift+Tab"); // from `Replace` back to `Change`
     await page.keyboard.press("Shift+Tab"); // and round to the last control
     assert.equal(await focusedName(page), "Close");

@@ -32,7 +32,7 @@ export const LOCKED_LINE = STRINGS.answerConnect;
 /** The links and the words of the connection row and of the popover (design.md 6.9 and 6.34). */
 export const SIGN_IN_LINK = "Sign in…";
 export const SIGN_OUT = "Sign out";
-export const SIGN_OUT_ARMED = "Click again to sign out";
+export const SIGN_OUT_ARMED = "Press again to sign out";
 export const NOT_SIGNED_IN = "not signed in";
 export const SIGNED_IN = "signed in";
 export const SIGNING_IN = "signing in…";

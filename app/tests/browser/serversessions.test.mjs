@@ -101,16 +101,16 @@ async function statesCase(page, url) {
   // Sign out asks with a second press.
   const signOut = page.locator(".conns .cx-srv-acts button").first();
   await signOut.click();
-  assert.equal(await signOut.textContent(), "Click again to sign out");
+  assert.equal(await shown(signOut), "Press again to sign out");
   assert.equal((await linkCalls(page, "server_sign_out")).length, 0, "the first press signs nothing out");
   // Work elsewhere in the dialog puts it back, also outside the group `Server`.
   await page.locator(".conns .cx-form input").first().click();
-  assert.equal(await signOut.textContent(), "Sign out", "a press in the saved connections disarms it");
+  assert.equal(await shown(signOut), "Sign out", "a press in the saved connections disarms it");
   // Escape puts it back and goes no further: the dialog stays open.
   await signOut.click();
-  assert.equal(await signOut.textContent(), "Click again to sign out");
+  assert.equal(await shown(signOut), "Press again to sign out");
   await page.keyboard.press("Escape");
-  assert.equal(await signOut.textContent(), "Sign out", "Escape disarms");
+  assert.equal(await shown(signOut), "Sign out", "Escape disarms");
   assert.ok(await page.locator(".dlg.conns").isVisible(), "the Escape that disarms does not close the dialog");
   await signOut.click();
   await signOut.click();

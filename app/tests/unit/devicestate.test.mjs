@@ -192,7 +192,7 @@ test("the time words reuse the account dialog's words", () => {
   assert.equal(requestedText(NOW - 3 * 60_000, NOW), "3 min ago");
   const row = { id: "1", name: "n", platform: "macOS", lastSeenMs: NOW - 3 * 60_000, owner: null };
   assert.equal(metaText(row, NOW), "macOS · 3 min ago");
-  assert.equal(NO_DEVICES, "No devices.");
+  assert.equal(NO_DEVICES, "No devices yet. A device appears here after it signs in to this account.");
 });
 
 test("the devices are ordered by last seen, newest first, and a device never seen comes last", () => {

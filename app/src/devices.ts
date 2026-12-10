@@ -349,7 +349,6 @@ export function buildDevicesGroup(parent: Element, kind: "person" | "admin", hos
   const list = el("div", "dev-list", group);
   let drawn = new AbortController();
   let working = false;
-  let sequence = 0;
 
   const draw = (rows: DeviceRow[]): void => {
     drawn.abort();
@@ -373,13 +372,12 @@ export function buildDevicesGroup(parent: Element, kind: "person" | "admin", hos
       for (const row of ordered) {
         const tr = el("tr", "dev-row", tbody);
         tr.dataset.id = row.id;
-        const name = el("td", "dev-cell dev-name", tr);
-        name.textContent = row.name;
+        el("td", "dev-cell dev-name", tr).textContent = row.name;
         el("td", "dev-cell dev-owner", tr).textContent = row.owner ?? "";
         el("td", "dev-cell dev-platform", tr).textContent = row.platform;
         el("td", "dev-cell dev-seen", tr).textContent = lastSeenText(row.lastSeenMs, now);
         const act = el("td", "dev-cell dev-act", tr);
-        revokeButton(el("button", "dev-revoke", act), row, name);
+        revokeButton(el("button", "dev-revoke", act), row);
       }
       return;
     }
@@ -387,19 +385,21 @@ export function buildDevicesGroup(parent: Element, kind: "person" | "admin", hos
     for (const row of ordered) {
       const li = el("li", "dev-item", ul);
       li.dataset.id = row.id;
-      const name = el("span", "dev-name", li);
-      name.textContent = row.name;
+      el("span", "dev-name", li).textContent = row.name;
       el("span", "dev-meta", li).textContent = metaText(row, now);
-      revokeButton(el("button", "dev-revoke", li), row, name);
+      revokeButton(el("button", "dev-revoke", li), row);
     }
   };
 
   const path = (row: DeviceRow): string => `/api/${admin ? "admin" : "me"}/devices/${encodeURIComponent(row.id)}`;
 
-  function revokeButton(button: HTMLButtonElement, row: DeviceRow, name: HTMLElement): void {
-    // The words of the button change when it is armed, so it keeps them as its name; the device it concerns is its description.
-    name.id = `dev-n-${++sequence}`;
-    button.setAttribute("aria-describedby", name.id);
+  function revokeButton(button: HTMLButtonElement, row: DeviceRow): void {
+    // The words of the button change when it is armed, so its name carries them and the device it concerns (docs/design.md 6.37).
+    const onError = (): void => {
+      working = false;
+      host.box.removeAttribute("aria-busy");
+      if (host.isOpen()) host.say(deviceChangeMessage(0));
+    };
     armed(button, REVOKE, REVOKE_ARMED, host.box, drawn.signal, async () => {
       if (working) return;
       working = true;
@@ -420,7 +420,7 @@ export function buildDevicesGroup(parent: Element, kind: "person" | "admin", hos
       if (host.refused?.(r.status, r.body) === true) return;
       host.say(deviceChangeMessage(r.status, r.body));
       button.focus();
-    });
+    }, { name: `${REVOKE} ${row.name}`, armedName: `${REVOKE_ARMED} ${row.name}`, onError });
   }
 
   async function load(): Promise<boolean> {

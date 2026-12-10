@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { APP_DIR, callsOf, currentBackend } from "./lib.mjs";
+import { APP_DIR, callsOf, currentBackend, shown } from "./lib.mjs";
 import { GOOD, buttons, count, dialog, gone, link, open, openDialog, result, stateText } from "./serversignin-lib.mjs";
 
 export const backends = ["tauri"];
@@ -194,16 +194,16 @@ async function signOutCase(page, url) {
     });
   });
   const out = page.locator("#out");
-  assert.equal(await out.textContent(), "Sign out");
+  assert.equal(await shown(out), "Sign out");
   await out.click();
-  assert.equal(await out.textContent(), "Click again to sign out", "the first press changes the button");
+  assert.equal(await shown(out), "Press again to sign out", "the first press changes the button");
   assert.equal(await count(page, "server_sign_out"), 0, "the first press never calls the command");
   await page.locator("#other").click();
-  assert.equal(await out.textContent(), "Sign out", "a press elsewhere puts it back");
+  assert.equal(await shown(out), "Sign out", "a press elsewhere puts it back");
   await out.click();
-  assert.equal(await out.textContent(), "Click again to sign out");
+  assert.equal(await shown(out), "Press again to sign out");
   await page.keyboard.press("Escape");
-  assert.equal(await out.textContent(), "Sign out", "Escape puts it back");
+  assert.equal(await shown(out), "Sign out", "Escape puts it back");
   assert.equal(await count(page, "server_sign_out"), 0);
   await out.click();
   await out.click();
@@ -233,5 +233,9 @@ async function signOutCase(page, url) {
   });
   await page.waitForFunction(() => window.__OUT?.ok === false);
   assert.deepEqual(await page.evaluate(() => window.__OUT), { ok: false, sentence: "Locked: unlock to connect" });
+  // A refusal brings the plain label back and the button works again.
+  assert.equal(await shown(out), "Sign out", "a refusal shows the plain label");
+  assert.equal(await out.isEnabled(), true);
+  assert.equal(await out.getAttribute("data-armed"), "false");
 }
 

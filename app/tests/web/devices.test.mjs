@@ -333,7 +333,7 @@ await runTest("devices", {}, async ({ harness, open }) => {
     const benPage = await benContext.context.newPage();
     await signIn(benPage, harness, ben);
     const d = await accountDialog(benPage);
-    equal(await d.locator('[data-group="devices"] .dev-empty').innerText(), "No devices.", "a second person has none");
+    equal(await d.locator('[data-group="devices"] .dev-empty').innerText(), "No devices yet. A device appears here after it signs in to this account.", "a second person has none");
     equal(await d.locator('[data-group="devices"] .dev-item').count(), 0, "and sees none of the others");
     // A member has no People entry and no way to the switches.
     await d.getByRole("button", { name: "Close" }).click();
@@ -365,7 +365,7 @@ await runTest("devices", {}, async ({ harness, open }) => {
     const row = anaDialog.locator('[data-group="devices"] .dev-item', { hasText: "Ana laptop" });
     const button = row.getByRole("button");
     await button.click();
-    equal((await button.innerText()).trim().toLowerCase(), "click again to revoke", "the first press asks");
+    equal((await button.innerText()).trim().toLowerCase(), "press again to revoke", "the first press asks");
     equal((await native.me(laptop.token)).status, 200, "and revokes nothing");
     await button.click();
     await poll(async () => ((await anaDialog.locator('[data-group="devices"] .dev-item').count()) === 1 ? true : undefined), "the list shows one device left");

@@ -13,7 +13,7 @@ import { http } from "./bridge.js";
 import { agoText, changeMessage, CHANGE_FAILED, groupStates, readMe, REPLACES_OLD, SAVED, sessionRows, usedText } from "./accountstate.js";
 import type { Group, Me } from "./accountstate.js";
 import { buildDevicesGroup } from "./devices.js";
-import { armed, el } from "./dom.js";
+import { armed, armedWords, el } from "./dom.js";
 import { decodeCreationOptions, encodeAttestation } from "./loginpasskey.js";
 import { PASSKEY_NOT_SAVED, readRecovery, readTotpSetup, UNREACHABLE } from "./loginstate.js";
 import { showRecovery, showSecret } from "./secretsteps.js";
@@ -349,14 +349,22 @@ export async function openAccount(): Promise<void> {
       const item = el("li", "acc-item", list);
       el("span", "acc-name", item).textContent = key.name;
       el("span", "acc-meta", item).textContent = usedText(key.lastUsedMs, now);
-      armed(el("button", "acc-danger", item), "Remove", "Click again to remove", box, drawn.signal, async () => {
-        const r = await change(() => http("DELETE", `/api/me/passkeys/${encodeURIComponent(key.id)}`));
-        if (r.ok) {
-          say(SAVED);
-          await reload();
-          focusGroup("passkeys");
-        } else if (!r.cancelled) say(changeMessage("passkey-remove", r.status, r.body).text);
-      });
+      armed(
+        el("button", "acc-danger", item),
+        "Remove",
+        armedWords("Remove"),
+        box,
+        drawn.signal,
+        async () => {
+          const r = await change(() => http("DELETE", `/api/me/passkeys/${encodeURIComponent(key.id)}`));
+          if (r.ok) {
+            say(SAVED);
+            await reload();
+            focusGroup("passkeys");
+          } else if (!r.cancelled) say(changeMessage("passkey-remove", r.status, r.body).text);
+        },
+        { name: `Remove ${key.name}`, armedName: `${armedWords("Remove")} ${key.name}`, onError: () => say(CHANGE_FAILED) },
+      );
     }
   }
 
@@ -490,12 +498,20 @@ export async function openAccount(): Promise<void> {
       }
     }
     const everywhere = el("div", "acc-row acc-end", fs);
-    armed(el("button", "acc-danger", everywhere), "Sign out everywhere", "Click again to sign out everywhere", box, drawn.signal, async () => {
-      const r = await change(() => http("DELETE", "/api/me/sessions"));
-      // Every session of the account is over, this one too: the window shows the sign-in page.
-      if (r.ok) location.replace("/");
-      else if (!r.cancelled) say(changeMessage("session", r.status, r.body).text);
-    });
+    armed(
+      el("button", "acc-danger", everywhere),
+      "Sign out everywhere",
+      armedWords("Sign out everywhere"),
+      box,
+      drawn.signal,
+      async () => {
+        const r = await change(() => http("DELETE", "/api/me/sessions"));
+        // Every session of the account is over, this one too: the window shows the sign-in page.
+        if (r.ok) location.replace("/");
+        else if (!r.cancelled) say(changeMessage("session", r.status, r.body).text);
+      },
+      { onError: () => say(CHANGE_FAILED) },
+    );
   }
 
   await reload();

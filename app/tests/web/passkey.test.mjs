@@ -85,7 +85,7 @@ await runTest("passkey", {}, async ({ harness, open }) => {
     withPrf.listed = (await keys.locator(".acc-name").innerText()).trim();
     // It is the only way in: removing it is refused with the sentence for that, which means the numeric id reached the route.
     await keys.getByRole("button", { name: "Remove" }).click();
-    await keys.getByRole("button", { name: "Click again to remove" }).click();
+    await keys.getByRole("button", { name: "Press again to remove" }).click();
     const status = account.locator(".set-status");
     await poll(async () => ((await status.innerText()).trim() !== "" ? true : undefined), "the account dialog answers the removal");
     equal((await status.innerText()).trim(), LAST_WAY, "the only passkey cannot be removed");

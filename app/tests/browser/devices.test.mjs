@@ -106,8 +106,9 @@ export default async function ({ page, url, errors }) {
     // The first press asks and changes nothing; a click elsewhere takes the question back.
     const pixel = revokeButton(page, "Pixel 8");
     await pixel.click();
-    assert.equal(await shown(pixel), "Click again to revoke");
+    assert.equal(await shown(pixel), "Press again to revoke");
     assert.equal(await pixel.getAttribute("data-armed"), "true", "an armed button has its own look as well as its words");
+    assert.equal(await pixel.getAttribute("aria-label"), "Press again to revoke Pixel 8", "armed it names the device");
     assert.equal(server.count("DELETE", "/api/me/devices/8"), 0, "the first press sends nothing");
     await page.locator("#acc-title").click();
     assert.equal(await shown(pixel), "Revoke", "a click elsewhere cancels");
@@ -130,7 +131,7 @@ export default async function ({ page, url, errors }) {
     await revokeButton(page, "Old tablet").click();
     await revokeButton(page, "Old tablet").click();
     await page.waitForFunction(() => document.querySelector('[data-group="devices"] .dev-empty') !== null);
-    assert.equal(await page.locator('[data-group="devices"] .dev-empty').textContent(), "No devices.");
+    assert.equal(await page.locator('[data-group="devices"] .dev-empty').textContent(), "No devices yet. A device appears here after it signs in to this account.");
     await clean(page, server, [], "the person's list");
   }
 
@@ -236,7 +237,7 @@ export default async function ({ page, url, errors }) {
     assert.equal(server.count("GET", "/api/admin/device-access"), 1, "the state of the switches is read each time the dialog opens");
     const studio = revokeButton(page, "Studio PC");
     await studio.click();
-    assert.equal(await shown(studio), "Click again to revoke");
+    assert.equal(await shown(studio), "Press again to revoke");
     assert.equal(server.count("DELETE", "/api/admin/devices/22"), 0);
     await studio.click();
     await confirmWith(page, "step up password");

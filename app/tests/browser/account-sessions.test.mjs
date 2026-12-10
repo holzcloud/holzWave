@@ -84,7 +84,7 @@ export default async function ({ page, url, errors }) {
     ]);
     const everywhere = page.locator(".account .acc-end .acc-danger");
     await everywhere.click();
-    assert.equal(await shown(everywhere), "Click again to sign out everywhere");
+    assert.equal(await shown(everywhere), "Press again to sign out everywhere");
     assert.equal(server.count("DELETE", "/api/me/sessions"), 0, "the first press only arms the button");
     await page.keyboard.press("Tab");
     assert.equal(await shown(everywhere), "Sign out everywhere", "leaving the button disarms it");
@@ -96,6 +96,27 @@ export default async function ({ page, url, errors }) {
     assert.equal(new URL(page.url()).pathname, "/", "the location was replaced by the start page");
     assert.equal(await page.evaluate(() => history.length), 2, "replaced, not pushed: the account page is not a step back");
     assert.deepEqual(server.foreign, []);
+  }
+
+  // ---- `Sign out everywhere` refused: the plain label is back, the button works again, the dialog says why ------------------------------------
+  {
+    const state = { me: fixture() };
+    const server = await openAccountDialog(page, url, state, [
+      homeStub,
+      { method: "DELETE", path: "/api/me/sessions", status: 500, body: { code: "internal" } },
+      stepUpRoute,
+    ]);
+    const everywhere = page.locator(".account .acc-end .acc-danger");
+    await everywhere.click();
+    await everywhere.click();
+    await page.waitForFunction(() => document.querySelector(".account .set-status")?.textContent !== "");
+    assert.equal(await statusLine(page), "Could not reach the server. Try again.");
+    assert.equal(server.count("DELETE", "/api/me/sessions"), 1, "the refused press was one request");
+    assert.equal(await shown(everywhere), "Sign out everywhere", "a refusal shows the plain label");
+    assert.equal(await everywhere.isEnabled(), true, "and the button works again");
+    assert.equal(await everywhere.getAttribute("data-armed"), "false");
+    assert.equal(new URL(page.url()).pathname !== "/", true, "the window did not leave the dialog");
+    await clean(page, server, [], "sign out everywhere refused");
   }
 
   // ---- the palette entry `Sign out`: the request first, then the location, even when the request fails ---------------------------------------

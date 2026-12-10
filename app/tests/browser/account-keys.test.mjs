@@ -104,8 +104,9 @@ export default async function ({ page, url, errors }) {
     ]);
     const remove = page.locator('.account [data-group="passkeys"] .acc-danger').first();
     await remove.click();
-    assert.equal(await shown(remove), "Click again to remove");
+    assert.equal(await shown(remove), "Press again to remove");
     assert.equal(await remove.getAttribute("data-armed"), "true");
+    assert.match(await remove.getAttribute("aria-label"), /^Press again to remove \S/, "armed it names the passkey");
     assert.equal(server.count("DELETE", "/api/me/passkeys/k1"), 0, "the first press only arms the button");
     await page.keyboard.press("Tab");
     assert.equal(await shown(remove), "Remove", "leaving the button disarms it");
@@ -114,6 +115,8 @@ export default async function ({ page, url, errors }) {
     await page.waitForFunction(() => document.querySelector(".account .set-status")?.textContent !== "");
     assert.equal(await statusLine(page), "This is your last way to sign in. Add another first.");
     assert.equal((await itemsOf(page, "passkeys")).length, 2, "the row stays");
+    assert.equal(await shown(remove), "Remove", "a refusal shows the plain label again");
+    assert.equal(await remove.isEnabled(), true, "and the button works again");
     await remove.click();
     await remove.click();
     await page.waitForFunction(() => document.querySelector('.account [data-group="passkeys"] .acc-name')?.textContent === "1 passkey");

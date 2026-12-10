@@ -15,7 +15,7 @@
 // code only. Every string is put in with `textContent`; the host's own sentences are bounded first. A timer lives only while the wait
 // does, and every way out (Cancel, Escape, a failure, an approval) clears it. A click outside does nothing, as in the other layers.
 import { call } from "./bridge.js";
-import { el } from "./dom.js";
+import { armed, el } from "./dom.js";
 import {
   ADDRESS_HELP,
   ADDRESS_LABEL,
@@ -509,10 +509,9 @@ export async function signOut(): Promise<SignOutResult> {
 }
 
 /**
- * Make `button` the `Sign out` of a row: the first press changes its words and its border (`Click again to sign out`), a press or the
- * focus anywhere else in `scope` (the dialog the row is in), or Escape, puts it back (that Escape goes no further, so it does not also
- * close the dialog), and only the second press signs out, in the manner of `Turn off` of the sync
- * popover. `finished` gets the result. It is armed by a press and never by the focus, so the first press never calls the command.
+ * Make `button` the `Sign out` of a row: it asks twice through the shared armed button (docs/design.md 6.37), so the first press changes
+ * its words (`Press again to sign out`) and its border, a press or the focus anywhere else in `scope` (the dialog the row is in), the
+ * timer or Escape puts it back, and only the second press signs out. `finished` gets the result; a refusal is a result, not a failure.
  */
 export function armSignOut(
   button: HTMLButtonElement,
@@ -520,45 +519,7 @@ export function armSignOut(
   signal: AbortSignal,
   finished: (result: SignOutResult) => void,
 ): void {
-  button.type = "button";
-  button.textContent = SIGN_OUT;
-  button.dataset.armed = "false";
-  const off = (): void => {
-    button.dataset.armed = "false";
-    button.textContent = SIGN_OUT;
-  };
-  const away = (e: Event): void => {
-    if (e.target !== button) off();
-  };
-  scope.addEventListener("focusin", away, { signal });
-  scope.addEventListener("pointerdown", away, { signal });
-  // On the document, not the scope: a button that a press did not focus (as in WebKit on a Mac) leaves the key on the page.
-  document.addEventListener(
-    "keydown",
-    (e) => {
-      if (e.key !== "Escape" || button.dataset.armed !== "true") return;
-      // This Escape only puts the button back: the dialog around it stays open.
-      e.preventDefault();
-      e.stopPropagation();
-      off();
-    },
-    { signal, capture: true },
-  );
-  button.addEventListener(
-    "click",
-    () => {
-      if (button.dataset.armed !== "true") {
-        button.dataset.armed = "true";
-        button.textContent = SIGN_OUT_ARMED;
-        return;
-      }
-      off();
-      button.disabled = true;
-      void signOut().then((result) => {
-        button.disabled = false;
-        finished(result);
-      });
-    },
-    { signal },
-  );
+  armed(button, SIGN_OUT, SIGN_OUT_ARMED, scope, signal, async () => {
+    finished(await signOut());
+  });
 }
