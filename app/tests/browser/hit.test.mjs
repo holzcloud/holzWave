@@ -179,8 +179,8 @@ const SURFACES = [
   },
   {
     name: "Settings",
-    // The dialog's fields, rows and choices rise to the floor in the plan that raises `.set-row`; this surface then measures them with `CONTROLS`.
-    kinds: BUTTONS,
+    // The rows of the dialog are measured with its controls: a checkbox is hit through its row's label.
+    kinds: `${CONTROLS}, .set-row`,
     async open(page, url, scale) {
       await open(page, url, scale);
       await page.keyboard.press("Meta+,");
@@ -189,6 +189,40 @@ const SURFACES = [
     },
     after: settingsProbe,
   },
+  {
+    name: "Connections",
+    kinds: `${CONTROLS}, .cx-row-choice`,
+    async open(page, url, scale) {
+      await mockSettings(page, scale);
+      await page.addInitScript((l) => window.__MOCK__.on("connections_list", () => structuredClone(l)), CONNECTIONS);
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.goto(`${url}index.html?renderer=canvas`);
+      await page.waitForSelector(".divider");
+      await page.waitForFunction(() => window.__MOCK__.callsOf("start_pane").length >= 2);
+      await runAction(page, "connections.open");
+      await page.waitForSelector(".dlg.conns .cx-list button");
+      // The first saved connection is chosen: its form is the one with the most rows.
+      await page.locator(".conns .cx-list button").first().click();
+      await page.waitForSelector(".conns .cx-row-choice");
+      return ".dlg.conns";
+    },
+  },
+  {
+    name: "key binding editor",
+    kinds: `${CONTROLS}, .kb-row`,
+    async open(page, url, scale) {
+      await open(page, url, scale);
+      await runAction(page, "keybindings.open");
+      await page.getByRole("dialog", { name: "Key bindings" }).waitFor();
+      await page.waitForSelector(".keybindings .kb-row");
+      return ".dlg.keybindings";
+    },
+  },
+];
+
+const CONNECTIONS = [
+  { id: "talos", name: "Talos", kind: "ssh", host: "10.0.4.12", port: 22, user: "holz", auth: "key", key_path: "~/.ssh/id_ed25519", jump: null, startup: "", reconnect_attempts: 5, reconnect_delay_secs: 3, shell: "", has_secret: true },
+  { id: "web", name: "Web", kind: "docker", host: "web-1", port: 22, user: "", auth: "key", key_path: "", jump: null, startup: "", reconnect_attempts: 5, reconnect_delay_secs: 3, shell: "", has_secret: false },
 ];
 
 /** The engine of this run says it has a coarse pointer for a page with a touch screen, or it does not. */
@@ -232,8 +266,26 @@ async function settingsProbe(page, h, scale) {
   assert.ok(heights.length > 0, "the Settings dialog has buttons to measure");
   for (const bh of heights) assert.ok(bh >= h - 0.5, `a button is ${bh} px high, under ${h} px at ${scale} %`);
 
-  // The dialog's own buttons are tall here because the row of four wraps their labels onto two lines, which hides the rule. A dialog
-  // with one short label shows what `.dlg button` itself gives: a probe in the same stylesheet (dialogs.css is loaded by now).
+  // A label is never broken inside its button: the row of buttons wraps instead (the dialog is 36 rem wide, the four labels are wider),
+  // so no button is a two-line box that only looks tall, and each one lies inside the dialog.
+  const row = await page.evaluate(() => {
+    const dlg = document.querySelector('[role="dialog"]').getBoundingClientRect();
+    const actions = document.querySelector('[role="dialog"] > .dlg-actions');
+    return {
+      wrap: getComputedStyle(actions).flexWrap,
+      buttons: [...actions.querySelectorAll("button")].map((b) => {
+        const box = b.getBoundingClientRect();
+        return { label: b.textContent, white: getComputedStyle(b).whiteSpace, inside: box.left >= dlg.left && box.right <= dlg.right };
+      }),
+    };
+  });
+  assert.equal(row.wrap, "wrap", "a row of buttons that is too narrow wraps");
+  for (const b of row.buttons) {
+    assert.equal(b.white, "nowrap", `the label "${b.label}" is not broken inside its button`);
+    assert.ok(b.inside, `the button "${b.label}" lies inside the dialog`);
+  }
+
+  // A dialog with one short label shows what `.dlg button` itself gives: a probe in the same stylesheet (dialogs.css is loaded by now).
   const probe = await page.evaluate(() => {
     const dlg = document.createElement("div");
     dlg.className = "dlg";

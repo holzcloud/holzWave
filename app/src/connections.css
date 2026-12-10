@@ -25,15 +25,15 @@
 .conns .cx-form { min-width: 0; display: flex; flex-direction: column; gap: .167rem; }
 .conns .cx-form .set-row label { flex: 0 0 9rem; }
 .conns .cx-form input[type="text"], .conns .cx-form input[type="password"], .conns .cx-form input[type="number"] {
-  box-sizing: border-box; flex: 1 1 auto; min-width: 0; margin: 0; padding: .25rem .5rem; font: inherit;
+  box-sizing: border-box; flex: 1 1 auto; min-width: 0; min-height: var(--hw-hit); margin: 0; padding: .25rem .5rem; font: inherit;
   color: var(--hw-ink); background: var(--hw-ground); border: 1px solid var(--hw-line); border-radius: .333rem; }
 .conns .cx-form input[type="number"] { flex: 0 0 6rem; }
 .conns .cx-form input:focus-visible { outline: 2px solid var(--hw-ink); outline-offset: 2px; }
 .conns .cx-form input[type="radio"], .conns .cx-form input[type="checkbox"] { width: 1rem; height: 1rem; margin: 0;
                                                                              accent-color: var(--hw-rose); }
-.conns .cx-row-choice { display: flex; align-items: center; gap: .667rem; min-height: 2rem; flex-wrap: wrap; }
+.conns .cx-row-choice { display: flex; align-items: center; gap: .667rem; min-height: var(--hw-hit); flex-wrap: wrap; }
 .conns .cx-row-choice > .cx-label { flex: 0 0 9rem; color: var(--hw-ink-2); }
-.conns .cx-option { display: flex; align-items: center; gap: .417rem; cursor: pointer; }
+.conns .cx-option { display: flex; align-items: center; gap: .417rem; min-width: var(--hw-hit); min-height: var(--hw-hit); cursor: pointer; }
 .conns .cx-hint { margin: 0; color: var(--hw-dim); }
 .conns [hidden] { display: none; }
 .conns .dlg-actions button:disabled { opacity: .5; cursor: default; }

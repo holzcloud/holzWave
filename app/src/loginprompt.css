@@ -16,9 +16,9 @@
                           text-transform: uppercase; }
 .loginprompt .lp-name { margin: 0 0 .167rem; font-weight: 700; overflow-wrap: anywhere; }
 .loginprompt .lp-instructions { margin: 0 0 .667rem; color: var(--hw-ink-2); white-space: pre-wrap; overflow-wrap: anywhere; }
-.loginprompt .lp-row { display: flex; align-items: center; gap: .667rem; min-height: 2rem; }
+.loginprompt .lp-row { display: flex; align-items: center; gap: .667rem; min-height: var(--hw-hit); }
 .loginprompt .lp-label { flex: 0 0 9rem; color: var(--hw-ink-2); overflow-wrap: anywhere; }
-.loginprompt .lp-row input { box-sizing: border-box; flex: 1 1 auto; min-width: 0; margin: 0; padding: .25rem .5rem; font: inherit;
+.loginprompt .lp-row input { box-sizing: border-box; flex: 1 1 auto; min-width: 0; min-height: var(--hw-hit); margin: 0; padding: .25rem .5rem; font: inherit;
                              color: var(--hw-ink); background: var(--hw-ground); border: 1px solid var(--hw-line);
                              border-radius: .333rem; }
 .loginprompt .lp-row input:focus-visible { outline: 2px solid var(--hw-ink); outline-offset: 2px; }
