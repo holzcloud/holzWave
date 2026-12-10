@@ -6,7 +6,6 @@ import { readFileSync } from "node:fs";
 import { callsOf, emit } from "./lib.mjs";
 
 const PAD = 6; // CSS px between a pane's edge and its grid (geometry.ts)
-const HEADER = 24; // CSS px of a pane's header strip at the base font size (state.headerPx); the grid starts below it
 const BG = 0x14091a;
 export const COLS = 20;
 export const ROWS = 4;
@@ -18,6 +17,10 @@ const frame = (pane, seq, modes = {}, over = {}) => ({
   selection: [], matches: [], search: null, copy_cursor: null,
   modes: { alt: false, bracketed_paste: false, mouse: false, ...modes }, changed: [], ...over,
 });
+
+/** The height of a pane's header strip in CSS px as the page lays it out (`state.headerPx`); the grid starts below it. */
+export const headerPx = (page) =>
+  page.evaluate(async () => (await import(new URL("state.js", location.href).href)).state.headerPx);
 
 /** Open the page against the stub with a 20 x 4 mirror for both panes; returns the geometry helpers. */
 export async function open(page, url, modes = {}) {
@@ -32,6 +35,7 @@ export async function open(page, url, modes = {}) {
   });
   const cw = start.cell_w; // dpr 1: device pixels are CSS pixels
   const ch = start.cell_h;
+  const HEADER = await headerPx(page);
   // Pane 1 is the left half, pane 2 (focused) the right half of the stub's default layout.
   const origin = (pane) => c.left + (pane === 1 ? 0 : c.width / 2) + PAD;
   const geo = {
