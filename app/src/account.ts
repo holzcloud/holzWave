@@ -80,7 +80,7 @@ export async function openAccount(): Promise<void> {
   const actions = el("div", "dlg-actions", box);
   const close = el("button", "", actions);
   close.type = "button";
-  close.textContent = "Close";
+  close.textContent = "Close account";
 
   const say = (text: string): void => {
     status.textContent = text;

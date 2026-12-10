@@ -277,7 +277,7 @@ async function show(api: SettingsApi): Promise<void> {
     providers.textContent = "AI providers";
     const close = el("button", "dlg-ok", actions);
     close.type = "button";
-    close.textContent = "Close";
+    close.textContent = "Close settings";
     // The group sits after Accessibility and before the buttons; it reads the permission itself and leaves when the system has none.
     const removeNetwork = state.os === "macos" ? mountLocalNetworkGroup(box, actions) : null;
     // The group `Host shell` is for a Flatpak: Linux in the desktop app only. It asks the shell and draws nothing when this is not a Flatpak (docs/design.md 6.32).

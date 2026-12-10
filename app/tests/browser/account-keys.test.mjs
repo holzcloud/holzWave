@@ -211,7 +211,7 @@ export default async function ({ page, url, errors }) {
     await page.waitForSelector(".account .lg-code");
     assert.equal(await page.locator(".account .lg-code").textContent(), RECOVERY, "the code in groups of four");
     assert.equal(await page.locator(".account .set-status").textContent(), "");
-    assert.equal(await dialog(page).getByRole("button", { name: "Close", exact: true }).isDisabled(), true, "the dialog cannot be left");
+    assert.equal(await dialog(page).getByRole("button", { name: "Close account", exact: true }).isDisabled(), true, "the dialog cannot be left");
     await page.keyboard.press("Escape");
     assert.equal(await dialog(page).count(), 1, "Escape does nothing while the code is shown");
     const go = page.getByRole("button", { name: "Continue" });
@@ -223,7 +223,7 @@ export default async function ({ page, url, errors }) {
     await page.waitForFunction(() => document.querySelector(".account .set-status")?.textContent === "Saved.");
     assert.equal(await page.locator(".account .lg-code").count(), 0, "the code is not hidden but gone");
     assert.deepEqual(await holdsSecret(page, [RECOVERY, "ABCDEFGH", "ABCD-EFGH"]), [], "the code is nowhere in the page, storage, title or address");
-    assert.equal(await dialog(page).getByRole("button", { name: "Close", exact: true }).isDisabled(), false);
+    assert.equal(await dialog(page).getByRole("button", { name: "Close account", exact: true }).isDisabled(), false);
     assert.deepEqual(server.requests("POST", "/api/me/recovery").map((r) => r.json), [{}, {}]);
     await page.keyboard.press("Escape");
     await dialog(page).waitFor({ state: "detached" });

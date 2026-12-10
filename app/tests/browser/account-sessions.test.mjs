@@ -153,7 +153,7 @@ export default async function ({ page, url, errors }) {
     await clean(page, server, [], "hostile strings");
   }
 
-  // ---- an account that cannot be read: the sentence, and `Close` is all there is ----------------------------------------------------------------
+  // ---- an account that cannot be read: the sentence, and `Close account` is all there is ----------------------------------------------------------------
   {
     const state = { me: fixture() };
     await openMain(page, url, [sessionRoute(), { path: "/api/me", abort: true }]);
@@ -162,7 +162,7 @@ export default async function ({ page, url, errors }) {
     await page.waitForFunction(() => document.querySelector(".account .set-status")?.textContent !== "");
     assert.equal(await statusLine(page), "Could not reach the server. Try again.");
     assert.deepEqual(await legends(page), []);
-    assert.equal(await focusedName(page), "Close");
+    assert.equal(await focusedName(page), "Close account");
     await page.keyboard.press("Escape");
     await dialog(page).waitFor({ state: "detached" });
     // An answer that is not the documented shape is no account either.

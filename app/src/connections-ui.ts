@@ -323,7 +323,7 @@ async function show(): Promise<void> {
     del.type = "button";
     const save = el("button", "", actions);
     save.type = "button";
-    save.textContent = "Save";
+    save.textContent = "Save connection";
     const open = el("button", "dlg-ok", actions);
     open.type = "button";
     open.textContent = "Connect";

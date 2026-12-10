@@ -36,6 +36,9 @@
 .conns .cx-option { display: flex; align-items: center; gap: .417rem; min-width: var(--hw-hit); min-height: var(--hw-hit); cursor: pointer; }
 .conns .cx-hint { margin: 0; color: var(--hw-dim); }
 .conns [hidden] { display: none; }
+/* A button keeps its label whole: a row too narrow for the words (`Save connection`, the armed Delete) wraps onto a second line (6.37). */
+.conns .dlg-actions { flex-wrap: wrap; }
+.conns .dlg-actions button { white-space: nowrap; }
 .conns .dlg-actions button:disabled { opacity: .5; cursor: default; }
 .conns .dlg-actions .cx-danger[data-armed="true"] { color: var(--hw-danger); border-color: var(--hw-danger); }
 @media (max-width: 640px) { .conns .cx-body { grid-template-columns: minmax(0, 1fr); } }

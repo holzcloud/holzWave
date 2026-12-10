@@ -157,6 +157,8 @@ async function openCase(page, url) {
   assert.match(await dialog(page).locator("[data-hint=effects]").textContent(), /reduced motion/i);
   assert.equal(await field(page, "Scrollback lines").inputValue(), "10000");
   assert.equal(await dialog(page).getByRole("button", { name: "Reload from file" }).count(), 1);
+  assert.equal(await dialog(page).getByRole("button", { name: "Close settings", exact: true }).count(), 1, "the footer button says what it closes");
+  assert.equal(await dialog(page).getByRole("button", { name: "Close", exact: true }).count(), 0, "no button in the dialog is named only Close");
   assert.ok((await dialog(page).locator("fieldset").count()) >= 3, "the controls are grouped in fieldsets");
 
   // The scrollback control says what the engine keeps, not what the number would promise.
@@ -176,6 +178,12 @@ async function openCase(page, url) {
   await runAction(page, "settings.open");
   await dialog(page).waitFor();
   assert.equal(await page.getByRole("dialog").count(), 1);
+
+  // The footer button closes it as `Close` did, and the keyboard goes back to the terminal.
+  await dialog(page).getByRole("button", { name: "Close settings", exact: true }).click();
+  await settle(page);
+  assert.equal(await dialog(page).count(), 0, "Close settings closes the dialog");
+  assert.equal(await activeId(page), "ime", "the keyboard is back in the terminal input");
 }
 
 /**

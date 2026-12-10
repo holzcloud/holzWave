@@ -138,7 +138,16 @@ async function dialogCase(page, url) {
   assert.equal(await page.locator("label[for=cx-secret]").textContent(), "Password");
   assert.equal(await page.locator("#cx-key").isVisible(), false, "a password login has no key file");
   await page.fill("#cx-secret", "hunter2");
-  await page.getByRole("button", { name: "Save" }).click();
+  assert.equal(await page.getByRole("button", { name: "Save connection", exact: true }).count(), 1, "the button that saves says what it saves");
+  assert.equal(await page.getByRole("button", { name: "Save", exact: true }).count(), 0, "no button is named only Save");
+  // A row too narrow for the words wraps: no label of the buttons is cut off at 360 px (docs/design.md 6.37).
+  const wide = page.viewportSize();
+  await page.setViewportSize({ width: 360, height: wide?.height ?? 800 });
+  assert.deepEqual(
+    await page.locator(".conns .dlg-actions button").evaluateAll((bs) => bs.filter((b) => b.scrollWidth > b.clientWidth).map((b) => b.textContent)),
+    [], "no button of the form clips its label on a narrow window");
+  await page.setViewportSize(wide ?? { width: 1280, height: 800 });
+  await page.getByRole("button", { name: "Save connection", exact: true }).click();
   await page.waitForFunction(() => window.__MOCK__.callsOf("connection_save").length === 1);
   const saved = (await page.evaluate(() => window.__MOCK__.callsOf("connection_save")))[0];
   assert.equal(saved.profile.name, "NAS");

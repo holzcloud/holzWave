@@ -44,22 +44,22 @@ export default async function ({ page, url, errors }) {
       order.push(await focusedName(page));
       await page.keyboard.press("Tab");
     }
-    assert.deepEqual(order, ["Change", "Replace", "Add passkey", "Remove MacBook", "Remove Phone", "Set", "Make a new code", "Sign out", "Sign out", "Sign out everywhere", "Close", "Change"]);
+    assert.deepEqual(order, ["Change", "Replace", "Add passkey", "Remove MacBook", "Remove Phone", "Set", "Make a new code", "Sign out", "Sign out", "Sign out everywhere", "Close account", "Change"]);
     await page.keyboard.press("Shift+Tab"); // from `Replace` back to `Change`
     await page.keyboard.press("Shift+Tab"); // and round to the last control
-    assert.equal(await focusedName(page), "Close");
-    assert.equal(await dialog(page).getByRole("button", { name: "Close", exact: true }).count(), 1);
+    assert.equal(await focusedName(page), "Close account");
+    assert.equal(await dialog(page).getByRole("button", { name: "Close account", exact: true }).count(), 1);
     // Escape closes, and the keyboard is back with the terminal.
     await page.keyboard.press("Escape");
     await dialog(page).waitFor({ state: "detached" });
     await page.waitForFunction(() => document.activeElement?.id === "ime");
     assert.equal(await terminalHasFocus(page), true);
-    // The dialog opens again, once, and `Close` closes it.
+    // The dialog opens again, once, and `Close account` closes it.
     await runAction(page, "account.open");
     await runAction(page, "account.open");
     await dialog(page).waitFor();
     assert.equal(await page.getByRole("dialog", { name: "Account", exact: true }).count(), 1, "one dialog at a time");
-    await dialog(page).getByRole("button", { name: "Close", exact: true }).click();
+    await dialog(page).getByRole("button", { name: "Close account", exact: true }).click();
     await dialog(page).waitFor({ state: "detached" });
     assert.equal(server.count("GET", "/api/me"), 2, "the account is read when the dialog opens");
     await clean(page, server, [], "groups");
