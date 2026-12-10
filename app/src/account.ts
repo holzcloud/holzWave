@@ -10,8 +10,8 @@
 // name) is put in with `textContent` in an element of its own, so none of it is ever markup. The only request function is
 // `http` of the bridge; the dialog makes no `call` of the core.
 import { http } from "./bridge.js";
-import { agoText, changeMessage, CHANGE_FAILED, groupStates, readMe, REPLACES_OLD, SAVED, sessionRows, usedText } from "./accountstate.js";
-import type { Group, Me } from "./accountstate.js";
+import { agoText, changeMessage, CHANGE_FAILED, groupStates, readMe, REPLACES_OLD, SAVED, SECTION_LEGENDS, sessionRows, usedText } from "./accountstate.js";
+import type { Group, Me, Section } from "./accountstate.js";
 import { buildDevicesGroup } from "./devices.js";
 import { armed, armedWords, el } from "./dom.js";
 import { decodeCreationOptions, encodeAttestation } from "./loginpasskey.js";
@@ -239,23 +239,39 @@ export async function openAccount(): Promise<void> {
     drawn.abort();
     drawn = new AbortController();
     groups.textContent = "";
-    for (const g of groupStates(me)) drawGroup(me, g);
+    // A group is drawn only when it has a row (docs/design.md 6.29): its fieldset is made by its first row.
+    const sections = new Map<Section, HTMLElement>();
+    const sectionOf = (section: Section): HTMLElement => {
+      let fs = sections.get(section);
+      if (fs === undefined) {
+        fs = el("fieldset", "set-group acc-section", groups);
+        fs.setAttribute("role", "group");
+        el("legend", "label", fs).textContent = SECTION_LEGENDS[section];
+        sections.set(section, fs);
+      }
+      return fs;
+    };
+    for (const g of groupStates(me)) drawGroup(me, g, sectionOf(g.section));
     drawSessions(me);
   }
 
-  function drawGroup(account: Me, g: Group): void {
-    const fs = el("fieldset", "set-group acc-group", groups);
-    fs.setAttribute("role", "group");
+  /** One row of a group. It keeps the id of the group it was, which the focus after a change and the tests use to find it. */
+  function drawGroup(account: Me, g: Group, section: HTMLElement): void {
+    const fs = el("div", "acc-row-group", section);
     fs.dataset.group = g.id;
-    el("legend", "label", fs).textContent = g.legend;
     const row = el("div", "acc-row", fs);
-    el("span", "acc-name", row).textContent = g.name;
+    const name = el("span", "acc-name", row);
+    name.id = `acc-n-${++sequence}`;
+    name.textContent = g.name;
     const state = el("span", "acc-state", row);
+    state.id = `acc-s-${++sequence}`;
     state.dataset.tone = g.tone;
     state.textContent = g.state;
     const main = el("button", "acc-main", row);
     main.type = "button";
     main.textContent = g.button.label;
+    // The group gave its name to its button; a row reads `Change, Password set` to a reader of the screen (the name stays the button's own words).
+    main.setAttribute("aria-describedby", `${name.id} ${state.id}`);
     main.addEventListener("click", () => {
       if (busy) return;
       if (g.button.action === "unlock") void requestUnlock(() => void reload());

@@ -9,6 +9,7 @@ import {
   LAST_WAY,
   LOCKED_FIRST,
   SAVED,
+  SECTION_LEGENDS,
   agoText,
   changeMessage,
   groupStates,
@@ -159,6 +160,18 @@ test("groupStates_gives_the_words_of_a_full_account", () => {
   assert.equal(by.recovery.button.label, "Make a new code");
   assert.equal(by.recovery.legend, "Recovery code");
   assert.equal(by.passphrase.legend, "Unlock passphrase");
+});
+
+test("groupStates_puts_every_group_in_one_of_the_three_sections", () => {
+  const by = Object.fromEntries(groupStates(readMe(ME)).map((g) => [g.id, g.section]));
+  assert.deepEqual(by, { password: "signin", totp: "signin", passkeys: "signin", passphrase: "saved", recovery: "saved" });
+  // The three legends of the dialog, in the order of the sections; the sessions section holds the sessions and the devices.
+  assert.deepEqual(SECTION_LEGENDS, { signin: "Sign-in", saved: "Saved passwords", sessions: "Sessions and devices" });
+  assert.deepEqual(Object.keys(SECTION_LEGENDS), ["signin", "saved", "sessions"]);
+  // An account without a password has the rows of the other two sections; `Sign-in` keeps only `Passkeys`.
+  const none = groupStates(me({ password: false, totp: false, passkeys: [], oidc: { id: "corp", name: "Company SSO" } }));
+  assert.deepEqual(none.map((g) => `${g.section}:${g.id}`), ["signin:passkeys", "saved:passphrase", "saved:recovery"]);
+  for (const g of groupStates(readMe(ME))) assert.ok(g.section in SECTION_LEGENDS, `${g.id} has a known section`);
 });
 
 test("groupStates_names_the_passkeys_by_count", () => {

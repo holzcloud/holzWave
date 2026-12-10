@@ -51,6 +51,9 @@ export default async function ({ page, url, errors }) {
     assert.deepEqual(await rowOf(page, "passkeys"), { name: "3 passkeys", state: "saved", button: "Add passkey" });
     assert.ok((await itemsOf(page, "passkeys")).some((row) => row.startsWith("Laptop | not used yet")), "the new row is there");
     assert.equal(await statusLine(page), "Saved.");
+    // The focus goes back to the main control of the row that was changed, by its id (the row is now in the group Sign-in).
+    await page.waitForFunction(() => document.activeElement?.closest("[data-group]")?.dataset.group === "passkeys" && document.activeElement.classList.contains("acc-main"));
+    assert.equal(await focusedName(page), "Add passkey");
     const sent = server.requests("POST", "/api/me/passkeys").map((r) => r.json);
     assert.deepEqual(sent[0], { step: "begin", name: "Laptop" });
     assert.equal(sent[1].step, "finish");

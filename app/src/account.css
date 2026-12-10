@@ -10,6 +10,10 @@
 .dlg.settings.account { width: min(40rem, calc(100vw - 4rem)); }
 .dlg.account [hidden] { display: none !important; }
 .dlg.account .set-status { min-height: 1.4em; color: var(--hw-ink-2); }
+.dlg.account .acc-section { margin: 0 0 .833rem; }
+/* A row of a group: the former groups, one under the other with a hairline between them (6.29). */
+.dlg.account .acc-row-group { min-width: 0; }
+.dlg.account .acc-row-group + .acc-row-group { border-top: 1px solid var(--hw-line); }
 .dlg.account .acc-group { margin: 0 0 .833rem; }
 .dlg.account .acc-row { display: flex; align-items: center; gap: .667rem; min-height: var(--hw-hit); }
 .dlg.account .acc-name { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }

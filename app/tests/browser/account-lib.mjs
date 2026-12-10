@@ -47,7 +47,7 @@ export async function openAccountDialog(page, url, state, table = [], suffix = "
   const server = await openMain(page, url, [sessionRoute(), meRoute(state), ...table, devicesRoute(state)], suffix);
   await runAction(page, "account.open");
   await page.getByRole("dialog", { name: "Account", exact: true }).waitFor();
-  await page.waitForSelector(".acc-group");
+  await page.waitForSelector(".acc-section");
   return server;
 }
 
@@ -57,7 +57,8 @@ export const runAction = (page, id) => page.evaluate(async (a) => (await import(
 export const dialog = (page) => page.getByRole("dialog", { name: "Account", exact: true });
 export const layer = (page) => page.getByRole("dialog", { name: "Confirm it is you" });
 export const statusLine = (page) => page.locator(".account .set-status").textContent();
-export const legends = (page) => page.evaluate(() => Array.from(document.querySelectorAll(".account .acc-group > legend")).map((l) => l.textContent));
+/** The legends of the groups of the dialog that are drawn: `Sign-in`, `Saved passwords` and `Sessions and devices` (docs/design.md 6.29). */
+export const legends = (page) => page.evaluate(() => Array.from(document.querySelectorAll(".account .acc-section:not([hidden]) > legend")).map((l) => l.textContent));
 /** The row of a group: its name, its state word and its button. */
 export const rowOf = (page, id) =>
   page.evaluate((g) => {
