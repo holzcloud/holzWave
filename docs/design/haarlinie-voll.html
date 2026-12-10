@@ -613,26 +613,27 @@ p.lead{margin:6px 0 0;color:var(--ink2);max-width:70ch}
 /* The Context section of the sidebar, the status line segments and the chip of a pane (docs/design.md 6.11). The classes and the words are those of
    app/src/sidebar.css and chrome.css. Production, not found and signed out are a word, an underline and the mark ! besides their colour; rose is the
    chosen value of the open list (a wash and the mark ●) and the focus, as rule 4 of docs/design.md section 6 says. A name is shown as it is (a name is not a label), so the segments are not set in capitals. */
-.cx-row{padding:3px 12px 6px}
-.cx-head{display:flex;align-items:center;gap:6px;min-width:0}
+.cx-row{padding:0 12px}
+.cx-r1{display:flex;align-items:center;gap:4px;min-width:0;min-height:var(--hit);padding:2px 0;box-sizing:border-box}
 .cx-mark{flex:none;min-width:18px;color:var(--ink2)}
-.cx-label{flex:none;color:var(--ink2);font:500 11px var(--mono);letter-spacing:.1em;text-transform:uppercase}
-.cx-words{display:flex;flex:1 1 auto;justify-content:flex-end;flex-wrap:wrap;gap:6px;min-width:0}
-.cx-word{color:var(--ink3)}
+.cx-caret{flex:none;margin-left:2px;color:var(--ink3)}
+.cx-plain{color:var(--ink);padding:0 7px}
+.cx-word{margin:0 0 4px 24px;color:var(--ink3)}
 .cx-word.production,.cx-word.missing,.cx-word.signed_out{color:var(--warn);text-decoration:underline}
 .cx-word.production::before,.cx-word.missing::before,.cx-word.signed_out::before{content:"! ";font-weight:700}
-.cx-acts{display:flex;flex-wrap:wrap;gap:4px;margin:3px 0 0 24px}
-.cx-act,.cx-value{display:inline-flex;align-items:center;box-sizing:border-box;min-height:28px;padding:0 6px;border:1px solid var(--edge);border-radius:6px;color:var(--ink2);white-space:nowrap}
+.cx-acts{display:flex;flex-wrap:wrap;gap:4px;margin:0 0 4px 24px}
+.cx-act,.cx-value{display:inline-flex;align-items:center;box-sizing:border-box;min-height:var(--hit);padding:0 6px;border:1px solid var(--edge);border-radius:6px;color:var(--ink2);white-space:nowrap}
 .cx-act.on,.cx-value.on{background:var(--wash);border-color:var(--rose)}
-.cx-sel{display:flex;flex-wrap:wrap;align-items:center;gap:3px;margin-left:24px;min-width:0;color:var(--ink)}
-.cx-sep{color:var(--ink3)}
-.cx-value{color:var(--ink)}.cx-value.cx-small{font-size:11px;color:var(--ink2)}
+/* The selection buttons are drawn 2 px inside their row, which is their hit box; the value is cut with an ellipsis (its whole text is the title and the list). */
+.cx-value{display:block;flex:0 1 auto;min-width:0;height:calc(var(--hit) - 4px);min-height:0;line-height:calc(var(--hit) - 6px);overflow:hidden;text-overflow:ellipsis;color:var(--ink)}
+.cx-value.cx-small{font-size:11px;color:var(--ink2)}
 .cx-row.stale .cx-value{color:var(--ink3)}
 .cx-reason,.cx-note{margin:3px 0 0 24px;color:var(--ink3);overflow-wrap:anywhere}
 .cx-reason{color:var(--warn);text-decoration:underline}.cx-reason::before{content:"! ";font-weight:700}
 .cx-list{margin:3px 0 0 24px;border:1px solid var(--edge);background:var(--ground2)}
 .cx-opt{display:flex;align-items:center;gap:8px;min-height:28px;padding:0 6px;border-left:2px solid transparent;color:var(--ink);white-space:nowrap}
 .cx-opt.on{background:var(--wash);border-left-color:var(--rose)}.cx-opt .m{flex:none;width:12px}.cx-opt .d{color:var(--ink3)}
+.cx-opt.act{color:var(--ink2)}.cx-opt.rule{border-top:1px solid var(--edge)}
 .cx-path{margin:3px 0 0 24px}.cx-path .ig-pathrow{display:flex;flex-wrap:wrap;gap:4px}.cx-path .ig-path{flex:1 1 100%;margin:0}
 .cx-line{margin:4px 12px 0;color:var(--ink3);overflow-wrap:anywhere}
 .cx-line.warn{color:var(--warn);text-decoration:underline}.cx-line.warn::before{content:"! ";font-weight:700}
@@ -1087,12 +1088,13 @@ NET  <span class="in">↓ 1.2 MB/s</span>  <span class="up">↑ 84 KB/s</span>
 const MK={ask:'?',bell:'▲',fail:'!',done:'✓'};
 const mks=(kinds)=>kinds&&kinds.length?`<span class="attn">${kinds.map(k=>`<span class="mk ${k}">${MK[k]}</span>`).join('')}</span>`:'';
 const tabs=(on,m={},one)=>['1 shell','2 holzkube','3 notes.md','4 layout.rs','5 sysmon',...(on===5?['6 pods']:[])].slice(0,one?1:undefined).map((t,i)=>`<div class="tab ${i==on?'on':''}">${t}${i==1?' <span class="cy">⌁</span>':''}${mks(m[i])}<span class="x">×</span></div>`).join('')+'<div class="tab dim" style="border:0">＋</div>';
-/* The Context section as built (docs/design.md 6.11). `cxRow(mark, label, values, o)`: the first line has the mark, the name, the words and the buttons; the second the
-   selection as buttons separated by dots, and below them the open list, the path field, the reason of an unusable tool or the note of a shell. */
-const cxRow=(mark,label,vals,o={})=>`<div class="cx-row${o.stale?' stale':''}"><div class="cx-head"><span class="cx-mark">${mark}</span><span class="cx-label">${label}</span><span class="cx-words">${(o.words||[]).map(([k,t])=>`<span class="cx-word ${k}">${t}</span>`).join('')}</span></div>${o.plain?`<div class="cx-sel">${vals.join(' · ')}</div>`:`<div class="cx-sel">${vals.map((v,i)=>`${i?'<span class="cx-sep"> · </span>':''}<span class="cx-value${i?' cx-small':''}${o.open===i?' on':''}">${v}</span>`).join('')}</div>`}${(o.acts||[]).length?`<div class="cx-acts">${o.acts.map(([t,on])=>`<span class="cx-act${on?' on':''}">${t}</span>`).join('')}</div>`:''}${o.after||''}</div>`;
-const cxList=(items,now)=>`<div class="cx-list">${items.map(([k,d])=>`<div class="cx-opt${k===now?' on':''}"><span class="m">${k===now?'●':'○'}</span><span>${k}</span>${d?`<span class="d">${d}</span>`:''}</div>`).join('')}</div>`;
+/* The Context section as built (docs/design.md 6.11). `cxRow(mark, label, values, o)`: one row of the hit floor: the mark, the selection as buttons and a `▾`; the name of the tool is
+   the row's accessible name and its title and is not drawn. A state word is one dim line under the row, only in that state; below it come the path button, the open list, the path field,
+   the reason of an unusable tool or the note of a shell. */
+const cxRow=(mark,label,vals,o={})=>`<div class="cx-row${o.stale?' stale':''}" role="group" aria-label="${label}" title="${label}"><div class="cx-r1"><span class="cx-mark" aria-hidden="true">${mark}</span>${o.plain?`<span class="cx-plain">${vals.join(' · ')}</span>`:`${vals.map((v,i)=>`<span class="cx-value${i?' cx-small':''}${o.open===i?' on':''}" role="button" title="${v}">${v}</span>`).join('')}<span class="cx-caret" aria-hidden="true">▾</span>`}</div>${(o.words||[]).map(([k,t])=>`<p class="cx-word ${k}">${t}</p>`).join('')}${(o.acts||[]).length?`<div class="cx-acts">${o.acts.map(([t,on])=>`<span class="cx-act${on?' on':''}">${t}</span>`).join('')}</div>`:''}${o.after||''}</div>`;
+const cxList=(items,now,acts=[])=>`<div class="cx-list">${items.map(([k,d])=>`<div class="cx-opt${k===now?' on':''}"><span class="m">${k===now?'●':'○'}</span><span>${k}</span>${d?`<span class="d">${d}</span>`:''}</div>`).join('')}${acts.map((t,i)=>`<div class="cx-opt act${i?'':' rule'}"><span class="m"></span><span>${t}</span></div>`).join('')}</div>`;
 const cxSection=(o={})=>`<div class="sec"><div class="h lbl"><span>Context</span><span class="cx-hacts"><span class="cx-prof">Profiles…</span><span>↻</span></span></div>${o.rows||[
- cxRow('⎈','Kubernetes',['talos-prod','kube-system'],{acts:[['Shell']]}),
+ cxRow('⎈','Kubernetes',['talos-prod','kube-system']),
  cxRow('◇','Talos',['talos-prod','talos-1']),
  cxRow('az','Azure',['holz-prod']),
  cxRow('gam','GAM',['holzcloud.ch'])].join('')}${o.line?`<p class="cx-line${o.warn?' warn':''}">${o.line}</p>`:''}</div>`;
@@ -1710,14 +1712,14 @@ const cxFrame=(cap,sec)=>`<div class="cx-cell"><div class="cx-frame">${sec}</div
 const cxSideCtx=`<div class="side">
  <div class="sec"><div class="h lbl"><span>Hosts</span><span>＋</span></div><div class="i on"><span class="wa">⟳</span>talos-2<span style="margin-left:auto">2/5</span></div></div>
  ${cxSection({rows:[
-  cxRow('⎈','Kubernetes',['prod-eu','payments'],{words:[['production','production']],acts:[['Shell']],open:0,after:cxList([['prod-eu',''],['staging',''],['dev','']],'prod-eu')}),
+  cxRow('⎈','Kubernetes',['prod-eu','payments'],{words:[['production','production']],open:0,after:cxList([['prod-eu',''],['staging',''],['dev','']],'prod-eu',['Shell','Make default…'])}),
   cxRow('◇','Talos',['talos-prod','talos-1']),
   cxRow('az','Azure',['holz-prod']),
   cxRow('gam','GAM',['work'])].join(''),line:'New blocks start with prod-eu.'})}
  <div class="sec" style="border:0"><div class="h lbl"><span>History</span><span>⌃R</span></div><div class="input">kube<span class="cur"></span></div></div></div>`;
 const cxArea=()=>`<div class="area" style="flex:0 0 400px;grid-template-columns:1fr;grid-template-rows:1fr 1fr">${P('','❯','shell','~/holzWave',`<div class="term pre"><span class="ro">❯</span> <span class="cur"></span></div>`,{f:1})}${P('','❯','shell','~/holzWave',`<div class="term pre"><span class="ro">❯</span> kubectl config current-context\nprod-eu\n<span class="ro">❯</span> <span class="cur"></span></div>`,{chip:phChip('⎈ prod-eu',1)})}</div>
  <div class="cx-ground"><div class="cx-cells">
-  <div class="col" style="display:flex;flex-direction:column;gap:12px">${cxFrame('Not found, path field open, a path refused',cxSection({rows:cxRow('◇','Talos',['—'],{plain:1,words:[['missing','not found']],acts:[['Set path',1]],after:cxPath}),line:'That file is not talosctl.',warn:1}))}${cxFrame('A shell from a row has the focus',cxSection({rows:cxRow('⎈','Kubernetes',['staging','default'],{acts:[['Shell']],after:'<p class="cx-note">A shell\'s own startup file can replace this.</p>'}),line:'Pane 5 now uses staging.'}))}</div>
+  <div class="col" style="display:flex;flex-direction:column;gap:12px">${cxFrame('Not found, path field open, a path refused',cxSection({rows:cxRow('◇','Talos',['—'],{plain:1,words:[['missing','not found']],acts:[['Set path',1]],after:cxPath}),line:'That file is not talosctl.',warn:1}))}${cxFrame('A shell from a row has the focus',cxSection({rows:cxRow('⎈','Kubernetes',['staging','default'],{after:'<p class="cx-note">A shell\'s own startup file can replace this.</p>'}),line:'Pane 5 now uses staging.'}))}</div>
   <div class="col">${cxFrame('Unusable, signed out, stale',cxSection({rows:[
    cxRow('⎈','Kubernetes',['—'],{plain:1,acts:[['Set path']],after:'<p class="cx-reason">kubectl cannot be used: writable by everyone.</p>'}),
    cxRow('az','Azure',['—'],{words:[['signed_out','signed out']]}),

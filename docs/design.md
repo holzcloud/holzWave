@@ -318,7 +318,7 @@ Each view is a state of the same window. Overlays use the 24 px radius and the s
 | Window frame settings | ![](design/window-frame-settings.png) | the group `Window frame` of the Settings dialog on Windows and on Linux (6.33): the row `Frame`, on Linux also the row `Buttons`, the advice under each, and the status line `Applies after the next start.` |
 | Integration block | ![](design/integration-block.png) | a Kubernetes pods block beside its shell (6.25): header `pods`, context `Kubernetes · prod · payments · 10 s` marked as production, the bar with the context and namespace chips and `↻ Refresh`, a table with the status in words, a selected row with its `Logs` button, and the line `Updated 4 s ago` |
 | Integration states | ![](design/integration-states.png) | the block in four states (6.25): `Reading …`, the tool not found with the places searched, a path field, `Set path` and `Check again`, an error line with the last rows kept dimmed, and a table cut with its note |
-| Context section | ![](design/integration-context.png) | the sidebar's Context section (6.11): one row for each of Kubernetes, Talos, Azure and GAM with the mark, the selection as text, `production` (warn, underlined, `!`) on the Kubernetes row and its `Shell` button, the listbox open under it with the current value marked, the line `New blocks start with prod-eu.`, the status line segments `⎈ prod-eu/payments` `! PRODUCTION` and `az holz-prod`, and a shell pane whose header has the chip `⎈ prod-eu` `! production`; beside it the section in two states, a tool not found with `Set path` and Azure `signed out` |
+| Context section | ![](design/integration-context.png) | the sidebar's Context section (6.11): one `--hw-hit` row for each of Kubernetes, Talos, Azure and GAM with the mark, the selection as buttons and `▾` and no drawn name, `production` (warn, underlined, `!`) as a dim line under the Kubernetes row, the listbox open under it with the current value marked and, after a hairline, `Shell` and `Make default…`, the line `New blocks start with prod-eu.`, the status line segments `⎈ prod-eu/payments` `! PRODUCTION` and `az holz-prod`, and a shell pane whose header has the chip `⎈ prod-eu` `! production`; beside it the section in two states, a tool not found with `Set path` and Azure `signed out` |
 | Integration card | ![](design/integration-confirm.png) | the card for `Kubernetes · Delete pod` in a production context, armed (6.26): head `! Confirm needed`, the effect line, the target rows, the argument list spelled element by element, the guard line `Production context: Production EU.` (warn, underlined, `!`), the hash, the danger bar and the button `Press again to allow on production`; the pods block beside it has `Logs`, `Exec…` and `Delete…` on the selected row |
 | Integration card states | ![](design/integration-confirm-states.png) | four cards (6.26): a Local verb with the `changes` sentence, an Exec verb on a context that is not production, `Allowed · running…`, and `That action is no longer waiting.`; under the first one the header of a held terminal with the hollow dot with a dash and `exited 1` (warn, underlined, `!`) |
 | Integration profiles | ![](design/integration-profiles.png) | the dialog of 6.27 over the daily window: the group `Profiles` with a production profile chosen (`production`, warn, underlined, `!`), the form of that profile (name, tool radios, context and namespace, `Production context` checked with its sentence), `Secret variables` with one write-only row (`saved`, `Set`, `Clear`), `Environment` with a refusal of the core on a row (danger, underlined, `!`), the sync note, `Delete` and `Save` |
@@ -640,16 +640,19 @@ hidden at first and remembers whether it was shown. Every row and button of the 
   no section). The head has the label `Context` and, at the right, the hairline button `Profiles…` (it opens the dialog of 6.27; it is not
   drawn at 640 px and narrower) and the button `↻` (`Read the context again`). There is one
   row for each of `Kubernetes`, `Talos`, `Azure` and `GAM`, in that order, and a row is always drawn, so there is never an empty
-  heading. A row has two lines. The first is the **mark** (`⎈` Kubernetes, `◇` Talos, and the text marks `az` and `gam`), the
-  tool's name in the label style and, at the right, its **words**. The second is the **selection** as mono text: Kubernetes
-  the context and the namespace (`prod-eu · payments`), Talos the context and the node, Azure the subscription, GAM the
-  section, and `—` when nothing is selected. Every value is a button of the row; the namespace of a Kubernetes row and the
-  node of a Talos row are second, smaller buttons of the same line. The values come from the core, which resolves them for the focused pane: the
+  heading. A row is one row of `--hw-hit`. It holds the **mark** (`⎈` Kubernetes, `◇` Talos, and the text marks `az` and `gam`; 1.5 rem wide),
+  the **selection** and, after the last button, a dim `▾` (`aria-hidden`), the cue that a press opens a list. The selection is mono text on
+  buttons: Kubernetes the context and the namespace (`prod-eu`, `payments`), Talos the context and the node, Azure the subscription, GAM the
+  section; `—` when nothing is selected is plain text with no `▾`. The context is the button that takes the room and is cut with an ellipsis
+  (its whole text is its `title`, and the list shows it whole); the namespace of a Kubernetes row and the node of a Talos row are second,
+  smaller buttons after it. The buttons are drawn 2 px inside the row, which is their hit box. The tool's name is the row's accessible name and title and is not drawn
+  (the row is a `role="group"` named `Kubernetes`, `Talos`, `Azure` or `GAM`): the column is 18 rem wide, which has no room for the name
+  beside two values, and the mark and the value tell the tools apart. The values come from the core, which resolves them for the focused pane: the
   pane's own selection when it has one, else the pick of the tool, else what the tool itself is set to. The page formats them
   and decides nothing.
-  - **The words.** The page adds only these, and each has a second cue besides its colour: `production` (warn, underlined, with
+  - **The words.** The page adds only these, and each has a second cue besides its colour. A word is **one dim line under the row and appears only while the row is in that state**; a row in no state has no line. `production` (warn, underlined, with
     the mark `!`; the flag is the core's, never a guess from a name), `not found` (warn, underlined, `!`) with the button
-    `Set path` on a line of its own under the selection, `signed out` (warn, underlined, `!`) for Azure, and `stale` with the value dimmed, which says the value is the
+    `Set path` on the line under it, `signed out` (warn, underlined, `!`) for Azure, and `stale` with the value dimmed, which says the value is the
     one the tool had when it was last read; `↻` in the head reads again. A tool that cannot be used shows the core's reason in
     one line under its row (warn, underlined, `!`) beside `Set path`.
   - **The list.** A press on a value opens a listbox under the row with the entries of the matching list (contexts,
@@ -664,7 +667,8 @@ hidden at first and remembers whether it was shown. Every row and button of the 
     writes nothing to the tool's own files and changes no pane but the one named; making a choice the tool's own setting is the
     last entry of the list, `Make default…`, which asks for the card of 6.26 and changes nothing until it is allowed (6.25). A choice the core refuses is its sentence in that line
     (warn, underlined, `!`) and changes nothing.
-  - **Shell.** A Kubernetes row has the hairline button `Shell` on a line of its own under the selection. It opens a terminal in a new tab
+  - **Shell.** `Shell` is an entry of the list that the context button of a Kubernetes row opens: after the contexts, behind a hairline and without a mark,
+    before `Make default…`. Choosing it opens a terminal in a new tab
     with the person's shell and the context of the row (the context and the namespace the row shows, which the core sets for
     that terminal only). While a shell opened from a row is the focused pane, a line under the row says `A shell's own startup
     file can replace this.`, because a startup file of the shell runs after holzWave set the context.
