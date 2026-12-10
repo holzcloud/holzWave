@@ -327,13 +327,13 @@ Each view is a state of the same window. Overlays use the 24 px radius and the s
 | Web: first administrator | ![](design/web-first-admin.png) | `Set up this server` (6.28): the masked setup token, the username, the display name, the two sign-in methods and the refusal of a weak password |
 | Web: invitation | ![](design/web-invite.png) | `You were invited` (6.28): the authenticator step with the key in groups of four, the link and `Code`, and the recovery step whose `Continue` waits for `I have saved this code` |
 | Web: unlock | ![](design/web-unlock.png) | `Your saved passwords are locked` (6.28) over the window: the passphrase with its failure sentence, and the recovery code, each with `Not now` and `Unlock` |
-| Web: account | ![](design/web-account.png) | the account dialog (6.29) with its six groups and the layer `Confirm it is you` above it |
+| Web: account | ![](design/web-account.png) | the account dialog (6.29) in its three groups, `Sign-in`, `Saved passwords` and `Sessions and devices`, each former group a row, with the layer `Confirm it is you` above it |
 | Web: people | ![](design/web-people.png) | the people dialog (6.29): the table of accounts with state marks, the menu of one row and the invitation link shown once |
 | Web: window | ![](design/web-window.png) | the window as the browser shows it (6.30): no window buttons, the marks of the status line, the upload target, the `Download` row menu and the Notifications setting |
 | Server sessions | ![](design/server-sessions.png) | the Connections view with the server row above the saved connections (6.34): signed in, `Sign out` and `New session`, the help line, two sessions, each on two lines: its state (`in use` or `free`), title, `Attach` and, set apart, `End`, then in the dim colour the directory, size, start and how many windows are attached; behind it a local pane and a remote pane whose header says `WRITING`; with the Browser platform the row is `This server` |
 | Server pane states | ![](design/server-pane-states.png) | the writer label in a pane header (6.34): `WRITING` with a filled square, `WATCHING` with a hollow one and `FREE` with a dashed one, `Take over` after the last two; the eight states of the pane in ten cells, with `Not sent` shown for a watcher, for a pane whose write right was gone when its connection came back and for a first attach whose early keys did not fit in the 4 KiB it keeps (`Attaching… · Not sent`); the server row in its states |
 | Device sign-in | ![](design/device-authorize.png) | the step in the app and the page `Authorize device` (6.35), with the states of the second screen (waiting, approved, denied, expired, too many, unreachable, a certificate that is not accepted, off on the server, a browser that could not be opened) and the three results of the page |
-| Device lists | ![](design/device-lists.png) | the Devices group of the Account dialog with one revoke asked a second time (`Press again to revoke`) and the closing button `Close account`, the empty list with its sentence, the list of devices of an administrator with the column `Owner`, and the group `Device access` with its two switches, one of them turned off by the configuration (6.35) |
+| Device lists | ![](design/device-lists.png) | the group `Sessions and devices` of the Account dialog with the session and the device list under it, one revoke asked a second time (`Press again to revoke`), and the closing button `Close account`, the same group with no device and the sentence of the empty list, the list of devices of an administrator with the column `Owner`, and the group `Device access` with its two switches, one of them turned off by the configuration (6.35) |
 | Links | ![](design/links.png) | links in the output of a shell pane (6.31): two at rest with a dotted underline, one under the pointer with a solid underline and its target in the `LINK` segment of the status line, with the notice beside it that says why a click could not open it, one with the open gesture held in rose, one in text the program underlined itself, and an address with a scheme that is not allowed, which stays plain text |
 | Link dialog | ![](design/link-ask.png) | the question `Open this link?` (6.31) for a link whose text names one site and whose target is another: the text and the target in mono, `Cancel` focused, `Open` solid rose |
 | Images | ![](design/images.png) | pictures in a shell pane (6.31): one in each of the three layers, a picture clipped at the edge of the pane body, a picture made of placeholder cells, and the cursor and a selection drawn over a picture |
@@ -2522,24 +2522,27 @@ the status line (6.30). The Settings dialog gets no row for them and the title b
 `Escape` and the closing button (`Close account` in the Account dialog, `Close` in the People dialog) close it and the keyboard goes back to the terminal.
 
 **Account.** The box is 40 rem wide and scrolls inside. From the top: the title `Account`; one status line
-(`role="status"`, one line, for `Saved.` and for an error; never a secret); then six groups, each a `fieldset` with
-`role="group"` under a `.label` legend in the manner of 6.21; then `Close account`. Each group has one row: the name, the state as a
-word at the right, and the button of the change. A group is drawn only when it applies: `Password` and `Authenticator` only
-for an account that has a password, the others always.
+(`role="status"`, one line, for `Saved.` and for an error; never a secret); then three groups, each a `fieldset` with
+`role="group"` under a `.label` legend in the manner of 6.21: `Sign-in`, `Saved passwords` and `Sessions and devices`; then `Close account`.
+What the dialog changes is the same as before, and only its order is new: each of the former groups of the dialog is a row of one of the three, and keeps
+its own `data-group` id (`password`, `totp`, `passkeys`, `passphrase`, `recovery`, `sessions`, `devices`), which the keyboard focus after a change and the tests use to find it.
+A row is the name, the state as a word at the right, and the button of the change. A row is drawn only when it applies (`Password` and `Authenticator app`
+only for an account that has a password, the others always) and a group only when it has a row; a person with no password sees `Passkeys` alone under `Sign-in`.
 
-| Group | State word | Buttons |
-|---|---|---|
-| Password | `set` | `Change` |
-| Authenticator | `set` | `Replace` |
-| Passkeys | the name reads `N passkeys` (`1 passkey`, `No passkeys`); the state is `saved` or `none` | `Add passkey`; under it one row for each passkey with its name, `used today`, `used 3 days ago` or `not used yet`, and `Remove` |
-| Unlock passphrase | `set` or `not set` | `Change` or `Set`; while the saved passwords are locked `Unlock` instead, which opens the dialog of 6.28 |
-| Recovery code | `saved` or `none` | `Make a new code`; while the saved passwords are locked `Unlock` instead |
-| Sessions | none | `Sign out` on every row but this one, and `Sign out everywhere` |
+| Group | Row (`data-group`) | State word | Buttons |
+|---|---|---|---|
+| `Sign-in` | `Password` (`password`) | `set` | `Change` |
+| | `Authenticator app` (`totp`) | `set` | `Replace` |
+| | `Passkeys` (`passkeys`) | the name reads `N passkeys` (`1 passkey`); with none it reads `No passkeys`, the state `none` and the button `Add passkey`; the state is `saved` with one or more | `Add passkey`; under it one row for each passkey with its name, `used today`, `used 3 days ago` or `not used yet`, and `Remove` |
+| `Saved passwords` | `Unlock passphrase` (`passphrase`) | `set` or `not set` | `Change` or `Set`; while the saved passwords are locked `Unlock` instead, which opens the dialog of 6.28 |
+| | `Recovery code` (`recovery`) | `saved` or `none` | `Make a new code`; while the saved passwords are locked `Unlock` instead |
+| `Sessions and devices` | the sessions (`sessions`): one row for each | the session that shows the dialog says `this session` | `Sign out` on every row but this one; under the rows `Sign out everywhere` |
+| | the devices (`devices`, 6.35), after a 1 px hairline under the sessions | none | `Revoke` on every row, which asks a second time |
 
-A seventh group, `Devices`, follows `Sessions` (6.35). It is drawn whether or not a device switch is on: a device must always be possible to end, and the page cannot tell a member what the switches say.
+The device list is the former seventh group, `Devices` (6.35), and now sits in `Sessions and devices` after the sessions. It is drawn whether or not a device switch is on: a device must always be possible to end, and the page cannot tell a member what the switches say. With no device it says `No devices yet. A device appears here after it signs in to this account.`
 
 A state word is its own cue: `set` and `saved` are in the ok colour, `not set` and `none` are dim; the colour is never alone.
-A change opens its form in the place of the group's row, with `Save` and `Cancel`: the password asks `Current password` and `New password`
+A change opens its form in the place of its row, with `Save` and `Cancel`: the password asks `Current password` and `New password`
 (`current-password`, `new-password`, the refusal sentence of 6.28 rule 7 under `New password`, the sentence of rule 1 under `Current
 password`; there is no repeat field); the authenticator shows the key, the link and `Code` of
 the invitation step (a wrong code says `That code did not match. Try again.`, empties `Code` and keeps the step); a passkey asks for a `Name` and then shows the prompt of the browser
@@ -3138,7 +3141,7 @@ A failure that the first screen meets (the app could not start the request) is s
 
 ![Device sign-in](design/device-authorize.png)
 
-**The Devices group.** In the Account dialog (6.29), after Sessions, drawn whether or not a device switch is on (a device must always be possible to end): one row for each device of the person with its name, `macOS · just now` (platform and last seen: `just now`, `3 min ago`, `3 h ago`, `2 days ago` or `never`) and the button `Revoke`, which asks a second time (`Press again to revoke`, 6.37). With none: `No devices yet. A device appears here after it signs in to this account.` In the People dialog an administrator has the same list for everybody, below the table of people, with the extra column `Owner`; `Revoke` asks a second time there too and needs a recent sign-in. A revoked device is refused on its next request and its sockets close.
+**The device list.** In the Account dialog (6.29) it is the second part of the group `Sessions and devices`, after the sessions and a hairline (it is no group of its own), drawn whether or not a device switch is on (a device must always be possible to end): one row for each device of the person with its name, `macOS · just now` (platform and last seen: `just now`, `3 min ago`, `3 h ago`, `2 days ago` or `never`) and the button `Revoke`, which asks a second time (`Press again to revoke`, 6.37). With none: `No devices yet. A device appears here after it signs in to this account.` In the People dialog an administrator has the same list for everybody, as the group `Devices` below the table of people, with the extra column `Owner`; `Revoke` asks a second time there too and needs a recent sign-in. A revoked device is refused on its next request and its sockets close.
 
 **The group `Device access`.** In the People dialog, below the Devices group: two switches, `Sync target` and `Remote sessions`, each the switch of the Android Security row (6.6) at the desktop's size (28 px high): the word `ON` or `OFF` is inside the knob, `ON` has the knob at the right, filled, a rose outline and the rose wash, `OFF` has the knob at the left, hollow, and a dim hairline. Both are `OFF` by default. A switch that the operator's configuration has turned off for good is drawn `OFF` with a dashed outline, is not operable (`aria-disabled`) and has the dim line `Turned off in the server configuration.`. One dim line sits under the group: `Off by default. Turning one off ends the matching connections; devices stay signed in.` Changing a switch asks for a fresh sign-in like every change in that dialog.
 

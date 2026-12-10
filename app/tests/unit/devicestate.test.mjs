@@ -84,7 +84,7 @@ test("the page keeps no word of its own: every exported sentence is in the recor
 
 test("the record places the controls where the page draws them", () => {
   assert.match(section, /\*\*The page `Authorize device`\.\*\*/);
-  assert.match(section, /after Sessions/);
+  assert.match(section, /the second part of the group `Sessions and devices`, after the sessions/);
   assert.match(section, /In the People dialog, below the Devices group/);
   assert.match(section, /`Close` \(nothing is left to decide\)/);
   assert.match(section, /Both are `OFF` by default/);
