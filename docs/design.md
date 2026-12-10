@@ -306,7 +306,7 @@ Each view is a state of the same window. Overlays use the 24 px radius and the s
 | On-device model | ![](design/ai-device.png) | the chat on a Mac with Apple Intelligence (6.21): the picker with the on-device row chosen, the bar naming `Apple on-device · system` with no arrow and no host, and the place chip `on device` |
 | On-device states | ![](design/ai-device-states.png) | the group `On device` of the providers dialog in three states and a chat whose pinned model is gone (6.21): the reason in words, underlined and marked, the advice, `Check again`, and the sentence that keeps the draft and uses no other provider |
 | Monitor over SSH | ![](design/monitor-ssh.png) | the system monitor of a Linux host beside its shell (6.5): header `system · talos-1 · 1 s`, the same bars, rates, uptime and eight busiest processes, read from the host |
-| Monitor states | ![](design/monitor-ssh-states.png) | the line above the bars in four states (6.5): connecting, no answer with the numbers kept dimmed, not a Linux host, and a host key that is not known yet; each warn line has words, an underline and the mark `!` |
+| Monitor states | ![](design/monitor-ssh-states.png) | the line above the bars in four states (6.5): connecting, no answer with the numbers kept dimmed, not a Linux host, and no answer with nothing to keep; each warn line has words, an underline and the mark `!` |
 | Attention marks | ![](design/attention.png) | the marks of 6.23 on the tab row and the title-bar pills: `?` waits for you, `▲` rang the bell, `!` command failed, `✓` command finished, each in its status colour and never rose; the tab `2 holzkube` holds all four side by side in that order, the pill `infra` shows `! ✓` (the kinds of its tabs, once each), the shown tab and the shown workspace carry none; a floating card lists the four kinds with their words and sources |
 | Local network notice | ![](design/local-network.png) | the notice of 6.24 over the daily window, on a Mac with macOS 15 or later: `Allow local network access?`, the lead, the three reasons, the note that macOS asks next and that panes count as holzWave, `Not now` (hairline) and `Allow` (solid, focused) |
 | Local network states | ![](design/local-network-states.png) | the group `Local network` of the Settings dialog in four states (6.24): `allowed`, `denied` (underlined, `!`), `not asked yet` and `not known` (`?`), each with its advice and the buttons it offers; `Open System Settings` is always there |
@@ -342,7 +342,7 @@ The editor lists every action grouped as in the palette (pane, tab, workspace, v
 the action's name, its action id in mono, and the chord of the **running platform**; a row without a chord shows `–`.
 Selecting a row starts the capture (`Press a key …`); a chord that is taken shows the conflict with the action that owns
 it and offers *Replace* or *Cancel*. The footer names the fixed shortcuts. The tables in [config.md](config.md) are the
-defaults; the editor never shows another platform's keys, because custom bindings do not travel between platforms. Every row and every button of the editor (the chord of a row included) is at least `--hw-hit` high.
+defaults; the editor never shows another platform's keys, because custom bindings do not travel between platforms. The core's warnings about a binding are never shown, because they quote the person's own settings: a row whose binding the core refused shows the pair of `setting_refused` under it, and a warning about a binding that names no row shows one line with the pair of `files_unreadable` above the list (6.37), each with the mark `!` and an underline. Every row and every button of the editor (the chord of a row included) is at least `--hw-hit` high.
 
 ### 6.5 Previews
 
@@ -365,7 +365,7 @@ through the saved connection (no terminal, no forwarding, nothing from the page,
 keeps only numbers and process names; command lines and environments are never read. Panes of the same host share one
 sample. holzWave never learns a host key this way: a host whose key has not been seen yet is refused until the connection
 has been opened once. While the pane waits or the host does not answer it says why on a line of its own above the bars, in
-words: `Connecting to Name …` (plain, until the first answer); `! No answer from Name: reason` (warn colour, underlined, with
+words: `Connecting to Name …` (plain, until the first answer); `! No answer from Name.` and the two sentences of `host_timeout` (6.37) (warn colour, underlined, with
 the mark `!`; the last numbers stay, dimmed, and come back by themselves when the host answers again);
 `! Not supported: Name does not run Linux (it says Darwin).` (the same three cues; the bars and the table stay empty; the
 host is asked again after half a minute). On a narrow window the line wraps; the pane has no control of its own, so there is
@@ -378,11 +378,9 @@ no phone drawing. Not drawn: a choice of interval, a process kill, history graph
 The line is a `role="status"` region; its state and tone are `data-state` and `data-tone`, and dimmed numbers are
 `data-stale` on the monitor. Hairlines and dim text use `--hw-line` and `--hw-dim`, so `contrast-high` holds; under forced
 colours the warn line gets a system-colour outline; there is no motion. The words by state are `Connecting to Name …`,
-`No answer from Name: reason` (without a reason: `No answer from Name.`),
+`No answer from Name.` and the two sentences of the code `host_timeout` (6.37: `The host did not answer in time. Check that it is running, then try again.`),
 `Not supported: Name does not run Linux (it says System).` and, when the host named no system,
-`Not supported: Name did not answer like a Linux computer.`. Reasons are the core's plain texts, for example
-`The host key is not known yet. Connect to this host once, then try again.`, `the connection was lost` and
-`the host did not answer in time`.
+`Not supported: Name did not answer like a Linux computer.`. The core's own text of a failure (a lost connection, a host key that is not known yet, a timeout) is not shown: the line carries the code alone as `data-reason`, so that a shared screenshot holds no host text.
 
 A preview is a pane like any other and uses the same header: image (size and weight as a chip), PDF (page and zoom),
 video (a bar with time, volume and speed), Markdown (Manrope, the one place in the chrome that uses it) and the editor
@@ -1876,7 +1874,8 @@ layer, 30 rem wide, the title style of the other dialogs. Text only, top to bott
 - Note `macOS asks for your permission next. Programs you run in a pane, such as ssh, count as holzWave. You can change this
   any time in Settings.` A server on this Mac is loopback and needs no permission, which is why the list says "other computers".
 - The buttons `Not now` (hairline) and `Allow` (the solid one, focused first), at the right. A status line above the buttons
-  stays empty unless `Allow` could not be stored; it then says the reason in the warn colour and the notice stays.
+  stays empty unless `Allow` could not be stored; it then says `system_no_answer` (6.37: `The system did not answer.` and what to do), in the
+  warn colour with the mark `!` and an underline, and the notice stays. The shell's own text is not shown.
 
 Tab moves between the two buttons, Enter presses the focused one, Space too, Escape is `Not now`. A Cmd chord is swallowed and
 no key reaches the terminal while the notice is open. While `Allow` waits for the answer (up to about 3 s) the two buttons ignore
@@ -1897,7 +1896,8 @@ of advice below it and the buttons. The state is words first; a state that needs
 The buttons: `Open System Settings` always (it opens the Privacy & Security pane of System Settings through the system's own
 opener, with no text of the page); `Allow` only while the state is `not asked yet`; `Check again` while it is `denied` or
 `not known`. A line of the group (`role="status"`) says `Checking…` while a read runs, `Checked.` after `Check again`, and after
-`Allow` `Asked. Answer the macOS question, then choose Check again.`; a refusal of a button is said there in words. The page
+`Allow` `Asked. Answer the macOS question, then choose Check again.`; a refusal of a button, or a read that fails, is said there in the
+two sentences of `system_no_answer` (6.37), never in the shell's own words. The page
 shows no state word until the first answer. The state is read when the Settings dialog opens, when the window gains focus while
 the dialog is open (at most once a second) and after a button; never by a timer. When the pressed button goes away (`Allow`
 becomes `Check again`, or `Check again` goes when the state turns allowed) the keyboard moves to the row. The words come from a
@@ -2865,7 +2865,7 @@ A Flatpak runs an app in a sandbox, and a terminal in a sandbox sees none of the
 | `on` | on | warn; the word, an underline, the mark `!` and the tick in the box | New panes start on this computer through flatpak-spawn, with your rights and outside the sandbox. Panes that are already open keep running where they are. |
 | `unavailable` | not available | plain; the word, the mark `?`, a dashed box and a disabled checkbox | This Flatpak was started without the permission to run commands on the host (org.freedesktop.Flatpak), so panes can only start in the sandbox. See the Flatpak page of the documentation. |
 
-The words come from a table of the page keyed by the host's state word `off`, `on` or `unavailable`; a word that is in no table reads as `unavailable`. These three keys and the two notice sentences below are the contract between the page and the host. The state is read when the Settings dialog opens and after the switch is pressed. A press that the host refuses is said in words in the line of the group (`role="status"`) and the box goes back to what the host holds.
+The words come from a table of the page keyed by the host's state word `off`, `on` or `unavailable`; a word that is in no table reads as `unavailable`. These three keys and the two notice sentences below are the contract between the page and the host. The state is read when the Settings dialog opens and after the switch is pressed. A press that the host refuses is said in the line of the group (`role="status"`) in the two sentences of `system_no_answer` (6.37), with the mark `!` and an underline, and nothing of the host's own text; the box goes back to what the host holds.
 
 **The pane notice.** While the state is `off` or `unavailable` and the app runs in a Flatpak, each new local pane shows one line before the shell's own output. It is the pane's existing notice line (the line `Install wsh on this host` uses): one line in the warn colour on the screen only, never sent to the shell, so there is no new drawing. The sentences are:
 
@@ -2945,9 +2945,9 @@ When the desktop cannot be read, the style is flat, on the right, with all three
 | Row, drawn on Linux only | `Buttons`, with the dim meta `Linux` and the choices `Auto`, `Flat`, `Round` |
 | Advice under `Buttons` | `Auto follows the desktop: round on GNOME, flat on every other desktop.` |
 | Status line (`role="status"`, empty until it is needed) | `Applies after the next start.` |
-| Failure line, when a command is refused with no reason to show (the same line, `role="status"`) | `The command failed.` |
+| Failure line, when a command is refused or the answer is not a view (the same line, `role="status"`) | the two sentences of `system_no_answer` (6.37), with the mark `!` and an underline |
 
-The status line shows its sentence whenever the stored choice differs from the one the open windows were built with. The words of the host's answer are `auto`, `own`, `system` for the first row and `auto`, `flat`, `round` for the second; a word that is in no table reads as `auto`. A refusal that carries a reason shows that reason in the same line, as text, with control characters blanked and at most 240 characters. The failure sentence is the dialog's one sentence for a command that failed, the same words as in the group `Host shell` (6.32), so a person reads one sentence for one thing. These words and the sentences above are the contract between the page and the host. Both choices are a fact of this computer and are never synced: `settings.json` travels to every computer, and a GNOME computer's `round` must not reach a KDE one; the values are kept in a file of this computer, in the manner of `local_network.json` (6.24).
+The status line shows its sentence whenever the stored choice differs from the one the open windows were built with. The words of the host's answer are `auto`, `own`, `system` for the first row and `auto`, `flat`, `round` for the second; a word that is in no table reads as `auto`. A refusal is said in the same line by the reason table (6.37) and never in the shell's own words: the page keeps nothing of the shell's text, so a path in it cannot reach the screen. The failure sentences are the dialog's one pair for a command that failed, the same as in the group `Host shell` (6.32), so a person reads one sentence for one thing. These words and the sentences above are the contract between the page and the host. Both choices are a fact of this computer and are never synced: `settings.json` travels to every computer, and a GNOME computer's `round` must not reach a KDE one; the values are kept in a file of this computer, in the manner of `local_network.json` (6.24).
 
 **Limits a reader must know.**
 
@@ -3101,7 +3101,7 @@ The states of the second screen are a dot shape and words; the failures also car
 
 Two of these words are rows of the reason table (6.37) and stay word for word as the first sentence of their code: `The server cannot be reached.` (`server_unreachable`) and `The certificate of the server was not accepted.` (`server_certificate`, which has no second sentence). The other words of this table are worded for this step and stay as they are; a failure that has no word here is said with the sentences of 6.37.
 
-**When the browser cannot be opened.** The system's browser is opened by the app at the second screen. When that fails, the line that said `Opening your browser…` says the host's sentence in the style of a failure (the mark `!` and an underline) in place of it: `No app on this device can open this link.` when the device has no browser, `The link could not be opened.` for any other failure (6.31 lists the host's sentences). `Open again` stays, so the person can try again after installing or enabling a browser, and `Cancel` stays. The code and the `Server` row stay visible, so the request can still be approved from another device's browser; the polling goes on.
+**When the browser cannot be opened.** The system's browser is opened by the app at the second screen. When that fails, the line that said `Opening your browser…` says the first sentence of the reason code of the failure (6.37) in the style of a failure (the mark `!` and an underline) in place of it, and nothing of the host's own words: `Something went wrong.` when the table has no better code. `Open again` stays, so the person can try again after installing or enabling a browser, and `Cancel` stays. The code and the `Server` row stay visible, so the request can still be approved from another device's browser; the polling goes on.
 
 A failure that the first screen meets (the app could not start the request) is said in place of the refusal line of the field, in the same words (`The server cannot be reached.`, `The certificate of the server was not accepted.`, `Device sign-in is off on this server.`), and the field keeps what was typed. The words of the certificate never say why the certificate was refused (an issuer the system does not know, a revocation, an expiry, another name): the system's verifier decides, and its reasons are not reliable enough to repeat, so the one sentence is all that is said. It is final, because trying again changes nothing. A refusal of the app itself that has no word in this table (for example a keychain that cannot be written) shows the app's own fixed sentence in the style of a failure, never a text that came from the server. While the saved secrets are locked on Android, the buttons that need them (`Continue`, `Open again`, `Start again`) give way to the dim line `Locked: unlock to connect`; `Cancel` stays, and the buttons return by themselves after the unlock. After a failure the second screen offers `Start again` and `Cancel`, and the polling has stopped.
 
@@ -3128,7 +3128,7 @@ A failure that the first screen meets (the app could not start the request) is s
 | `Sign in to the server`, `Server address`, `Device`, `Continue`, `Cancel` | the first screen of the step |
 | `Use an address that starts with https://.` | the refusal of an address |
 | `Opening your browser…`, `Enter this code only if you started this here.`, `Open again`, `Start again`, `Close`, `Server` | the second screen |
-| `No app on this device can open this link.`, `The link could not be opened.` | the line of the second screen when the browser cannot be opened |
+| the first sentence of the reason code (6.37) | the line of the second screen when the browser cannot be opened |
 | `Waiting for approval…`, `Signed in`, `The request was denied.`, `The code expired. Start again.`, `Too many devices or requests. Try again later.`, `The server cannot be reached.`, `The certificate of the server was not accepted.`, `Device sign-in is off on this server.` | the states of the second screen |
 | `Authorize device`, `Authorize device…`, `Platform`, `Address`, `Requested`, `Code`, `Look up` | the page and its palette entry |
 | `Approve only if you started this on your own device.`, `Approve`, `Deny` | the page |
@@ -3296,11 +3296,13 @@ The rule in one line: the armed words are `Press again to ` and the plain label 
 
 **Where it is drawn.** In the status line of the dialog that failed (the line that is `role="status"`), with the mark `!` and an underline in `--hw-warn`, as 6.28 draws an error; where the old text went to the status line of the window, it is drawn there as a notice. Where a section has already fixed a sentence (6.35), that sentence stays word for word as the first sentence, and the second is added only where the place has room.
 
+**In a pane, in the sidebar and in the notice.** The status line of a pane (the file browser, the preview, the editor) and the hint under a note of the sidebar say a failure the way a dialog does: the two sentences, the warn colour, the mark `!`, an underline and `data-reason`; the pane's own plain lines (`Loading…`, the count, `saved`, `● unsaved`) come back with the next state and take the code away. A failed save of the editor keeps the text in the editor, which is what the second sentence says. The notice of the status line for a pane or tab that could not get a window of its own is `Pane not moved.` or `Tab not moved.` and the first sentence of `system_no_answer`; the shell's cancel with no refusal keeps the page's own `Pane stays here: it cannot get a window of its own`. A failure that is only a match, not a drawing (a save that failed because the file changed on disk, a window that is going itself), is compared with the host's whole sentence exactly and never searched.
+
 **How a failure becomes a code.** The page compares the failure with the fixed sentences that the host is known to say, **exactly**: the same characters, with no search for a word inside a longer text and no folding of case. A match gives that sentence's code: `The server cannot be reached.` gives `server_unreachable`, `The certificate of the server was not accepted.` gives `server_certificate`, `This feature is off on the server.` gives `server_off`, and the text of a store of secrets that is locked gives `secrets_locked`. A sentence that carries a variable part (a name, a path, a number) cannot be matched exactly and is never matched in part. The sentences that the page knows are these, each with its code: `The server cannot be reached.`, `The server did not answer in time.` (`server_unreachable`); `The certificate of the server was not accepted.` (`server_certificate`); `This feature is off on the server.` and `Remote sessions are off on this server.` (`server_off`); `secrets are locked` and `Locked: unlock to connect` (`secrets_locked`); `The server ended this sign-in. Sign in again.` (`signed_out`); `That session is not on the server any more.` (`session_gone`); `The server is busy. Try again in a moment.` and `Too many requests are waiting for the server.` (`server_busy`); `The server has as many sessions open as it allows.` and `Too many devices or requests. Try again later.` (`server_limit`). **Anything else, a text that is empty, a failure that is not text and a host that said nothing known, is `unknown`:** `Something went wrong.` and `Try again. If it happens again, restart holzWave.` An unknown failure is never shown as it came.
 
 **A place that knows what it was doing.** The column `Raised by` is the place's own knowledge, not the host's. A place may name one code as its fallback for a failure that matches no known sentence, and then that code takes the place of `unknown` there, and only there. The Connections dialog names `save_failed` for the save and the delete of a connection, because a host's refusal of a save holds a name or a path and cannot be matched, and the person must still be told that the change was not made. A place that names no fallback, such as connecting, gets `unknown`: it cannot tell a refused login from an unreachable host, and the table has no sentence that is true for both.
 
-**Raw host text is never shown.** It is not drawn as text, not put in a `title`, not put in any other attribute and not written to the console. This holds for every place of the page that can show a failure. A test over the page's own source guards it: it counts the places that read a failure's text and lets none of them show it.
+**Raw host text is never shown.** It is not drawn as text, not put in a `title`, not put in any other attribute and not written to the console. This holds for every place of the page that can show a failure. A test over the page's own source guards it (`app/tests/unit/no-raw-host-text.test.mjs`): it reads every `app/src/*.ts` and finds the forms that turn a caught failure into text (`String(e)`, `e.message`, `e.toString()`, a template `${e}`, `e + ""`), with the names `e`, `err`, `error`, `failure`, `reason` and the name of every `catch` and `.catch` of the file. No file may have one, and there is no list of places that are let through. The one reader is the reason module, which reads the text of a failure once to compare it with the sentences the host is known to say and keeps nothing of it; the test holds that to exactly one read. Two limits are named, not excepted: the two `console.error` lines of the WebGL module (`webgl.ts`) hand the console an error of the browser's graphics driver, which is no text of the host, the core or the server; and the fault objects of the AI chat, the integration blocks and a refused link (6.13 to 6.31, 6.25 to 6.27) carry sentences that the host words for the page, which the test does not look into.
 
 **What is kept for diagnosis: the code, as `data-reason`.** The element that shows the sentence carries the code alone as `data-reason="save_failed"`. It holds nothing of the host's text, so a person who shares a screenshot or a page source shares no path. A developer can tell which code a failure had without the text that it came from. There is no development build in which a line could be logged instead, and no failure of the host, the core or the server is written to the console, so an attribute is the smallest place that keeps the diagnosis.
 
@@ -3310,7 +3312,7 @@ The rule in one line: the armed words are `Press again to ` and the plain label 
 |---|---|---|---|
 | `unknown` | `Something went wrong.` | `Try again. If it happens again, restart holzWave.` | any failure with no code |
 | `host_unreachable` | `Could not reach the host.` | `Check the name, the port and your network, then try again.` | connect (SSH, WSL, Docker) |
-| `host_timeout` | `The host did not answer in time.` | `Check that it is running, then try again.` | connect |
+| `host_timeout` | `The host did not answer in time.` | `Check that it is running, then try again.` | connect, and the line of a monitor pane of a saved connection that gets no sample (6.5) |
 | `login_refused` | `The host refused the login.` | `Check the user and the login method, then try again.` | connect |
 | `key_unusable` | `The key file cannot be used.` | `Check the path and that it is a private key.` | connect |
 | `host_key_changed` | `The host key is not the one you trusted.` | `Do not connect until you know why it changed.` | connect |
@@ -3318,7 +3320,7 @@ The rule in one line: the armed words are `Press again to ` and the plain label 
 | `secrets_locked` | `Your saved passwords are locked.` | `Unlock them first.` | connect, account, server (the quiet line `Locked: unlock to connect` of 6.6 stays for Android) |
 | `not_found` | `That item is no longer there.` | `Close this view and open it again.` | save or delete a connection, a block, a session |
 | `invalid_entry` | `One of the entries is not valid.` | `Check Name, Host and the numbers, then save again.` | save a connection |
-| `save_failed` | `The change could not be saved.` | `Check that the disk has room and is not read-only, then try again.` | save a connection, a note of the sidebar, an editor |
+| `save_failed` | `The change could not be saved.` | `Check that the disk has room and is not read-only, then try again.` | save a connection, a note of the sidebar |
 | `server_unreachable` | `The server cannot be reached.` | `Check the address and your network.` | server row, sessions, sign-in, sync |
 | `server_certificate` | `The certificate of the server was not accepted.` | none (6.35: final, no reason) | server row, sign-in |
 | `server_off` | `This feature is off on the server.` | `Ask the person who runs the server to turn it on.` | server row, sync |
@@ -3330,10 +3332,10 @@ The rule in one line: the armed words are `Press again to ` and the plain label 
 | `sync_failed` | `The sync did not finish.` | `Check the address and your network, then choose Sync now.` | Sync now, Connect, Turn off, and a run of the background poll that ended in error (the state line of the sync popover, 6.9) |
 | `setting_refused` | `That value is not allowed.` | `Use a value inside the range shown.` | Settings |
 | `files_unreadable` | `The settings files could not be read.` | `Check that the settings files exist and can be read, then choose Reload from file.` | Settings (the one sentence for every problem with the settings files) |
-| `block_failed` | `The block could not be opened.` | `Check the source, then try again.` | open a block |
-| `file_unreadable` | `The file cannot be read.` | `Check that it exists and that you may read it.` | file browser, preview, editor |
-| `file_not_saved` | `The file could not be saved.` | `Your changes are still in the editor. Try again.` | editor |
-| `system_no_answer` | `The system did not answer.` | `Try again. If it keeps failing, restart holzWave.` | host shell, local network, window frame |
+| `block_failed` | `The block could not be opened.` | `Check the source, then try again.` | open a block, a preview opened from the file browser |
+| `file_unreadable` | `The file cannot be read.` | `Check that it exists and that you may read it.` | file browser (a folder that cannot be listed), preview and editor (a file that cannot be opened) |
+| `file_not_saved` | `The file could not be saved.` | `Your changes are still in the editor. Try again.` | editor (a save that fails, including a file that changed on disk since it was opened) |
+| `system_no_answer` | `The system did not answer.` | `Try again. If it keeps failing, restart holzWave.` | host shell, local network, window frame, and a pane or tab that cannot get a window of its own |
 
 **Sentences that stay outside the table.** A sentence that the page already words for the person, and that does not quote a failure, is not a row: `Enter a whole number.` (Settings), `Use an address that starts with https://.`, `That code did not match. Try again.`, the sentences of 6.28 and 6.29, the AI sentences of 6.13 to 6.21 and the integration sentences of 6.25 to 6.27. The line that a pane shows on a failed connection (6.8) is written by the host onto the pane and keeps its own words; it is not drawn from this table. The words tables of 6.35 stay where they are and are rows of this table: the first sentence of a state of the sign-in is the first sentence of its code.
 

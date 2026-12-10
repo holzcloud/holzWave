@@ -1655,9 +1655,9 @@ const monitorArea=()=>`<div class="area" style="grid-template-columns:1fr 1fr;gr
 const moFrame=(ctx,body)=>`<div class="mo-frame"><div class="ph"><i class="dot"></i><span class="dim">◔</span><b class="lbl">system</b><span class="ctx">${ctx}</span></div>${body}</div>`;
 const moStates=()=>`<div class="mo-grid">${[
  ['Connecting',moFrame('talos-1 · 1 s',monRemote({empty:1,note:['connecting','plain','Connecting to talos-1 …']}))],
- ['No answer, numbers kept',moFrame('talos-1 · 1 s',monRemote({stale:1,rows:5,note:['no_answer','warn','No answer from talos-1: the connection was lost']}))],
+ ['No answer, numbers kept',moFrame('talos-1 · 1 s',monRemote({stale:1,rows:5,note:['no_answer','warn','No answer from talos-1. The host did not answer in time. Check that it is running, then try again.']}))],
  ['Not a Linux host',moFrame('build-mac · 1 s',monRemote({empty:1,note:['unsupported','warn','Not supported: build-mac does not run Linux (it says Darwin).']}))],
- ['Host key not known yet',moFrame('talos-3 · 1 s',monRemote({empty:1,note:['no_answer','warn','No answer from talos-3: The host key is not known yet. Connect to this host once, then try again.']}))]
+ ['No answer, nothing to keep',moFrame('talos-3 · 1 s',monRemote({empty:1,note:['no_answer','warn','No answer from talos-3. The host did not answer in time. Check that it is running, then try again.']}))]
 ].map(([cap,frame])=>`<div class="mo-cell">${frame}<div class="cap">${cap}</div></div>`).join('')}</div>`;
 
 /* The integration block (docs/design.md 6.25). The words are those of the page: the chips are `kind value`, the production word is beside the context chip,
