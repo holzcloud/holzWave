@@ -4,6 +4,7 @@
 // `this session` by word and dot), the sign-out of another session after `Confirm it is you`, `Sign out everywhere` after a second
 // press, the palette entry `Sign out`, a device or passkey name that is not text, and an account that cannot be read.
 import assert from "node:assert/strict";
+import { shown } from "./lib.mjs";
 import { actionTitles } from "./websession-lib.mjs";
 import { STEP, clean, confirmWith, dialog, fixture, focusedName, homeStub, itemsOf, legends, openAccountDialog, runAction, statusLine, stepUpRoute } from "./account-lib.mjs";
 import { sessionRoute, openMain } from "./websession-lib.mjs";
@@ -83,10 +84,10 @@ export default async function ({ page, url, errors }) {
     ]);
     const everywhere = page.locator(".account .acc-end .acc-danger");
     await everywhere.click();
-    assert.equal(await everywhere.textContent(), "Click again to sign out everywhere");
+    assert.equal(await shown(everywhere), "Click again to sign out everywhere");
     assert.equal(server.count("DELETE", "/api/me/sessions"), 0, "the first press only arms the button");
     await page.keyboard.press("Tab");
-    assert.equal(await everywhere.textContent(), "Sign out everywhere", "leaving the button disarms it");
+    assert.equal(await shown(everywhere), "Sign out everywhere", "leaving the button disarms it");
     await everywhere.click();
     await everywhere.click();
     await confirmWith(page, STEP_PW);

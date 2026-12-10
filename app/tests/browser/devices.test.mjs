@@ -8,7 +8,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { APP_DIR } from "./lib.mjs";
+import { APP_DIR, shown } from "./lib.mjs";
 import { actionTitles, openMain, sessionRoute } from "./websession-lib.mjs";
 import { STEP, clean, confirmWith, dialog as accountDialog, fixture, layer, meRoute, openAccountDialog, runAction, statusLine as accountStatus, stepUpRoute } from "./account-lib.mjs";
 import { dialog as peopleDialog, openPeople, people, statusLine as peopleStatus } from "./people.test.mjs";
@@ -32,10 +32,27 @@ const HOSTILE = '<img src=x onerror="window.__pwned=1"> <b>MacBook</b>';
 
 /** The rows of the person's list, as text, in order. */
 const itemsOf = (page) =>
-  page.evaluate(() => Array.from(document.querySelectorAll('[data-group="devices"] .dev-item')).map((li) => Array.from(li.children).map((c) => c.textContent).join(" | ")));
+  page.evaluate(() => {
+    // A td or an li may hold a button that asks twice: it is read by the label that is shown (docs/design.md 6.37).
+    const words = (c) => {
+      const b = c.querySelector(".arm") ?? (c.classList.contains("arm") ? c : null);
+      if (b === null) return c.textContent;
+      const shown = Array.from(b.children).filter((x) => getComputedStyle(x).visibility !== "hidden").map((x) => x.textContent).join("");
+      return b === c ? shown : c.textContent.replace(b.textContent, shown);
+    };
+    return Array.from(document.querySelectorAll('[data-group="devices"] .dev-item')).map((li) => Array.from(li.children).map(words).join(" | "));
+  });
 /** The rows of the administrator's table, as text, in order. */
 const tableRows = (page) =>
-  page.evaluate(() => Array.from(document.querySelectorAll('[data-group="devices"] .dev-row')).map((tr) => Array.from(tr.children).map((c) => c.textContent).join(" | ")));
+  page.evaluate(() => {
+    const words = (c) => {
+      const b = c.querySelector(".arm") ?? (c.classList.contains("arm") ? c : null);
+      if (b === null) return c.textContent;
+      const shown = Array.from(b.children).filter((x) => getComputedStyle(x).visibility !== "hidden").map((x) => x.textContent).join("");
+      return b === c ? shown : c.textContent.replace(b.textContent, shown);
+    };
+    return Array.from(document.querySelectorAll('[data-group="devices"] .dev-row')).map((tr) => Array.from(tr.children).map(words).join(" | "));
+  });
 /** The switches of the group Device access as a person reads them. */
 const switchesOf = (page) =>
   page.evaluate(() =>
@@ -89,14 +106,14 @@ export default async function ({ page, url, errors }) {
     // The first press asks and changes nothing; a click elsewhere takes the question back.
     const pixel = revokeButton(page, "Pixel 8");
     await pixel.click();
-    assert.equal(await pixel.textContent(), "Click again to revoke");
+    assert.equal(await shown(pixel), "Click again to revoke");
     assert.equal(await pixel.getAttribute("data-armed"), "true", "an armed button has its own look as well as its words");
     assert.equal(server.count("DELETE", "/api/me/devices/8"), 0, "the first press sends nothing");
     await page.locator("#acc-title").click();
-    assert.equal(await pixel.textContent(), "Revoke", "a click elsewhere cancels");
+    assert.equal(await shown(pixel), "Revoke", "a click elsewhere cancels");
     await pixel.click();
     await revokeButton(page, "Holz MacBook").click();
-    assert.equal(await pixel.textContent(), "Revoke", "arming another button disarms the first");
+    assert.equal(await shown(pixel), "Revoke", "arming another button disarms the first");
     assert.equal(server.count("DELETE", "/api/me/devices/8"), 0);
     // The second press does the work, and the list is read again: the page does not edit its own copy.
     await pixel.click();
@@ -139,7 +156,7 @@ export default async function ({ page, url, errors }) {
     await page.waitForFunction(() => document.querySelector(".account .set-status")?.textContent !== "");
     assert.equal(await accountStatus(page), "Could not reach the server. Try again.", "a server error says what the dialog says for one");
     assert.equal((await itemsOf(page)).length, 2, "a failed revoke leaves the row");
-    assert.equal(await holz.textContent(), "Revoke", "and the button is disarmed again");
+    assert.equal(await shown(holz), "Revoke", "and the button is disarmed again");
     const pixel = revokeButton(page, "Pixel 8");
     await pixel.click();
     await pixel.click();
@@ -219,7 +236,7 @@ export default async function ({ page, url, errors }) {
     assert.equal(server.count("GET", "/api/admin/device-access"), 1, "the state of the switches is read each time the dialog opens");
     const studio = revokeButton(page, "Studio PC");
     await studio.click();
-    assert.equal(await studio.textContent(), "Click again to revoke");
+    assert.equal(await shown(studio), "Click again to revoke");
     assert.equal(server.count("DELETE", "/api/admin/devices/22"), 0);
     await studio.click();
     await confirmWith(page, "step up password");

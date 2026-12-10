@@ -63,11 +63,17 @@ export const rowOf = (page, id) =>
   page.evaluate((g) => {
     const row = document.querySelector(`.account [data-group="${g}"] .acc-row`);
     if (!row || row.hidden) return null;
-    return { name: row.querySelector(".acc-name")?.textContent, state: row.querySelector(".acc-state")?.textContent ?? null, button: row.querySelector("button")?.textContent ?? null };
+    const b = row.querySelector("button");
+    const words = (c) => (c.classList.contains("arm") ? Array.from(c.children).filter((x) => getComputedStyle(x).visibility !== "hidden").map((x) => x.textContent).join("") : c.textContent);
+    return { name: row.querySelector(".acc-name")?.textContent, state: row.querySelector(".acc-state")?.textContent ?? null, button: b ? words(b) : null };
   }, id);
 /** The words of the rows of a list under a group (passkeys, sessions). */
 export const itemsOf = (page, id) =>
-  page.evaluate((g) => Array.from(document.querySelectorAll(`.account [data-group="${g}"] .acc-item`)).map((li) => Array.from(li.children).map((c) => c.textContent).join(" | ")), id);
+  page.evaluate((g) => {
+    // A button that asks twice holds two labels: it is read by the one that is shown (docs/design.md 6.37).
+    const words = (c) => (c.classList.contains("arm") ? Array.from(c.children).filter((x) => getComputedStyle(x).visibility !== "hidden").map((x) => x.textContent).join("") : c.textContent);
+    return Array.from(document.querySelectorAll(`.account [data-group="${g}"] .acc-item`)).map((li) => Array.from(li.children).map(words).join(" | "));
+  }, id);
 
 /** Confirm it is you, in the layer, with `password`. */
 export async function confirmWith(page, password) {

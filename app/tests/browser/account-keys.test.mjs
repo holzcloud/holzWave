@@ -4,6 +4,7 @@
 // result only when it returned one, removed after a second press), the unlock passphrase, the unlock of a locked store, and the new
 // recovery code shown once. Each change goes through `Confirm it is you`.
 import assert from "node:assert/strict";
+import { shown } from "./lib.mjs";
 import { errorText, focusedName } from "./websession-lib.mjs";
 import { STEP, clean, confirmWith, dialog, fixture, holdsSecret, installAuthenticator, itemsOf, legends, openAccountDialog, rowOf, statusLine, stepUpRoute } from "./account-lib.mjs";
 
@@ -103,11 +104,11 @@ export default async function ({ page, url, errors }) {
     ]);
     const remove = page.locator('.account [data-group="passkeys"] .acc-danger').first();
     await remove.click();
-    assert.equal(await remove.textContent(), "Click again to remove");
+    assert.equal(await shown(remove), "Click again to remove");
     assert.equal(await remove.getAttribute("data-armed"), "true");
     assert.equal(server.count("DELETE", "/api/me/passkeys/k1"), 0, "the first press only arms the button");
     await page.keyboard.press("Tab");
-    assert.equal(await remove.textContent(), "Remove", "leaving the button disarms it");
+    assert.equal(await shown(remove), "Remove", "leaving the button disarms it");
     await remove.click();
     await remove.click();
     await page.waitForFunction(() => document.querySelector(".account .set-status")?.textContent !== "");

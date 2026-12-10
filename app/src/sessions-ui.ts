@@ -270,13 +270,19 @@ export function buildServerRow(parent: HTMLElement, source: ServerSource, hooks:
         );
         const end = el("button", "cx-sv-btn", buttons);
         end.dataset.key = `end-${s.id}`;
-        armed(end, END, END_ARMED, scope, drawn.signal, () =>
-          act(async () => {
-            await source.end(s.id);
-            await refresh();
-          }),
+        armed(
+          end,
+          END,
+          END_ARMED,
+          scope,
+          drawn.signal,
+          () =>
+            act(async () => {
+              await source.end(s.id);
+              await refresh();
+            }),
+          { name: `${END} ${words.title}`, armedName: `${END_ARMED} ${words.title}` },
         );
-        end.setAttribute("aria-label", `${END} ${words.title}`);
       });
     }
     if (focused !== undefined) {

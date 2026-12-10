@@ -16,7 +16,7 @@ export const SERVER_LEGEND = "Server";
 export const NEW_SESSION = "New session";
 export const ATTACH = "Attach";
 export const END = "End";
-export const END_ARMED = "Click again to end";
+export const END_ARMED = "Press again to end";
 export const FREE_WORD = "free";
 export const HELD_WORD = "held";
 /** The row while the server has remote sessions off. */

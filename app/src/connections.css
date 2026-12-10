@@ -80,6 +80,7 @@
 .conns .cx-sq[data-shape="dashed"] { border-style: dashed; }
 .conns .cx-server .cx-sv-btn { min-height: var(--hw-hit); display: inline-flex; align-items: center; justify-content: center;
                                white-space: nowrap; }
+.conns .cx-server .cx-sv-btn.arm { display: inline-grid; }
 .conns .cx-server .cx-sv-btn[data-armed="true"] { color: var(--hw-danger); border-color: var(--hw-danger); }
 .conns .cx-server .cx-sv-btn:disabled { opacity: .5; cursor: default; }
 

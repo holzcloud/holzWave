@@ -28,7 +28,7 @@ async function timerCase(page, url) {
   // Every five seconds while it is open.
   await page.waitForFunction(() => window.__MOCK__.remoteSessions.calls.filter((c) => c[0] === "server_sessions").length === 2, null, { timeout: 7000 });
   // After an action.
-  const end = page.locator('.conns .cx-sess[data-session="7"] button', { hasText: /End|Click again/ });
+  const end = page.locator('.conns .cx-sess[data-session="7"] [data-key="end-7"]');
   await end.click();
   await end.click();
   await page.waitForFunction(() => document.querySelector('.conns .cx-sess[data-session="7"]') === null);

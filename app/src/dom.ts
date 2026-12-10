@@ -127,31 +127,169 @@ export function setRect(node: HTMLElement, r: PxRect): void {
   node.style.height = `${r.h}px`;
 }
 
+/** How long a button stays armed, in milliseconds (docs/design.md 6.37): one constant for every place. */
+export const ARM_MS = 4000;
+
+/** The words of a button that is armed: `Press again to ` and its plain label with the first letter lowered (`End` gives `Press again to end`). */
+export function armedWords(label: string): string {
+  return `Press again to ${label.charAt(0).toLowerCase()}${label.slice(1)}`;
+}
+
 /**
- * A button that asks twice: the first press changes its words and its border, the second does the work. It is disarmed as soon as
- * the focus or the pointer goes anywhere else in `scope`; that is not left to `blur` alone, because a button that a press did not
- * focus (as in WebKit on a Mac) never blurs.
+ * What a caller may add to `armed()`: `name` and `armedName` are what a screen reader hears at rest and when armed, for a button whose
+ * words are a glyph or that has to name its object (`End cargo build`); `onError` is told when the work failed, so that the caller can
+ * draw the reason (the button is plain and enabled again by then). Without `onError` a failure is left to the page as it always was.
  */
-export function armed(button: HTMLButtonElement, label: string, armedLabel: string, scope: HTMLElement, signal: AbortSignal, act: () => Promise<void>): void {
+export interface ArmedOptions {
+  name?: string;
+  armedName?: string;
+  onError?: (error: unknown) => void;
+}
+
+/** The live region of a scope (one for all its armed buttons) and how many drawings use it. */
+const regions = new WeakMap<HTMLElement, { node: HTMLElement; users: number }>();
+/** The button of a scope that is armed now: arming another takes it back. */
+const armedIn = new WeakMap<HTMLElement, () => void>();
+
+/** Find or add the polite live region of `scope`; it goes with the last drawing that uses it. */
+function liveRegion(scope: HTMLElement, signal: AbortSignal): HTMLElement {
+  let entry = regions.get(scope);
+  if (entry === undefined || !entry.node.isConnected) {
+    const node = el("span", "vh", scope);
+    node.setAttribute("aria-live", "polite");
+    node.setAttribute("aria-atomic", "true");
+    entry = { node, users: 0 };
+    regions.set(scope, entry);
+  }
+  const mine = entry;
+  mine.users++;
+  signal.addEventListener(
+    "abort",
+    () => {
+      if (--mine.users > 0) return;
+      mine.node.remove();
+      if (regions.get(scope) === mine) regions.delete(scope);
+    },
+    { once: true },
+  );
+  return mine.node;
+}
+
+/**
+ * A button that asks twice (docs/design.md 6.37): the first press arms it, the second does the work. The button holds both labels in one
+ * grid cell, so it is as wide as the longer one and arming moves nothing; the label that is not shown is hidden and not read. Armed it
+ * carries `data-armed="true"`, says its words in `aria-label` and once in a polite live region of the scope, and goes back after
+ * `ARM_MS`, when the focus or a press goes anywhere else in `scope`, on Escape (before the dialog's own Escape) and when `signal`
+ * aborts (the redraw). Arming one button takes another of the same scope back. After the second press the button is disabled with
+ * `aria-busy` and keeps its armed words until `act` settles; a failure brings the plain label back and goes to `options.onError`.
+ * Going away is read from the `focusin` and `pointerdown` of the scope, not from `blur`, because a button that a press did not focus (as
+ * in WebKit on a Mac) never blurs.
+ */
+export function armed(
+  button: HTMLButtonElement,
+  label: string,
+  armedLabel: string,
+  scope: HTMLElement,
+  signal: AbortSignal,
+  act: () => Promise<void>,
+  options: ArmedOptions = {},
+): void {
   button.type = "button";
-  button.textContent = label;
-  button.dataset.armed = "false";
-  const off = (): void => {
-    button.dataset.armed = "false";
-    button.textContent = label;
+  button.classList.add("arm");
+  button.replaceChildren();
+  const plain = el("span", "arm-plain", button);
+  plain.textContent = label;
+  const words = el("span", "arm-armed", button);
+  words.textContent = armedLabel;
+  const spoken = options.armedName ?? armedLabel;
+  const region = signal.aborted ? null : liveRegion(scope, signal);
+  let on = false;
+  let busy = false;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let keys: AbortController | null = null;
+
+  const paint = (): void => {
+    button.dataset.armed = on ? "true" : "false";
+    setAttr(plain, "aria-hidden", on ? "true" : null);
+    setAttr(words, "aria-hidden", on ? null : "true");
+    setAttr(button, "aria-label", on ? spoken : (options.name ?? null));
   };
+  const stop = (): void => {
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+    keys?.abort();
+    keys = null;
+  };
+  const disarm = (): void => {
+    if (busy || !on) return;
+    on = false;
+    stop();
+    if (armedIn.get(scope) === disarm) armedIn.delete(scope);
+    if (region !== null) region.textContent = "";
+    paint();
+  };
+  const arm = (): void => {
+    armedIn.get(scope)?.();
+    armedIn.set(scope, disarm);
+    on = true;
+    paint();
+    if (region !== null) region.textContent = spoken;
+    timer = setTimeout(disarm, ARM_MS);
+    // Escape takes the button back before anything else sees it, so the dialog stays; the next Escape is the dialog's. It listens on the
+    // window in the capture phase because the keyboard need not be on the button (a press that did not focus it).
+    keys = new AbortController();
+    window.addEventListener(
+      "keydown",
+      (e) => {
+        if (e.key !== "Escape" || busy) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        disarm();
+      },
+      { capture: true, signal: keys.signal },
+    );
+  };
+
+  paint();
   const away = (e: Event): void => {
-    if (e.target !== button) off();
+    if (e.target instanceof Node && button.contains(e.target)) return;
+    disarm();
   };
   scope.addEventListener("focusin", away, { signal });
   scope.addEventListener("pointerdown", away, { signal });
+  signal.addEventListener(
+    "abort",
+    () => {
+      // The drawing is gone: nothing may fire for it. A press that is running finishes on its own.
+      busy = false;
+      disarm();
+    },
+    { once: true },
+  );
   button.addEventListener("click", () => {
-    if (button.dataset.armed !== "true") {
-      button.dataset.armed = "true";
-      button.textContent = armedLabel;
+    if (busy) return;
+    if (!on) {
+      arm();
       return;
     }
-    off();
-    void act();
+    stop();
+    busy = true;
+    button.disabled = true;
+    setAttr(button, "aria-busy", "true");
+    void (async () => {
+      let failure: { error: unknown } | null = null;
+      try {
+        await act();
+      } catch (error) {
+        failure = { error };
+      }
+      busy = false;
+      button.disabled = false;
+      setAttr(button, "aria-busy", null);
+      disarm();
+      if (failure === null) return;
+      if (options.onError === undefined) throw failure.error;
+      options.onError(failure.error);
+    })();
   });
 }

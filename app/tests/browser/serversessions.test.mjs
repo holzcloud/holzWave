@@ -5,10 +5,17 @@
 // the host; nothing here talks to a real server. Both builds draw the row: the desktop the server it is signed in to, with the states
 // of its link and the sign-in (which is the desktop's alone), the browser `This server` (6.30), which its own sign-in reaches.
 import assert from "node:assert/strict";
-import { currentBackend } from "./lib.mjs";
+import { currentBackend, shown } from "./lib.mjs";
 import { ADDRESS, ROWS, SIGNED_IN, linkCalls, open, openDialog, rowButtons, sessionCalls, sessionTitles, status } from "./serversessions-lib.mjs";
 
 export const backends = ["tauri", "ws"];
+
+/** The words of every button of a locator, each by the label that is shown (a button that asks twice holds two). */
+const shownAll = async (buttons) => {
+  const out = [];
+  for (let i = 0; i < (await buttons.count()); i++) out.push(await shown(buttons.nth(i)));
+  return out;
+};
 
 export default async function ({ page, url, errors }) {
   page.setDefaultTimeout(5000);
@@ -264,7 +271,8 @@ async function listCase(page, url) {
   const second = page.locator(".conns .cx-sess").nth(1);
   assert.equal(await second.locator(".cx-sess-writer").textContent(), "free");
   assert.equal(await second.locator(".cx-sq").evaluate((n) => getComputedStyle(n).borderTopStyle), "dashed", "free is a dashed square");
-  assert.deepEqual(await first.locator("button").allTextContents(), ["Attach", "End"]);
+  assert.deepEqual(await first.locator("button").evaluateAll((all) => all.map((b) => b.getAttribute("aria-label"))), ["Attach cargo build", "End cargo build"], "named for their session");
+  assert.deepEqual(await shownAll(first.locator("button")), ["Attach", "End"]);
   assert.equal(await page.locator(".conns .cx-help").textContent(),
     "A session keeps running on the server with no window open. It ends when the server restarts or after the idle limit of the server with nobody connected.");
   // A hostile title is text: no element was made from it and nothing ran.
@@ -294,12 +302,12 @@ async function actionsCase(page, url) {
   // End asks with a second press; the row leaves after the list is read again.
   await openDialog(page);
   await page.waitForFunction(() => document.querySelectorAll(".conns .cx-sess").length === 3);
-  const end = page.locator('.conns .cx-sess[data-session="4"] button', { hasText: /End|Click again to end/ });
+  const end = page.locator('.conns .cx-sess[data-session="4"] [data-key="end-4"]');
   await end.click();
-  assert.equal(await end.textContent(), "Click again to end");
+  assert.equal(await shown(end), "Press again to end");
   assert.equal((await sessionCalls(page, "server_session_end")).length, 0);
   await page.locator(".conns .cx-form input").first().click();
-  assert.equal(await end.textContent(), "End", "a press in the saved connections disarms End");
+  assert.equal(await shown(end), "End", "a press in the saved connections disarms End");
   // From the keyboard: the focus is on End when its row leaves.
   await end.focus();
   await page.keyboard.press("Enter");

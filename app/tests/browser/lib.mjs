@@ -153,6 +153,17 @@ export async function glPixel(page, selector, x, y) {
   );
 }
 
+/**
+ * The words of a button that asks twice, as a person sees them (docs/design.md 6.37): the one label that is not hidden. The button holds the
+ * plain label and the armed words in one cell, so its `textContent` is both together. Any other element answers its own text.
+ */
+export const shown = (locator) =>
+  locator.evaluate((n) =>
+    n.classList.contains("arm")
+      ? [...n.children].filter((c) => getComputedStyle(c).visibility !== "hidden").map((c) => c.textContent).join("")
+      : (n.textContent ?? ""),
+  );
+
 /** The args of every call the page made to `cmd`, oldest first. */
 export const callsOf = (page, cmd) => page.evaluate((c) => window.__MOCK__.callsOf(c), cmd);
 

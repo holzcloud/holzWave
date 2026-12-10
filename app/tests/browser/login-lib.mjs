@@ -127,7 +127,9 @@ export const focusedName = (page) =>
     const labelled = el.getAttribute("aria-labelledby");
     if (labelled) return labelled.split(/\s+/).map((id) => document.getElementById(id)?.textContent ?? "").join(" ").trim();
     if (el.labels && el.labels.length > 0) return Array.from(el.labels).map((l) => l.textContent).join(" ").trim();
-    return (el.textContent ?? "").trim();
+    // Its own text: a label the page hides from a screen reader (the second label of a button that asks twice) is not part of it.
+    const own = (n) => Array.from(n.childNodes).map((c) => (c.nodeType === 3 ? c.textContent : c.getAttribute?.("aria-hidden") === "true" ? "" : own(c))).join("");
+    return own(el).trim();
   });
 
 /**
