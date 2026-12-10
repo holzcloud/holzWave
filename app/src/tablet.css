@@ -36,15 +36,6 @@
 
 /* ---- the pane header: a 44 px strip with 44 px targets ----------------------------------------------------------------------------- */
 
-/* The strip's two lines (the hairline below it and the focus line above it) move from borders to lines drawn over its edges, so the
-   controls inside it have the whole 44 px and none of it is lost to a border. Forced colours replace backgrounds, so they are named. */
-:root.layout-tablet .panehead { border-top-width: 0; border-bottom-width: 0; }
-:root.layout-tablet .panehead::after {
-  content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: var(--hw-line); pointer-events: none;
-}
-:root.layout-tablet .panehead.focus-line::before {
-  content: ""; position: absolute; left: 0; right: 0; top: 0; height: var(--hw-focus-w); background: var(--hw-rose); pointer-events: none;
-}
 :root.layout-tablet .ph-close { min-width: var(--tab-target); min-height: var(--tab-target); margin-right: -.667rem; padding: 0; text-align: center; }
 :root.layout-tablet .ph-close::before { line-height: var(--tab-target); }
 /* The name is the edit target (a double tap renames): the strip's full height and at least 44 px wide. */
@@ -67,6 +58,4 @@
   :root.layout-tablet .divider.row::after { border-left: 1px solid CanvasText; }
   :root.layout-tablet .divider.column::after { border-top: 1px solid CanvasText; }
   :root.layout-tablet .divider:active::after { border-color: Highlight; }
-  :root.layout-tablet .panehead::after { background: CanvasText; }
-  :root.layout-tablet .panehead.focus-line::before { background: Highlight; }
 }

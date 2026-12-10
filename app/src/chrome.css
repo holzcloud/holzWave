@@ -205,16 +205,24 @@
 
 /* ---- pane headers ------------------------------------------------------------------------------------------ */
 
-/* One strip per visible pane, in the overlay. Its height is the root font size times 20/12, set from scene.ts as
-   --hw-header, and the pane's grid starts right below it. The strip takes no pointer events. */
+/* One strip per visible pane, in the overlay. Its height is the root font size times 28/12, never under 28 px (44 px with a coarse
+   pointer and on the tablet), set from scene.ts as --hw-header, and the pane's grid starts right below it. The strip takes no pointer
+   events. */
 .panehead {
   position: absolute; box-sizing: border-box; display: flex; align-items: center; gap: .5rem;
   height: var(--hw-header); padding: 0 .667rem; overflow: hidden;
-  background: var(--hw-ground-2); border-top: 1px solid transparent; border-bottom: 1px solid var(--hw-line); color: var(--hw-ink-2);
+  background: var(--hw-ground-2); color: var(--hw-ink-2);
   pointer-events: none; user-select: none; -webkit-user-select: none;
 }
+/* The strip's two lines (the hairline below it and the focus line above it) are drawn over its edges, not as borders, so the controls
+   inside it have the strip's whole height and none of it is lost to a border: a hit box of 28 px is 28 px. */
+.panehead::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: var(--hw-line); pointer-events: none;
+}
 /* The focus line: the only rose in a header. */
-.panehead.focus-line { border-top-color: var(--hw-rose); border-top-width: var(--hw-focus-w); }
+.panehead.focus-line::before {
+  content: ""; position: absolute; left: 0; right: 0; top: 0; height: var(--hw-focus-w); background: var(--hw-rose); pointer-events: none;
+}
 
 /* The state dot: filled is the focused pane, hollow the others, hollow with a dash a pane that exited. */
 .ph-dot {
@@ -263,7 +271,8 @@
   :root .divider:hover::after { background: Highlight; }
   :root #bar button.active { text-decoration-color: Highlight; }
   :root #bar .ws-item.active { outline: 2px solid Highlight; outline-offset: -2px; }
-  :root .panehead.focus-line { border-top-color: Highlight; }
+  :root .panehead::after { background: CanvasText; }
+  :root .panehead.focus-line::before { background: Highlight; }
   :root .ph-dot { border-color: CanvasText; }
   :root .ph-dot[data-state="focused"] { background: CanvasText; }
   :root .ph-dot[data-state="exited"]::after, :root .ph-dot[data-state="failed"]::after { background: CanvasText; }
@@ -340,12 +349,10 @@
 /* ---- the writer label of a pane that shows a session of a server (panehead.ts, docs/design.md 6.34) ------------------------------
    A square `.label` chip with a shape and a word between the title and the context, never a round pill: `WRITING` a filled square in
    ink, `WATCHING` a hollow square in the secondary ink, `FREE` a dashed square in a dashed border, dim. Rose is not used: it is neither
-   focus nor action. After it on `WATCHING` and `FREE` the hairline button `Take over`, drawn as tall as the strip allows and with a hit
-   box of at least 28 px on the desktop and 44 px with a coarse pointer: the reach above and below the strip is not drawn. The strip of
-   such a pane is clipped by a clip path instead of its overflow, so that reach stays operable while nothing is drawn outside the strip
-   and the chip and the button stay whole while the context is cut. Nothing moves. */
-.panehead.remote { overflow: visible; --ph-hit: var(--hw-hit);
-                   clip-path: inset(min(0px, calc((var(--hw-header) - var(--ph-hit)) / 2)) 0); }
+   focus nor action. After it on `WATCHING` and `FREE` the hairline button `Take over`, drawn 20 px high, whose hit box is the whole
+   height of the strip (28 px on the desktop, 44 px with a coarse pointer and on the tablet, because the strip is that high): the
+   reach above and below the drawn button is not drawn. The strip clips with its own overflow, the chip and the button are `flex: none`
+   and the title and the context give way, so the chip and the button stay whole. Nothing moves. */
 .ph-writer {
   flex: none; display: inline-flex; align-items: center; gap: .417rem; box-sizing: border-box; height: calc(16rem / 12); padding: 0 .5rem;
   border: 1px solid var(--hw-line); border-radius: .25rem; color: var(--hw-ink); white-space: nowrap; pointer-events: none;
@@ -360,8 +367,9 @@
   margin: 0; padding: 0 .667rem; border: 1px solid var(--hw-line); border-radius: .25rem; background: none; color: var(--hw-ink);
   font: inherit; font-size: calc(11rem / 12); line-height: 1; white-space: nowrap; cursor: pointer; pointer-events: auto;
 }
-/* The hit box: as tall as `--ph-hit`, centred on the drawn button. */
-.ph-take::before { content: ""; position: absolute; left: 0; right: 0; top: calc((100% - var(--ph-hit)) / 2); bottom: calc((100% - var(--ph-hit)) / 2); }
+/* The hit box: the strip's own height (`--hw-header`), centred on the drawn button, so it reaches the strip's top and bottom edge and
+   no further. */
+.ph-take::before { content: ""; position: absolute; left: 0; right: 0; top: calc(50% - var(--hw-header) / 2); height: var(--hw-header); }
 .ph-take:hover { background: var(--hw-rose-wash); }
 .ph-take:focus-visible { outline: 2px solid var(--hw-ink); outline-offset: 0; }
 @media (forced-colors: active) {
@@ -373,7 +381,9 @@
 }
 /* On a phone the label and `Take over` sit in the place the top strip keeps for a chip (docs/design.md 6.6, 6.34): `Take over` is a
    44 px target and the name of the pane is cut first. */
-#phone-chip { --ph-hit: var(--hw-hit); gap: .333rem; }
+#phone-chip { gap: .333rem; }
 #phone-chip .ph-writer { margin-left: .333rem; }
 #phone-chip .ph-take { flex: none; height: var(--hw-hit); min-height: var(--hw-hit); padding: 0 .667rem;
                       border: 1px solid var(--hw-line); border-radius: .25rem; font-size: calc(11rem / 12); }
+/* The chip's button is the touch target itself (`--hw-hit` high): it needs no reach of its own. */
+#phone-chip .ph-take::before { content: none; }

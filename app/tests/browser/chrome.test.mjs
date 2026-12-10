@@ -25,6 +25,7 @@ export default async function ({ page, url }) {
   await headerCase(page, url);
   await headerStateCase(page, url);
   await headerTextCase(page, url);
+  await longTitleCase(page, url);
   await gridCase(page, url);
   await scaleCase(page, url);
   await clockCase(page, url); // it installs a fake clock that stays on the page
@@ -70,8 +71,8 @@ const heads = (page) =>
         focused: n.classList.contains("focused"),
         line: n.classList.contains("focus-line"),
         exited: n.classList.contains("exited"),
-        lineColour: s.borderTopColor,
-        lineWidth: s.borderTopWidth,
+        lineColour: getComputedStyle(n, "::before").backgroundColor,
+        lineWidth: getComputedStyle(n, "::before").height,
         events: s.pointerEvents,
         title: n.querySelector(".ph-title")?.textContent,
         ctx: n.querySelector(".ph-ctx")?.textContent,
@@ -1108,6 +1109,39 @@ async function headerTextCase(page, url) {
   }
 }
 
+/**
+ * A program sets the pane title through an escape sequence, so a title of any length must not cover the header's other parts: at UI
+ * scale 75 % and 200 % a 200-character title is cut with an ellipsis, and its box, the context's and the × never overlap.
+ */
+async function longTitleCase(page, url) {
+  await open(page, url);
+  await emit(page, "title", { pane: 2, title: "T".repeat(200) });
+  await emit(page, "cwd", { pane: 2, cwd: "/home/holz/src/app" });
+  for (const [px, scale] of [[9, "75 %"], [24, "200 %"]]) {
+    await page.evaluate((size) => {
+      document.documentElement.style.fontSize = `${size}px`;
+      window.dispatchEvent(new Event("resize"));
+    }, px);
+    await page.waitForFunction((size) => parseFloat(getComputedStyle(document.documentElement).fontSize) === size, px);
+    await page.waitForFunction(() => document.querySelectorAll("#overlay .panehead").length === 2);
+    const look = await page.evaluate(() => {
+      const strip = document.querySelectorAll("#overlay .panehead")[1];
+      const box = (sel) => {
+        const n = strip.querySelector(sel);
+        const r = n.getBoundingClientRect();
+        return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, cut: n.scrollWidth > n.clientWidth, ellipsis: getComputedStyle(n).textOverflow };
+      };
+      const r = strip.getBoundingClientRect();
+      return { strip: { left: r.left, right: r.right, top: r.top, bottom: r.bottom }, title: box(".ph-title"), ctx: box(".ph-ctx"), close: box(".ph-close") };
+    });
+    assert.ok(look.title.cut && look.title.ellipsis === "ellipsis", `UI scale ${scale}: the title is cut with an ellipsis`);
+    assert.ok(look.title.right <= look.ctx.left + 0.5, `UI scale ${scale}: the title ends before the context (${look.title.right} / ${look.ctx.left})`);
+    assert.ok(look.ctx.right <= look.close.left + 0.5, `UI scale ${scale}: the context ends before the ×`);
+    assert.ok(look.close.right <= look.strip.right + 0.5 && look.close.left >= look.strip.left, `UI scale ${scale}: the × is inside the strip`);
+    assert.ok(look.close.top >= look.strip.top - 0.5 && look.close.bottom <= look.strip.bottom + 0.5, `UI scale ${scale}: the × is inside the strip's height`);
+  }
+}
+
 /** The core is told grids that start below the header, and the pane's first row is drawn there. */
 async function gridCase(page, url) {
   await open(page, url);
@@ -1192,7 +1226,6 @@ async function scaleCase(page, url) {
   assert.equal(odd.head, 30);
   const rows13 = Math.floor((odd.canvas - 30 - PAD) / ROW_PX);
   assert.deepEqual(odd.resizes.map((r) => r.rows), [rows13, rows13]);
-}
 
   const small = await scaled(9, false); // UI scale 75 %: the rem form alone would give 21 px, the floor holds
   assert.equal(small.token, "28px", "the header never goes under the hit floor");
@@ -1205,3 +1238,4 @@ async function scaleCase(page, url) {
   const rows24 = Math.floor((twice.canvas - 56 - PAD) / ROW_PX);
   assert.deepEqual(twice.resizes.map((r) => r.rows), [rows24, rows24], "the grid starts below the header at 200 %");
   await firstRowCase(page, 56);
+}

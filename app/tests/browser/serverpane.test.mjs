@@ -17,6 +17,7 @@ export default async function ({ page, url, errors }) {
   await takeoverCase(page, url);
   await detachCase(page, url);
   await stripCase(page, url);
+  await longTitleCase(page, url);
   await twoPanesCase(page, url);
   assert.deepEqual(errors, [], "the page reported errors");
 }
@@ -121,7 +122,8 @@ async function takeoverCase(page, url) {
   assert.equal(await take.textContent(), "Take over");
   const order = await head(page, 2).evaluate((h) => Array.from(h.children).map((n) => n.className));
   assert.equal(order.indexOf("label ph-take"), order.indexOf("label ph-writer") + 1, "the button follows the label");
-  // The hit box: at least 28 px with a fine pointer, centred on the drawn button and inside the strip's reach.
+  // The hit box is the strip's height: a press anywhere from the strip's top to its bottom over the button takes over, with no hit size
+  // of its own and no clip path (the strip clips with its own overflow).
   const reach = async () =>
     take.evaluate((b) => {
       const r = b.getBoundingClientRect();
@@ -129,23 +131,46 @@ async function takeoverCase(page, url) {
       const mid = r.top + r.height / 2;
       const hits = (dy) => document.elementFromPoint(x, mid + dy) === b;
       let up = 0;
-      while (up < 40 && hits(-(up + 1))) up += 1;
+      while (up < 80 && hits(-(up + 1))) up += 1;
       let down = 0;
-      while (down < 40 && hits(down + 1)) down += 1;
+      while (down < 80 && hits(down + 1)) down += 1;
       return { hit: up + down + 1, drawn: r.height, strip: b.parentElement.getBoundingClientRect().height };
     });
   const fine = await reach();
+  assert.ok(fine.hit >= fine.strip - 1, `the whole height of the strip is the hit box (${fine.hit} of ${fine.strip})`);
   assert.ok(fine.hit >= 28, `the hit box is at least 28 px (${fine.hit})`);
   assert.ok(fine.drawn <= fine.strip, "the drawn button fits the strip");
-  // The reach is the token: the remote header reads `--hw-hit` and has no hit size of its own, so a coarse pointer, which makes the
-  // token 44 px on :root (app.css), makes the reach 44 px; the token is played here on the strip.
   const css = readFileSync(join(APP_DIR, "dist", "chrome.css"), "utf8");
-  assert.match(css, /\.panehead\.remote \{ overflow: visible; --ph-hit: var\(--hw-hit\);/, "the remote header's hit size is the token");
-  assert.doesNotMatch(css, /\.panehead\.remote \{ --ph-hit: max\(44px/, "no coarse override of its own");
-  await head(page, 2).evaluate((h) => h.style.setProperty("--hw-hit", "44px"));
+  assert.doesNotMatch(css, /clip-path/, "no clip path in the header's sheet");
+  assert.doesNotMatch(css, /--ph-hit/, "no private hit token");
+  assert.equal(await head(page, 2).evaluate((h) => getComputedStyle(h).clipPath), "none", "the strip is not clipped by a clip path");
+  // A press at the strip's very top and very bottom edge of the button's column lands on it.
+  const edges = await take.evaluate((b) => {
+    const h = b.parentElement.getBoundingClientRect();
+    const x = b.getBoundingClientRect().left + b.getBoundingClientRect().width / 2;
+    return [document.elementFromPoint(x, h.top + 1) === b, document.elementFromPoint(x, h.bottom - 1) === b];
+  });
+  assert.deepEqual(edges, [true, true], "the strip's top and bottom rows are the button");
+  // A coarse pointer: the header is 44 px (the scene asks the pointer query), so the hit box is 44 px with nothing private. The query is
+  // played on the page, as the stylesheet's token is played elsewhere, and handed back after.
+  await page.evaluate(() => {
+    window.__realMatchMedia = window.matchMedia.bind(window);
+    window.matchMedia = (q) =>
+      /pointer:\s*coarse/.test(q)
+        ? { matches: true, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }
+        : window.__realMatchMedia(q);
+    window.dispatchEvent(new Event("resize"));
+  });
+  await page.waitForFunction(() => window.__MOCK__.callsOf("resize").length >= 2 && document.querySelector(".panehead")?.getBoundingClientRect().height === 44);
   const coarse = await reach();
-  assert.ok(coarse.hit >= 44, `the hit box is at least 44 px when the token is 44 px (${coarse.hit})`);
-  await head(page, 2).evaluate((h) => h.style.removeProperty("--hw-hit"));
+  assert.equal(coarse.strip, 44, "the strip is 44 px under a coarse pointer");
+  assert.ok(coarse.hit >= 44 - 1, `the hit box is 44 px under a coarse pointer (${coarse.hit})`);
+  assert.ok(Math.abs(coarse.drawn - 20) < 0.5, `the drawn button stays 20 px (${coarse.drawn})`);
+  await page.evaluate(() => {
+    window.matchMedia = window.__realMatchMedia;
+    window.dispatchEvent(new Event("resize"));
+  });
+  await page.waitForFunction(() => document.querySelector(".panehead")?.getBoundingClientRect().height === 28);
   // The keyboard reaches it (a real button in the tab order), with the 2 px ring of the sheet.
   await take.focus();
   const ring = await take.evaluate((b) => ({ focused: document.activeElement === b, tab: b.tabIndex }));
@@ -261,6 +286,39 @@ async function stripCase(page, url) {
   });
   assert.deepEqual(narrow, { chip: true, take: true });
   await page.setViewportSize({ width: 1000, height: 640 });
+}
+
+/**
+ * A server session sets its own title, so it can be as long as it likes: at UI scale 75 % and 200 % a title of 200 characters is cut
+ * with an ellipsis and never covers the writer label, `Take over` or the ×; those three keep their whole box inside the strip.
+ */
+async function longTitleCase(page, url) {
+  await open(page, url, { 2: { remote: { writer: "watching" } } });
+  await waitWord(page, 2, "WATCHING");
+  await emit(page, "title", { pane: 2, title: "T".repeat(200) });
+  await page.waitForFunction(() => document.querySelector('.panehead[data-pane="2"] .ph-title')?.textContent.length === 200);
+  for (const [px, scale] of [[9, "75 %"], [24, "200 %"]]) {
+    await page.evaluate((size) => {
+      document.documentElement.style.fontSize = `${size}px`;
+      window.dispatchEvent(new Event("resize"));
+    }, px);
+    await page.waitForFunction((size) => parseFloat(getComputedStyle(document.documentElement).fontSize) === size, px);
+    const look = await head(page, 2).evaluate((strip) => {
+      const box = (sel) => {
+        const n = strip.querySelector(sel);
+        const r = n.getBoundingClientRect();
+        return { left: r.left, right: r.right, cut: n.scrollWidth > n.clientWidth, ellipsis: getComputedStyle(n).textOverflow, whole: n.scrollWidth <= n.clientWidth + 1 };
+      };
+      const r = strip.getBoundingClientRect();
+      return { strip: { left: r.left, right: r.right }, title: box(".ph-title"), chip: box(".ph-writer"), take: box(".ph-take"), close: box(".ph-close") };
+    });
+    assert.ok(look.title.cut && look.title.ellipsis === "ellipsis", `UI scale ${scale}: the title is cut with an ellipsis`);
+    assert.ok(look.title.right <= look.chip.left + 0.5, `UI scale ${scale}: the title ends before the writer label`);
+    assert.ok(look.chip.right <= look.take.left + 0.5, `UI scale ${scale}: the label ends before Take over`);
+    assert.ok(look.take.right <= look.close.left + 0.5, `UI scale ${scale}: Take over ends before the ×`);
+    assert.ok(look.close.right <= look.strip.right + 0.5, `UI scale ${scale}: the × is inside the strip`);
+    assert.ok(look.chip.whole && look.take.whole, `UI scale ${scale}: the label and Take over stay whole`);
+  }
 }
 
 async function twoPanesCase(page, url) {

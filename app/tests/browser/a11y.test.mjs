@@ -126,7 +126,7 @@ async function contrastCase(page, url) {
   await open(page, url);
   const look = () =>
     page.evaluate(() => ({
-      head: getComputedStyle(document.querySelector(".panehead.focus-line")).borderTopWidth,
+      head: getComputedStyle(document.querySelector(".panehead.focus-line"), "::before").height,
       bar: getComputedStyle(document.getElementById("bar")).borderBottomColor,
       status: getComputedStyle(document.getElementById("status")).borderTopColor,
     }));
