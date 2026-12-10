@@ -38,7 +38,13 @@
 .dlg-link button:focus { outline: 2px solid var(--hw-ink); outline-offset: 2px; }
 .dlg button.dlg-open { color: var(--hw-on-accent); background: var(--hw-rose-deep); border-color: var(--hw-rose-deep); font-weight: 700; }
 .dlg button.dlg-open:hover { background: var(--hw-rose-deep); border-color: var(--hw-ink); }
+
+/* A failure said by its reason code (docs/design.md 6.37): the warn colour, the mark `!` and the underline, so the failure is not told by
+   colour alone. The element is the dialog's status line; `showReason` sets `data-reason` and takes it off again with the next plain line. */
+.dlg [data-reason] { color: var(--hw-warn); text-decoration: underline; }
+.dlg [data-reason]::before { content: "! "; font-weight: 700; }
 @media (forced-colors: active) {
+  :root .dlg [data-reason] { color: CanvasText; }
   :root .dlg-val { border-color: CanvasText; }
   :root .dlg button.dlg-open { border-color: Highlight; }
 }
