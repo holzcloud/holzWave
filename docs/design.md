@@ -160,7 +160,7 @@ parts kept.
 ![Phone](design/7-phone.png)
 
 The interactive source of every image in this section is [design/haarlinie-voll.html](design/haarlinie-voll.html): one
-page with a view picker (daily, narrow window, palette, new block, pane menu, search, copy mode, connections, settings, shortcuts, previews, sync,
+page with a view picker (daily, narrow window, palette, pane menu, search, copy mode, connections, settings, shortcuts, previews, sync,
 AI chat, AI chat states, AI sidebar, attention marks, drag) and a platform switch. The PNGs are rendered from it.
 
 **Rules**
@@ -279,7 +279,6 @@ Each view is a state of the same window. Overlays use the 24 px radius and the s
 | Narrow window | ![](design/narrow-window.png) | the daily window at 560 px with the sidebar hidden and the right group of the title bar glyph-only (`☁ ✦ ▥`): no host name and no clock, every chip still `--hw-hit` high and wide, the pane headers without their context and the status line without its renderer segment (6.2) |
 | Palette (`Cmd+K`) | ![](design/palette.png) | fuzzy list in groups (actions, connect, switch) with the chords on the right |
 | Pane menu | ![](design/pane-menu.png) | the daily window with the pane menu of the `⋯` open on pane 1 (section 5, Pane menu): the header ends with `⋯` and `×` and keeps the context chip; the menu lists `Split right` (highlighted: rose wash and a 2 px bar), `Split down`, `Rename…`, `Move to next tab` and `Move to previous tab` (dim: the workspace has one tab), `Move to new window` and `Close pane`, with the chords of the platform at the right |
-| New block | ![](design/new-block.png) | block picker with roadmap phases: shell, SSH, WSL, Docker, previews, editor, Kubernetes, Talos, Azure, GAM7, monitor, history; Kubernetes, Talos, Azure and GAM7 are not opened from it yet: they open from the command palette and from the sidebar's Context section (6.25 says why) |
 | Search | ![](design/search.png) | scrollback search bar in the pane, hits marked, the current hit solid |
 | Copy mode | ![](design/copy-mode.png) | keyboard selection, hint letters on hashes and paths, a solid status line with the keys |
 | Connections | ![](design/connections.png) | list and form: host, user, login (`Key file`, `Password`, `Agent` or `Code or password prompt`), secret from the OS keychain, jump host, reconnect policy, startup command, use wsh on this host; the buttons `Delete`, `Save connection`, `Connect` and `Close`; above them, when a server is known, its row and its sessions (6.34) |
@@ -1935,7 +1934,7 @@ pane like the monitor (6.5): the same header strip, flat and hairline, mono, no 
 confirmation card of a verb that changes something, the Context section of the sidebar and the profiles dialog are drawn in
 the sections that build them.
 
-**How a block is reached.** The New block picker of 6.3 is drawn but not built, so the command palette and the sidebar's
+**How a block is reached.** There is no block picker; the command palette and the sidebar's
 Context section (6.11) are the ways in. The palette has one entry for each view that each tool lists, titled `<tool>: <view>`
 with the labels the core sends (`Kubernetes: Pods`, `Talos: Machine status`, `Azure: Subscriptions`, `GAM7: Users`), and one for
 each terminal that needs no argument (`Kubernetes: Shell with the current context`, `Talos: Dashboard`, `Talos: Kernel
