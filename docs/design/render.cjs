@@ -452,7 +452,7 @@ async function check(file) {
   const syncLocked = await page.$$eval('#phones-lock .ph1', (phs) => {
     const ph = phs.find((p) => /Sync while locked/.test(p.parentElement.lastElementChild?.textContent ?? ''));
     if (!ph) return null;
-    const btns = [...ph.querySelectorAll('.lk-btn')].map((b) => ({ text: b.textContent.trim(), disabled: b.getAttribute('aria-disabled') === 'true', border: getComputedStyle(b).borderTopStyle, desc: b.getAttribute('aria-describedby'), solid: getComputedStyle(b).backgroundColor !== 'rgba(0, 0, 0, 0)' }));
+    const btns = [...ph.querySelectorAll('.lk-btn')].map((b) => ({ text: (b.querySelector('.ar-l:not(.ar-h)') ?? b).textContent.trim(), disabled: b.getAttribute('aria-disabled') === 'true', border: getComputedStyle(b).borderTopStyle, desc: b.getAttribute('aria-describedby'), solid: getComputedStyle(b).backgroundColor !== 'rgba(0, 0, 0, 0)' }));
     const why = ph.querySelector('#lk-why');
     return { btns, why: why ? why.textContent.replace(/\s+/g, ' ').trim() : null, whyId: why ? why.id : null, chip: ph.querySelector('.chip')?.textContent.trim() };
   });

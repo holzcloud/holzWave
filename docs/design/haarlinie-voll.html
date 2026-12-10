@@ -161,7 +161,7 @@ p.lead{margin:6px 0 0;color:var(--ink2);max-width:70ch}
 .btn.p{background:var(--rose-deep);border-color:var(--rose-deep);color:#fff;font-weight:700}
 /* The armed confirm (docs/design.md 6.37): the plain label and the armed words share one grid cell, so the button is as wide as the longer one
    whether it is armed or not; the label that is not shown is hidden and not read. Armed: the words, a danger border and an underline (never rose). */
-.btn.ar,.m .btn.ar,.sv-btn.ar{display:inline-grid;justify-items:center;align-items:center}
+.btn.ar,.m .btn.ar,.sv-btn.ar,.lk-btn.ar{display:inline-grid;justify-items:center;align-items:center}
 .ar>.ar-l{grid-area:1/1;white-space:nowrap}
 .ar>.ar-h{visibility:hidden}
 .ar.arm{border-color:var(--danger);color:var(--danger)}
@@ -325,6 +325,7 @@ p.lead{margin:6px 0 0;color:var(--ink2);max-width:70ch}
 .btn.dis{opacity:.5}
 .ph1 .c-setup{height:22px;padding:0 8px;font-size:9px}
 .ph1 .ap{padding:6px 8px;font-size:8px;line-height:1.35}
+.ph1 .ap-acts{flex-wrap:wrap;gap:4px}.ph1 .ap-acts .btn{max-width:100%}
 .ph1 .ap-s{min-height:11px}
 .ph1 .ap-g{padding:6px 6px 3px;margin-top:8px}
 .ph1 .ap-leg{font-size:8px;line-height:12px;top:-7px}
@@ -361,13 +362,14 @@ p.lead{margin:6px 0 0;color:var(--ink2);max-width:70ch}
 .sa-status{flex:none;padding:3px 12px;border-bottom:1px solid var(--edge);color:var(--ink3);font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sa-list{flex:none;border-bottom:1px solid var(--edge)}
 .sa-note{padding:3px 12px 0;color:var(--ink3);font-size:10px}
-.sa-row{display:flex;align-items:stretch;border-left:2px solid transparent}.sa-row.on{background:var(--wash);border-left-color:var(--rose)}
+.sa-row{position:relative;display:flex;align-items:stretch;border-left:2px solid transparent}.sa-row.on{background:var(--wash);border-left-color:var(--rose)}
 .sa-pick{flex:1;min-width:0;display:grid;grid-template-columns:12px minmax(0,1fr);column-gap:6px;align-items:center;min-height:var(--hit);padding:3px 8px}
 .sa-mk{grid-column:1;grid-row:1/3;align-self:start}
 .sa-nm{grid-column:2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sa-mt{grid-column:2;color:var(--ink3);font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sa-del{align-self:center;flex:none;display:inline-flex;align-items:center;justify-content:center;min-height:var(--hit);min-width:var(--hit);margin-right:8px;padding:0 7px;border:1px solid var(--edge);border-radius:5px;color:var(--ink3);font-size:10px;white-space:nowrap}
-.sa-del.arm{border-color:var(--danger);color:var(--danger);text-decoration:underline}
+/* Armed (docs/design.md 6.37): the button becomes a layer over the row, from 2rem in (right after the mark) to half a rem from the right edge, so the title and the line under it are hidden for those 4 seconds and nothing moves. */
+.sa-del.arm{position:absolute;inset:0 8px 0 24px;margin:0;z-index:1;background:var(--ground2);border-color:var(--danger);color:var(--danger);text-decoration:underline}
 .sa-chat{flex:1;min-height:0;display:flex;flex-direction:column;border-top:1px solid var(--edge)}
 .sa-side .c-bar{min-height:30px;padding:3px 12px}
 .sa-side .c-log{padding:8px 12px;font-size:12.5px}
@@ -732,7 +734,7 @@ p.lead{margin:6px 0 0;color:var(--ink2);max-width:70ch}
 .lk-sw.off{flex-direction:row-reverse;justify-content:flex-end;padding:0 6px 0 4px;border-color:var(--edge);background:none;color:var(--ink3)}
 .lk-sw.off i{box-sizing:border-box;background:none;border:1px solid currentColor}
 .lk-btn.dis{border-style:dashed;color:var(--ink3)}
-.sy-acts{flex-wrap:nowrap;gap:3px}.sy-acts .lk-btn{padding:0 5px}
+.sy-acts{flex-wrap:wrap;gap:3px}.sy-acts .lk-btn{padding:0 5px}
 .lk-set{display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:22px}
 .lk-pause{display:inline-block;margin-right:3px;font-weight:700}
 .ho-row,.sh-row{min-height:22px;padding:2px 14px;font-size:8px;white-space:normal;align-items:center}
@@ -866,7 +868,6 @@ td:first-child{color:var(--ink);font-weight:600;white-space:nowrap}
 .wb-box.dv-dlg{width:100%}
 .dv-dlg .wb-r{min-height:1.75rem;flex-wrap:wrap}.dv-dlg .wb-r .nm,.dv-dlg .wb-r .mt{white-space:nowrap}
 .dv-dlg .wb-r .st:empty{display:none}.dv-dlg .wb-r .btn{margin-left:auto}
-.wb-r .btn.arm{border-color:var(--danger);color:var(--danger)}
 .dv-tbl{width:100%;border-collapse:collapse;font-size:.85em;table-layout:fixed}.dv-tbl th:nth-child(1),.dv-tbl td:nth-child(1){width:25%}.dv-tbl th:nth-child(2),.dv-tbl td:nth-child(2){width:11%}.dv-tbl th:nth-child(3),.dv-tbl td:nth-child(3){width:15%}.dv-tbl th:nth-child(4),.dv-tbl td:nth-child(4){width:27%}.dv-tbl th:nth-child(5),.dv-tbl td:nth-child(5){width:22%}.dv-tbl th{white-space:nowrap}.dv-tbl td{overflow:hidden;text-overflow:ellipsis}
 .dv-tbl th{padding:.3rem .4rem;font-size:9px}
 .dv-tbl td{padding:.3rem .4rem;color:var(--ink2);white-space:nowrap}
@@ -1016,6 +1017,9 @@ td:first-child{color:var(--ink);font-weight:600;white-space:nowrap}
 
 <script>
 const $=s=>document.querySelector(s);
+/* The armed confirm of docs/design.md 6.37: `plain` and `words` share one grid cell, `on` shows the armed one. `armBtn` is a button that asks twice (a hairline `.btn`); `label` is the armed accessible name. */
+const arm=(plain,words,on)=>`<span class="ar-l${on?'':' ar-h'}"${on?'':' aria-hidden="true"'}>${words}</span><span class="ar-l${on?' ar-h':''}"${on?' aria-hidden="true"':''}>${plain}</span>`;
+const armBtn=(plain,words,o={})=>`<span class="btn ar${o.on?' arm':''}${o.cls?' '+o.cls:''}" data-armed="${!!o.on}"${o.on&&o.label?` aria-label="${o.label}"`:''}>${arm(plain,words,o.on)}</span>`;
 const wcL='<div class="wc mac lwc"><i></i><i></i><i></i></div>';
 /* The window buttons (docs/design.md 6.33): `fwBtn(kind,state)` is one button, `fwGroup(style,kinds,states)` a group. The platform views draw Windows flat and Linux round with all three. */
 const fwNames={min:'Minimize',max:'Maximize',rest:'Restore',x:'Close'};
@@ -1261,7 +1265,7 @@ cBody.kicommandstates=`<div class="c-chat wx-fit"><div class="c-bar"><span class
  <div class="c-log bot">${cMsg('assistant',`<div class="ax-tools">${wxTr('ran','Run a command','git status --short',{tog:'Hide result',res:'Exit status: 0.\n\nStandard output:\n M README.md'})}${wxTr('er','Run a command','cargo build 2&gt;&amp;1',{tog:'Hide result',res:'Exit status: 101.\n\nStandard error:\n[earlier output omitted]\nerror[E0432]: unresolved import `crate::cache`'})}${wxTr('er','Run a command','npm run e2e',{tog:'Hide result',res:'Stopped: the command ran longer than 60 seconds and was ended.'})}${wxTr('er','Run a command','make clean',{tog:'Hide result',res:'The user denied this action.'})}</div>`,{md:1})}</div>
  ${rxAsk({sent:1,where:'pane 2 · talos-1',remote:1,rows:[['tool','run_command','11 B'],['pane','2','1 B'],['target','talos-1','7 B'],['remote','true','4 B'],['command','talosctl health --server','23 B'],['cwd','/srv/app','8 B'],['timeout_secs','120','3 B'],['resolved_cwd','/srv/app','8 B']],model:'claude-sonnet-5-5',host:'api.anthropic.com',place:'cloud',leaves:1,hash:'c52e90a7d418'})}</div>`;
 /* AI chat in the sidebar (docs/design.md 6.18). The column in its AI form is 280 px wide and takes the place of the sidebar: the head (the name of the form, `◂ Sidebar` leads back), the bar (the title button with its caret, `＋ New chat`), the status line of the list and the list belong to the column; below them is the chat of 6.12 with the same cards. `ki` is the chat with its consent card, `kichats` the list, `kisidecards` an approval card at the column's width. */
-const saRow=(on,title,meta,o={})=>`<div class="sa-row ${on?'on':''}"><div class="sa-pick"><span class="sa-mk">${on?'●':'○'}</span><span class="sa-nm">${title}</span><span class="sa-mt">${meta}</span></div>${o.del?`<span class="sa-del ${o.arm?'arm':''}">${o.arm?'Delete?':'×'}</span>`:''}</div>`;
+const saRow=(on,title,meta,o={})=>`<div class="sa-row ${on?'on':''}"><div class="sa-pick"><span class="sa-mk">${on?'●':'○'}</span><span class="sa-nm">${title}</span><span class="sa-mt">${meta}</span></div>${o.del?(o.arm?`<span class="sa-del arm" role="button" data-armed="true" aria-label="Press again to delete chat ${title}">Press again to delete</span>`:`<span class="sa-del" role="button" data-armed="false" title="Delete chat ${title}" aria-label="Delete chat ${title}">×</span>`):''}</div>`;
 const saTop=(open,status)=>`<div class="sa-head"><span class="lbl">✦ AI chat</span><span class="sa-back lbl">◂ Sidebar</span></div>
  <div class="sa-bar"><span class="sa-title"><span class="sa-text">Why is talos-3 NotReady?</span><span class="sa-caret">${open?'▴':'▾'}</span></span><span class="sa-new">＋ New chat</span></div>${status?`<div class="sa-status">${status}</div>`:''}`;
 const saList=`<div class="sa-list"><div class="sa-note">chat-9.json: damaged, moved aside</div>${saRow(1,'Why is talos-3 NotReady?','llama3.2 · 2 h ago',{del:1})}${saRow(0,'Plan the backup job','llama3.2 · 3 d ago',{del:1})}${saRow(0,'Explain the failed deploy','llama3.2 · in pane 3')}${saRow(0,'Compare backup tools','llama3.2 · 1 w ago',{del:1,arm:1})}</div>`;
@@ -1358,8 +1362,8 @@ const ipForm=apG('Profile',`${apF('Name','Production EU')}<div class="ap-f"><spa
 const ipSecrets=apG('Secret variables',`<div class="ip-sec"><div class="ip-sech"><span>AWS_SECRET_ACCESS_KEY</span><span class="ip-st ok">saved</span></div><div class="ip-sece"><span class="ap-v hole">Enter a new value to replace it</span><span class="btn dis">Set</span><span class="btn">Clear</span><span class="btn">Remove</span></div></div>
  <div class="ap-f"><span class="ap-l">Variable name</span><span class="ip-sece" style="margin:0"><span class="ap-v hole">&nbsp;</span><span class="btn">Add</span></span></div><span class="ap-h" style="display:block">Saved values are never shown. Type a new one to replace it.</span>`);
 const ipEnv=apG('Environment',`<div class="ip-env"><span class="ap-v nm">AWS_PROFILE</span><span class="ap-v">prod</span><span class="btn">Remove</span></div><div class="ip-env"><span class="ap-v nm">LD_PRELOAD</span><span class="ap-v">x</span><span class="btn">Remove</span></div><div class="ip-err">profile prod-eu: env LD_PRELOAD is not allowed</div><div class="row" style="padding:0 0 2px"><span class="btn">Add</span></div>`);
-const ipBox=`<div class="ap"><div class="ap-t">Integration profiles</div><div class="ap-s"><span class="ip-warn">unsaved</span></div>${ipList}${ipForm}${ipSecrets}${ipEnv}<div class="ip-note">The profile file is synced between your computers. Secret values are kept in the keychain and synced inside the encrypted secrets. Paths of this computer are never part of a profile.</div><div class="ap-acts"><span class="btn">Delete</span><span class="btn p">Save</span></div><div class="ap-acts"><span class="btn">Close</span></div></div>`;
-const apBox=(status)=>`<div class="ap"><div class="ap-t">AI providers</div><div class="ap-s">${status}</div>${apPrivacy}${apList}${apForm}<div class="ap-acts"><span class="btn">Remove provider</span><span class="btn p">Save</span><span class="btn">Close</span></div></div>`;
+const ipBox=`<div class="ap"><div class="ap-t">Integration profiles</div><div class="ap-s"><span class="ip-warn">unsaved</span></div>${ipList}${ipForm}${ipSecrets}${ipEnv}<div class="ip-note">The profile file is synced between your computers. Secret values are kept in the keychain and synced inside the encrypted secrets. Paths of this computer are never part of a profile.</div><div class="ap-acts">${armBtn('Delete','Press again to delete')}<span class="btn p">Save</span></div><div class="ap-acts"><span class="btn">Close</span></div></div>`;
+const apBox=(status)=>`<div class="ap"><div class="ap-t">AI providers</div><div class="ap-s">${status}</div>${apPrivacy}${apList}${apForm}<div class="ap-acts">${armBtn('Remove provider','Press again to remove provider')}<span class="btn p">Save</span><span class="btn">Close</span></div></div>`;
 
 /* The on-device model (docs/design.md 6.21). `kidevice` is the chat on a Mac with Apple Intelligence: the picker is open with the row of the model chosen, the bar names it
    with no arrow and no host, and the place chip says on device after a turn. `kidevicestates` is the group On device of the providers dialog in three states and a chat whose
@@ -1417,7 +1421,7 @@ const hsDialog=()=>`<div class="scrim"></div><div class="ov float modal" role="d
    <div class="field"><span class="dim">Motion</span><span class="seg" style="border-radius:6px"><button aria-pressed="true">System</button><button aria-pressed="false">On</button><button aria-pressed="false">Off</button></span></div><div class="field"><span class="dim">Contrast</span><span class="seg"><button aria-pressed="true">System</button><button aria-pressed="false">High</button><button aria-pressed="false">Normal</button></span></div>
    <div class="ap" style="padding:6px 0 0">${apG('Host shell',hsRow('off'))}</div>
    <span class="fill"></span>
-   <div class="row" style="gap:8px;justify-content:flex-end"><span class="btn">Reload from file</span><span class="btn">Key bindings</span><span class="btn">AI providers</span><span class="btn p">Close</span></div></div></div>`;
+   <div class="row" style="gap:8px;justify-content:flex-end"><span class="btn">Reload from file</span><span class="btn">Key bindings</span><span class="btn">AI providers</span><span class="btn p">Close settings</span></div></div></div>`;
 
 /* The window frame (docs/design.md 6.33). `frame` draws the bar in each style and side, and the states of a button; `frame-settings` draws the group `Window frame` of the Settings dialog
    on Windows and on Linux. The words of the group are the design record's: the choices are Auto, Own, System and Auto, Flat, Round, and the host's words are auto, own, system and auto, flat, round. */
@@ -1451,7 +1455,7 @@ const fsAdvButtons='Auto follows the desktop: round on GNOME, flat on every othe
 const fsDialog=linux=>`<div class="fs-dlg float" role="dialog" aria-label="Settings"><div class="grp lbl" style="padding:0">Accessibility</div>
  <div class="field"><span class="dim">Motion</span><span class="seg" style="border-radius:6px"><button aria-pressed="true">System</button><button aria-pressed="false">On</button><button aria-pressed="false">Off</button></span></div>
  <div class="ap" style="padding:6px 0 0">${apG('Window frame',`${fsChoice('Frame','Windows and Linux',['Auto','Own','System'],linux?2:0)}<p class="fs-adv">${fsAdvFrame}${linux?' '+fsAdvWayland:''}</p>${linux?`${fsChoice('Buttons','Linux',['Auto','Flat','Round'],0)}<p class="fs-adv">${fsAdvButtons}</p>`:''}<p class="fs-status" role="status">${linux?'Applies after the next start.':'&nbsp;'}</p>`)}</div>
- <span class="fill"></span><div class="row" style="gap:8px;justify-content:flex-end"><span class="btn">Reload from file</span><span class="btn">Key bindings</span><span class="btn">AI providers</span><span class="btn p">Close</span></div></div>`;
+ <span class="fill"></span><div class="row" style="gap:8px;justify-content:flex-end"><span class="btn">Reload from file</span><span class="btn">Key bindings</span><span class="btn">AI providers</span><span class="btn p">Close settings</span></div></div>`;
 
 /* The screens of the browser build (docs/design.md 6.28 to 6.30). The page before sign-in is a ground with one box, with no window around it. */
 const wbHead='<div class="wb-brand"><b class="wb-mark">holzWave</b><span class="wb-host dim" title="The server">holz.example.net</span></div>';
@@ -1513,16 +1517,16 @@ const wbUnlock=(field,err,alt,over)=>`<div class="ov float wb-box narrow" role="
 wbViews['web-first-admin']=()=>wbPage([['Password chosen, new password refused',wbSetup('password',wbPolicy)],['Passkey chosen',wbSetup('passkey','')]]);
 wbViews['web-invite']=()=>wbPage([['Authenticator step',wbInviteKey()],['Recovery step',wbInviteRecovery()]]);
 /* The account and people dialogs (docs/design.md 6.29) and the window of the browser build (6.30). */
-const wbRow=(name,meta,state,btn,o={})=>`<div class="wb-r"><span class="nm${o.cur?' cur-s':''}">${name}</span><span class="mt">${meta}</span><span class="st ${o.tone||''}">${state}</span>${btn?`<span class="btn">${btn}</span>`:''}</div>`;
+const wbRow=(name,meta,state,btn,o={})=>`<div class="wb-r"><span class="nm${o.cur?' cur-s':''}">${name}</span><span class="mt">${meta}</span><span class="st ${o.tone||''}">${state}</span>${btn?(o.ask?armBtn(btn,o.ask):`<span class="btn">${btn}</span>`):''}</div>`;
 const wbAccount=()=>`<div class="ov float wb-box sheet" role="dialog" aria-modal="true" aria-label="Account" style="left:24px;top:22px">
  <div class="wb-title" style="margin:0">Account</div><div class="ap-s" role="status" style="min-height:1.1rem;margin:0"></div>
  ${apG('Password',wbRow('Password','','set','Change',{tone:'ok'}))}
  ${apG('Authenticator',wbRow('Authenticator app','','set','Replace',{tone:'ok'}))}
- ${apG('Passkeys',wbRow('2 passkeys','','saved','Add passkey',{tone:'ok'})+wbRow('MacBook','used today','','Remove')+wbRow('Phone','used 3 days ago','','Remove'))}
+ ${apG('Passkeys',wbRow('2 passkeys','','saved','Add passkey',{tone:'ok'})+wbRow('MacBook','used today','','Remove',{ask:'Press again to remove'})+wbRow('Phone','used 3 days ago','','Remove',{ask:'Press again to remove'}))}
  ${apG('Unlock passphrase',wbRow('Passphrase','','not set','Set'))}
  ${apG('Recovery code',wbRow('Recovery code','','saved','Make a new code',{tone:'ok'}))}
- ${apG('Sessions',wbRow('Firefox on macOS','203.0.113.7 · now','this session','',{cur:1})+wbRow('Chrome on Linux','198.51.100.24 · 3 h ago','','Sign out')+`<div class="wb-r" style="justify-content:flex-end"><span class="btn">Sign out everywhere</span></div>`)}
- <div class="wb-acts"><span class="btn">Close</span></div></div>`;
+ ${apG('Sessions',wbRow('Firefox on macOS','203.0.113.7 · now','this session','',{cur:1})+wbRow('Chrome on Linux','198.51.100.24 · 3 h ago','','Sign out')+`<div class="wb-r" style="justify-content:flex-end">${armBtn('Sign out everywhere','Press again to sign out everywhere')}</div>`)}
+ <div class="wb-acts"><span class="btn">Close account</span></div></div>`;
 const wbStepUp=`<div class="scrim" style="z-index:7"></div><div class="ov float wb-box narrow" role="dialog" aria-modal="true" aria-label="Confirm it is you" style="left:700px;top:150px;z-index:8">
  <div class="wb-title">Confirm it is you</div>
  <div class="wb-lead" style="margin:0 0 .6rem">Signed in as <b style="color:var(--ink)">holz</b>. Enter your password to make this change.</div>
@@ -1829,8 +1833,6 @@ const svSrv=(st,o={})=>{
 };
 /* A session row of two lines (docs/design.md 6.34): state, title, Attach and End apart; under the title, dim, the directory, size, start and the number of attachments. */
 const svAtt=n=>n===0?'no window attached':n===1?'1 window attached':n+' windows attached';
-/* The armed confirm of 6.37: `plain` and `words` in one cell; `on` shows the armed one. */
-const arm=(plain,words,on)=>`<span class="ar-l${on?'':' ar-h'}"${on?'':' aria-hidden="true"'}>${words}</span><span class="ar-l${on?' ar-h':''}"${on?' aria-hidden="true"':''}>${plain}</span>`;
 const svArm=(plain,words,on,label)=>`<span class="sv-btn ar${on?' arm':''}" data-target role="button" data-armed="${on}"${on?` aria-label="${label}"`:''}>${arm(plain,words,on)}</span>`;
 const svSess=(title,dir,size,at,att,inUse,o={})=>`<div class="sv-sess" role="row"><span class="sv-wr">${svSq(inUse?'w':'f')}${inUse?'in use':'free'}</span><span class="sv-st">${title}</span><span class="sv-sub">${dir} · ${size} · since ${at} · ${svAtt(att)}</span><span class="sv-acts">${svBtn('Attach')}<span class="sv-end">${svArm('End','Press again to end',!!o.arm,'Press again to end '+title)}</span></span></div>`;
 const SV_HELP='A session keeps running on the server with no window open. It ends when the server restarts or after a day with nobody connected.';
@@ -1914,17 +1916,17 @@ const dvAuthorize=()=>`<div class="dv-page"><div class="dv-top">
  ${svCell('Approve',dvSt('in','Device approved.',0,1))}${svCell('Deny',dvSt('out','Request denied.',0,1))}${svCell('A code that is not valid',dvSt('','That code is not valid or has expired.',1,1))}
  </div></div>`;
 /* The Devices group of the Account dialog, the Devices group of the People dialog (with the owner) and the Device access group (6.35). */
-const dvRow=(name,meta,armed)=>`<div class="wb-r"><span class="nm">${name}</span><span class="mt">${meta}</span><span class="st"></span><span class="btn${armed?' arm':''}">${armed?'Click again to revoke':'Revoke'}</span></div>`;
+const dvRow=(name,meta,armed)=>`<div class="wb-r"><span class="nm">${name}</span><span class="mt">${meta}</span><span class="st"></span>${armBtn('Revoke','Press again to revoke',{on:armed,label:'Press again to revoke '+name})}</div>`;
 const dvAccount=`<div class="float wb-box dv-dlg" role="dialog" aria-label="Account"><div class="wb-title" style="margin:0 0 .2rem">Account</div><div class="ap-s" role="status" style="min-height:1.1rem;margin:0"></div>
  <div class="ap" style="padding:0">${apG('Sessions',`<div class="wb-r"><span class="nm cur-s">Firefox on macOS</span><span class="st">this session</span></div>`)}
  ${apG('Devices',`${dvRow('Holz MacBook','macOS · just now')}${dvRow('Pixel 8','Android · 3 h ago',1)}`)}</div>
- <div class="wb-acts"><span class="btn">Close</span></div></div>`;
-const dvEmpty=`<div class="float wb-box dv-dlg" role="dialog" aria-label="Account"><div class="ap" style="padding:0">${apG('Devices',`<div class="wb-r"><span class="nm" style="color:var(--ink3)">No devices.</span></div>`)}</div></div>`;
+ <div class="wb-acts"><span class="btn">Close account</span></div></div>`;
+const dvEmpty=`<div class="float wb-box dv-dlg" role="dialog" aria-label="Account"><div class="ap" style="padding:0">${apG('Devices',`<div class="wb-r"><span class="nm" style="color:var(--ink3);white-space:normal">No devices yet. A device appears here after it signs in to this account.</span></div>`)}</div></div>`;
 const dvAdmin=`<div class="float wb-box dv-dlg" role="dialog" aria-label="People"><div class="wb-title" style="margin:0 0 .2rem">People</div>
  <div class="ap" style="padding:0">${apG('Devices',`<table class="dv-tbl"><thead><tr><th>Name</th><th>Owner</th><th>Platform</th><th>Last seen</th><th></th></tr></thead><tbody>
- <tr><td>Holz MacBook</td><td>holz</td><td>macOS</td><td>just now</td><td><span class="btn">Revoke</span></td></tr>
- <tr><td>Pixel 8</td><td>holz</td><td>Android</td><td>3 h ago</td><td><span class="btn">Revoke</span></td></tr>
- <tr><td>Studio PC</td><td>anna</td><td>Windows</td><td>2 days ago</td><td><span class="btn">Revoke</span></td></tr></tbody></table>`)}</div></div>`;
+ <tr><td>Holz MacBook</td><td>holz</td><td>macOS</td><td>just now</td><td>${armBtn('Revoke','Press again to revoke')}</td></tr>
+ <tr><td>Pixel 8</td><td>holz</td><td>Android</td><td>3 h ago</td><td>${armBtn('Revoke','Press again to revoke')}</td></tr>
+ <tr><td>Studio PC</td><td>anna</td><td>Windows</td><td>2 days ago</td><td>${armBtn('Revoke','Press again to revoke')}</td></tr></tbody></table>`)}</div></div>`;
 const dvSw=(name,on,lock)=>`<div class="dv-sw"${lock?' data-locked':''}><span class="nm">${name}</span><span class="sv-sw${on?'':' off'}${lock?' lock':''}" role="switch" aria-checked="${on?'true':'false'}"${lock?' aria-disabled="true"':''}>${on?'ON':'OFF'}<i></i></span></div>`;
 const dvAccess=`<div class="float wb-box dv-dlg" role="dialog" aria-label="People"><div class="wb-title" style="margin:0 0 .2rem">People</div>
  <div class="ap" style="padding:0">${apG('Device access',`${dvSw('Sync target',1,0)}${dvSw('Remote sessions',0,1)}<p class="dv-line">Turned off in the server configuration.</p><p class="dv-line" style="margin-top:.3rem">Off by default. Turning one off ends the matching connections; devices stay signed in.</p>`)}</div></div>`;
@@ -1942,7 +1944,7 @@ ovl['sync-transport']=
  syPop('right:720px;top:36px','Nextcloud','<span class="chip">not set up</span>',`${syLead}${syChoice('dav')}<div class="field"><span class="dim">Folder address</span><span class="v">…/dav/holz/holzwave</span></div><div class="field"><span class="dim">User</span><span class="v">holz</span></div><div class="field"><span class="dim">App password</span><span class="v">•••••••••</span></div>${syPass}<div class="row" style="gap:8px;margin-top:6px"><span class="btn p">Connect</span></div>`)+
  syPop('right:370px;top:36px','holzWave server','<span class="chip">not set up</span>',`${syLead}${syChoice('srv')}<div class="field"><span class="dim">Server address</span><span class="v dim">–</span></div><div class="sy-state" role="status">${svDot('out')}<span>not signed in</span><span class="sy-link">Sign in…</span></div>${syPass}<div class="row" style="gap:8px;margin-top:6px"><span class="btn dis" aria-disabled="true" style="border-style:dashed">Connect</span></div>`)+
  syPop('right:370px;top:392px','holzWave server','<span class="chip">not set up</span>',`${syChoice('srv')}<div class="field"><span class="dim">Server address</span><span class="v">${SV_HOST}</span></div><div class="sy-state" role="status">${svDot('in')}<span>signed in</span></div><div class="sy-state" role="status"><span class="wa" style="text-decoration:underline">! Sync is off on this server.</span></div><div class="row" style="gap:8px;margin-top:4px"><span class="btn dis" aria-disabled="true" style="border-style:dashed">Connect</span></div>`)+
- syPop('right:20px;top:36px','holzWave server','<span class="chip" style="color:var(--ok)">connected</span>',`<div class="dim" style="margin:4px 0 10px">${SV_HOST} · signed in</div><div class="field"><span class="dim">Last sync</span><span>14:31 · 3 files</span></div><div class="field"><span class="dim">Encryption</span><span class="ok">end-to-end · passphrase</span></div><div class="field"><span class="dim">Conflicts</span><span>none</span></div><div class="grp lbl" style="padding:8px 0 2px">Synced</div><div class="dim">Settings · themes · connections · layouts</div><div class="dim">Secrets only encrypted</div><div class="row" style="gap:8px;margin-top:12px"><span class="btn">Close</span><span class="btn">Turn off</span><span class="btn p">Sync now</span></div>`);
+ syPop('right:20px;top:36px','holzWave server','<span class="chip" style="color:var(--ok)">connected</span>',`<div class="dim" style="margin:4px 0 10px">${SV_HOST} · signed in</div><div class="field"><span class="dim">Last sync</span><span>14:31 · 3 files</span></div><div class="field"><span class="dim">Encryption</span><span class="ok">end-to-end · passphrase</span></div><div class="field"><span class="dim">Conflicts</span><span>none</span></div><div class="grp lbl" style="padding:8px 0 2px">Synced</div><div class="dim">Settings · themes · connections · layouts</div><div class="dim">Secrets only encrypted</div><div class="row" style="gap:8px;margin-top:12px;flex-wrap:wrap"><span class="btn">Close</span>${armBtn('Turn off','Press again to turn off')}<span class="btn p">Sync now</span></div>`);
 const views=[
  ['alltag','Daily','Every level at a glance: workspaces as pills, tabs below, panes inside. Panes: local shell, SSH with Kubernetes context (reconnecting here), SFTP editor, Markdown preview, system monitor. Hosts, context, history and widgets on the right.'],
  ['narrow','Narrow window','The daily window at 560 px with the right group of the title bar glyph-only (docs/design.md 6.2): the host name and the clock are not drawn, the chips shrink to \u2601 \u2726 \u25a5 and keep their 28 px floor, and their words stay as the accessible name and the title. The sidebar is hidden, the panes drop their context, which is cut first, and the status line drops its renderer segment (docs/design.md 6.2). The app does this when the bar is under 60 rem wide, which is 720 px at 100 % and more as the UI scale grows, so this 560 px window shows it at a UI scale from about 76 % up; the picture keeps the sizes of 100 %.'],
@@ -1972,7 +1974,7 @@ const views=[
  ['sync','Sync','Nextcloud/WebDAV, end-to-end encrypted, conflicts keep a backup, a list of what is synced.'],
  ['sync-transport','Sync target','The set-up popover of the sync with the choice of the target above its rows (docs/design.md 6.9): WebDAV or holzWave server, exactly one, the passphrase shared. Left to right: set up with WebDAV, set up with the server (not signed in, with Sign in…), connected to the server; and under the second one the server with its sync target switched off: the state line says so and Connect is disabled with a dashed border. The choice is not drawn in the browser window.'],
  ['ki','AI sidebar','The AI chat takes the place of the sidebar in the same column, 280 px wide: the head with ◂ Sidebar leads back, the title button names the chat and ＋ New chat starts another. Below them is the chat of the pane form: the bar, the transcript, the consent card and the composer. Terminal content is sent only after you share that pane.'],
- ['kichats','AI chat: conversations','The title button opens the list of stored chats under the head: a row for the chat on screen (the rose wash, a 2 px bar and the mark ●), one for every other chat with its model and age, and a chat that is open in a pane says in pane 3 and has no ×. The first press on × turns it into Delete? (underlined, in the danger colour); the second deletes the chat for good. The core’s notes about its folder are dim lines above the rows, and one sentence about the list (here Chat deleted.) is said under the head.'],
+ ['kichats','AI chat: conversations','The title button opens the list of stored chats under the head: a row for the chat on screen (the rose wash, a 2 px bar and the mark ●), one for every other chat with its model and age, and a chat that is open in a pane says in pane 3 and has no ×. The first press on × turns it into a layer over the row that says Press again to delete (underlined, with the danger border, for 4 seconds); the second press deletes the chat for good. The core’s notes about its folder are dim lines above the rows, and one sentence about the list (here Chat deleted.) is said under the head.'],
  ['kisidecards','AI chat: approval in the column','A decision is brought to the person: the card of 6.15 in the strip of the column, with the fields of the request stacked (the name with its size, the value under it), its own scroll in the payload box, the place chip, the hash and Allow once and Deny. ✦ AI · 1 in the title bar shows the column in this form on the chat that waits; the card never takes the keyboard.'],
  ['kipane','AI chat','The chat as a pane beside the shell, opened by the ✦ AI button. The bar says where the next request goes (provider, model, host) and, once a turn has told it, the place. A finished reply is Markdown, the reply that streams is plain text with its status word, and Stop takes the place of Send.'],
  ['kistates','AI chat states','The provider picker (a radio group, the chosen row marked), a reply that was stopped, a turn that failed with its class and the core’s line, and a long draft with the core’s token estimate, and the composer toggle in its off state (○ Auto, a hollow dot) against the on state of the other views (● Auto · pane 1, a filled dot and a rose wash). Every state has a word besides its colour.'],
@@ -2052,7 +2054,7 @@ $('#phones-chat').innerHTML=cPhone('')+cPhone(`<div class="scrim" style="border-
 const aPhone=(top,body)=>ph(top,`<div class="ap"><div class="ap-t">AI providers</div>${body}</div>`,'',{raw:1});
 $('#phones-aiset').innerHTML=
  aPhone('<span class="ro">✦</span> chat <span class="dim">· talos-3</span>',`<div class="ap-s">Saved.</div>${apG('Privacy',`<div class="ap-f"><span class="ap-l chk">☐ Local only</span><span class="ap-h">Refuse every request whose destination is not this computer. A server on your local network counts as not this computer.</span></div><div class="ap-f"><span class="ap-l">Models on this computer</span><span>● Ask first &nbsp; ○ Do not ask</span></div>`)}${apG('Providers',`${apRow(0,'Local','Ollama','127.0.0.1','no key')}${apRow(0,'Claude','Anthropic','api.anthropic.com','key saved',{ok:1})}${apRow(1,'Router','OpenRouter','openrouter.ai','key saved',{ok:1,review:1})}<div class="row" style="padding:3px 0 2px"><span class="btn">Add provider</span></div>`)}`)
-+aPhone('<span class="ro">✦</span> chat <span class="dim">· talos-3</span>',`${apG('Provider',`${apF('API key','Enter a new key to replace it',{cls:'hole',hint:'<span class="ok">key saved</span> · Never shown again; enter a new one to replace it.'})}${apCard}`)}<div class="ap-acts"><span class="btn">Remove provider</span><span class="btn p">Save</span></div><div class="ap-acts"><span class="btn">Close</span></div>`);
++aPhone('<span class="ro">✦</span> chat <span class="dim">· talos-3</span>',`${apG('Provider',`${apF('API key','Enter a new key to replace it',{cls:'hole',hint:'<span class="ok">key saved</span> · Never shown again; enter a new one to replace it.'})}${apCard}`)}<div class="ap-acts">${armBtn('Remove provider','Press again to remove provider')}<span class="btn p">Save</span></div><div class="ap-acts"><span class="btn">Close</span></div>`);
 
 /* Sharing context on a phone: the question before a pane is shared, and the items that go out. */
 const xPhone=(card,note,btn)=>ph('<span class="ro">✦</span> chat <span class="dim">· talos-3</span>',`<div class="c-chat"><div class="c-bar"><span class="c-chip btn1">Claude · claude-sonnet-5-5</span><span class="c-where leaves">cloud</span><span class="c-setup">Providers…</span></div>
@@ -2191,7 +2193,7 @@ $('#phones-lock').innerHTML=
 +phc('No screen lock',lkTop('none'),`<div style="padding:8px"><div class="cap" style="margin:0 0 3px">At start</div>${lkNotice(lkBtn('Dismiss','q'))}<div class="cap" style="margin:0 0 3px">After a lock was set</div>${lkNotice(lkBtn('Use protected mode','p')+lkBtn('Dismiss','q'))}</div>`,'',{raw:1})
 +phc('Turn protection off','<span class="lbl">Settings</span>',`<div style="padding:8px 10px"><div class="cap" style="margin:0 0 4px">Security</div><div class="lk-set"><span>Protect secrets with the screen lock</span><span class="lk-sw" data-target role="switch" aria-checked="true">ON<i></i></span></div><span class="lk-quiet">Asked once when you open holzWave and again after 5 minutes in the background. Live connections keep running while locked.</span></div><div class="scrim" style="border-radius:22px"></div>${lkDlg(168,`<p>Anyone who can open this phone can then use your saved passwords and keys.</p><span class="lk-quiet">This applies to this device only</span><div class="lk-acts">${lkBtn('Turn off','p')}${lkBtn('Keep on','q')}</div>`)}`,'',{raw:1})
 +phc('Switch on and off','<span class="lbl">Settings</span>',`<div style="padding:8px 10px"><div class="cap" style="margin:0 0 4px">Security</div><div class="cap" style="margin:6px 0 2px">On</div><div class="lk-set"><span>Protect secrets with the screen lock</span><span class="lk-sw" data-target role="switch" aria-checked="true">ON<i></i></span></div><div class="cap" style="margin:10px 0 2px">Off</div><div class="lk-set"><span>Protect secrets with the screen lock</span><span class="lk-sw off" data-target role="switch" aria-checked="false">OFF<i></i></span></div><span class="lk-quiet">Asked once when you open holzWave and again after 5 minutes in the background. Live connections keep running while locked.</span></div>`,'',{raw:1})
-+phc('Sync while locked',lkTop('locked'),`<div class="float lk-box" style="margin:8px 8px 0;border-radius:8px"><div class="row" style="gap:6px;justify-content:space-between;margin:0 0 3px"><b style="margin:0">Nextcloud</b><span class="chip" style="font-size:7.5px">paused</span></div><span class="lk-quiet" id="lk-why" style="margin:0 0 5px"><span class="lk-pause">‖</span>Paused: secrets are locked</span><div class="lk-acts sy-acts">${lkBtn('Close','q')}<span class="lk-btn dis" data-target role="button" aria-disabled="true" aria-describedby="lk-why">Turn off</span>${lkBtn('Sync now','p')}</div></div>`,'',{raw:1})
++phc('Sync while locked',lkTop('locked'),`<div class="float lk-box" style="margin:8px 8px 0;border-radius:8px"><div class="row" style="gap:6px;justify-content:space-between;margin:0 0 3px"><b style="margin:0">Nextcloud</b><span class="chip" style="font-size:7.5px">paused</span></div><span class="lk-quiet" id="lk-why" style="margin:0 0 5px"><span class="lk-pause">‖</span>Paused: secrets are locked</span><div class="lk-acts sy-acts">${lkBtn('Close','q')}<span class="lk-btn ar dis" data-target role="button" aria-disabled="true" aria-describedby="lk-why" data-armed="false">${arm('Turn off','Press again to turn off',false)}</span>${lkBtn('Sync now','p')}</div></div>`,'',{raw:1})
 +phc('Vault lost',lkTop('locked'),`<div class="float lk-box" style="position:absolute;z-index:4;left:10px;right:10px;top:38px;border-radius:8px"><b>Nextcloud</b><span><span class="lk-pause">‖</span>Paused: secrets are locked</span></div><div class="scrim" style="border-radius:22px"></div>${lkDlg(106,`<b>Saved secrets can no longer be read</b><p>The key that protected them is gone from this device. Your passwords, keys and the AI key have to be entered again.</p><span class="lk-quiet">Nothing else is lost: layouts, history and settings stay.</span><div class="lk-acts">${lkBtn('Start fresh','p')}${lkBtn('Not now','q')}</div>`)}`,'',{raw:1});
 
 /* File hand-over and the notification (docs/design.md 6.6). */

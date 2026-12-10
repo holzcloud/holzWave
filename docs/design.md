@@ -103,7 +103,7 @@ default.
 | AI providers dialog | the box of the Settings dialog (6.13): groups under `.label` legends, a list of providers as a radio group, a form with a write-only key field, a disclosure card for a gateway or a server of the user's own; buttons and rows are at least `--hw-hit` high; on a phone it is the screen |
 | Context card | a flat strip in the chat pane (6.14): a 2 px bar on its left, native checkboxes, one solid action, hairlines above and below, no shadow; it names the pane, the destination and every item that would go out |
 | Approval card | a flat strip entry in the chat pane (6.15): a 2 px bar on its left, mono payload rows, one solid action, hairlines above and below, no shadow; it shows every field of a tool call, where the result goes and what untrusted text is in the turn |
-| Chat list | a flat list inside the sidebar column (6.18): one row per stored chat with a mark (`●` on screen, `○`), a title and a mono line with the model and the age, the chat on screen with the rose wash and a 2 px rose bar, a delete button that asks twice (`×`, then `Delete?`); hairlines above and below, scrolls inside, no shadow |
+| Chat list | a flat list inside the sidebar column (6.18): one row per stored chat with a mark (`●` on screen, `○`), a title and a mono line with the model and the age, the chat on screen with the rose wash and a 2 px rose bar, a delete button that asks twice (`×`, then a layer over the row that says `Press again to delete`, 6.37); hairlines above and below, scrolls inside, no shadow |
 | Reply action | a hairline mono button under a one-line code block of a finished reply (6.19): its word is its name, it puts the line at the prompt of the pane the chat acts for and never runs it; a block with characters that are not shown gets a warn line instead; no shadow |
 | Diff box | a hairline box in mono inside an approval card (6.16): a head line with the kind, the counts and the sizes, then the changed lines with their line numbers and a `+` or `-` sign as the cue; no fill, wraps and scrolls inside, at most 16 rem high |
 | Shell request card | a floating layer without a backdrop (6.20): the prompt of a `wsh ai` request in full, the piped text by counts and findings, the destination and whether it leaves this computer, `Don't send` and `Send once`; it never takes the keyboard, and only a real press after half a second can send |
@@ -280,11 +280,11 @@ Each view is a state of the same window. Overlays use the 24 px radius and the s
 | New block | ![](design/new-block.png) | block picker with roadmap phases: shell, SSH, WSL, Docker, previews, editor, Kubernetes, Talos, Azure, GAM7, monitor, history; Kubernetes, Talos, Azure and GAM7 are not opened from it yet: they open from the command palette and from the sidebar's Context section (6.25 says why) |
 | Search | ![](design/search.png) | scrollback search bar in the pane, hits marked, the current hit solid |
 | Copy mode | ![](design/copy-mode.png) | keyboard selection, hint letters on hashes and paths, a solid status line with the keys |
-| Connections | ![](design/connections.png) | list and form: host, user, login (`Key file`, `Password`, `Agent` or `Code or password prompt`), secret from the OS keychain, jump host, reconnect policy, startup command, use wsh on this host; above them, when a server is known, its row and its sessions (6.34) |
+| Connections | ![](design/connections.png) | list and form: host, user, login (`Key file`, `Password`, `Agent` or `Code or password prompt`), secret from the OS keychain, jump host, reconnect policy, startup command, use wsh on this host; the buttons `Delete`, `Save connection`, `Connect` and `Close`; above them, when a server is known, its row and its sessions (6.34) |
 | Login prompt | ![](design/login-prompt.png) | the question of a server that asks for a one-time code or a password prompt (6.22): the title and host of your own saved connection, the fixed sentence that the text comes from the server, its words in a bordered block with one field per question, `Cancel` and `Send` |
 | Host key | ![](design/host-key.png) | the question for a host key seen for the first time (6.36): the title and host of your own saved connection, the fixed sentence, the type and the SHA-256 fingerprint in a bordered block, the `ssh-keygen` line that checks it, `Cancel` focused and `Trust and connect` solid rose |
 | Host key, another type known | ![](design/host-key-other.png) | the same question for a host that holzWave or `~/.ssh/known_hosts` knows by a key of another type (6.36): in place of the fixed sentence, the mark `!` and the label `ANOTHER KEY KNOWN` over the sentence that names the known types, beside a warn bar |
-| Settings | ![](design/settings.png) | themes (built-in and custom), font, UI scale, accessibility as `System / On / Off` |
+| Settings | ![](design/settings.png) | themes (built-in and custom), font, UI scale, accessibility as `System / On / Off`; the footer `Reload from file` and `Close settings` |
 | Shortcuts | ![](design/shortcuts.png) | the key binding editor, see 6.4 |
 | Previews | ![](design/previews.png) | file browser (local and SFTP) with image, PDF and video panes, see 6.5 |
 | Sync | ![](design/sync.png) | Nextcloud endpoint, last sync, end-to-end encryption, conflicts with their backup |
@@ -296,7 +296,7 @@ Each view is a state of the same window. Overlays use the 24 px radius and the s
 | AI chat: running a command | ![](design/ai-command.png) ![](design/ai-command-states.png) | the command card, the end of the command next to the buttons, and the states of a finished command (6.17): the whole command in a payload box with no height limit, the banner with the sentence that a command will run, then the rows of a command that ran, one that failed, one that timed out and one that was denied, each with its report as text, and the card of a command on a remote host while it runs |
 | AI providers | ![](design/ai-providers.png) | the dialog for providers, keys, the two privacy settings and the gateway disclosure (6.13) |
 | AI chat (sidebar) | ![](design/ai-chat.png) | the column form (6.18), which replaces the sidebar: the head with `◂ Sidebar`, the title button and `＋ New chat`, the chat of 6.12 below it with the consent card of 6.14 |
-| AI chat: conversations | ![](design/ai-sidebar-list.png) | the list of stored chats under the head (6.18): the chat on screen with the rose wash and a 2 px bar, the model and age of every row, a chat in a pane with no `×`, a delete that was armed (`Delete?`), the core's note about its folder and the sentence under the head |
+| AI chat: conversations | ![](design/ai-sidebar-list.png) | the list of stored chats under the head (6.18): the chat on screen with the rose wash and a 2 px bar, the model and age of every row, a chat in a pane with no `×`, a delete that was armed (the layer `Press again to delete`), the core's note about its folder and the sentence under the head |
 | AI chat: approval in the column | ![](design/ai-sidebar-cards.png) | the approval card of 6.15 in the strip of the column (6.18): the fields stacked with the size at the right of the name, `✦ AI · 1` in the title bar, the place chip, the hash and the two buttons |
 | AI chat: palette actions | ![](design/ai-actions.png) | the palette with the AI entries and the chord of the running platform (6.19): `Explain error` (`⇧⌘Y`) and `Command from description` (`⇧⌘G`) beside `AI chat`, `New AI chat`, `AI chat in the sidebar` and `AI providers…`, each with the section word `ai` |
 | AI chat: explain an error | ![](design/ai-explain.png) | the chat after `Explain error` (6.19): the failed command in the pane at the left, the message written in the composer, the context card open on one item (the last command and its output, read), and the status line `Nothing is sent until you press Send.` |
@@ -439,7 +439,7 @@ A chat pane on a phone is the screen, with a sheet from the bottom edge for the 
 
 **Locked answers.** Where an action cannot run because the secrets are locked, its own place says so in the quiet style of a dim line, `Locked` and then the action: a new connection reads `Locked: unlock to connect` (as the first line of the pane that was to open) and an AI send reads `Locked: unlock to send` (as the status line of the chat). Sessions that are already open are untouched and show nothing. The rule of 5 minutes is stated once, in the preferences row below, and not at each place.
 
-**Sync while locked.** The title-bar button of 6.9 reads `☁ sync paused` in the dim colour, and the status line of its popover reads `Paused: secrets are locked` with a pause mark `‖` before it. It is not an error: it has the hairline and the dim colour of the other quiet lines, never the red and the underline of `☁ sync error`. After an unlock it changes to the normal state by itself and a run starts at once. It sits in the places the sync already has; no new place is drawn. While the vault is locked, the popover's `Turn off` is disabled, so that no sync secret is left behind in the vault (turning the sync off deletes them, and a locked vault cannot be written): the button is dim with a dashed border, so that it is not told by colour alone, and its reason is the line above the buttons, `Paused: secrets are locked`, which names it as its description; there is no new word. `Close` and `Sync now` stay available, and after an unlock `Turn off` works as before and still asks with a second click.
+**Sync while locked.** The title-bar button of 6.9 reads `☁ sync paused` in the dim colour, and the status line of its popover reads `Paused: secrets are locked` with a pause mark `‖` before it. It is not an error: it has the hairline and the dim colour of the other quiet lines, never the red and the underline of `☁ sync error`. After an unlock it changes to the normal state by itself and a run starts at once. It sits in the places the sync already has; no new place is drawn. While the vault is locked, the popover's `Turn off` is disabled, so that no sync secret is left behind in the vault (turning the sync off deletes them, and a locked vault cannot be written): the button is dim with a dashed border, so that it is not told by colour alone, and its reason is the line above the buttons, `Paused: secrets are locked`, which names it as its description; there is no new word. `Close` and `Sync now` stay available, and after an unlock `Turn off` works as before and still asks a second time (6.37).
 
 **No screen lock.** A device with no screen lock gets a plain notice in the notice style: `This device has no screen lock. holzWave still keeps your secrets encrypted with a key of this device, but anyone who can open the phone can use them. Set a screen lock in the system settings to protect them.` The chip shows `Not protected`. The notice has a text button `Dismiss`, is shown once at each start of the app, and the chip keeps saying it after it is dismissed. When a screen lock has been set in the meantime, the notice keeps its words and offers the button `Use protected mode` beside `Dismiss`; it asks the system once (the unlock prompt) and then switches, and until the person presses it the app does not ask again.
 
@@ -591,7 +591,7 @@ popover under it (a floating layer, 24 rem wide), and so do the palette entries 
 - **Connected:** title `Nextcloud` (`holzWave server` when that is the target) with a chip (`connected`, `syncing`, `error`), the address and user, then the rows
   `Last sync` (`14:31 · 3 files`), `Encryption` (`end-to-end · passphrase`) and `Conflicts` (`none`, or the count and that
   the other version is kept), the list of what is synced, a line when changes from another computer wait for the next
-  start, and the buttons `Close`, `Turn off` (asks with a second click) and `Sync now`. When another computer removed
+  start, and the buttons `Close`, `Turn off` (asks a second time: `Press again to turn off`, 6.37) and `Sync now`. When another computer removed
   files in the last run (a theme or a widget it deleted), one line sits under the list of what is synced, in the dim
   colour of the other notes of the popover: `Removed on another computer: 2. Copies are kept in sync-conflicts.` It is
   shown only while the count is above zero, is the count of the last run and not a running total, and its cue is its
@@ -610,7 +610,7 @@ popover under it (a floating layer, 24 rem wide), and so do the palette entries 
 field, the matching commands below it, a foot with the keys. Matches are fuzzy; the matched letters are rose **and
 underlined**. Beside a command: its directory (home as `~`), how long ago, `×n` when it was run more than once, and
 `exit n` in words when it failed. `Enter` puts the command on the prompt of the focused pane and closes; it never
-runs it. `Shift+Delete` forgets the chosen command, `Clear all` (asks with a second click) forgets everything, `Escape`
+runs it. `Shift+Delete` forgets the chosen command, `Clear all` (asks a second time: `Press again to clear all`, 6.37) forgets everything, `Escape`
 closes. The list is the history of the host the focused pane runs on: commands typed in a local pane are found from local
 panes, commands typed on a saved connection from panes that run that connection. `^R` at a shell prompt opens this dialog when the user installed the opt-in binding (`wsh init <shell> --ctrl-r`): it
 opens for the pane that has the focus and a pick goes to that pane's prompt without running it. Plain `Ctrl+R` stays with
@@ -841,8 +841,8 @@ list says "No provider yet."
   `Remove key` when a key state other than `no key` exists. A saved key is replaced by entering a new one.
 - `Gateway token`, the same, only for the Cloudflare type.
 - The disclosure card, when the core asks for one (below).
-- The buttons `Save` (solid `--hw-rose-deep`, `--hw-on-accent` text) and `Remove provider` (hairline); the first click on
-  `Remove provider` turns it into `Click again to remove`, and any other action disarms it.
+- The buttons `Save` (solid `--hw-rose-deep`, `--hw-on-accent` text) and `Remove provider` (hairline); `Remove provider`
+  asks a second time (6.37): the first press turns it into `Press again to remove provider`, and any other action disarms it.
 
 ![AI providers](design/ai-providers.png)
 
@@ -881,7 +881,7 @@ word never appears in this dialog: where a request goes is told by the chat afte
 | refused field | danger | words under the field, underlined, `!` mark, `aria-invalid` |
 | key needs attention | warn | the key word, underlined |
 | plain http ticked | warn | the warning in words under the checkbox, `!` mark |
-| armed removal | danger border | the text `Click again to remove` |
+| armed removal | danger border | the text `Press again to remove provider`, underlined |
 
 **Narrow screens (640 px and narrower).** The dialog is the screen: full width and height, no radius, no shadow. The
 fields stack, and the rows, options, inputs and buttons are at least 44 px high; input text is at least 16 px. The label of
@@ -1401,7 +1401,7 @@ place chip, `Providers…`, usage) follows as in 6.12.
 | `＋ New chat` | hairline; makes an id and shows an empty chat; asks the core for no file | the words |
 | Row on screen | rose wash, a 2 px rose bar on its left, `aria-current` | the mark `●` against `○` |
 | Row of a chat in a pane | says `in pane 3` instead of the age; no `×` | the words |
-| `×` | 28 px high and wide; the first press arms it | it turns into `Delete?`, underlined, in the danger colour |
+| `×` | 28 px high and wide; the first press arms it (6.37) | a layer over the row says `Press again to delete`, underlined, with the danger border |
 
 **Chat list.** The list opens under the head inside the column: flat, a hairline above and below, at most 40 % of the height
 of the column, scrolling inside. The list is read from the core when it opens and nowhere else. There is one row per chat
@@ -1419,9 +1419,9 @@ button, so a chat is never in the column and in a pane at once. A switch carries
 the draft belong to the chat they were made for, and a chat that is left and idle lets go of its page session, and with it a
 share it held. A chat that is replying keeps streaming and is whole when the user returns.
 
-**Delete is deliberate.** Every saved row that no pane holds has a delete button `×` at its right (the chat on screen too, once it has a file; the chat with no file has none). The first press turns it into
-`Delete?` (the word is the cue); the second press on the same button deletes the chat with its file and stops a running
-reply; there is no undo. Any other press, `Escape`, closing the list or reading it again disarms it. Deleting the chat on
+**Delete is deliberate.** Every saved row that no pane holds has a delete button `×` at its right (the chat on screen too, once it has a file; the chat with no file has none). The first press arms it (6.37): a layer over the row, from 2 rem
+in (right after the mark) to half a rem from the right edge, says `Press again to delete` in the danger colour, underlined, for 4 seconds, and nothing in the column moves; the second press on the same button deletes the chat with its file and stops a running
+reply; there is no undo. Any other press, `Escape`, the 4 seconds, closing the list or reading it again disarms it. Deleting the chat on
 screen shows a new empty chat. A sentence about the list (a refusal in the core's words, `Chat deleted.`) is said in a
 one-line status line under the head, so it is seen with the list closed.
 
@@ -1441,7 +1441,7 @@ sidebar, `✦ AI · n` shows the column in the AI form on that chat. A phone has
 that chat as a pane (6.6). A card never takes the keyboard by itself.
 
 **Keys and focus.** Opening the AI form focuses the composer. `Escape` in the composer stops a running reply or gives the
-keyboard to the terminal (6.12); `Escape` in the list closes it (first it disarms a `Delete?`); the arrows move between the
+keyboard to the terminal (6.12); `Escape` in the list closes it (first it disarms an armed delete); the arrows move between the
 rows, `Home` and `End` go to the first and the last. Every control carries `data-field`, so the page's own keys stay with it.
 
 **Narrow screens (640 px and narrower).** The column is the screen, as the sidebar is. `◂ Sidebar`, the title button,
@@ -1452,7 +1452,7 @@ provider picker stays the bottom sheet of 6.12.
 
 **Accessibility.** While the AI form shows, the column is an `aside` named `AI chat`. The title button has `aria-expanded`
 and `aria-controls` the list; the list is a `list` named `Chats` and the chat on screen has `aria-current`; the status line
-of the list is `role="status"`; `×` is named `Delete` and described by its row. Hairlines are `--hw-line` so `contrast-high`
+of the list is `role="status"`; `×` is named `Delete chat <title>` (armed: `Press again to delete chat <title>`, the title cut to 40 characters, 6.37) and described by its row. Hairlines are `--hw-line` so `contrast-high`
 holds, nothing moves, and under forced colours the chat on screen and the focused controls get a system-colour outline.
 Rose marks only the chat on screen and the focus cues.
 
@@ -1461,7 +1461,7 @@ Rose marks only the chat on screen and the focus cues.
 | new chat | the title of a chat with no message, in the head and in its row |
 | nothing sent yet | the line of the row of a chat with no file |
 | untitled chat | the title of a stored chat whose title is empty |
-| Delete? | the armed delete button |
+| Press again to delete | the armed delete button, a layer over the row |
 | Chat deleted. | the status line after a delete |
 | That chat is open in another tab. | the status line after a press on a row whose pane is in another tab |
 | The list was not understood. | the status line when the core's list cannot be read |
@@ -2075,7 +2075,7 @@ first press on `Allow once` (after the half second) arms the card and sends noth
 yet.` so that assistive technology announces it. The second press sends the confirm, and only when half a second has passed since the first (a double click arms the card and
 cannot allow it). `Deny`, `Escape` or the card ending
 disarms it, and nothing is remembered: the next card, also for the same action, starts unarmed. A card that stays armed is not
-timed out by the page; it ends with its ticket after 120 seconds.
+timed out by the page; it ends with its ticket after 120 seconds. The words and the cues are those of the armed confirm of 6.37; this card differs from it only in the timer and in the half second.
 
 **Modes.** Each mode has words, so colour is never the only cue. `data-mode` holds the mode.
 
@@ -2217,14 +2217,14 @@ name, the four selection fields (empty text is null), the two flags, the plain v
 as a list of names. The id of a profile that exists is its own; the id of a new profile is a lower-case form of its name (letters,
 digits, `-` and `_`, at most 32), made unique among the listed ids so that a new profile can never replace another one. On
 success the list is read again and the saved profile stays chosen; on a refusal nothing changes and the sentence is shown.
-`Delete` (only for a saved profile) turns into `Delete?` on the first press and removes the profile, its secrets included, on the
-second; any other press, a key typed in a field and `Escape` take the question back. After a removal the list is read again and the
+`Delete` (only for a saved profile) asks a second time (6.37): it turns into `Press again to delete` on the first press and removes the profile, its secrets included, on the
+second; any other press, a key typed in a field, `Escape` and the 4 seconds take the question back. After a removal the list is read again and the
 form is empty.
 
 **Leaving with changes.** The status line says `unsaved` (warn, and the word) while the form differs from the saved profile. A
 press on another row or on `＋ New` says `Changes were not saved.` and shows the other profile. `Close`, `Escape` and the backdrop
-ask first: the button reads `Discard changes?` and the line says "Unsaved changes. Close again to discard them."; any other
-action takes the question back. A value typed into a secret field is never an unsaved change; it is sent by `Set` or lost when
+ask first (6.37): `Close` turns into `Press again to discard changes` and the line says "Unsaved changes. Close again to discard them."; any other
+action and the 4 seconds take the question back. A value typed into a secret field is never an unsaved change; it is sent by `Set` or lost when
 the dialog closes.
 
 **Keys and focus.**
@@ -2235,7 +2235,7 @@ the dialog closes.
 | `Tab`, `Shift+Tab` | stays inside the dialog; one stop for each radio group |
 | arrows in a radio group | choose the profile or the tool |
 | `Enter` in a text field | `Save`; in a secret field it is `Set` for that row |
-| `Escape` | takes back an armed `Delete?`, else closes (asks first with unsaved changes) and returns the keyboard to the terminal |
+| `Escape` | takes back an armed button (`Press again to delete`, `Press again to discard changes`), else closes (asks first with unsaved changes) and returns the keyboard to the terminal |
 
 ![Integration profiles](design/integration-profiles.png)
 
@@ -2249,8 +2249,8 @@ the dialog closes.
 | secret saved | ok | the word `saved` |
 | secret not set | dim | the word `not set` |
 | refusal of the core | danger | its sentence, underlined, `!` mark, `aria-invalid` on the row it names |
-| armed delete | danger border | the text `Delete?` |
-| armed close | danger border | the text `Discard changes?` |
+| armed delete | danger border | the text `Press again to delete`, underlined |
+| armed close | danger border | the text `Press again to discard changes`, underlined |
 
 **Sentences.**
 
@@ -2258,7 +2258,7 @@ the dialog closes.
 |---|---|
 | Integration profiles | the title |
 | Profiles, Profile, New profile, Secret variables, Environment | the legends |
-| ＋ New, Save, Delete, Delete?, Set, Clear, Remove, Add, Close, Discard changes? | the buttons |
+| ＋ New, Save, Delete, Press again to delete, Set, Clear, Remove, Add, Close, Press again to discard changes | the buttons |
 | saved, not set | the state word of a secret |
 | Production context / Actions on this context ask twice. | the checkbox and its sentence |
 | Own configuration folder / Sign in again inside it. holzWave keeps it on this computer. | the checkbox and its sentence |
@@ -2490,11 +2490,11 @@ Two dialogs of the browser build, both the box of the Settings dialog (a floatin
 shadow). They come from the palette and nowhere else: the entries `Account…`, `People…` (administrators only; for a member
 the entry is absent, not disabled) and `Sign out` (ends this session), and the text button `Unlock` of the locked mark in
 the status line (6.30). The Settings dialog gets no row for them and the title bar no new control. One dialog at a time;
-`Escape` and `Close` close it and the keyboard goes back to the terminal.
+`Escape` and the closing button (`Close account` in the Account dialog, `Close` in the People dialog) close it and the keyboard goes back to the terminal.
 
 **Account.** The box is 40 rem wide and scrolls inside. From the top: the title `Account`; one status line
 (`role="status"`, one line, for `Saved.` and for an error; never a secret); then six groups, each a `fieldset` with
-`role="group"` under a `.label` legend in the manner of 6.21; then `Close`. Each group has one row: the name, the state as a
+`role="group"` under a `.label` legend in the manner of 6.21; then `Close account`. Each group has one row: the name, the state as a
 word at the right, and the button of the change. A group is drawn only when it applies: `Password` and `Authenticator` only
 for an account that has a password, the others always.
 
@@ -2516,12 +2516,12 @@ password`; there is no repeat field); the authenticator shows the key, the link 
 the invitation step (a wrong code says `That code did not match. Try again.`, empties `Code` and keeps the step); a passkey asks for a `Name` and then shows the prompt of the browser
 (a prompt that was closed says nothing, a failed one says `That passkey was not saved. Try again.`); the passphrase asks for `New
 passphrase`; a new recovery code says `The new code replaces the old one.` before it is made, with the buttons `Make code` and `Cancel`, and is then shown
-in the same once-only step as in 6.28, during which `Close` is disabled and `Escape` does nothing. Removing the last way to sign in is refused with `This is your last way to sign in. Add another first.`
+in the same once-only step as in 6.28, during which `Close account` is disabled and `Escape` does nothing. Removing the last way to sign in is refused with `This is your last way to sign in. Add another first.`
 A change that was made says `Saved.` in the status line and the dialog reads the account again; a refusal in a form is said under its fields with the mark `!` and the underline of 6.28 and
 empties the secret fields. A change that the server refuses for another reason says `That change was not made. Try again.`; one that needs the saved
 passwords while they are locked says `Your saved passwords are locked. Unlock them first.`; a server that does not answer says `Could not reach the server. Try again.`, which is also what
-the dialog says when it cannot read the account (then only `Close` is left). `Remove` and `Sign out everywhere` ask twice: the first press changes the words to
-`Click again to remove` and `Click again to sign out everywhere` and gives the button the danger border and text, leaving the button disarms it. A secret that the dialog
+the dialog says when it cannot read the account (then only `Close account` is left). `Remove` and `Sign out everywhere` ask twice (6.37): the first press changes the words to
+`Press again to remove` and `Press again to sign out everywhere` and gives the button the danger border, an underline and the danger text; leaving the button, `Escape` and 4 seconds disarm it. A secret that the dialog
 shows (the key, the recovery code) is removed from the page when its step ends, not hidden, and no secret is ever put into the status line, an attribute, the title, the
 address or the storage of the browser.
 
@@ -3107,7 +3107,7 @@ A failure that the first screen meets (the app could not start the request) is s
 
 ![Device sign-in](design/device-authorize.png)
 
-**The Devices group.** In the Account dialog (6.29), after Sessions, drawn whether or not a device switch is on (a device must always be possible to end): one row for each device of the person with its name, `macOS · just now` (platform and last seen: `just now`, `3 min ago`, `3 h ago`, `2 days ago` or `never`) and the button `Revoke`, which asks with a second click (`Click again to revoke`). With none: `No devices.` In the People dialog an administrator has the same list for everybody, below the table of people, with the extra column `Owner`; `Revoke` asks twice there too and needs a recent sign-in. A revoked device is refused on its next request and its sockets close.
+**The Devices group.** In the Account dialog (6.29), after Sessions, drawn whether or not a device switch is on (a device must always be possible to end): one row for each device of the person with its name, `macOS · just now` (platform and last seen: `just now`, `3 min ago`, `3 h ago`, `2 days ago` or `never`) and the button `Revoke`, which asks a second time (`Press again to revoke`, 6.37). With none: `No devices yet. A device appears here after it signs in to this account.` In the People dialog an administrator has the same list for everybody, below the table of people, with the extra column `Owner`; `Revoke` asks a second time there too and needs a recent sign-in. A revoked device is refused on its next request and its sockets close.
 
 **The group `Device access`.** In the People dialog, below the Devices group: two switches, `Sync target` and `Remote sessions`, each the switch of the Android Security row (6.6) at the desktop's size (28 px high): the word `ON` or `OFF` is inside the knob, `ON` has the knob at the right, filled, a rose outline and the rose wash, `OFF` has the knob at the left, hollow, and a dim hairline. Both are `OFF` by default. A switch that the operator's configuration has turned off for good is drawn `OFF` with a dashed outline, is not operable (`aria-disabled`) and has the dim line `Turned off in the server configuration.`. One dim line sits under the group: `Off by default. Turning one off ends the matching connections; devices stay signed in.` Changing a switch asks for a fresh sign-in like every change in that dialog.
 
@@ -3125,7 +3125,7 @@ A failure that the first screen meets (the app could not start the request) is s
 | `Authorize device`, `Authorize device…`, `Platform`, `Address`, `Requested`, `Code`, `Look up` | the page and its palette entry |
 | `Approve only if you started this on your own device.`, `Approve`, `Deny` | the page |
 | `Device approved.`, `Request denied.`, `That code is not valid or has expired.` | the results of the page |
-| `Devices`, `Owner`, `Revoke`, `Click again to revoke`, `No devices.` | the lists |
+| `Devices`, `Owner`, `Revoke`, `Press again to revoke`, `No devices yet. A device appears here after it signs in to this account.` | the lists |
 | `Device access`, `Sync target`, `Remote sessions`, `ON`, `OFF` | the switches |
 | `Turned off in the server configuration.`, `Off by default. Turning one off ends the matching connections; devices stay signed in.` | the lines of the group |
 
@@ -3242,13 +3242,13 @@ not a picture. Every size is in `rem`, and each button is at least 28 px high (4
 
 Two rules for the words of a dialog: a button that ends or removes something asks a second time in one way everywhere, and a failure is said in a sentence a person can act on. This part is the first rule, **asking twice**.
 
-**The pattern.** A button that ends, removes, signs out of or forgets something does not act on the first press. The first press **arms** it and changes nothing else; a second press on the same button acts. The armed button says `Press again to ` followed by its plain label in lower case: `Delete` becomes `Press again to delete`, `Sign out everywhere` becomes `Press again to sign out everywhere`. Three plain labels are a bare word or an icon and have their own phrase (the table below): the `×` of a chat row, `Close` of a dialog that holds unsaved changes, and `Allow once` of an integration card on production (6.26, which has had these words from the start). No button asks with `Click again`, `Delete?` or `Discard changes?`. Closing a pane, a tab or a workspace keeps its question dialog; the pattern is for the buttons of a row or a dialog, where a second press is the whole question.
+**The pattern.** A button that ends, removes, signs out of or forgets something does not act on the first press. The first press **arms** it and changes nothing else; a second press on the same button acts. The armed button says `Press again to ` followed by its plain label in lower case: `Delete` becomes `Press again to delete`, `Sign out everywhere` becomes `Press again to sign out everywhere`. Three plain labels are a bare word or an icon and have their own phrase (the table below): the `×` of a chat row, `Close` of a dialog that holds unsaved changes, and `Allow once` of an integration card on production (6.26, which has had these words from the start). No button asks with the words of a click or with a bare question (a word and a question mark); the words are always the pattern. Closing a pane, a tab or a workspace keeps its question dialog; the pattern is for the buttons of a row or a dialog, where a second press is the whole question.
 
 **How long.** A button stays armed for **4 seconds** (`ARM_MS = 4000`, one constant for every place), then its plain label comes back by itself and nothing has happened.
 
 **What takes it back.** The timer, a press or the focus moving to anything else in the button's scope (the dialog, or the sidebar column for a chat row), `Escape`, and a redraw that removes the button. `Escape` takes back an armed button first and does not close the dialog; the next `Escape` closes it as before. At most one button is armed in a dialog: arming another takes the first one back.
 
-**Nothing jumps.** The button holds both labels in one grid cell (`display: inline-grid`): the plain label and the armed words. The longer one decides the width, the one that is not shown is `visibility: hidden` and `aria-hidden="true"`, so the button is as wide as `max(plain, armed)` from its first paint, and arming or disarming moves nothing, at every UI scale (the width is in `rem`). Where several buttons share a row, the longest of them decides the room the row reserves. The character counts of the table are the test.
+**Nothing jumps.** The button holds both labels in one grid cell (`display: inline-grid`): the plain label and the armed words. The longer one decides the width, the one that is not shown is `visibility: hidden` and `aria-hidden="true"`, so the button is as wide as `max(plain, armed)` from its first paint, and arming or disarming moves nothing, at every UI scale (the width is in `rem`). Where several buttons share a row, the longest of them decides the room the row reserves. Where a row has no room for the reserved width (a phone, the sync popover), the row wraps, and the width of the button still never changes. The character counts of the table are the test.
 
 **Colour is never alone.** An armed button changes its words, its border becomes `--hw-danger`, its text is underlined, and it carries `data-armed="true"` (`false` at rest). Under forced colours the armed button has `outline: 2px solid Mark`. Rose is never used for it (rule 4 of section 6): a confirm that destroys something is danger, not action.
 
@@ -3258,7 +3258,9 @@ Two rules for the words of a dialog: a button that ends or removes something ask
 
 **When it fails.** The button comes back at once with its plain label and enabled, and the status line of the dialog (the one that already says a failure, with the mark `!` and an underline in the warn colour, `role="status"`) shows the reason sentence that the reason table of this section gives for that failure. The person can press again. Nothing is shown in the button.
 
-**A chat row.** The `×` of a row of the chat list (6.18) is 28 px square and cannot hold 21 characters without moving its row. Armed, it becomes a **layer over the row**: it starts 2.5 rem from the row's left edge and covers the rest of the row to its right, top and bottom edges, on the ground of the column (`--hw-ground-2`), with the danger border and the underline, and says `Press again to delete`. The title and the line with the model and the age are hidden under it for those 4 seconds and nothing else in the column moves; taking it back (the timer, a press elsewhere, `Escape`) draws the row again. The accessible name of the button is `Delete chat <title>` and, armed, `Press again to delete chat <title>`; `<title>` is the stored title cut to 40 characters with `…`, as text. Its `title` attribute is the plain name.
+**A chat row.** The `×` of a row of the chat list (6.18) is 28 px square and cannot hold 21 characters without moving its row. Armed, it becomes a **layer over the row**: it starts 2 rem from the row's left edge (right after the mark, so the whole title is covered) and runs to half a rem from its right edge, top to bottom of the row, on the ground of the column (`--hw-ground-2`), with the danger border and the underline, and says `Press again to delete`. The title and the line with the model and the age are hidden under it for those 4 seconds and nothing else in the column moves; taking it back (the timer, a press elsewhere, `Escape`) draws the row again. The accessible name of the button is `Delete chat <title>` and, armed, `Press again to delete chat <title>`; `<title>` is the stored title cut to 40 characters with `…`, as text. Its `title` attribute is the plain name.
+
+**The closing buttons.** The footer button of the Settings dialog is `Close settings` and that of the Account dialog is `Close account`, so that the name of the button says what it closes. Every other dialog keeps `Close`: only one dialog is in view when it is open and its title is beside the button. Renaming the others is one string each, if one rule for all is wanted. The button of the Connections form that saves is `Save connection`: it stands beside `Connect` and says what it saves.
 
 **The places.** Thirteen buttons ask twice. The count is the number of characters of the armed words, and the longest of a row's labels is the width the row reserves.
 
@@ -3278,6 +3280,6 @@ Two rules for the words of a dialog: a button that ends or removes something ask
 | Chat list row: delete a chat (6.18) | `×` | `Press again to delete` | 21 |
 | Integration card on production: allow once (6.26) | `Allow once` | `Press again to allow on production` | 34 |
 
-The rule in one line: the armed words are `Press again to ` and the plain label in lower case, except for the three rows whose plain label is a bare word or an icon (`×`, `Close`, `Allow once`). The integration card of 6.26 keeps its own state machine (the half second in which a second press is ignored, the line of an armed card); it speaks the same words and shows the same cues, and the rest of this section is its rule too where 6.26 does not say otherwise.
+The rule in one line: the armed words are `Press again to ` and the plain label in lower case, except for the three rows whose plain label is a bare word or an icon (`×`, `Close`, `Allow once`). The integration card of 6.26 keeps its own state machine (the half second in which a second press is ignored, the line of an armed card, and no timer of 4 seconds: it stays armed until its ticket ends); it speaks the same words and shows the same cues, and the rest of this section is its rule too where 6.26 does not say otherwise.
 
 **Not run.** Nothing in this section was tried with a real screen reader, a real touch screen or a real window of Windows or Linux; the pictures are drawings of the design.
