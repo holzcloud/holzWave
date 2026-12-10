@@ -104,12 +104,14 @@ test("a draw time of zero is a measurement: a timer coarser than the draw reads 
   assert.equal(rendererText("canvas2d", 0), "canvas2d 0.00 ms");
 });
 
-test("a refused tear-off is told in one short line, with the shell's reason when there is one", () => {
+test("a refused tear-off is told in one short line, with the first sentence of its reason code when there is one", () => {
   assert.equal(refusalText("pane"), "Pane stays here: it cannot get a window of its own");
   assert.equal(refusalText("tab"), "Tab stays here: it cannot get a window of its own");
-  assert.equal(refusalText("tab", "this cannot be a window of its own"), "Tab not moved: this cannot be a window of its own");
-  assert.equal(refusalText("pane", "  \u001b[31mcannot\nopen a window\u0007 "), "Pane not moved: [31mcannot open a window", "control characters are gone");
-  assert.equal(refusalText("pane", "x".repeat(500)).length, "Pane not moved: ".length + 80, "cut to 80 characters");
-  for (const odd of [undefined, null, 42, {}, "", "   "]) assert.match(refusalText("pane", odd), /^Pane stays here/, String(odd));
-  assert.ok(NOTICE_MS >= 2000 && NOTICE_MS <= 10000, "long enough to read, short enough to be gone");
+  assert.equal(refusalText("tab", "system_no_answer"), "Tab not moved. The system did not answer.");
+  assert.equal(refusalText("pane", "unknown"), "Pane not moved. Something went wrong.");
+  // A value that is no code of the table (a text of the shell, a number) is never shown: it is the plain sentence.
+  for (const odd of [undefined, null, 42, {}, "", "   ", "cannot open a window: /home/someone", "__proto__"]) {
+    assert.match(refusalText("pane", odd), /^Pane stays here/, String(odd));
+  }
 });
+

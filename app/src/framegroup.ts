@@ -16,16 +16,7 @@ import { call } from "./bridge.js";
 import { el, loadStyles, setText } from "./dom.js";
 import { GROUP, describeFrameGroup, readFrameView } from "./framegroupstate.js";
 import type { FrameDescription, FrameView } from "./framegroupstate.js";
-
-/** The longest reason of the shell that is shown, in characters. */
-const MAX_REASON = 240;
-
-/** The reason of a refused command as a line of text: control characters are blanks and the length is bounded. */
-function reasonOf(failure: unknown): string {
-  const raw = typeof failure === "string" ? failure : failure instanceof Error ? failure.message : "";
-  const clean = raw.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ").trim().slice(0, MAX_REASON);
-  return clean === "" ? GROUP.failed : clean;
-}
+import { clearReason, reasonOf, showReason } from "./reasons.js";
 
 /**
  * Ask the shell for the view once and, when the group applies on `os` (`windows` or `linux`), build it at the end of `parent`.
@@ -116,6 +107,7 @@ function build(parent: Element, os: string, first: FrameView, give: (dispose: ()
     for (const row of description.rows) {
       for (const radio of radiosOf(row.key)) radio.checked = radio.value === row.selected;
     }
+    clearReason(line);
     setText(line, description.status);
   };
 
@@ -166,7 +158,7 @@ function build(parent: Element, os: string, first: FrameView, give: (dispose: ()
       if (disposed || mine !== generation) return;
       settle();
       restore();
-      setText(line, reasonOf(failure));
+      showReason(line, reasonOf(failure, "system_no_answer"));
       return;
     }
     if (disposed || mine !== generation) return;
@@ -174,7 +166,7 @@ function build(parent: Element, os: string, first: FrameView, give: (dispose: ()
     const view = readFrameView(raw);
     if (view === null) {
       restore();
-      setText(line, GROUP.failed);
+      showReason(line, "system_no_answer");
       return;
     }
     const next = describeFrameGroup(view, os);

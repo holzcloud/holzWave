@@ -195,7 +195,10 @@ async function decideCase(page, url) {
   assert.deepEqual(await netCalls(page, "local_network_answer"), [{ allow: true }]);
 }
 
-/** A refused Allow keeps the notice open and says the core's reason; the next Allow can still work. */
+/** The two sentences of `system_no_answer` (docs/design.md 6.37): the notice and the group say these, never the shell's own words. */
+const NO_ANSWER = "The system did not answer. Try again. If it keeps failing, restart holzWave.";
+
+/** A refused Allow keeps the notice open and says its reason by the code, not the shell's text; the next Allow can still work. */
 async function failedAllowCase(page, url) {
   await open(page, url, { view: DUE });
   await notice(page).waitFor();
@@ -204,7 +207,17 @@ async function failedAllowCase(page, url) {
   await waitCalls(page, "local_network_answer", 1);
   await page.waitForFunction(() => document.querySelector(".localnet-status")?.textContent !== "");
   assert.equal(await notice(page).count(), 1, "the notice stays");
-  assert.equal(await page.locator(".localnet-status").textContent(), "cannot save local_network.json: no space left");
+  assert.equal(await page.locator(".localnet-status").textContent(), NO_ANSWER, "the two fixed sentences of the code");
+  const look = await page.locator(".localnet-status").evaluate((n) => ({
+    reason: n.getAttribute("data-reason"), title: n.getAttribute("title"),
+    mark: getComputedStyle(n, "::before").content, decoration: getComputedStyle(n).textDecorationLine,
+    everything: [document.body.textContent, ...[...document.querySelectorAll(".localnet, .localnet *")].flatMap((m) => [...m.attributes].map((a) => a.value))].join("\n"),
+  }));
+  assert.equal(look.reason, "system_no_answer", "the code alone is kept");
+  assert.equal(look.title, null, "no title");
+  assert.equal(look.mark, '"! "', "the mark is the second cue");
+  assert.match(look.decoration, /underline/, "and so is the underline");
+  for (const part of ["local_network.json", "no space left"]) assert.equal(look.everything.includes(part), false, `nothing of the shell's text (${part}) in the notice`);
   assert.equal(await activeMatches(page, ".localnet-allow"), true, "the keyboard stays in the notice");
   await page.evaluate(() => window.__MOCK__.localNetwork.answerFails(null));
   await page.locator(".localnet-allow").click();
@@ -335,9 +348,24 @@ async function buttonsCase(page, url) {
   assert.equal(await text(page, ".set-net-line"), "");
   await page.evaluate(() => window.__MOCK__.localNetwork.openFails("cannot open System Settings: no such program"));
   await page.locator(".set-net-open").click();
-  await page.waitForFunction(() => document.querySelector(".set-net-line")?.textContent === "cannot open System Settings: no such program");
+  await page.waitForFunction((t) => document.querySelector(".set-net-line")?.textContent === t, NO_ANSWER);
+  const net = await page.locator(".set-net-line").evaluate((n) => ({
+    reason: n.getAttribute("data-reason"), title: n.getAttribute("title"),
+    mark: getComputedStyle(n, "::before").content, decoration: getComputedStyle(n).textDecorationLine,
+    everything: [document.body.textContent, ...[...document.querySelectorAll(".settings, .settings *")].flatMap((m) => [...m.attributes].map((a) => a.value))].join("\n"),
+  }));
+  assert.equal(net.reason, "system_no_answer", "the code alone is kept");
+  assert.equal(net.title, null, "no title");
+  assert.equal(net.mark, '"! "', "the mark is the second cue");
+  assert.match(net.decoration, /underline/, "and so is the underline");
+  assert.equal(net.everything.includes("no such program"), false, "nothing of the shell's text in the dialog");
   assert.equal((await netCalls(page, "local_network_open_settings")).length, 2);
   assert.equal(await group(page).count(), 1, "the group stays");
+  // A press that works takes the line and its code away.
+  await page.evaluate(() => window.__MOCK__.localNetwork.openFails(null));
+  await page.locator(".set-net-open").click();
+  await page.waitForFunction(() => document.querySelector(".set-net-line")?.textContent === "");
+  assert.equal(await page.locator(".set-net-line").getAttribute("data-reason"), null, "the code goes with the line");
 
   // Allow (state not asked yet): one answer with allow true, the line says what the record says, the state is the shell's.
   await groupOn(page, url, "not_asked", { afterAllow: "unknown" });

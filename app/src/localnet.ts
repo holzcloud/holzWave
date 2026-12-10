@@ -18,19 +18,11 @@ import { focusInput } from "./keyboard.js";
 import { pushKeyHandler } from "./keystack.js";
 import { GROUP, NOTICE, describeLocalNetwork, readLocalNetwork } from "./localnetstate.js";
 import type { LocalNetworkView, StateRow } from "./localnetstate.js";
+import { clearReason, reasonOf, showReason } from "./reasons.js";
 import { state } from "./state.js";
 
-/** The longest reason of the shell that is shown, in characters. */
-const MAX_REASON = 240;
 /** The shortest time between two reads that a window focus causes, in milliseconds. */
 const FOCUS_GAP_MS = 1000;
-
-/** The reason of a refused command as a line of text: control characters are blanks and the length is bounded. */
-function reasonOf(failure: unknown): string {
-  const raw = typeof failure === "string" ? failure : failure instanceof Error ? failure.message : "";
-  const clean = raw.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ").trim().slice(0, MAX_REASON);
-  return clean === "" ? "The command failed." : clean;
-}
 
 // ---- the notice of the first start -----------------------------------------------------------------------------------
 
@@ -116,13 +108,14 @@ export async function openNotice(): Promise<void> {
       if (busy || done) return;
       busy = true;
       box.setAttribute("aria-busy", "true");
+      clearReason(status);
       setText(status, "");
       try {
         await call("local_network_answer", { allow: true });
       } catch (failure) {
         busy = false;
         box.removeAttribute("aria-busy");
-        setText(status, reasonOf(failure));
+        showReason(status, reasonOf(failure, "system_no_answer"));
         allow.focus(); // a click does not focus a button in every engine: the keyboard stays in the notice
         return;
       }
@@ -180,6 +173,11 @@ export function mountLocalNetworkGroup(parent: Element, before: Element | null):
   const buttons = el("div", "set-net-buttons", row);
   const line = el("p", "set-net-line", set);
   line.setAttribute("role", "status");
+  /** A plain line of the group takes the code of an earlier failure away with it. */
+  const say = (text: string): void => {
+    clearReason(line);
+    setText(line, text);
+  };
 
   const button = (cls: string, label: string, onPress: () => void): HTMLButtonElement => {
     const b = el("button", cls, buttons);
@@ -246,7 +244,7 @@ export function mountLocalNetworkGroup(parent: Element, before: Element | null):
   const read = async (during: string | null, after: string | undefined): Promise<void> => {
     const mine = ++generation;
     running = true;
-    if (during !== null) setText(line, during);
+    if (during !== null) say(during);
     let raw: unknown;
     try {
       raw = await call<unknown>("local_network_status");
@@ -254,34 +252,34 @@ export function mountLocalNetworkGroup(parent: Element, before: Element | null):
       if (disposed || mine !== generation) return;
       running = false;
       if (shown === null) draw(describeLocalNetwork(null));
-      setText(line, reasonOf(failure));
+      showReason(line, reasonOf(failure, "system_no_answer"));
       return;
     }
     if (disposed || mine !== generation) return;
     running = false;
     const before = shown?.state;
     if (!show(raw)) return;
-    if (after !== undefined) setText(line, after);
-    else if (before !== shown?.state) setText(line, "");
+    if (after !== undefined) say(after);
+    else if (before !== shown?.state) say("");
   };
 
   /** `Allow`: the shell stores the choice and the system question appears; the answer never says `denied`, so the line asks for a second read. */
   const ask = async (): Promise<void> => {
     const mine = ++generation;
     running = true;
-    setText(line, GROUP.checking);
+    say(GROUP.checking);
     let raw: unknown;
     try {
       raw = await call<unknown>("local_network_answer", { allow: true });
     } catch (failure) {
       if (disposed || mine !== generation) return;
       running = false;
-      setText(line, reasonOf(failure));
+      showReason(line, reasonOf(failure, "system_no_answer"));
       return;
     }
     if (disposed || mine !== generation) return;
     running = false;
-    if (show(raw)) setText(line, GROUP.asked);
+    if (show(raw)) say(GROUP.asked);
   };
 
   const open = (): void => {
@@ -289,12 +287,12 @@ export function mountLocalNetworkGroup(parent: Element, before: Element | null):
       () => {
         if (disposed || !openFailed) return;
         openFailed = false;
-        setText(line, "");
+        say("");
       },
       (failure: unknown) => {
         if (disposed) return;
         openFailed = true;
-        setText(line, reasonOf(failure));
+        showReason(line, reasonOf(failure, "system_no_answer"));
       },
     );
   };

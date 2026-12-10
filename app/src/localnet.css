@@ -38,6 +38,8 @@
 .settings .set-net-buttons { display: flex; flex: 1 0 100%; flex-wrap: wrap; gap: .333rem .5rem; }
 .settings .set-net-buttons button { flex: none; }
 .settings .set-net-line { min-height: 1.4em; margin: .333rem 0 0; color: var(--hw-dim); overflow-wrap: anywhere; }
+/* A refusal of the shell is said by its reason code (docs/design.md 6.37): the warn colour; the mark and the underline come from `.dlg [data-reason]`. */
+.settings .set-net-line[data-reason] { color: var(--hw-warn); }
 
 /* ---- forced colours: system colours outline the row; the box and the group keep their borders ---------------------------------- */
 

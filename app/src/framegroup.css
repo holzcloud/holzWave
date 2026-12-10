@@ -17,6 +17,8 @@
 /* The status line is a live region that stays in the document and takes no height while it is empty. */
 .settings .set-fr-line { margin: .333rem 0 0; color: var(--hw-dim); overflow-wrap: anywhere; }
 .settings .set-fr-line:empty { margin: 0; }
+/* A refusal of the shell is said by its reason code (docs/design.md 6.37): the warn colour; the mark and the underline come from `.dlg [data-reason]`. */
+.settings .set-fr-line[data-reason] { color: var(--hw-warn); }
 /* While a command is in flight the radios are disabled; the dimming is the second cue to the pointer that shows `progress`. */
 .settings .set-fr[aria-busy="true"] .set-option { cursor: progress; }
 .settings .set-fr-radio:disabled { opacity: .6; }

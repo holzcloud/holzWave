@@ -38,6 +38,7 @@ import {
 import { paneAt, paneRect } from "./geometry.js";
 import { focusInput } from "./keyboard.js";
 import { refusalText } from "./labels.js";
+import { reasonOf, sameFailure } from "./reasons.js";
 import { canvas, markLeaving, unmarkLeaving } from "./scene.js";
 import { state } from "./state.js";
 import { showNotice } from "./status.js";
@@ -257,7 +258,9 @@ function onUp(e: PointerEvent): void {
 /** The shell refused or failed to give a pane or tab a window: it stays, and the status line says so for a moment. */
 function refused(kind: "pane" | "tab", ids: number[], reason: unknown): void {
   unmarkLeaving(ids);
-  if (!String(reason).includes("no such window")) showNotice(refusalText(kind, reason)); // that window is going itself
+  // The shell's own text is not shown: a window that is going itself is matched by its whole sentence, and any other refusal is the
+  // code the reason table gives it (docs/design.md 6.37).
+  if (!sameFailure(reason, "no such window")) showNotice(refusalText(kind, reasonOf(reason, "system_no_answer")));
 }
 
 /**
