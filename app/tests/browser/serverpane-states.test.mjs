@@ -252,7 +252,7 @@ async function phoneCase(page, url) {
   assert.ok(sheet.firstLine, "the title and held or free on the first line, the rest under it");
   assert.equal(sheet.overflow, false, "nothing overflows");
   // The focus order of the sessions list is the visual order.
-  const order = await page.evaluate(() => Array.from(document.querySelectorAll(".conns .cx-server button")).map((b) => b.textContent));
+  const order = await page.evaluate(() => Array.from(document.querySelectorAll(".conns .cx-server button")).map((b) => (b.classList.contains("arm") ? Array.from(b.children).filter((c) => getComputedStyle(c).visibility !== "hidden").map((c) => c.textContent).join("") : b.textContent)));
   assert.deepEqual(order, ["Sign out", "New session", "Attach", "End"]);
   await page.keyboard.press("Escape");
 }
