@@ -171,13 +171,23 @@ async function hostileCase(page, url) {
   assert.equal(/[‮\u0000]/.test(names[2]), false, "clean");
   assert.equal(names.includes("traversal"), false, "the bad id is not shown");
   assert.deepEqual(await page.locator("p.ai-side-note").allTextContents(), ["<b>x</b>"]);
+  // A stored title reaches an attribute in one place only: the name of the row's delete button (6.37), as text, cut to 40 characters.
   const leaked = await page.evaluate(() => {
+    const out = [];
     for (const node of document.querySelectorAll("#sidebar *")) {
-      for (const attr of node.attributes) if (attr.value.includes("zq-chat-title")) return `${node.localName}[${attr.name}]`;
+      for (const attr of node.attributes) {
+        if (!attr.value.includes("zq-chat-title")) continue;
+        out.push({ where: `${node.localName}.${node.className}[${attr.name}]`, value: attr.value });
+      }
     }
-    return null;
+    return out;
   });
-  assert.equal(leaked, null, "no title in an attribute");
+  assert.ok(leaked.length > 0, "the delete button is named with its chat");
+  for (const hit of leaked) {
+    assert.match(hit.where, /^button\.ai-side-del[\w -]*\[(aria-label|title)\]$/, "no title in an attribute but the delete button's name");
+    assert.equal(hit.value, `Delete chat ${Array.from(CANARY).slice(0, 40).join("")}…`, "the title is cut to 40 characters, as text");
+  }
+  assert.equal(await page.locator("#sidebar img").count(), 0, "no element came out of a title");
 
   // The page stays responsive.
   await page.locator('li[data-id="chat-h1"] button.ai-side-pick').click();

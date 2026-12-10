@@ -5,6 +5,7 @@
 // typed message leaves as the one send call. Nothing is read, made or deleted unasked.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { shown } from "./lib.mjs";
 import { SAVED_A, SAVED_B, VIEW3, boot, calls, chatBlock, openSide, pickChat, saveChats, sendText, sideRows } from "./ai-lib.mjs";
 
 export default async function ({ page, url, errors }) {
@@ -344,15 +345,49 @@ async function deleteCase(page, url) {
   await page.waitForFunction(() => document.querySelectorAll("#sidebar .chat-msg").length === 2);
   await openList(page);
   const del = (id) => page.locator(`li[data-id="${id}"] button.ai-side-del`);
-  assert.equal(await del("chat-saved-b").textContent(), "×");
-  assert.equal(await del("chat-saved-b").getAttribute("aria-label"), "Delete");
+  assert.equal(await shown(del("chat-saved-b")), "×");
+  assert.equal(await del("chat-saved-b").getAttribute("aria-label"), "Delete chat Plan the backup job");
+  assert.equal(await del("chat-saved-b").getAttribute("title"), "Delete chat Plan the backup job");
+  assert.equal(await del("chat-saved-a").getAttribute("aria-label"), "Delete chat Why is talos-3 NotReady?");
   assert.equal(await page.locator("button.ai-side-del").count(), 2, "a saved chat on screen can be deleted too");
 
-  // The first press arms and sends nothing.
+  // The first press arms and sends nothing. The layer covers the row from 2 rem in to half a rem from the right edge, and nothing moves.
+  const box = (loc) => loc.evaluate((n) => { const r = n.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; });
+  const row = page.locator('li[data-id="chat-saved-b"]');
+  const rowBefore = await box(row);
+  const delBefore = await box(del("chat-saved-b"));
+  const titleBefore = await box(row.locator(".ai-side-name"));
+  const rem = await remPx(page);
   await del("chat-saved-b").click();
   assert.equal(await del("chat-saved-b").getAttribute("data-armed"), "true");
-  assert.equal(await del("chat-saved-b").textContent(), "Delete?");
+  assert.equal(await shown(del("chat-saved-b")), "Press again to delete");
+  assert.equal(await del("chat-saved-b").getAttribute("aria-label"), "Press again to delete chat Plan the backup job");
   assert.equal((await calls(page, "ai_conversation_delete")).length, 0);
+  assert.deepEqual(await box(row), rowBefore, "the row keeps its box");
+  assert.deepEqual(await box(del("chat-saved-b")), delBefore, "the button keeps its box");
+  assert.deepEqual(await box(row.locator(".ai-side-name")), titleBefore, "the title does not move");
+  const layer = row.locator(".cl-armed");
+  const lay = await box(layer);
+  assert.ok(Math.abs(lay.x - (rowBefore.x + 2 * rem)) <= 1.5, `the layer starts 2 rem in (${lay.x - rowBefore.x})`);
+  assert.ok(Math.abs(lay.x + lay.w - (rowBefore.x + rowBefore.w - 0.5 * rem)) <= 1.5, "the layer ends half a rem from the right edge");
+  assert.ok(Math.abs(lay.y - rowBefore.y) <= 1 && Math.abs(lay.h - rowBefore.h) <= 1, "the layer is as high as the row");
+  const look = await layer.evaluate((n) => {
+    const probe = document.createElement("span");
+    probe.style.color = "var(--hw-danger)";
+    probe.style.backgroundColor = "var(--hw-ground-2)";
+    document.body.append(probe);
+    const want = { danger: getComputedStyle(probe).color, ground: getComputedStyle(probe).backgroundColor };
+    probe.remove();
+    const c = getComputedStyle(n);
+    return { border: c.borderTopColor, line: c.textDecorationLine, bg: c.backgroundColor, want, shadow: c.boxShadow, visibility: c.visibility };
+  });
+  assert.equal(look.visibility, "visible");
+  assert.equal(look.border, look.want.danger, "the danger border");
+  assert.equal(look.bg, look.want.ground, "on the ground of the column");
+  assert.match(look.line, /underline/);
+  assert.equal(look.shadow, "none");
+  assert.equal(await row.locator(".ai-side-del").getAttribute("data-armed"), "true");
+  assert.equal(await page.locator(".cl-armed").evaluateAll((all) => all.filter((n) => getComputedStyle(n).visibility !== "hidden").length), 1, "one layer shows");
   // Escape disarms and the list stays; a second Escape closes it.
   await del("chat-saved-b").focus();
   await page.keyboard.press("Escape");
@@ -367,7 +402,7 @@ async function deleteCase(page, url) {
   await del("chat-saved-a").click();
   assert.deepEqual((await sideRows(page)).map((r) => r.armed), [true, false], "arming another disarms the first (rows: A, B)");
   await page.locator(".ai-side-title").click();
-  assert.equal(await page.locator("button.ai-side-del[data-armed]").count(), 0, "closing disarms");
+  assert.equal(await page.locator('button.ai-side-del[data-armed="true"]').count(), 0, "closing disarms");
   await openList(page);
   await del("chat-saved-b").click();
   await page.locator(".ai-side-title").click();
@@ -376,11 +411,11 @@ async function deleteCase(page, url) {
   // A press or a key anywhere else disarms it, the list stays open.
   await del("chat-saved-b").click();
   await page.locator(".ai-side-head span").first().click();
-  assert.equal(await page.locator("button.ai-side-del[data-armed]").count(), 0, "a press elsewhere disarms");
+  assert.equal(await page.locator('button.ai-side-del[data-armed="true"]').count(), 0, "a press elsewhere disarms");
   assert.equal(await page.locator("#ai-side-chats").isHidden(), false);
   await del("chat-saved-b").click();
-  await page.keyboard.press("a");
-  assert.equal(await page.locator("button.ai-side-del[data-armed]").count(), 0, "a key elsewhere disarms");
+  await page.locator(".ai-side-new").focus();
+  assert.equal(await page.locator('button.ai-side-del[data-armed="true"]').count(), 0, "the focus elsewhere disarms");
   await page.locator(".ai-side-title").click();
   assert.equal((await calls(page, "ai_conversation_delete")).length, 0, "nothing was deleted by any of it");
 
@@ -419,7 +454,7 @@ async function deleteCase(page, url) {
   await page.waitForFunction(() => document.querySelector("p.ai-side-status")?.textContent === "The chat could not be deleted.");
   assert.equal(await status(page).getAttribute("data-kind"), "error");
   assert.equal(await page.locator('li[data-id="chat-saved-b"]').count(), 1, "the row stays");
-  assert.equal(await page.locator("button.ai-side-del[data-armed]").count(), 0);
+  assert.equal(await page.locator('button.ai-side-del[data-armed="true"]').count(), 0);
   await page.evaluate(() => window.__MOCK__.on("ai_conversation_delete", null));
   await page.locator(".ai-side-title").click();
 

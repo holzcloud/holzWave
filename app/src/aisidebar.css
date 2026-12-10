@@ -48,19 +48,23 @@
 .ai-side-notes { padding: .333rem .833rem 0; }
 .ai-side-note { margin: 0 0 .333rem; color: var(--hw-dim); font-size: calc(11rem / 12); overflow-wrap: anywhere; }
 .ai-side-list { list-style: none; margin: 0; padding: 0; }
-.ai-side-row { display: flex; align-items: stretch; border-left: 2px solid transparent; }
+.ai-side-row { position: relative; display: flex; align-items: stretch; border-left: 2px solid transparent; }
 .ai-side-row[data-current="true"] { background: var(--hw-rose-wash); border-left-color: var(--hw-rose); }
 .sb-ai .ai-side-pick { flex: 1 1 auto; min-width: 0; box-sizing: border-box; display: grid; grid-template-columns: 1rem minmax(0, 1fr);
                        column-gap: .5rem; align-items: center; min-height: var(--hw-hit); padding: .333rem .5rem;
                        border: 0; background: none; color: var(--hw-ink); cursor: pointer; font: inherit; text-align: left; }
 .sb-ai .ai-side-pick:hover { background: var(--hw-rose-wash); }
-/* The delete button: the first press arms it and it says `Delete?` (the word is the cue, the danger colour and the underline back it). */
+/* The delete button: the glyph at rest. The first press arms it (6.37): its armed words become a layer over the row, from 2 rem in (right
+   after the mark, counted from the row's own edge, so its 2 px bar is taken off) to half a rem from the right edge, top to bottom, on the ground of the column with the danger border and the underline,
+   so the row keeps its size and nothing in the column moves. The words are the cue; the danger colour and the underline back them. */
 .sb-ai .ai-side-del { flex: none; align-self: center; box-sizing: border-box; min-height: var(--hw-hit); min-width: var(--hw-hit); margin-right: .5rem;
                       padding: 0 .5rem;
                       border: 1px solid var(--hw-line); border-radius: .333rem; background: none; color: var(--hw-dim); cursor: pointer;
                       font-family: "JetBrains Mono", ui-monospace, monospace; font-size: calc(11rem / 12); letter-spacing: normal; text-transform: none; }
 .sb-ai .ai-side-del:hover { color: var(--hw-ink); }
-.sb-ai .ai-side-del[data-armed="true"] { border-color: var(--hw-danger); color: var(--hw-danger); text-decoration: underline; }
+.sb-ai .ai-side-del > .arm-armed { position: absolute; top: 0; bottom: 0; left: calc(2rem - 2px); right: .5rem; box-sizing: border-box; display: flex;
+                                   align-items: center; justify-content: center; padding: 0 .5rem; background: var(--hw-ground-2);
+                                   border: 1px solid var(--hw-danger); color: var(--hw-danger); text-decoration: underline; }
 .ai-side-mark { grid-column: 1; grid-row: 1 / span 2; align-self: start; color: var(--hw-ink); }
 .ai-side-name { grid-column: 2; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ai-side-meta { grid-column: 2; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--hw-dim);
@@ -96,5 +100,6 @@
   :root .ai-side-row[data-current="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
   :root .sb-ai .ai-side-title:focus-visible, :root .sb-ai .ai-side-new:focus-visible, :root .sb-ai .ai-side-back:focus-visible,
   :root .sb-ai .ai-side-pick:focus-visible, :root .sb-ai .ai-side-del:focus-visible { outline: 2px solid ButtonText; outline-offset: 2px; }
-  :root .sb-ai .ai-side-del[data-armed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  :root .sb-ai .ai-side-del[data-armed="true"] { outline: none; }
+  :root .sb-ai .ai-side-del[data-armed="true"] > .cl-armed { outline: 2px solid Mark; outline-offset: -2px; }
 }
