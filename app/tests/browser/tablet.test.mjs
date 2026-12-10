@@ -309,14 +309,14 @@ async function widthCase(page, url) {
   assert.equal(await sheetPresent(page), false, "tablet.css is not loaded");
   assert.equal(await page.locator("#phone-nav").count(), 1, "the phone bar is there");
 
-  // A window that is a tablet and then narrows: the sheet goes away again and the pane header is 24 px.
+  // A window that is a tablet and then narrows: the sheet goes away again and the pane header is 28 px.
   await openTablet(page, url);
   assert.ok(await sheetPresent(page));
   await page.setViewportSize({ width: 700, height: 800 });
   await page.waitForFunction(() => document.documentElement.classList.contains("layout-phone"));
   await page.waitForFunction(() => document.querySelector('link[href*="tablet.css"]') === null);
   await frames(page, 3);
-  assert.equal((await measured(page)).header, 24, "the header strip is the desktop's 24 px again");
+  assert.equal((await measured(page)).header, 28, "the header strip is the desktop's 28 px again");
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.waitForFunction(() => document.documentElement.classList.contains("layout-tablet"));
   await settle(page);
@@ -329,7 +329,7 @@ async function widthCase(page, url) {
   assert.ok(!(await rootHas(page, "layout-tablet")) && !(await rootHas(page, "layout-phone")));
   assert.equal(await sheetPresent(page), false, "no tablet.css on a desktop");
   const m = await measured(page);
-  assert.equal(m.header, 24, "the desktop's header strip");
+  assert.equal(m.header, 28, "the desktop's header strip");
   assert.equal(await page.locator(".divider").evaluate((n) => n.getBoundingClientRect().width), 8, "and divider");
   assert.equal(await page.locator("#keyrow").count(), 0, "and no key row");
 }

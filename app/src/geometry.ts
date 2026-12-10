@@ -9,8 +9,11 @@ import type { CellSize, Divider, UnitRect, View } from "./types.js";
 /** CSS px between a pane's edge and its grid on the left, right and bottom (the header covers the top). */
 export const PAD = 6;
 
-/** The height of a pane's header strip in root font sizes: 24 px at the base size of 12 px (docs/design.md section 6.1). */
-export const HEADER_REM = 24 / 12;
+/** The height of a pane's header strip in root font sizes: 28 px at the base size of 12 px, the hit floor (docs/design.md section 6.1). */
+export const HEADER_REM = 28 / 12;
+
+/** The least height of a pane's header in CSS px at any UI scale: at 75 % the rem form alone would give 21 px, and a target is never smaller than the floor. */
+export const HEADER_MIN_PX = 28;
 
 /** The pane header's height on the tablet layout in root font sizes: 44 px at the base size of 12 px, the size of a finger's target. */
 export const TABLET_HEADER_REM = 44 / 12;
@@ -24,13 +27,15 @@ const BASE_ROOT_PX = 12;
 /**
  * The header height in CSS px for a root font size: `HEADER_REM` root sizes, snapped to whole device pixels so the
  * grid below it starts on a pixel edge. The UI scale changes the root size, so header and chrome scale together.
- * The tablet layout has a taller strip (`TABLET_HEADER_REM`, never under `TABLET_HEADER_MIN_PX`); any other layout, or none, gives the desktop's.
+ * The tablet layout has a taller strip (`TABLET_HEADER_REM`, never under `TABLET_HEADER_MIN_PX`). Any other layout, or none, gives the
+ * desktop's, never under `HEADER_MIN_PX`; with a coarse pointer (a touch screen) its floor is the tablet's 44 px.
  */
-export function headerHeight(rootFontPx: number, dpr: number, layout?: Layout): number {
+export function headerHeight(rootFontPx: number, dpr: number, layout?: Layout, coarse = false): number {
   const root = Number.isFinite(rootFontPx) && rootFontPx > 0 ? rootFontPx : BASE_ROOT_PX;
   const ratio = Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
   if (layout === "tablet") return Math.max(TABLET_HEADER_MIN_PX * ratio, Math.round(TABLET_HEADER_REM * root * ratio)) / ratio;
-  return Math.max(1, Math.round(HEADER_REM * root * ratio)) / ratio;
+  const floor = coarse ? TABLET_HEADER_MIN_PX : HEADER_MIN_PX;
+  return Math.max(floor * ratio, Math.round(HEADER_REM * root * ratio)) / ratio;
 }
 
 /** CSS px of a divider's hit area across its axis. */

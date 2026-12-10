@@ -1117,7 +1117,11 @@ async function gridCase(page, url) {
   const rows = Math.floor((c.height - HEADER - PAD) / ROW_PX);
   assert.deepEqual(started.map((s) => s.rows), [rows, rows], "the grid is sized below the header");
 
-  // Row 0 of pane 1 is drawn right under the header: a coloured run shows there and not above it.
+  await firstRowCase(page, HEADER);
+}
+
+/** Row 0 of pane 1 is drawn right under the header: a coloured run shows there and not above it. */
+async function firstRowCase(page, HEADER) {
   const RED = 0xff0000;
   await page.evaluate(
     ([red]) =>
@@ -1154,13 +1158,15 @@ async function gridCase(page, url) {
 /** The UI scale is the root font size: the header, the bar and the grid below the header follow it. */
 async function scaleCase(page, url) {
   await open(page, url);
-  const scaled = async (px) => {
+  // `resized` is false where the grid keeps its rows (the floor holds the header and the rows do not change): then the header is awaited instead.
+  const scaled = async (px, resized = true) => {
     const before = (await callsOf(page, "resize")).length;
     await page.evaluate((size) => {
       document.documentElement.style.fontSize = `${size}px`;
       window.dispatchEvent(new Event("resize"));
     }, px);
-    await page.waitForFunction((n) => window.__MOCK__.callsOf("resize").length >= n + 2, before, { timeout: 5000 });
+    if (resized) await page.waitForFunction((n) => window.__MOCK__.callsOf("resize").length >= n + 2, before, { timeout: 5000 });
+    else await page.waitForTimeout(150);
     return page.evaluate(() => ({
       token: getComputedStyle(document.documentElement).getPropertyValue("--hw-header").trim(),
       head: document.querySelector("#overlay .panehead")?.getBoundingClientRect().height,
@@ -1172,18 +1178,30 @@ async function scaleCase(page, url) {
   };
 
   const big = await scaled(18); // UI scale 150 %
-  assert.equal(big.token, "36px");
-  assert.equal(big.head, 36, "the header follows the root font size");
+  assert.equal(big.token, "42px");
+  assert.equal(big.head, 42, "the header follows the root font size");
   // The bar and the status line are derived from the hit floor (`--hw-hit`, 42 px here): the title row is the token plus 4 rem/12 (48 px),
   // the tab row the token plus its hairline (43 px) and the bar's own hairline below them is 1 px.
   assert.equal(big.bar, 92, "the bar follows it too");
   assert.equal(big.status, 42, "the status line is as high as the token");
-  const rows = Math.floor((big.canvas - 36 - PAD) / ROW_PX);
+  const rows = Math.floor((big.canvas - 42 - PAD) / ROW_PX);
   assert.deepEqual(big.resizes.map((r) => r.rows), [rows, rows], "the resize payload is the grid below the header");
 
   const odd = await scaled(13);
-  assert.equal(odd.token, "26px", "24/12 of 13 px, snapped to a device pixel");
-  assert.equal(odd.head, 26);
-  const rows13 = Math.floor((odd.canvas - 26 - PAD) / ROW_PX);
+  assert.equal(odd.token, "30px", "28/12 of 13 px, snapped to a device pixel");
+  assert.equal(odd.head, 30);
+  const rows13 = Math.floor((odd.canvas - 30 - PAD) / ROW_PX);
   assert.deepEqual(odd.resizes.map((r) => r.rows), [rows13, rows13]);
 }
+
+  const small = await scaled(9, false); // UI scale 75 %: the rem form alone would give 21 px, the floor holds
+  assert.equal(small.token, "28px", "the header never goes under the hit floor");
+  assert.equal(small.head, 28);
+  await firstRowCase(page, 28); // the grid starts right under it
+
+  const twice = await scaled(24); // UI scale 200 %
+  assert.equal(twice.token, "56px");
+  assert.equal(twice.head, 56);
+  const rows24 = Math.floor((twice.canvas - 56 - PAD) / ROW_PX);
+  assert.deepEqual(twice.resizes.map((r) => r.rows), [rows24, rows24], "the grid starts below the header at 200 %");
+  await firstRowCase(page, 56);

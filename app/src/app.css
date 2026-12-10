@@ -55,8 +55,9 @@
   --hw-warn: #e8c15c;
   --hw-danger: #ec8272;
   --hw-info: #8fb8d8;
-  /* The height of a pane's header strip in CSS px; scene.ts sets it from the root font size on every fit. */
-  --hw-header: 24px;
+  /* The height of a pane's header strip in CSS px; scene.ts sets it from the root font size on every fit. Until it has, the strip is
+     as high as the hit floor, which is what the scene derives for it at 100 %. */
+  --hw-header: var(--hw-hit);
   /* The one hit floor (docs/design.md section 6): the smallest height of anything the person aims at. 28 px at 100 % and never
      below 28 px at a smaller UI scale; the rules below raise it to 44 px for a finger. No other stylesheet writes a floor of its
      own: it reads `var(--hw-hit)`. */
