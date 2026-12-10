@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { REASONS, reasonOf, sameFailure } from "../../dist/reasons.js";
+import { REASONS, reasonOf, sameFailure, sentenceOf } from "../../dist/reasons.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const record = readFileSync(join(ROOT, "docs", "design.md"), "utf8");
@@ -106,5 +106,14 @@ test("sameFailure is the exact sentence or an Error carrying it, nothing looser"
   assert.equal(sameFailure(new Error(s), s), true);
   for (const no of [s + " ", " " + s, s.toLowerCase(), s.slice(0, -1), null, undefined, 7, {}, { text: s }]) {
     assert.equal(sameFailure(no, s), false, JSON.stringify(no));
+  }
+});
+
+test("sentenceOf is the two sentences as one line, and the first alone for the code that has no second", () => {
+  assert.equal(sentenceOf("block_failed"), "The block could not be opened. Check the source, then try again.");
+  assert.equal(sentenceOf("server_certificate"), "The certificate of the server was not accepted.");
+  for (const code of Object.keys(REASONS)) {
+    const words = REASONS[code];
+    assert.equal(sentenceOf(code), words.todo === "" ? words.what : `${words.what} ${words.todo}`, code);
   }
 });

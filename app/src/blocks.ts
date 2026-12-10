@@ -23,6 +23,8 @@ import { paneRect } from "./geometry.js";
 import { focusInput } from "./keyboard.js";
 import { pushKeyHandler } from "./keystack.js";
 import { onOverlayRender, renderOverlay } from "./overlay.js";
+import { clearReason, reasonOf, sameFailure, sentenceOf, showReason } from "./reasons.js";
+import type { ReasonCode } from "./reasons.js";
 import { state } from "./state.js";
 import {
   dirtyPanes, entryIcon, goneChats, humanSize, joinPath, paneBlocks, readBlocks, readDigest, readListing, readSaved, setPaneBlocks,
@@ -69,6 +71,14 @@ const instances = new Map<number, Instance>();
 const asked = new Set<number>();
 /** Which preview pane a browser pane opens files in, so a second file reuses it. */
 const previewOf = new Map<number, number>();
+/**
+ * The core's whole sentence for a save that found the file changed on disk, as it arrives with and without the prefix of the core's
+ * error kind. It is matched exactly, never searched, and only to know that the next save overwrites on purpose: it is not shown.
+ */
+const CONFLICTS: readonly string[] = [
+  "the file changed on disk since it was opened; save again to overwrite it",
+  "unsupported: the file changed on disk since it was opened; save again to overwrite it",
+];
 let refreshing = false;
 
 /** The file of the focused pane (the selected file of a file browser, or what a preview shows), or null when the pane has none. */
@@ -116,21 +126,35 @@ export async function refreshBlocks(): Promise<void> {
   }
 }
 
-/** Open a file browser (`files`), a preview (`preview`), the monitor, a chat or a view of an integration tool in a new tab or beside the focused pane. */
-export async function openBlock(
+/**
+ * Open a file browser (`files`), a preview (`preview`), the monitor, a chat or a view of an integration tool in a new tab or beside the
+ * focused pane. Resolves to null, or to the reason code of the failure (docs/design.md 6.37): the core's own text is not kept.
+ */
+async function openBlockReason(
   kind: "files" | "preview" | "monitor" | "chat" | "integration",
   source: string,
   path: string,
   placement: "tab" | "right" | "down",
-): Promise<string | null> {
+): Promise<ReasonCode | null> {
   try {
     const view = await call<View>("block_open", { kind, source, path, placement });
     applyView(view);
     await refreshBlocks();
     return null;
   } catch (e) {
-    return String(e);
+    return reasonOf(e, "block_failed");
   }
+}
+
+/** The same, for the callers that say a failure in the notice of the status line: null, or the two sentences of the reason as one line. */
+export async function openBlock(
+  kind: "files" | "preview" | "monitor" | "chat" | "integration",
+  source: string,
+  path: string,
+  placement: "tab" | "right" | "down",
+): Promise<string | null> {
+  const reason = await openBlockReason(kind, source, path, placement);
+  return reason === null ? null : sentenceOf(reason);
 }
 
 /** What `file_grant` answers: where the file is served from, and what it is. */
@@ -166,7 +190,8 @@ function filesBlock(info: BlockInfo, root: HTMLElement): Instance {
   let selected = 0;
   let showHidden = false;
   let loading = 0;
-  let failure = "";
+  /** The reason code of the last failed listing or preview; the core's own text is not kept. */
+  let failure: ReasonCode | null = null;
 
   const draw = (): void => {
     setText(path, listing?.path ?? current.path);
@@ -203,16 +228,18 @@ function filesBlock(info: BlockInfo, root: HTMLElement): Instance {
       frag.append(row);
     });
     listEl.append(frag);
-    const parts: string[] = [];
-    if (failure) parts.push(failure);
-    else if (loading > 0) parts.push("Loading…");
-    else if (listing) {
-      const folders = shown.filter((e) => e.kind === "dir").length;
-      parts.push(`${shown.length} ${shown.length === 1 ? "entry" : "entries"}${folders ? `, ${folders} folders` : ""}`);
-      if (listing.truncated) parts.push("the list is cut: only the first entries are shown");
+    if (failure !== null) showReason(status, failure);
+    else {
+      const parts: string[] = [];
+      if (loading > 0) parts.push("Loading…");
+      else if (listing) {
+        const folders = shown.filter((e) => e.kind === "dir").length;
+        parts.push(`${shown.length} ${shown.length === 1 ? "entry" : "entries"}${folders ? `, ${folders} folders` : ""}`);
+        if (listing.truncated) parts.push("the list is cut: only the first entries are shown");
+      }
+      clearReason(status);
+      setText(status, parts.join(" · "));
     }
-    setText(status, parts.join(" · "));
-    status.dataset.failed = failure ? "true" : "false";
     mark();
   };
 
@@ -225,7 +252,7 @@ function filesBlock(info: BlockInfo, root: HTMLElement): Instance {
 
   const load = async (target: string, select?: string): Promise<void> => {
     const mine = ++loading;
-    failure = "";
+    failure = null;
     draw();
     try {
       const answer = readListing(await call<unknown>("files_list", { source: current.source, path: target }));
@@ -235,7 +262,7 @@ function filesBlock(info: BlockInfo, root: HTMLElement): Instance {
       selected = select === undefined ? 0 : Math.max(0, visibleEntries(answer.entries, showHidden).findIndex((e) => e.name === select));
       void call("block_update", { pane: current.pane, path: answer.path }).catch(() => {});
     } catch (e) {
-      failure = String(e);
+      failure = reasonOf(e, "file_unreadable");
     } finally {
       if (mine === loading) loading = 0;
       else loading = Math.max(0, loading - 1);
@@ -270,8 +297,8 @@ function filesBlock(info: BlockInfo, root: HTMLElement): Instance {
       }
     }
     const before = new Set(state.view?.panes.map(([id]) => id) ?? []);
-    const reason = await openBlock("preview", current.source, full, "right");
-    if (reason) {
+    const reason = await openBlockReason("preview", current.source, full, "right");
+    if (reason !== null) {
       failure = reason;
       draw();
       return;
@@ -397,6 +424,7 @@ function previewBlock(info: BlockInfo, root: HTMLElement): Instance {
     if (dirty) dirtyPanes.add(info.pane);
     else dirtyPanes.delete(info.pane);
     status.dataset.dirty = dirty ? "true" : "false";
+    clearReason(status);
     setText(status, dirty ? `● unsaved · ${facts}` : facts);
     onBlocks();
   };
@@ -413,15 +441,14 @@ function previewBlock(info: BlockInfo, root: HTMLElement): Instance {
       saved = text;
       expected = answer.modified;
       expectedDigest = answer.digest;
-      status.dataset.failed = "false";
       setDirty(editor.getText() !== saved);
+      clearReason(status);
       if (!dirtyPanes.has(info.pane)) setText(status, `saved · ${facts}`);
     } catch (e) {
-      const why = String(e);
-      status.dataset.failed = "true";
-      setText(status, why);
-      // A change on disk is said once; the next save overwrites it on purpose.
-      if (why.includes("changed on disk")) {
+      // The core's text is not shown (docs/design.md 6.37): the editor says `file_not_saved`, and its text stays in the editor.
+      showReason(status, reasonOf(e, "file_not_saved"));
+      // A change on disk is told by the core's whole sentence (matched exactly, never searched); the next save overwrites it on purpose.
+      if (CONFLICTS.some((sentence) => sameFailure(e, sentence))) {
         expected = null;
         expectedDigest = null;
       }
@@ -461,13 +488,23 @@ function previewBlock(info: BlockInfo, root: HTMLElement): Instance {
     grant = null;
   };
 
-  const message = (text: string, failed = false): void => {
+  /** A plain line in the body of the pane and an empty status line. */
+  const message = (text: string): void => {
     release();
     body.replaceChildren();
     const p = el("p", "bk-message", body);
     p.textContent = text;
-    status.dataset.failed = failed ? "true" : "false";
-    setText(status, failed ? text : "");
+    clearReason(status);
+    setText(status, "");
+  };
+
+  /** A failure: the body and the status line say the two sentences of its reason code, and nothing of the core's own text. */
+  const messageReason = (code: ReasonCode): void => {
+    release();
+    body.replaceChildren();
+    const p = el("p", "bk-message", body);
+    p.textContent = sentenceOf(code);
+    showReason(status, code);
   };
 
   const load = async (): Promise<void> => {
@@ -477,13 +514,13 @@ function previewBlock(info: BlockInfo, root: HTMLElement): Instance {
     try {
       opened = (await call<Opened>("file_open", { source: current.source, path: current.path })) ?? null;
     } catch (e) {
-      if (mine === token) message(String(e), true);
+      if (mine === token) messageReason(reasonOf(e, "file_unreadable"));
       return;
     }
     if (mine !== token || !opened || typeof opened.content !== "string") return;
     release();
     body.replaceChildren();
-    status.dataset.failed = "false";
+    clearReason(status);
     facts = `${opened.mime} · ${humanSize(opened.size)}`;
     saved = opened.text ?? "";
     expected = opened.modified ?? null;
@@ -561,7 +598,7 @@ function previewBlock(info: BlockInfo, root: HTMLElement): Instance {
           message(`No preview for this kind of file yet (${opened.mime}, ${humanSize(opened.size)}).`);
       }
     } catch (e) {
-      if (mine === token) message(String(e), true);
+      if (mine === token) messageReason(reasonOf(e, "file_unreadable"));
     }
   };
 
@@ -714,6 +751,9 @@ function monitorBlock(info: BlockInfo, root: HTMLElement): Instance {
     setText(note, words.text);
     note.dataset.state = kind;
     note.dataset.tone = words.tone;
+    // The code of a failure, never its text (docs/design.md 6.37): it is the only trace of the core's own words that a page source holds.
+    if (kind === "no_answer") note.dataset.reason = detail;
+    else delete note.dataset.reason;
     note.hidden = false;
   };
   const hideNote = (): void => {
@@ -721,6 +761,7 @@ function monitorBlock(info: BlockInfo, root: HTMLElement): Instance {
     setText(note, "");
     delete note.dataset.state;
     delete note.dataset.tone;
+    delete note.dataset.reason;
   };
   /** Whether numbers are on show, which a silent host dims instead of removing. */
   let numbers = false;
@@ -740,14 +781,14 @@ function monitorBlock(info: BlockInfo, root: HTMLElement): Instance {
       stale(false);
       showNote("unsupported", reading.system);
     } else if (remote()) {
-      failed("unknown reason");
+      failed("host_timeout");
     }
   };
-  const failed = (reason: string): void => {
+  /** The line above the bars says `No answer from Name.` and the two sentences of the code; the host's own text is not shown. */
+  const failed = (code: ReasonCode): void => {
     stale(numbers);
-    showNote("no_answer", reason);
+    showNote("no_answer", code);
   };
-  const reasonOf = (e: unknown): string => (typeof e === "string" ? e : e instanceof Error ? e.message : "unknown reason");
   let alive = true;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const tick = async (): Promise<void> => {
@@ -759,7 +800,7 @@ function monitorBlock(info: BlockInfo, root: HTMLElement): Instance {
         if (alive) show(reading);
       } catch (e) {
         // The monitor of this computer asks again next second without a word; another computer says why it is silent.
-        if (alive && remote()) failed(reasonOf(e));
+        if (alive && remote()) failed(reasonOf(e, "host_timeout"));
       }
     }
     if (alive) timer = setTimeout(() => void tick(), 1000);

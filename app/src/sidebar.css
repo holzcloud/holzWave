@@ -19,6 +19,9 @@
 .sb-section { padding: .667rem .833rem; border-bottom: 1px solid var(--hw-line); }
 .sb-head { display: flex; justify-content: space-between; margin-bottom: .5rem; color: var(--hw-dim); }
 .sb-hint { color: var(--hw-dim); font-size: calc(11rem / 12); }
+/* A failure is said by its reason code (docs/design.md 6.37): the warn colour, the mark `!` and an underline, so it is not told by colour alone. */
+.sb-hint[data-reason] { color: var(--hw-warn); text-decoration: underline; }
+.sb-hint[data-reason]::before { content: "! "; font-weight: 700; }
 .sb-empty, .sb-warn { margin: 0; color: var(--hw-dim); line-height: 1.4; }
 .sb-warn { color: var(--hw-warn); margin-top: .5rem; overflow-wrap: anywhere; }
 .sb-host { box-sizing: border-box; display: flex; align-items: center; gap: .5rem; width: 100%; min-height: var(--hw-hit); padding: .25rem .333rem; background: none; border: 0;

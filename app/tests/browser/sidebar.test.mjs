@@ -62,6 +62,27 @@ export default async function ({ page, url, errors }) {
   await page.locator(".sb-note").fill("buy wood and nails");
   await page.waitForFunction(() => window.__MOCK__.callsOf("widget_note_save").length === 1, null, { timeout: 4000 });
   assert.deepEqual(await page.evaluate(() => window.__MOCK__.callsOf("widget_note_save")[0]), { id: "notes", text: "buy wood and nails" });
+  await page.waitForFunction(() => document.querySelector(".sb-widget .sb-hint")?.textContent === "saved");
+  assert.equal(await page.locator(".sb-widget .sb-hint").first().getAttribute("data-reason"), null);
+
+  // A note that cannot be saved says `save_failed` in the two fixed sentences and keeps nothing of the core's text.
+  await page.evaluate(() => window.__MOCK__.on("widget_note_save", () => { throw "cannot write /home/holz/.config/holzwave/notes/notes.txt: no space left"; }));
+  await page.locator(".sb-note").fill("buy wood and nails and a saw");
+  await page.waitForFunction(() => window.__MOCK__.callsOf("widget_note_save").length === 2, null, { timeout: 4000 });
+  await page.waitForFunction(() => document.querySelector(".sb-widget .sb-hint")?.dataset.reason === "save_failed");
+  const hint = page.locator(".sb-widget .sb-hint").first();
+  assert.equal(await hint.textContent(), "The change could not be saved. Check that the disk has room and is not read-only, then try again.");
+  assert.equal(await hint.getAttribute("title"), null, "no title");
+  assert.equal(await hint.evaluate((n) => getComputedStyle(n, "::before").content), '"! "', "the mark is the second cue");
+  assert.match(await hint.evaluate((n) => getComputedStyle(n).textDecorationLine), /underline/, "and so is the underline");
+  assert.equal(await page.evaluate(() => document.body.textContent.includes("no space left") || document.body.innerHTML.includes("notes.txt")), false, "nothing of the core's text");
+  // The next typing takes the code away with the word.
+  await page.evaluate(() => window.__MOCK__.on("widget_note_save", () => null));
+  await page.locator(".sb-note").fill("buy wood");
+  assert.equal(await hint.textContent(), "unsaved");
+  assert.equal(await hint.getAttribute("data-reason"), null, "the code goes with the failure");
+  await page.waitForFunction(() => window.__MOCK__.callsOf("widget_note_save").length === 3, null, { timeout: 4000 });
+
   assert.equal(await page.locator(".sb-clock").textContent(), "25:00");
   await page.getByRole("button", { name: "Start" }).click();
   assert.equal(await page.locator(".sb-widget .sb-hint").nth(1).textContent(), "working");

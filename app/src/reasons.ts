@@ -142,6 +142,12 @@ export function showReason(node: HTMLElement, code: ReasonCode): void {
   node.replaceChildren(...parts);
 }
 
+/** The two sentences of `code` as one line of text, for a place that has only a notice or a plain line to say them in. */
+export function sentenceOf(code: ReasonCode): string {
+  const words = REASONS[code];
+  return words.todo === "" ? words.what : `${words.what} ${words.todo}`;
+}
+
 /** Take a reason off `node`: the next line it says is plain text again, not a failure. */
 export function clearReason(node: HTMLElement): void {
   delete node.dataset["reason"];

@@ -65,15 +65,21 @@ test("a reading is read by its state word and anything else is no reading", () =
   }
 });
 
-test("the note words name the host and bound the detail", () => {
+test("the note words name the host and say a failure by its reason code, never by the core's text", () => {
   assert.deepEqual(noteWords("connecting", "Talos", ""), { text: "Connecting to Talos …", tone: "plain" });
-  assert.deepEqual(noteWords("no_answer", "Talos", "the connection was lost"), { text: "No answer from Talos: the connection was lost", tone: "warn" });
-  assert.deepEqual(noteWords("no_answer", "Talos", ""), { text: "No answer from Talos.", tone: "warn" });
+  assert.deepEqual(noteWords("no_answer", "Talos", "host_timeout"), {
+    text: "No answer from Talos. The host did not answer in time. Check that it is running, then try again.", tone: "warn",
+  });
+  assert.equal(noteWords("no_answer", "Talos", "unknown").text, "No answer from Talos. Something went wrong. Try again. If it happens again, restart holzWave.");
+  // A text that is no code of the table is never shown: the line only says there was no answer.
+  for (const text of ["", "the connection was lost", "<script>1</script>", "/home/someone/.ssh/known_hosts", "__proto__", "constructor"]) {
+    assert.deepEqual(noteWords("no_answer", "Talos", text), { text: "No answer from Talos.", tone: "warn" }, JSON.stringify(text));
+  }
   assert.deepEqual(noteWords("unsupported", "Mac", "Darwin"), { text: "Not supported: Mac does not run Linux (it says Darwin).", tone: "warn" });
   assert.deepEqual(noteWords("unsupported", "Mac", ""), { text: "Not supported: Mac did not answer like a Linux computer.", tone: "warn" });
-  const long = noteWords("no_answer", "n".repeat(100), "r".repeat(300)).text;
-  assert.equal(long, `No answer from ${"n".repeat(64)}…: ${"r".repeat(200)}…`, "the name is cut to 64 and the reason to 200, each with an ellipsis");
-  assert.equal(noteWords("no_answer", "a\u0007b\n", "c\u001bd\u0000").text, "No answer from ab: cd", "control characters are removed");
-  assert.equal(noteWords("no_answer", "<b>x</b>", "<script>1</script>").text, "No answer from <b>x</b>: <script>1</script>", "markup stays plain characters");
+  assert.equal(noteWords("no_answer", "n".repeat(100), "host_timeout").text.startsWith(`No answer from ${"n".repeat(64)}…. `), true, "the name is cut to 64 with an ellipsis");
+  assert.equal(noteWords("no_answer", "a\u0007b\n", "host_timeout").text.startsWith("No answer from ab. "), true, "control characters are removed");
+  assert.equal(noteWords("no_answer", "<b>x</b>", "host_timeout").text.startsWith("No answer from <b>x</b>. "), true, "markup stays plain characters");
   assert.equal(noteWords("unsupported", "Mac", "Da rwin<>").text, "Not supported: Mac does not run Linux (it says Darwin).");
 });
+
