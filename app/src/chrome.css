@@ -128,13 +128,16 @@
 
 /* ---- status line ------------------------------------------------------------------------------------------- */
 
+/* As high as the token (28 px at 100 %, its top hairline included) and a size container: the segments on the right give way to
+   the width of the strip itself, in rem, so a larger UI scale gives way earlier (docs/design.md 6.2). */
 #status {
-  box-sizing: border-box; display: flex; align-items: stretch; flex: none; height: 2rem; min-width: 0; overflow: hidden;
+  box-sizing: border-box; display: flex; align-items: stretch; flex: none; height: var(--hw-hit); min-width: 0; overflow: hidden;
+  container-type: inline-size;
   background: var(--hw-ground-2); border-top: 1px solid var(--hw-line); color: var(--hw-dim);
   user-select: none; -webkit-user-select: none; cursor: default;
 }
 #status .seg {
-  display: block; flex: none; padding: 0 .833rem; line-height: calc(23rem / 12); white-space: nowrap;
+  display: block; flex: none; padding: 0 .833rem; line-height: calc(var(--hw-hit) - 1px); white-space: nowrap;
   border-right: 1px solid var(--hw-line);
 }
 #status .seg:empty { display: none; }
@@ -149,6 +152,15 @@
 #status .seg.notice { color: var(--hw-ink); font-weight: 700; }
 #status .seg.encoding { margin-left: auto; border-left: 1px solid var(--hw-line); }
 #status .seg:last-child { border-right: 0; }
+/* The strip gives way from the right: under 40 rem the renderer is not drawn, under 30 rem the encoding goes too and the version
+   starts the right group. The pane count, the connections, the context segments, the mode word and a notice stay. */
+@container (max-width: 40rem) {
+  #status .seg.renderer { display: none; }
+}
+@container (max-width: 30rem) {
+  #status .seg.encoding { display: none; }
+  #status .seg.version { margin-left: auto; border-left: 1px solid var(--hw-line); }
+}
 
 /* Motion: 160 ms for hover and focus. The class is the one place that decides it (a11y.ts: the OS request for
    reduced motion unless the setting says otherwise), so the setting can beat the OS in either direction. */
@@ -259,12 +271,15 @@
    label: it keeps its case and its spacing. The word PRODUCTION has an underline and the mark `!` besides the warn colour. */
 #status button.ctx-seg {
   flex: none; font: inherit; letter-spacing: inherit; text-transform: uppercase; color: inherit; background: none; border: 0;
-  border-right: 1px solid var(--hw-line); border-radius: 0; cursor: pointer; padding: 0 .833rem; line-height: calc(23rem / 12);
+  border-right: 1px solid var(--hw-line); border-radius: 0; cursor: pointer; padding: 0 .833rem; line-height: calc(var(--hw-hit) - 1px);
   white-space: nowrap;
 }
-#status button.ctx-seg:hover { background: var(--hw-rose-wash); color: var(--hw-ink); }
+/* Under the pointer: the wash, and the text underlined as the second cue. */
+#status button.ctx-seg:hover { background: var(--hw-rose-wash); color: var(--hw-ink); text-decoration: underline; }
 #status button.ctx-seg:focus-visible { outline: 2px solid var(--hw-ink); outline-offset: -2px; }
 #status .ctx-text { text-transform: none; letter-spacing: normal; color: var(--hw-ink-2); }
+/* The mark that the segment is a button: a dim down triangle after everything else (status.ts, aria-hidden). It promises no menu. */
+#status .ctx-more { margin-left: .5rem; color: var(--hw-dim); text-transform: none; letter-spacing: normal; }
 #status .ctx-prod, #status .ctx-stale { margin-left: .5rem; }
 #status .ctx-prod { color: var(--hw-warn); text-decoration: underline; font-weight: 700; }
 #status .ctx-prod::before { content: "! "; }

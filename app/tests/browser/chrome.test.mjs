@@ -13,6 +13,8 @@ export default async function ({ page, url }) {
   await renameCase(page, url);
   await platformCase(page, url);
   await statusCase(page, url);
+  await statusSizeCase(page, url);
+  await statusGivesWayCase(page, url);
   await rendererCase(page, url);
   await hostileCase(page, url);
   await tokenCase(page, url);
@@ -562,6 +564,9 @@ async function statusCase(page, url) {
   assert.deepEqual(await order(), ORDER);
   assert.deepEqual(await texts(page, "#status .seg.mode"), [""], "no copy mode, no mode text");
   assert.deepEqual(await texts(page, "#status .seg.notice"), [""], "nothing refused, no notice");
+  // The strip says nothing the app does not draw: no tab count, no git branch, no sync state (the sync state is the title-bar button).
+  const shown = (await texts(page, "#status .seg")).join(" | ");
+  assert.doesNotMatch(shown, /\btabs?\b|⎇|git|synced|sync/i, `the status line draws a segment the app has no source for: ${shown}`);
 
   // A workspace that appears and one that goes: the pills of the title bar follow the view, the strip does not change.
   const three = { ...BAR_VIEW, workspaces: [...BAR_VIEW.workspaces, { name: "gamma", active: false }] };
@@ -580,6 +585,95 @@ async function statusCase(page, url) {
   await page.evaluate(() => window.__MOCK__.reset());
   await emit(page, "layout", await page.evaluate(() => window.__MOCK__.view()));
   assert.deepEqual(await texts(page, "#status .seg.panes"), ["2 panes"]);
+}
+
+/** Set the root font size (the UI scale: 9 px is 75 %, 12 px 100 %, 24 px 200 %) and read the boxes of the bar and the status line. */
+async function barBoxes(page, px) {
+  return page.evaluate((size) => {
+    document.documentElement.style.fontSize = `${size}px`;
+    const box = (selector) => document.querySelector(selector).getBoundingClientRect();
+    const probe = document.createElement("div");
+    probe.style.cssText = "position:fixed;left:0;top:0;width:1px;height:var(--hw-hit);visibility:hidden";
+    document.body.append(probe);
+    const hit = probe.getBoundingClientRect().height;
+    probe.remove();
+    const bar = box("#bar");
+    const tabs = box("#bar .bar-tabs");
+    // Every control of the bar that is drawn: a pill, a tab, a x, a plus, a chip. A box under the token in either direction is named.
+    const small = [];
+    for (const n of document.querySelectorAll("#bar button, #bar .ws-item, #bar .tab-item")) {
+      const r = n.getBoundingClientRect();
+      if (r.width === 0 && r.height === 0) continue;
+      if (r.height < hit - 0.5 || r.width < hit - 0.5) small.push(`${n.tagName.toLowerCase()}.${n.className} ${Math.round(r.width * 10) / 10} by ${Math.round(r.height * 10) / 10}`);
+    }
+    return {
+      hit,
+      title: tabs.top - bar.top,
+      tabs: tabs.height,
+      bar: bar.height,
+      status: box("#status").height,
+      pill: box("#bar .ws-item").height,
+      pillTop: box("#bar .ws-item").top - bar.top,
+      tab: box("#bar .tab-item").height,
+      small,
+    };
+  }, px);
+}
+
+/**
+ * The status line is `--hw-hit` high (docs/design.md section 6, "Size tokens for touch"): 28 px at 100 %, never under 28 px (75 %, where the
+ * `rem` form alone would give 21 px), and it grows with the root at 200 %.
+ */
+async function statusSizeCase(page, url) {
+  await open(page, url);
+  await showView(page, BAR_VIEW);
+  for (const [px, hit, label] of [[12, 28, "100 %"], [9, 28, "75 %"], [24, 56, "200 %"]]) {
+    const now = await barBoxes(page, px);
+    assert.deepEqual([now.hit, now.status], [hit, hit], `${label}: the status line is as high as the token`);
+  }
+  await barBoxes(page, 12);
+}
+
+/** The strip gives way from the right (docs/design.md 6.2): under 40 rem of its own width no renderer, under 30 rem no encoding either. */
+async function statusGivesWayCase(page, url) {
+  await open(page, url);
+  await showView(page, BAR_VIEW);
+  const shown = () =>
+    page.evaluate(() => {
+      const strip = document.getElementById("status");
+      const visible = (cls) => getComputedStyle(document.querySelector(`#status .seg.${cls}`)).display !== "none";
+      return {
+        width: strip.getBoundingClientRect().width,
+        rem: parseFloat(getComputedStyle(document.documentElement).fontSize),
+        kind: getComputedStyle(strip).containerType,
+        panes: visible("panes"), renderer: visible("renderer"), encoding: visible("encoding"), version: visible("version"),
+        // The right group starts at the first segment that is shown after the left ones and keeps `margin-left: auto`.
+        auto: [...strip.querySelectorAll(".seg")].filter((n) => getComputedStyle(n).display !== "none" && getComputedStyle(n).marginLeft !== "0px").map((n) => n.className.replace("seg label ", "")),
+      };
+    });
+  await page.setViewportSize({ width: 1000, height: 640 });
+  let now = await shown();
+  assert.equal(now.kind, "inline-size", "the strip is a size container");
+  assert.deepEqual([now.panes, now.renderer, now.encoding, now.version], [true, true, true, true], "wide: every segment is drawn");
+
+  await page.setViewportSize({ width: 450, height: 640 });
+  now = await shown();
+  assert.ok(now.width < 40 * now.rem && now.width >= 30 * now.rem, `the strip is between 30 and 40 rem (${now.width} px)`);
+  assert.deepEqual([now.panes, now.renderer, now.encoding, now.version], [true, false, true, true], "under 40 rem the renderer goes first");
+  assert.deepEqual(now.auto, ["encoding"], "the encoding starts the right group");
+
+  await page.setViewportSize({ width: 340, height: 640 });
+  now = await shown();
+  assert.ok(now.width < 30 * now.rem, `the strip is under 30 rem (${now.width} px)`);
+  assert.deepEqual([now.panes, now.renderer, now.encoding, now.version], [true, false, false, true], "under 30 rem the encoding goes too; the pane count stays");
+  assert.deepEqual(now.auto, ["version"], "the version starts the right group");
+
+  // The rule is a container query in rem: a larger UI scale gives way earlier. 40 rem is 960 px at 200 %, so 900 px is under it.
+  await page.setViewportSize({ width: 900, height: 640 });
+  await page.evaluate(() => (document.documentElement.style.fontSize = "24px"));
+  now = await shown();
+  assert.deepEqual([now.renderer, now.encoding], [false, true], `at 200 % the strip of ${now.width} px is under 40 rem`);
+  await page.setViewportSize({ width: 1280, height: 800 });
 }
 
 async function rendererCase(page, url) {
@@ -859,8 +953,9 @@ async function scaleCase(page, url) {
   const big = await scaled(18); // UI scale 150 %
   assert.equal(big.token, "36px");
   assert.equal(big.head, 36, "the header follows the root font size");
+  // The status line is as high as the hit floor (`--hw-hit`, 42 px here).
   assert.equal(big.bar, 93, "the bar follows it too");
-  assert.equal(big.status, 36);
+  assert.equal(big.status, 42, "the status line is as high as the token");
   const rows = Math.floor((big.canvas - 36 - PAD) / ROW_PX);
   assert.deepEqual(big.resizes.map((r) => r.rows), [rows, rows], "the resize payload is the grid below the header");
 

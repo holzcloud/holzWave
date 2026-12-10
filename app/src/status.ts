@@ -211,7 +211,23 @@ function renderContext(): void {
     setText(node.firstElementChild as HTMLElement, seg.text);
     word(node, "ctx-prod", seg.production ? "PRODUCTION" : "");
     word(node, "ctx-stale", seg.stale ? "stale" : "");
+    more(node);
   }
+}
+
+/**
+ * The mark that the segment is a button (docs/design.md 6.11): a dim `▾` after the text and the words, hidden from assistive technology
+ * (the name is the segment's label). It promises no menu: the segment shows the sidebar and focuses its first value. The mark is made
+ * once and kept the last child, because a word that comes later is appended after it.
+ */
+function more(node: HTMLElement): void {
+  let mark = node.querySelector<HTMLElement>(":scope > .ctx-more");
+  if (!mark) {
+    mark = el("span", "ctx-more");
+    mark.setAttribute("aria-hidden", "true");
+    mark.textContent = "▾";
+  }
+  if (node.lastElementChild !== mark) node.append(mark);
 }
 
 /** A word after the text of a segment, made when it is said and removed when it is not. */

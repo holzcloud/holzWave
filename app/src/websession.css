@@ -24,7 +24,7 @@
                                 border: 1px solid currentColor; border-radius: .1rem; }
 .web-glyph[data-glyph="lock"]::before { content: ""; position: absolute; left: .125rem; bottom: 100%; box-sizing: border-box; width: .4rem; height: .3rem;
                                         border: 1px solid currentColor; border-bottom: 0; border-radius: .2rem .2rem 0 0; }
-#status button.web-act { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; min-height: 1.75rem; padding: 0 .25rem;
+#status button.web-act { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; min-height: var(--hw-hit); padding: 0 .25rem;
                          cursor: pointer; color: var(--hw-ink-2); text-decoration: underline; text-transform: uppercase; letter-spacing: .1em;
                          font-size: calc(11rem / 12); }
 #status button.web-act:hover { color: var(--hw-ink); background: var(--hw-rose-wash); }

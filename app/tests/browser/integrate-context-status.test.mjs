@@ -32,6 +32,32 @@ export default async function ({ page, url, errors }) {
   assert.equal(await page.locator(seg("kube")).getAttribute("aria-label"), "Kubernetes context prod-eu, namespace payments");
   assert.equal(await page.locator(part("kube", "ctx-prod")).count(), 0, "no production word without the core's flag");
 
+  // A clickable segment ends with a dim `▾`, the cue that it is a button (docs/design.md 6.11): hidden from assistive technology, so the
+  // name stays the sentence of the label, and it promises no menu. It is the last child, after the words, and it sits .5 rem from the text.
+  for (const tool of ["kube", "azure"]) {
+    const more = page.locator(part(tool, "ctx-more"));
+    assert.equal(await more.count(), 1, `${tool}: one mark`);
+    assert.equal(await more.textContent(), "▾", `${tool}: the mark is a down triangle`);
+    assert.equal(await more.getAttribute("aria-hidden"), "true", `${tool}: the mark is hidden from assistive technology`);
+    assert.equal(await page.locator(seg(tool)).evaluate((n) => n.lastElementChild?.className), "ctx-more", `${tool}: the mark is the last child`);
+    const style = await more.evaluate((n) => {
+      const probe = document.createElement("span");
+      probe.style.color = "var(--hw-dim)";
+      document.body.append(probe);
+      const dim = getComputedStyle(probe).color;
+      probe.remove();
+      return { colour: getComputedStyle(n).color, dim, margin: parseFloat(getComputedStyle(n).marginLeft), rem: parseFloat(getComputedStyle(document.documentElement).fontSize) };
+    });
+    assert.equal(style.colour, style.dim, `${tool}: the mark is dim`);
+    assert.equal(style.margin, 0.5 * style.rem, `${tool}: .5 rem after the text`);
+  }
+  assert.equal(await page.locator(seg("kube")).getAttribute("aria-label"), "Kubernetes context prod-eu, namespace payments", "the name is unchanged by the mark");
+  // A hovered segment underlines its text besides the wash (the second cue of hover).
+  assert.doesNotMatch(await page.locator(seg("kube")).evaluate((n) => getComputedStyle(n).textDecorationLine), /underline/, "not underlined at rest");
+  await page.locator(seg("kube")).hover();
+  assert.match(await page.locator(seg("kube")).evaluate((n) => getComputedStyle(n).textDecorationLine), /underline/, "underlined under the pointer");
+  await page.mouse.move(600, 400);
+
   // The pane that has the focus decides: pane 2 has its own selection, and it is a production one.
   await page.evaluate((v) => {
     window.__MOCK__.setView(v);
@@ -41,6 +67,7 @@ export default async function ({ page, url, errors }) {
   // Production: the word in the segment, with an underline and the mark besides its colour.
   const word = page.locator(part("kube", "ctx-prod"));
   assert.equal(await word.textContent(), "PRODUCTION");
+  assert.equal(await page.locator(seg("kube")).evaluate((n) => n.lastElementChild?.className), "ctx-more", "the mark stays the last child when a word comes");
   assert.match(await word.evaluate((n) => getComputedStyle(n).textDecorationLine), /underline/);
   assert.equal(await word.evaluate((n) => getComputedStyle(n, "::before").content), '"! "');
   assert.equal(await page.locator(seg("kube")).getAttribute("aria-label"), "Kubernetes context dev, namespace default, production");
