@@ -632,7 +632,7 @@ p.lead{margin:6px 0 0;color:var(--ink2);max-width:70ch}
 .cx-reason{color:var(--warn);text-decoration:underline}.cx-reason::before{content:"! ";font-weight:700}
 .cx-list{margin:3px 0 0 24px;border:1px solid var(--edge);background:var(--ground2)}
 .cx-opt{display:flex;align-items:center;gap:8px;min-height:28px;padding:0 6px;border-left:2px solid transparent;color:var(--ink);white-space:nowrap}
-.cx-opt.on{background:var(--wash);border-left-color:var(--rose)}.cx-opt .m{flex:none;width:12px}.cx-opt .d{color:var(--ink3)}
+.cx-opt.on{background:var(--wash);border-left-color:var(--rose)}.cx-opt .cx-m{flex:none;width:12px}.cx-opt .d{color:var(--ink3)}
 .cx-opt.act{color:var(--ink2)}.cx-opt.rule{border-top:1px solid var(--edge)}
 .cx-path{margin:3px 0 0 24px}.cx-path .ig-pathrow{display:flex;flex-wrap:wrap;gap:4px}.cx-path .ig-path{flex:1 1 100%;margin:0}
 .cx-line{margin:4px 12px 0;color:var(--ink3);overflow-wrap:anywhere}
@@ -1092,7 +1092,7 @@ const tabs=(on,m={},one)=>['1 shell','2 holzkube','3 notes.md','4 layout.rs','5 
    the row's accessible name and its title and is not drawn. A state word is one dim line under the row, only in that state; below it come the path button, the open list, the path field,
    the reason of an unusable tool or the note of a shell. */
 const cxRow=(mark,label,vals,o={})=>`<div class="cx-row${o.stale?' stale':''}" role="group" aria-label="${label}" title="${label}"><div class="cx-r1"><span class="cx-mark" aria-hidden="true">${mark}</span>${o.plain?`<span class="cx-plain">${vals.join(' · ')}</span>`:`${vals.map((v,i)=>`<span class="cx-value${i?' cx-small':''}${o.open===i?' on':''}" role="button" title="${v}">${v}</span>`).join('')}<span class="cx-caret" aria-hidden="true">▾</span>`}</div>${(o.words||[]).map(([k,t])=>`<p class="cx-word ${k}">${t}</p>`).join('')}${(o.acts||[]).length?`<div class="cx-acts">${o.acts.map(([t,on])=>`<span class="cx-act${on?' on':''}">${t}</span>`).join('')}</div>`:''}${o.after||''}</div>`;
-const cxList=(items,now,acts=[])=>`<div class="cx-list">${items.map(([k,d])=>`<div class="cx-opt${k===now?' on':''}"><span class="m">${k===now?'●':'○'}</span><span>${k}</span>${d?`<span class="d">${d}</span>`:''}</div>`).join('')}${acts.map((t,i)=>`<div class="cx-opt act${i?'':' rule'}"><span class="m"></span><span>${t}</span></div>`).join('')}</div>`;
+const cxList=(items,now,acts=[])=>`<div class="cx-list">${items.map(([k,d])=>`<div class="cx-opt${k===now?' on':''}"><span class="cx-m">${k===now?'●':'○'}</span><span>${k}</span>${d?`<span class="d">${d}</span>`:''}</div>`).join('')}${acts.map((t,i)=>`<div class="cx-opt act${i?'':' rule'}"><span class="cx-m"></span><span>${t}</span></div>`).join('')}</div>`;
 const cxSection=(o={})=>`<div class="sec"><div class="h lbl"><span>Context</span><span class="cx-hacts"><span class="cx-prof">Profiles…</span><span>↻</span></span></div>${o.rows||[
  cxRow('⎈','Kubernetes',['talos-prod','kube-system']),
  cxRow('◇','Talos',['talos-prod','talos-1']),
