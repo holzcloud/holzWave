@@ -596,6 +596,11 @@ popover under it (a floating layer, 24 rem wide), and so do the palette entries 
   colour of the other notes of the popover: `Removed on another computer: 2. Copies are kept in sync-conflicts.` It is
   shown only while the count is above zero, is the count of the last run and not a running total, and its cue is its
   words.
+  **When something fails.** A failed `Connect`, `Sync now` or `Turn off`, and a popover that is opened while the last run ended in error, say
+  so in the state line under the title in the fixed sentences of the reason table (6.37): `The sync did not finish.` and what to do, or the
+  sentences of the server's own refusals that the table knows (`The server cannot be reached.`). The core's own text is never drawn, because it
+  may name a path or a host; the state line carries only the code as `data-reason`. A `Turn off` that failed leaves the sync on and does not
+  say `Sync is off.` The button in the title bar keeps `Sync: <word>` as its name and title.
   With the server as the target the line under the title reads `holz.example.net · signed in`. A run that found the sign-in ended
   (the server refused the token of this device) is not an error: the chip says `not signed in`, the line under the title says
   `holz.example.net · not signed in`, the state line with the link `Sign in…` of the set-up sits under it, there is no error text, and
@@ -3322,7 +3327,7 @@ The rule in one line: the armed words are `Press again to ` and the plain label 
 | `session_gone` | `That session is no longer there.` | `Pick another one or make a new session.` | Attach, End |
 | `signed_out` | `You are not signed in to the server.` | `Choose Sign in….` | sessions, sync |
 | `sync_refused` | `The sync server refused the sign-in.` | `Check the user and the app password in Sync.` | Sync now |
-| `sync_failed` | `The sync did not finish.` | `Check the address and your network, then choose Sync now.` | Sync now |
+| `sync_failed` | `The sync did not finish.` | `Check the address and your network, then choose Sync now.` | Sync now, Connect, Turn off, and a run of the background poll that ended in error (the state line of the sync popover, 6.9) |
 | `setting_refused` | `That value is not allowed.` | `Use a value inside the range shown.` | Settings |
 | `files_unreadable` | `The settings files could not be read.` | `Check that the settings files exist and can be read, then choose Reload from file.` | Settings (the one sentence for every problem with the settings files) |
 | `block_failed` | `The block could not be opened.` | `Check the source, then try again.` | open a block |
