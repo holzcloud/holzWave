@@ -38,7 +38,7 @@ h2.lg-title { margin: 0 0 .467rem; }
 
 .lg-f { display: flex; flex-direction: column; gap: .333rem; min-width: 0; margin: 0 0 .867rem; padding: 0; border: 0; }
 .lg-label { padding: 0; color: var(--hw-dim); }
-.lg-in { box-sizing: border-box; display: flex; align-items: center; width: 100%; min-width: 0; min-height: 2.334rem;
+.lg-in { box-sizing: border-box; display: flex; align-items: center; width: 100%; min-width: 0; min-height: var(--hw-hit);
          margin: 0; padding: 0 .8rem; font: inherit; color: var(--hw-ink); background: var(--hw-ground);
          border: 1px solid var(--hw-line); border-radius: .5rem; }
 .lg-in[readonly] { color: var(--hw-ink-2); }
@@ -55,7 +55,7 @@ h2.lg-title { margin: 0 0 .467rem; }
 .lg-line:empty::before { content: "."; }
 .lg-below { min-height: 1.4rem; margin: .667rem 0 0; color: var(--hw-ink-2); }
 
-.lg-btn { box-sizing: border-box; display: flex; align-items: center; justify-content: center; min-height: 2.334rem; margin: 0;
+.lg-btn { box-sizing: border-box; display: flex; align-items: center; justify-content: center; min-height: var(--hw-hit); margin: 0;
           padding: .25rem 1rem; font: inherit; color: var(--hw-ink-2); background: none; border: 1px solid var(--hw-line);
           border-radius: .667rem; text-decoration: none; cursor: pointer; text-align: center; overflow-wrap: anywhere; }
 .lg-btn:hover { color: var(--hw-ink); background: var(--hw-rose-wash); }
@@ -64,7 +64,7 @@ h2.lg-title { margin: 0 0 .467rem; }
 .lg-small { flex: none; width: auto; margin: 0; padding: .25rem .8rem; }
 .lg-solid { color: var(--hw-on-accent); background: var(--hw-rose-deep); border-color: var(--hw-rose-deep); font-weight: 700; }
 .lg-solid:hover { color: var(--hw-on-accent); background: var(--hw-rose-deep); }
-.lg-tb { box-sizing: border-box; display: inline-flex; align-items: center; min-height: 2.334rem; padding: 0 .25rem; font: inherit;
+.lg-tb { box-sizing: border-box; display: inline-flex; align-items: center; min-height: var(--hw-hit); padding: 0 .25rem; font: inherit;
          color: var(--hw-ink-2); background: none; border: 0; text-decoration: underline; cursor: pointer; }
 .lg-tb:hover { color: var(--hw-ink); }
 .lg-or { display: flex; align-items: center; gap: 1rem; margin: .467rem 0 .8rem; color: var(--hw-dim); }
@@ -73,7 +73,7 @@ h2.lg-title { margin: 0 0 .467rem; }
 :is(.lg-btn, .lg-tb, .lg-in, .lg-option input, .lg-chk input):focus-visible { outline: 2px solid var(--hw-rose); outline-offset: 1px; }
 
 .lg-radio { display: flex; flex-direction: column; gap: .2rem; }
-.lg-option, .lg-chk { display: flex; align-items: center; gap: .667rem; min-height: 2.334rem; cursor: pointer; color: var(--hw-ink); }
+.lg-option, .lg-chk { display: flex; align-items: center; gap: .667rem; min-height: var(--hw-hit); cursor: pointer; color: var(--hw-ink); }
 .lg-option input, .lg-chk input { width: 1.1rem; height: 1.1rem; margin: 0; accent-color: var(--hw-rose); }
 .lg-chk { margin: 0 0 .5rem; }
 
