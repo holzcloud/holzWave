@@ -132,31 +132,35 @@ async function show(): Promise<void> {
       rows.push({ row, kinds });
       return { input, label: l };
     };
-    const choiceRow = (name: string, label: string, kinds: string, options: [string, string][]) => {
-      const row = el("div", "cx-row-choice", form);
+    // A choice is a group of radios. `segmented` draws it as the segmented choice of docs/design.md section 5: the label above, one segment for
+    // each option, the native radio kept inside (visually hidden with `.vh`) so the platform gives one tab stop, the arrows and Space; the
+    // filled or hollow mark, the wash and the underline of the chosen segment are drawn by connections.css from the radio's checked state.
+    const choiceRow = (name: string, label: string, kinds: string, options: [string, string][], segmented = false) => {
+      const row = el("div", segmented ? "cx-row-choice cx-row-seg" : "cx-row-choice", form);
       row.setAttribute("role", "radiogroup");
       row.setAttribute("aria-label", label);
       el("span", "cx-label", row).textContent = label;
+      const group = segmented ? el("div", "cx-seg", row) : row;
+      if (segmented) group.dataset["n"] = String(options.length);
       const radios: HTMLInputElement[] = [];
       for (const [value, text] of options) {
-        const wrap = el("label", "cx-option", row);
-        const radio = el("input", "", wrap);
+        const wrap = el("label", segmented ? "cx-seg-opt" : "cx-option", group);
+        const radio = el("input", segmented ? "vh" : "", wrap);
         radio.type = "radio";
         radio.name = name;
         radio.value = value;
-        el("span", "", wrap).textContent = text;
+        el("span", segmented ? "cx-seg-word" : "", wrap).textContent = text;
         radios.push(radio);
       }
       rows.push({ row, kinds });
       return { row, radios };
     };
 
+    const kind = choiceRow("cx-kind", "Type", "ssh wsl docker", [["ssh", "SSH"], ["wsl", "WSL"], ["docker", "Docker"]], true);
     const name = textRow("cx-name", "Name", "ssh wsl docker");
-    const kind = choiceRow("cx-kind", "Type", "ssh wsl docker", [["ssh", "SSH"], ["wsl", "WSL"], ["docker", "Docker"]]);
     const host = textRow("cx-host", "Host", "ssh wsl docker");
-    const port = textRow("cx-port", "Port", "ssh", "number");
     const user = textRow("cx-user", "User", "ssh");
-    const auth = choiceRow("cx-auth", "Login", "ssh", [["key", "Key file"], ["password", "Password"], ["agent", "Agent"], ["interactive", "Code or password prompt"]]);
+    const auth = choiceRow("cx-auth", "Login", "ssh", [["key", "Key file"], ["password", "Password"], ["agent", "Agent"], ["interactive", "Code or password prompt"]], true);
     const keyPath = textRow("cx-key", "Key file", "ssh");
     const secret = textRow("cx-secret", "Passphrase", "ssh", "password");
     const clearRow = el("div", "cx-row-choice", form);
@@ -166,11 +170,15 @@ async function show(): Promise<void> {
     clear.id = "cx-clear";
     const clearText = el("span", "", clearWrap);
     rows.push({ row: clearRow, kinds: "ssh" });
+    const shell = textRow("cx-shell", "Shell", "docker");
+    // The hint of the chosen login (or of WSL and Docker) closes the rows that belong to the type; the rows below it are the ones the
+    // next change folds under `ADVANCED`.
+    const hint = el("p", "cx-hint", form);
+    const port = textRow("cx-port", "Port", "ssh", "number");
     const jump = choiceRow("cx-jump", "Jump host", "ssh", [["", "None"]]);
     const startup = textRow("cx-startup", "Startup line", "ssh");
     const attempts = textRow("cx-attempts", "Reconnects", "ssh", "number");
     const delay = textRow("cx-delay", "Seconds between", "ssh", "number");
-    const shell = textRow("cx-shell", "Shell", "docker");
     const wshRow = el("div", "cx-row-choice", form);
     const wshWrap = el("label", "cx-option", wshRow);
     const wsh = el("input", "", wshWrap);
@@ -183,7 +191,6 @@ async function show(): Promise<void> {
     wshNote.id = "cx-wsh-note";
     wshNote.textContent = WSH_NOTE;
     rows.push({ row: wshNote, kinds: "ssh" });
-    const hint = el("p", "cx-hint", form);
 
     // ---- the state of the dialog ----
 
@@ -424,10 +431,19 @@ async function show(): Promise<void> {
       });
     }
 
-    const stops = (): HTMLElement[] =>
-      Array.from(box.querySelectorAll<HTMLElement>("input, button")).filter(
+    // The keyboard stops of the dialog. A group of radios is one stop, as the platform has it: the chosen radio, or the first one while
+    // none is chosen; the arrows move inside the group.
+    const stops = (): HTMLElement[] => {
+      const all = Array.from(box.querySelectorAll<HTMLElement>("input, button")).filter(
         (n) => !(n as HTMLInputElement).disabled && n.offsetParent !== null,
       );
+      const radio = (n: HTMLElement): n is HTMLInputElement => n instanceof HTMLInputElement && n.type === "radio";
+      return all.filter((n) => {
+        if (!radio(n)) return true;
+        const group = all.filter((m): m is HTMLInputElement => radio(m) && m.name === n.name);
+        return n === (group.find((m) => m.checked) ?? group[0]);
+      });
+    };
     pop = pushKeyHandler((e) => {
       if (e.key === "Escape") {
         e.preventDefault();

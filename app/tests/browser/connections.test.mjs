@@ -5,8 +5,9 @@
 // is being made again is a shape, not only a colour. The browser stub plays the core.
 import assert from "node:assert/strict";
 import { shown } from "./lib.mjs";
+import { hitPx } from "./hit-lib.mjs";
 
-export default async function ({ page, url, errors }) {
+export default async function ({ engine, page, url, errors }) {
   page.setDefaultTimeout(5000);
   await listCase(page, url);
   await wslCase(page, url);
@@ -16,6 +17,8 @@ export default async function ({ page, url, errors }) {
   await agentCase(page, url);
   await interactiveCase(page, url);
   await installCase(page, url);
+  await segmentedCase(engine, page, url);
+  await orderCase(page, url);
   assert.deepEqual(errors, [], "the page reported errors");
 }
 
@@ -26,6 +29,221 @@ async function noHostText(page, parts) {
     return `${attributes.join("\n")}\n${n.textContent}`;
   });
   for (const part of parts) assert.ok(!html.includes(part), `the dialog does not show ${part}`);
+}
+
+/** Choose a segment the way a person does: a click on the segment (the radio inside is hidden), not on the radio. */
+const pick = (page, group, value) => page.locator(`.conns label.cx-seg-opt:has(input[name="${group}"][value="${value}"])`).click();
+
+/** The facts of one segmented choice that a person can see: the mark, the wash, the underline of its words. */
+const looks = (page, group) =>
+  page.locator(`.conns .cx-seg:has(input[name="${group}"]) > .cx-seg-opt`).evaluateAll((segs) =>
+    segs.map((s) => {
+      const radio = s.querySelector("input");
+      const word = s.querySelector(".cx-seg-word");
+      const w = getComputedStyle(word);
+      const c = getComputedStyle(s);
+      return {
+        word: word.textContent,
+        value: radio.value,
+        checked: radio.checked,
+        mark: getComputedStyle(s, "::before").content,
+        wash: c.backgroundColor,
+        underline: w.textDecorationLine.includes("underline"),
+        thickness: w.textDecorationThickness,
+        duration: c.transitionDuration,
+        outline: `${c.outlineStyle} ${c.outlineWidth}`,
+        height: s.getBoundingClientRect().height,
+      };
+    }));
+
+/** Exactly one segment is chosen: it has the filled mark, a wash and a 2 px underline; the others a hollow mark, no wash and no underline. */
+function assertCues(rows, chosen, what) {
+  assert.equal(rows.filter((r) => r.checked).length, 1, `${what}: one segment is chosen`);
+  for (const r of rows) {
+    if (r.value === chosen) {
+      assert.ok(r.checked, `${what}: ${r.word} is the chosen one`);
+      assert.ok(r.mark.includes("\u25CF"), `${what}: ${r.word} has the filled mark (${r.mark})`);
+      assert.notEqual(r.wash, "rgba(0, 0, 0, 0)", `${what}: ${r.word} has the wash`);
+      assert.ok(r.underline, `${what}: ${r.word} is underlined`);
+      assert.equal(r.thickness, "2px", `${what}: the underline is 2 px`);
+    } else {
+      assert.ok(r.mark.includes("\u25CB"), `${what}: ${r.word} has the hollow mark (${r.mark})`);
+      assert.equal(r.wash, "rgba(0, 0, 0, 0)", `${what}: ${r.word} has no wash`);
+      assert.equal(r.underline, false, `${what}: ${r.word} is not underlined`);
+    }
+  }
+}
+
+/** Open the dialog with `list` saved; the first of them is shown. */
+async function openDialog(page, url, list = [TALOS, WEB]) {
+  await open(page, url);
+  await page.evaluate((l) => { window.__LIST = l; }, list);
+  await page.evaluate(() => window.__registry.runAction("connections.open"));
+  await page.waitForSelector(".dlg.conns");
+}
+
+/** The segmented `Login` and `Type` (docs/design.md section 5, 6.8): markup, one tab stop, arrows, the cues, forced colours, no motion. */
+async function segmentedCase(engine, page, url) {
+  await openDialog(page, url);
+  const floor = await hitPx(page);
+  const login = page.locator('.conns [role="radiogroup"][aria-label="Login"]');
+  assert.equal(await login.locator("input[type=radio]").count(), 4, "four native radios inside the segments");
+  assert.equal(await login.locator(".cx-label").textContent(), "Login", "the label is plain text");
+  const above = await login.evaluate((n) => n.querySelector(".cx-label").getBoundingClientRect().bottom <= n.querySelector(".cx-seg").getBoundingClientRect().top + 0.5);
+  assert.ok(above, "the label is above the segments");
+  const first = await looks(page, "cx-auth");
+  assert.deepEqual(first.map((r) => r.word), ["Key file", "Password", "Agent", "Code or password prompt"]);
+  for (const r of first) assert.ok(r.height >= floor - 0.5, `${r.word} is at least ${floor} px high (${r.height})`);
+  assertCues(first, "key", "Talos");
+
+  // One tab stop: Tab from `User` lands on the chosen radio, the next Tab leaves the group; Shift+Tab comes back to the chosen one.
+  await page.locator("#cx-user").focus();
+  await page.keyboard.press("Tab");
+  assert.equal(await page.evaluate(() => `${document.activeElement?.name}=${document.activeElement?.value}`), "cx-auth=key", "Tab enters the choice on the chosen segment");
+  const ring = await page.evaluate(() => {
+    const s = getComputedStyle(document.activeElement.closest("label"));
+    return `${s.outlineStyle} ${s.outlineWidth}`;
+  });
+  assert.equal(ring, "solid 2px", "the keyboard focus is the 2 px ring on its segment");
+  await page.keyboard.press("Tab");
+  assert.equal(await page.evaluate(() => document.activeElement?.id), "cx-key", "the next Tab leaves the four segments");
+  await page.keyboard.press("Shift+Tab");
+  assert.equal(await page.evaluate(() => document.activeElement?.value), "key", "Shift+Tab comes back to the chosen segment");
+
+  // The arrows move and choose; the rows of the chosen login follow.
+  await page.keyboard.press("ArrowRight");
+  assert.equal(await page.evaluate(() => document.activeElement?.value), "password");
+  assertCues(await looks(page, "cx-auth"), "password", "after ArrowRight");
+  assert.equal(await page.locator("#cx-key").isVisible(), false, "a password login has no key file");
+  assert.equal(await page.locator("label[for=cx-secret]").textContent(), "Password");
+  await page.keyboard.press("ArrowRight");
+  assertCues(await looks(page, "cx-auth"), "agent", "after the second ArrowRight");
+  assert.equal(await page.locator("label[for=cx-key]").textContent(), "Public key (optional)");
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("ArrowLeft");
+  assertCues(await looks(page, "cx-auth"), "key", "back at Key file");
+
+  // The mouse chooses a segment too, and a saved connection shows its own choice.
+  await pick(page, "cx-auth", "interactive");
+  assertCues(await looks(page, "cx-auth"), "interactive", "after a click");
+  await page.locator(".conns .cx-list button", { hasText: "Web" }).click();
+  assertCues(await looks(page, "cx-kind"), "docker", "a Docker connection shows its type");
+  await page.locator(".conns .cx-list button", { hasText: "Talos" }).click();
+  assertCues(await looks(page, "cx-kind"), "ssh", "Talos is SSH");
+  assertCues(await looks(page, "cx-auth"), "key", "and signs in with the key file");
+
+  // `Type` is a segmented choice of three, one tab stop as well, and one row at every width.
+  const type = page.locator('.conns [role="radiogroup"][aria-label="Type"]');
+  assert.deepEqual((await looks(page, "cx-kind")).map((r) => r.word), ["SSH", "WSL", "Docker"]);
+  assert.equal(await type.locator(".cx-seg-opt").evaluateAll((ns) => new Set(ns.map((n) => Math.round(n.getBoundingClientRect().top))).size), 1, "one row");
+  await page.locator("#cx-name").focus();
+  await page.keyboard.press("Shift+Tab");
+  assert.equal(await page.evaluate(() => `${document.activeElement?.name}=${document.activeElement?.value}`), "cx-kind=ssh", "Shift+Tab from Name lands on the chosen type");
+  await page.keyboard.press("ArrowRight");
+  assertCues(await looks(page, "cx-kind"), "wsl", "ArrowRight from SSH");
+  await page.keyboard.press("ArrowRight");
+  assertCues(await looks(page, "cx-kind"), "docker", "ArrowRight from WSL");
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("ArrowLeft");
+  assertCues(await looks(page, "cx-kind"), "ssh", "back at SSH");
+
+  // `Login` is two rows of two in the dialog (the form column is narrower than 38 rem), and every segment keeps its words whole.
+  const grid = await looks(page, "cx-auth");
+  assert.equal(await login.locator(".cx-seg-opt").evaluateAll((ns) => new Set(ns.map((n) => Math.round(n.getBoundingClientRect().top))).size), 2, "two rows");
+  assert.equal(grid.length, 4);
+  // Where the list and the form stack (640 px or less) and the column is 38 rem or wider it is one row; at 360 px it is two rows of two
+  // again, `Type` stays one row, a long word wraps inside its segment and nothing scrolls sideways.
+  const rowsOf = (group) => page.locator(`.conns .cx-seg:has(input[name="${group}"]) > .cx-seg-opt`).evaluateAll((ns) => new Set(ns.map((n) => Math.round(n.getBoundingClientRect().top))).size);
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: 640, height: size?.height ?? 800 });
+  assert.equal(await rowsOf("cx-auth"), 1, "stacked and wide enough: one row");
+  assert.equal(await rowsOf("cx-kind"), 1);
+  await page.setViewportSize({ width: 360, height: size?.height ?? 800 });
+  assert.equal(await rowsOf("cx-auth"), 2, "360 px: two rows of two");
+  assert.equal(await rowsOf("cx-kind"), 1, "Type is one row at every width");
+  assert.equal(await page.locator(".dlg.conns").evaluate((n) => n.scrollWidth <= n.clientWidth), true, "nothing scrolls sideways");
+  await page.setViewportSize(size ?? { width: 1280, height: 800 });
+
+  // Saved: what is chosen is what the core is given, for each login and each type.
+  await page.evaluate(() => {
+    window.__MOCK__.on("connection_save", ({ profile }) => ({ ...profile, id: profile.id || "n", has_secret: false }));
+  });
+  const savedCalls = () => page.evaluate(() => window.__MOCK__.callsOf("connection_save"));
+  for (const [i, login] of ["key", "password", "agent", "interactive"].entries()) {
+    await pick(page, "cx-auth", login);
+    await page.getByRole("button", { name: "Save connection", exact: true }).click();
+    await page.waitForFunction((n) => window.__MOCK__.callsOf("connection_save").length === n, i + 1);
+    assert.equal((await savedCalls())[i].profile.auth, login, `Save connection stores the login ${login}`);
+  }
+  for (const [i, type] of ["wsl", "docker", "ssh"].entries()) {
+    await pick(page, "cx-kind", type);
+    await page.getByRole("button", { name: "Save connection", exact: true }).click();
+    await page.waitForFunction((n) => window.__MOCK__.callsOf("connection_save").length === n, i + 5);
+    assert.equal((await savedCalls())[i + 4].profile.kind, type, `Save connection stores the type ${type}`);
+  }
+
+  // Reduced motion: the choice, the wash, the underline and the mark change at once; there is no transition to take away.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.evaluate(() => document.documentElement.classList.add("motion-reduce"));
+  await page.locator("#cx-user").focus();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("ArrowRight");
+  const moved = await looks(page, "cx-auth");
+  assertCues(moved, moved.find((r) => r.checked).value, "with reduced motion");
+  for (const r of moved) assert.equal(r.duration, "0s", `${r.word}: no transition`);
+  await page.evaluate(() => document.documentElement.classList.remove("motion-reduce"));
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+
+  // Forced colours: the chosen segment has a 2 px outline (and the wash is the system's to drop).
+  if (engine !== "chromium") {
+    console.log(`NOT RUN connections forced colours [${engine}]: this engine cannot emulate forced colours`);
+    return;
+  }
+  await page.emulateMedia({ forcedColors: "active" });
+  await page.locator(".conns .cx-list button", { hasText: "Talos" }).click();
+  await pick(page, "cx-auth", "key");
+  await page.locator("#cx-name").focus();
+  const forced = await looks(page, "cx-auth");
+  assert.equal(await page.evaluate(() => matchMedia("(forced-colors: active)").matches), true, "forced colours are emulated");
+  assert.equal(forced.find((r) => r.checked).outline, "solid 2px", "the chosen segment has a 2 px outline");
+  assert.ok(forced.filter((r) => !r.checked).every((r) => r.outline.startsWith("none")), "the others have none");
+  await page.emulateMedia({ forcedColors: "none" });
+}
+
+/** The order of 6.8: Type, Name, Host, User, Login and its rows, the hint, then the rest; WSL and Docker show their own few rows. */
+async function orderCase(page, url) {
+  const WSL = { ...TALOS, id: "wsl", name: "Ubuntu", kind: "wsl", host: "Ubuntu-24.04", has_secret: false };
+  await openDialog(page, url, [TALOS, WEB, WSL]);
+  // What is drawn, top to bottom, as the person reads it: the label (or the legend) of every shown row.
+  const shownRows = () =>
+    page.locator(".conns .cx-form").evaluate((form) =>
+      Array.from(form.children)
+        .filter((n) => !n.hidden && n.getBoundingClientRect().height > 0)
+        .map((n) => (n.classList.contains("cx-hint") ? (n.id === "cx-wsh-note" ? "wsh note" : "hint") : n.querySelector("label:not(.cx-option):not(.cx-seg-opt), .cx-label")?.textContent ?? n.querySelector(".cx-option")?.textContent ?? "?")));
+  assert.deepEqual(await shownRows(), [
+    "Type", "Name", "Host", "User", "Login", "Key file", "Passphrase", "Remove the saved passphrase", "hint",
+    "Port", "Jump host", "Startup line", "Reconnects", "Seconds between", "Use wsh on this host", "wsh note",
+  ], "an SSH connection with a key and a saved secret");
+
+  await pick(page, "cx-auth", "password");
+  assert.deepEqual((await shownRows()).slice(4, 9), ["Login", "Password", "Remove the saved password", "hint", "Port"], "a password login keeps its rows under Login");
+  await pick(page, "cx-auth", "agent");
+  assert.deepEqual((await shownRows()).slice(4, 8), ["Login", "Public key (optional)", "hint", "Port"], "the agent has the optional public key only");
+  await pick(page, "cx-auth", "interactive");
+  assert.deepEqual((await shownRows()).slice(4, 7), ["Login", "hint", "Port"], "the prompt has no row of its own");
+
+  await page.locator(".conns .cx-list button", { hasText: "Web" }).click();
+  assert.deepEqual(await shownRows(), ["Type", "Name", "Container", "Shell", "hint"], "a Docker connection: Name, Container and Shell");
+  await page.locator(".conns .cx-list button", { hasText: "Ubuntu" }).click();
+  assert.deepEqual(await shownRows(), ["Type", "Name", "Distribution", "hint"], "a WSL connection: Name and Distribution");
+
+  // Changing the type of the form changes the rows at once, both ways.
+  await pick(page, "cx-kind", "ssh");
+  assert.equal((await shownRows())[3], "User");
+  await pick(page, "cx-kind", "docker");
+  assert.deepEqual(await shownRows(), ["Type", "Name", "Container", "Shell", "hint"]);
+  await page.keyboard.press("Escape");
+  await page.waitForSelector(".dlg.conns", { state: "detached" });
 }
 
 const TALOS = {
@@ -143,7 +361,7 @@ async function dialogCase(page, url) {
   await page.fill("#cx-name", "NAS");
   await page.fill("#cx-host", "nas.local");
   await page.fill("#cx-user", "holz");
-  await page.check('input[name="cx-auth"][value="password"]');
+  await pick(page, "cx-auth", "password");
   assert.equal(await page.locator("label[for=cx-secret]").textContent(), "Password");
   assert.equal(await page.locator("#cx-key").isVisible(), false, "a password login has no key file");
   await page.fill("#cx-secret", "hunter2");
@@ -274,7 +492,7 @@ async function agentCase(page, url) {
   await page.waitForSelector(".dlg.conns");
 
   const login = page.locator('.conns [role="radiogroup"][aria-label="Login"]');
-  assert.deepEqual(await login.locator("label.cx-option").allTextContents(), ["Key file", "Password", "Agent", "Code or password prompt"], "four logins in this order");
+  assert.deepEqual(await login.locator("label.cx-seg-opt").allTextContents(), ["Key file", "Password", "Agent", "Code or password prompt"], "four logins in this order");
   const keyLabel = page.locator("label[for=cx-key]");
   const hint = page.locator(".conns .cx-hint:not(#cx-wsh-note)");
   assert.equal(await keyLabel.textContent(), "Key file");
@@ -282,7 +500,7 @@ async function agentCase(page, url) {
 
   // A secret typed for the key file is not sent once the login is the agent.
   await page.fill("#cx-secret", "typed-before-the-switch");
-  await page.check('input[name="cx-auth"][value="agent"]');
+  await pick(page, "cx-auth", "agent");
   assert.equal(await page.locator("#cx-secret").isVisible(), false, "no passphrase row for the agent");
   assert.equal(await page.locator("#cx-clear").isVisible(), false, "no removal row for the agent");
   assert.equal(await keyLabel.textContent(), "Public key (optional)");
@@ -300,13 +518,13 @@ async function agentCase(page, url) {
   assert.deepEqual(sent.secret, { kind: "keep" }, "an agent login never sends a secret");
 
   // Choosing the key file again restores its words, its row and its path.
-  await page.check('input[name="cx-auth"][value="key"]');
+  await pick(page, "cx-auth", "key");
   assert.equal(await keyLabel.textContent(), "Key file");
   assert.equal(await page.locator("#cx-key").inputValue(), "~/.ssh/id_ed25519");
   assert.equal(await page.locator("#cx-secret").isVisible(), true);
   assert.equal(await page.locator("label[for=cx-secret]").textContent(), "Passphrase");
   // And the password login has no key row at all, as before.
-  await page.check('input[name="cx-auth"][value="password"]');
+  await pick(page, "cx-auth", "password");
   assert.equal(await page.locator("#cx-key").isVisible(), false);
   assert.equal(await page.locator("label[for=cx-secret]").textContent(), "Password");
 
@@ -330,7 +548,7 @@ async function agentCase(page, url) {
 
   // Not an SSH connection: the login rows are gone, whatever login was chosen.
   await page.locator(".conns .cx-list button", { hasText: "Agent host" }).click();
-  await page.check('input[name="cx-kind"][value="docker"]');
+  await pick(page, "cx-kind", "docker");
   assert.equal(await page.locator("#cx-key").isVisible(), false);
   assert.equal(await login.isVisible(), false);
   await page.keyboard.press("Escape");
@@ -417,7 +635,7 @@ async function wshCase(page, url) {
   await page.fill("#cx-name", "Ubuntu");
   await page.fill("#cx-host", "Ubuntu-24.04");
   await box.check();
-  await page.check('input[name="cx-kind"][value="wsl"]');
+  await pick(page, "cx-kind", "wsl");
   assert.equal(await box.isVisible(), false);
   assert.equal(await note.isVisible(), false);
   await page.evaluate(() => window.__MOCK__.on("connection_save", ({ profile }) => profile));
@@ -454,7 +672,7 @@ async function interactiveCase(page, url) {
 
   // Choosing the prompt hides the key, passphrase and removal rows and says nothing is stored.
   await page.fill("#cx-secret", "typed-before-the-switch");
-  await page.check('input[name="cx-auth"][value="interactive"]');
+  await pick(page, "cx-auth", "interactive");
   assert.equal(await page.locator("#cx-key").isVisible(), false, "no key row");
   assert.equal(await page.locator("#cx-secret").isVisible(), false, "no passphrase row");
   assert.equal(await page.locator("#cx-clear").isVisible(), false, "no removal row");
@@ -472,11 +690,11 @@ async function interactiveCase(page, url) {
   await page.locator(".conns .cx-list button", { hasText: "Code host" }).click();
   assert.equal(await page.locator('input[name="cx-auth"][value="interactive"]').isChecked(), true);
   assert.equal(await hint.textContent(), "The server asks for your answer when you connect. Nothing is stored.");
-  await page.check('input[name="cx-auth"][value="key"]');
+  await pick(page, "cx-auth", "key");
   assert.equal(await page.locator("#cx-key").isVisible(), true);
   assert.equal(await page.locator("#cx-secret").isVisible(), true);
-  await page.check('input[name="cx-auth"][value="agent"]');
-  await page.check('input[name="cx-auth"][value="interactive"]');
+  await pick(page, "cx-auth", "agent");
+  await pick(page, "cx-auth", "interactive");
   assert.equal(await page.locator("#cx-key").isVisible(), false);
   await page.keyboard.press("Escape");
   await page.waitForSelector(".dlg.conns", { state: "detached" });

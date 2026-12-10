@@ -104,7 +104,7 @@ async function statesCase(page, url) {
   assert.equal(await shown(signOut), "Press again to sign out");
   assert.equal((await linkCalls(page, "server_sign_out")).length, 0, "the first press signs nothing out");
   // Work elsewhere in the dialog puts it back, also outside the group `Server`.
-  await page.locator(".conns .cx-form input").first().click();
+  await page.locator("#cx-name").click();
   assert.equal(await shown(signOut), "Sign out", "a press in the saved connections disarms it");
   // Escape puts it back and goes no further: the dialog stays open.
   await signOut.click();
@@ -355,7 +355,7 @@ async function actionsCase(page, url) {
   await end.click();
   assert.equal(await shown(end), "Press again to end");
   assert.equal((await sessionCalls(page, "server_session_end")).length, 0);
-  await page.locator(".conns .cx-form input").first().click();
+  await page.locator("#cx-name").click();
   assert.equal(await shown(end), "End", "a press in the saved connections disarms End");
   // From the keyboard: the focus is on End when its row leaves.
   await end.focus();

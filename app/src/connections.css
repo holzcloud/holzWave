@@ -35,6 +35,40 @@
 .conns .cx-row-choice > .cx-label { flex: 0 0 9rem; color: var(--hw-ink-2); }
 .conns .cx-option { display: flex; align-items: center; gap: .417rem; min-width: var(--hw-hit); min-height: var(--hw-hit); cursor: pointer; }
 .conns .cx-hint { margin: 0; color: var(--hw-dim); }
+
+/* The segmented choice (docs/design.md section 5): the label above, the options as segments with hairlines between them. The native radio
+   inside each segment is hidden with `.vh` (app.css), so the platform keeps one tab stop, the arrows and Space and the state is the
+   radio's checked state. The chosen segment has three cues that are not colour alone: the filled mark `●` (the others `○`), the rose
+   wash and a 2 px underline under its words; under forced colours it also has a 2 px outline. The hairline is `--hw-line`, which the
+   `contrast-high` class turns to `--hw-ink-3`. Nothing moves, so there is no transition to remove under `motion-reduce`. */
+.conns .cx-form .cx-row-seg { flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: .167rem; min-height: 0; }
+.conns .cx-form .cx-row-seg > .cx-label { flex: none; }
+.conns .cx-seg { display: flex; box-sizing: border-box; min-width: 0; border: 1px solid var(--hw-line); border-radius: calc(4rem / 12);
+                 overflow: hidden; }
+.conns .cx-seg-opt { position: relative; box-sizing: border-box; flex: 1 1 auto; display: flex; align-items: center;
+                     gap: .5rem; min-width: 0; min-height: var(--hw-hit); padding: 0 calc(8rem / 12); cursor: pointer;
+                     overflow-wrap: anywhere; color: var(--hw-ink-2); }
+.conns .cx-seg-opt + .cx-seg-opt { border-left: 1px solid var(--hw-line); }
+.conns .cx-seg-opt::before { content: "\25CB"; content: "\25CB" / ""; flex: none; }
+.conns .cx-seg-opt:has(> input:checked)::before { content: "\25CF"; content: "\25CF" / ""; }
+.conns .cx-seg-opt:hover { background: var(--hw-rose-wash); color: var(--hw-ink); }
+.conns .cx-seg-opt:has(> input:checked) { background: var(--hw-rose-wash); color: var(--hw-ink); }
+.conns .cx-seg-opt:has(> input:checked) > .cx-seg-word { text-decoration: underline; text-decoration-thickness: 2px;
+                                                          text-decoration-color: var(--hw-rose); text-underline-offset: calc(5rem / 12); }
+.conns .cx-seg-opt:has(> input:focus-visible) { outline: 2px solid var(--hw-ink); outline-offset: -2px; }
+/* The hidden radio: `.vh` is out of the layout; this keeps the 1 rem radio size of the form from winning over it. */
+.conns .cx-form .cx-seg-opt > input.vh { width: 1px; height: 1px; margin: -1px; }
+/* Four options that do not fit one row (a form column narrower than 38 rem) are two rows of two equal columns. */
+.conns .cx-form { container: cx-form / inline-size; }
+.conns .cx-seg[data-n="4"] { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.conns .cx-seg[data-n="4"] > .cx-seg-opt + .cx-seg-opt { border-left: 0; }
+.conns .cx-seg[data-n="4"] > .cx-seg-opt:nth-child(even) { border-left: 1px solid var(--hw-line); }
+.conns .cx-seg[data-n="4"] > .cx-seg-opt:nth-child(n+3) { border-top: 1px solid var(--hw-line); }
+@container cx-form (min-width: 38rem) {
+  .conns .cx-seg[data-n="4"] { display: flex; }
+  .conns .cx-seg[data-n="4"] > .cx-seg-opt + .cx-seg-opt { border-left: 1px solid var(--hw-line); }
+  .conns .cx-seg[data-n="4"] > .cx-seg-opt:nth-child(n+3) { border-top: 0; }
+}
 .conns [hidden] { display: none; }
 /* A button keeps its label whole: a row too narrow for the words (`Save connection`, the armed Delete) wraps onto a second line (6.37). */
 .conns .dlg-actions { flex-wrap: wrap; }
@@ -96,6 +130,8 @@
 }
 
 @media (forced-colors: active) {
+  .conns .cx-seg-opt:has(> input:checked) { outline: 2px solid Highlight; outline-offset: -2px; }
+  .conns .cx-seg-opt:has(> input:checked:focus-visible) { outline-color: CanvasText; }
   .conns .cx-server { border-color: CanvasText; }
   .conns .cx-dot { border-color: CanvasText; }
   .conns .cx-dot[data-s="in"] { background: CanvasText; }
