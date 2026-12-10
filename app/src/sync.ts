@@ -9,6 +9,8 @@ import { registerAction } from "./actions.js";
 import { backend, call } from "./bridge.js";
 import { armed, armedWords, chipParts, el, loadStyles, setAttr, setText } from "./dom.js";
 import { pushKeyHandler } from "./keystack.js";
+import { clearReason, reasonOf, showReason } from "./reasons.js";
+import type { ReasonCode } from "./reasons.js";
 import { NOT_SIGNED_IN, SIGNED_OUT, SIGN_IN_LINK, readServerView } from "./serverstate.js";
 import type { ServerView } from "./serverstate.js";
 import {
@@ -17,6 +19,16 @@ import {
 } from "./syncstate.js";
 import { STRINGS, syncLine } from "./vaultstate.js";
 import type { SyncStatus, Transport } from "./syncstate.js";
+
+/**
+ * What the state line of the popover says: a plain line, or the reason of a failure. A failure is its code (docs/design.md 6.37): the
+ * core's own text may name a path, a user or a host and is never drawn, so a line is never made from it.
+ */
+type Line = string | { reason: ReasonCode };
+/** Draw the popover again with `line` in its state line. */
+type Say = (line?: Line) => void;
+/** The line for the answer of a request: the reason of its failure, or the plain `ok` line. */
+const lineOf = (why: ReasonCode | null, ok: string): Line => (why === null ? ok : { reason: why });
 
 let status: SyncStatus = OFF;
 let button: HTMLButtonElement | null = null;
@@ -82,15 +94,15 @@ export async function refreshSync(): Promise<SyncStatus> {
   return status;
 }
 
-/** Run the sync now; the answer, or why it failed. */
-export async function syncNow(): Promise<string | null> {
+/** Run the sync now; null when it ran, else the code of the reason it failed (the core's text is not kept). */
+export async function syncNow(): Promise<ReasonCode | null> {
   try {
     status = readSync(await call<unknown>("sync_now"));
     draw();
     return null;
   } catch (e) {
     await refreshSync();
-    return String(e);
+    return reasonOf(e, "sync_failed");
   }
 }
 
@@ -167,7 +179,7 @@ async function show(): Promise<void> {
           ctx.load();
           if (status.configured && status.state === "signed_out") {
             const why = await syncNow();
-            if (!gone) render(why ?? (paused() ? "" : "Synced."), why !== null);
+            if (!gone) render(lineOf(why, paused() ? "" : "Synced."));
           } else if (!status.configured) {
             drawTarget();
             box.querySelector<HTMLElement>("#sy-passphrase")?.focus();
@@ -215,7 +227,7 @@ async function show(): Promise<void> {
       if (e.target === backdrop) finish();
     });
 
-    const render = (message = "", failed = false): void => {
+    const render: Say = (line = ""): void => {
       drawn.abort();
       drawn = new AbortController();
       box.replaceChildren();
@@ -239,8 +251,12 @@ async function show(): Promise<void> {
       const note = el("p", "set-status", box);
       note.setAttribute("role", "status");
       note.id = "sy-note";
-      note.dataset.failed = failed ? "true" : "false";
-      if (!message && status.state === "paused") {
+      if (typeof line !== "string") {
+        showReason(note, line.reason);
+      } else if (line === "" && status.state === "error") {
+        // The last run ended in error: say it in the sentences of the table. The status carries the core's own text; it is not drawn.
+        showReason(note, "sync_failed");
+      } else if (line === "" && status.state === "paused") {
         // The store of secrets is locked: not an error, so the line is quiet and has a pause mark before it (docs/design.md 6.6).
         note.dataset.quiet = "true";
         const mark = el("span", "sy-pause", note);
@@ -248,7 +264,7 @@ async function show(): Promise<void> {
         mark.textContent = STRINGS.syncMark;
         note.append(syncLine(status.state));
       } else {
-        note.textContent = message || status.error || "";
+        note.textContent = line;
       }
       if (status.configured) configured(box, ctx);
       else form(box, note, render, ctx);
@@ -257,7 +273,7 @@ async function show(): Promise<void> {
       box.querySelector<HTMLElement>("input, button")?.focus();
     };
 
-    const actionsFor = (actions: HTMLElement, done: () => void, note: HTMLElement, again: (m?: string, f?: boolean) => void): void => {
+    const actionsFor = (actions: HTMLElement, done: () => void, note: HTMLElement, again: Say): void => {
       const closeBtn = el("button", "", actions);
       closeBtn.type = "button";
       closeBtn.textContent = "Close";
@@ -268,12 +284,21 @@ async function show(): Promise<void> {
         // before the popover closes. While the secrets are locked the sync's own secrets cannot be removed from the vault, so turning the
         // sync off would leave them behind: the button waits, and its reason is the paused line above it, the same words as the title-bar
         // button's (docs/design.md 6.6). A disabled button is never armed.
-        armed(off, "Turn off", armedWords("Turn off"), box, drawn.signal, async () => {
-          if (status.state === "paused") return;
-          status = readSync(await call<unknown>("sync_off").catch(() => null));
-          draw();
-          again("Sync is off. The files on the server and here stay.");
-        });
+        // A failed `sync_off` leaves the sync on, so it says why in the sentences of the table and does not say that the sync is off.
+        armed(
+          off,
+          "Turn off",
+          armedWords("Turn off"),
+          box,
+          drawn.signal,
+          async () => {
+            if (status.state === "paused") return;
+            status = readSync(await call<unknown>("sync_off"));
+            draw();
+            again("Sync is off. The files on the server and here stay.");
+          },
+          { onError: (e) => showReason(note, reasonOf(e, "sync_failed")) },
+        );
         const locked = status.state === "paused";
         off.disabled = locked;
         if (locked) off.setAttribute("aria-describedby", note.id);
@@ -282,8 +307,9 @@ async function show(): Promise<void> {
         now.textContent = "Sync now";
         now.addEventListener("click", () => {
           now.disabled = true;
+          clearReason(note);
           setText(note, "Syncing…");
-          void syncNow().then((why) => again(why ?? (status.state === "paused" ? "" : "Synced."), why !== null));
+          void syncNow().then((why) => again(lineOf(why, status.state === "paused" ? "" : "Synced.")));
         });
       }
     };
@@ -355,7 +381,7 @@ function fillTargetLine(line: HTMLElement, d: ReturnType<typeof describeTarget>,
 }
 
 /** The choice of the target: a group of two native radios (the arrows move between them), and the sentence that says what a change does. */
-function choice(box: HTMLElement, ctx: Ctx, render: (m?: string, f?: boolean) => void): void {
+function choice(box: HTMLElement, ctx: Ctx, render: Say): void {
   const group = el("div", "sy-choice", box);
   group.setAttribute("role", "radiogroup");
   group.setAttribute("aria-label", TRANSPORT.group);
@@ -387,7 +413,7 @@ function keep(box: HTMLElement, draft: Draft): void {
   draft.passphrase = read("sy-passphrase") ?? draft.passphrase;
 }
 
-function form(box: HTMLElement, note: HTMLElement, render: (m?: string, f?: boolean) => void, ctx: Ctx): void {
+function form(box: HTMLElement, note: HTMLElement, render: Say, ctx: Ctx): void {
   const server = ctx.desktop && ctx.draft.transport === "server";
   el("p", "sy-sub", box).textContent = server
     ? "Keeps settings, themes, connections and layouts the same on your computers, through your holzWave server. Everything is encrypted here with your passphrase before it leaves; the server only sees ciphertext."
@@ -444,8 +470,8 @@ function form(box: HTMLElement, note: HTMLElement, render: (m?: string, f?: bool
     ctx.draft.password = "";
     ctx.draft.passphrase = "";
     connect.disabled = true;
+    clearReason(note);
     setText(note, "Connecting…");
-    note.dataset.failed = "false";
     void (async () => {
       try {
         status = readSync(
@@ -464,7 +490,7 @@ function form(box: HTMLElement, note: HTMLElement, render: (m?: string, f?: bool
         render(`Connected. Last sync ${clock(status.last ?? Math.floor(Date.now() / 1000))}.`);
       } catch (e) {
         if (server) await ctx.relink();
-        render(String(e), true);
+        render({ reason: reasonOf(e, "sync_failed") });
       }
     })();
   });

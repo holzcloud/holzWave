@@ -229,9 +229,13 @@ async function refusedCase(page, url) {
   await page.waitForFunction(() => document.querySelector("#sy-target")?.textContent === "signed in");
   await page.locator("#sy-passphrase").fill("not the passphrase");
   await page.locator(".sy-connect").click();
-  await page.waitForFunction(() => document.querySelector(".sync .set-status")?.textContent?.includes("passphrase is wrong"));
-  assert.equal(await page.locator(".sync .set-status").textContent(), "The passphrase is wrong for this sync target.");
-  assert.equal(await page.locator(".sync .set-status").getAttribute("data-failed"), "true");
+  // The core's own sentence is not drawn: the fixed sentences of `sync_failed` are (docs/design.md 6.37).
+  await page.waitForFunction(() => document.querySelector(".sync .set-status")?.textContent?.includes("The sync did not finish."));
+  assert.equal(
+    await page.locator(".sync .set-status").textContent(),
+    "The sync did not finish. Check the address and your network, then choose Sync now.",
+  );
+  assert.equal(await page.locator(".sync .set-status").getAttribute("data-reason"), "sync_failed");
   assert.equal(await checked(page), "server", "the choice stays");
   assert.equal(await page.locator("#sy-passphrase").inputValue(), "", "a secret is not put back");
   assert.equal(await page.locator(".sync .sy-chip").textContent(), "not set up");
@@ -246,7 +250,9 @@ async function refusedCase(page, url) {
   });
   await page.locator("#sy-passphrase").fill("a long passphrase");
   await page.locator(".sy-connect").click();
-  await page.waitForFunction(() => document.querySelector(".sync .set-status")?.textContent?.includes("ended this sign-in"));
+  // The host's sentence is one of the table's (`signed_out`): its code is told, and the sentence is the table's.
+  await page.waitForFunction(() => document.querySelector(".sync .set-status")?.textContent === "You are not signed in to the server. Choose Sign in….");
+  assert.equal(await page.locator(".sync .set-status").getAttribute("data-reason"), "signed_out");
   await page.waitForFunction(() => document.querySelector("#sy-target .sy-link"));
   assert.equal(await target(page), "not signed inSign in…");
   assert.equal(await page.locator(".sy-connect").isDisabled(), true);
@@ -266,7 +272,8 @@ async function refusedCase(page, url) {
   await page.locator("#sy-password").fill("app-password");
   await page.locator("#sy-passphrase").fill("a long passphrase");
   await page.locator(".sy-connect").click();
-  await page.waitForFunction(() => document.querySelector(".sync .set-status")?.textContent === "The server refused the request.");
+  await page.waitForFunction(() => document.querySelector(".sync .set-status")?.textContent === "The sync did not finish. Check the address and your network, then choose Sync now.");
+  assert.equal(await page.locator(".sync .set-status").getAttribute("data-reason"), "sync_failed");
   assert.equal(await page.locator("#sy-endpoint").inputValue(), "https://cloud.example.org/dav");
   assert.equal(await page.locator("#sy-user").inputValue(), "holz");
   assert.equal(await page.locator("#sy-password").inputValue(), "");

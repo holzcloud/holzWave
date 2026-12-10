@@ -22,7 +22,8 @@
 .sync .sy-chip[data-state="error"] { color: var(--hw-danger); }
 .sync .sy-chip[data-state="signed_out"] { color: var(--hw-warn); }
 .sync .set-status { min-height: 1.4em; margin: .333rem 0; color: var(--hw-ink-2); overflow-wrap: anywhere; }
-.sync .set-status[data-failed="true"] { color: var(--hw-danger); }
+/* A failure is its reason (docs/design.md 6.37): the warn colour with the mark `!` and the underline of `.dlg [data-reason]`, which this rule keeps against the colour above. */
+.sync .set-status[data-reason] { color: var(--hw-warn); }
 .sync .sy-sub { margin: 0 0 .5rem; color: var(--hw-dim); }
 .sync .sy-row { display: flex; justify-content: space-between; gap: .667rem; padding: .167rem 0; }
 .sync .sy-label { color: var(--hw-ink-2); }

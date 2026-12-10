@@ -491,7 +491,7 @@ async function syncCase(page, url) {
     return {
       text: note.textContent,
       mark: note.querySelector(".sy-pause")?.textContent,
-      failed: note.dataset.failed,
+      reason: note.dataset.reason,
       quiet: note.dataset.quiet,
       color: getComputedStyle(note).color,
       dim: probe("--hw-dim"),
@@ -504,7 +504,7 @@ async function syncCase(page, url) {
   });
   assert.equal(line.text, `${STRINGS.syncMark}${STRINGS.syncLine}`);
   assert.equal(line.mark, STRINGS.syncMark, "the pause mark");
-  assert.equal(line.failed, "false", "not an error");
+  assert.equal(line.reason, undefined, "not an error: no reason code");
   assert.equal(line.quiet, "true");
   assert.equal(line.color, line.dim, "the dim colour");
   assert.notEqual(line.color, line.danger);
