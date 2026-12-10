@@ -369,9 +369,10 @@ async function accessibilityCase(page, url) {
   await closePopover(page);
 
   const css = readFileSync(join(APP_DIR, "dist", "sync.css"), "utf8");
-  const coarse = css.slice(css.indexOf("@media (pointer: coarse)"), css.indexOf("@media (forced-colors"));
-  assert.ok(coarse.includes(".sy-option") && coarse.includes(".sy-link"));
-  assert.match(coarse, /min-height: max\(44px, calc\(44rem \/ 12\)\)/);
+  // The floors read the one token (44 px under a coarse pointer, 28 px otherwise); the sheet writes no pixel floor of its own.
+  assert.match(css, /\.sync \.sy-option \{[^}]*min-height: var\(--hw-hit\)/);
+  assert.match(css, /\.sync \.sy-link \{[^}]*min-height: var\(--hw-hit\)/);
+  assert.equal(/max\((28|44)px/.test(css), false, "no pixel floor");
   assert.equal(/#[0-9a-fA-F]{3,8}\b/.test(css), false, "no literal colour");
   const code = readFileSync(join(APP_DIR, "dist", "sync.js"), "utf8");
   assert.equal(/innerHTML|outerHTML|insertAdjacentHTML/.test(code), false);

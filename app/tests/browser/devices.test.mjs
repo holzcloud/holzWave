@@ -457,15 +457,17 @@ export default async function ({ page, url, errors }) {
       assert.notEqual(o.style, "none");
     }
 
-    // A coarse pointer asks for 44 px: the sheet says so for each control (a pointer cannot be switched on from the page).
+    // A coarse pointer asks for 44 px: the sheet names each control under it, and every floor reads the one token (--hw-hit is 44 px
+    // under a coarse pointer and 28 px otherwise, never less at a small UI scale; a pointer cannot be switched on from the page).
     const css = readFileSync(join(APP_DIR, "dist", "devices.css"), "utf8");
     const coarse = css.slice(css.indexOf("@media (pointer: coarse)"), css.indexOf("@media (forced-colors"));
     for (const selector of [".dev-revoke", ".dev-switch", "device-authorize button", "device-code button", ".dev-input"]) {
       assert.ok(coarse.includes(selector), `the coarse-pointer rule covers ${selector}`);
     }
-    assert.match(coarse, /min-height: max\(44px, calc\(44rem \/ 12\)\)/);
-    // The desktop floor of the two dialogs' buttons is in pixels as well, so a small UI scale cannot take them under 28 px.
-    assert.match(css, /\.dlg\.device-authorize button, \.dlg\.device-code button \{ min-height: max\(28px, calc\(28rem \/ 12\)\); \}/);
+    assert.match(coarse, /min-height: var\(--hw-hit\)/);
+    // The floor of the two dialogs' buttons is the token as well, so a small UI scale cannot take them under 28 px.
+    assert.match(css, /\.dlg\.device-authorize button, \.dlg\.device-code button \{ min-height: var\(--hw-hit\); \}/);
+    assert.equal(/max\((28|44)px/.test(css), false, "the sheet writes no pixel floor of its own");
     await page.keyboard.press("Escape");
   }
   assert.deepEqual(errors, [], "the page reported errors");

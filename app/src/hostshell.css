@@ -12,10 +12,10 @@
    One row: the checkbox with the name, the dim meta, the state at the right (the mark and the word), then the advice. The state
    is words first; `on` is also underlined and marked `!`, `not available` is marked `?` and its box is dashed and disabled. */
 .settings .set-hs-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0 .667rem; box-sizing: border-box;
-                        min-height: max(28px, calc(28rem / 12)); }
+                        min-height: var(--hw-hit); }
 .settings .set-hs-row:focus-visible { outline: 2px solid var(--hw-ink); outline-offset: 2px; }
 .settings .set-hs-name { display: inline-flex; flex: none; align-items: center; gap: .5rem; box-sizing: border-box;
-                         min-height: max(28px, calc(28rem / 12)); color: var(--hw-ink); cursor: pointer; }
+                         min-height: var(--hw-hit); color: var(--hw-ink); cursor: pointer; }
 .settings .set-hs-name input { flex: none; }
 .settings .set-hs-row[data-state="unavailable"] .set-hs-name { color: var(--hw-dim); cursor: default; }
 /* A box that cannot be pressed is drawn as a dashed hairline box, so the state is not the colour or the dimming alone. */

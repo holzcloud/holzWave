@@ -12,7 +12,7 @@
 /* The slot that keeps the group in its place before the buttons takes no box of its own. */
 .settings .set-fr-slot { display: contents; }
 .settings .set-fr-meta { margin-left: .667rem; color: var(--hw-dim); }
-.settings .set-fr-row .set-option { box-sizing: border-box; min-height: max(28px, calc(28rem / 12)); }
+.settings .set-fr-row .set-option { box-sizing: border-box; min-height: var(--hw-hit); }
 .settings .set-fr-advice { margin: .167rem 0 .333rem; color: var(--hw-dim); overflow-wrap: anywhere; }
 /* The status line is a live region that stays in the document and takes no height while it is empty. */
 .settings .set-fr-line { margin: .333rem 0 0; color: var(--hw-dim); overflow-wrap: anywhere; }

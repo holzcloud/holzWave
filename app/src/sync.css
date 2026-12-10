@@ -50,7 +50,7 @@
 /* The choice of the target (docs/design.md 6.9): two native radios in one row, the chosen one with the filled mark and the other with the
    hollow one; the word is the cue and the mark the second one. Tab reaches the chosen radio, the arrows move between them. */
 .sync .sy-choice { display: flex; flex-wrap: wrap; gap: .25rem 1rem; margin: 0 0 .5rem; }
-.sync .sy-option { display: inline-flex; align-items: center; gap: .5rem; box-sizing: border-box; min-height: max(28px, calc(28rem / 12)); color: var(--hw-ink); cursor: pointer; }
+.sync .sy-option { display: inline-flex; align-items: center; gap: .5rem; box-sizing: border-box; min-height: var(--hw-hit); color: var(--hw-ink); cursor: pointer; }
 .sync .sy-option input[type="radio"] { flex: none; width: 1rem; height: 1rem; margin: 0; accent-color: var(--hw-ink); }
 .sync .sy-option input[type="radio"]:focus-visible { outline: 2px solid var(--hw-ink); outline-offset: 2px; }
 .sync .sy-change { margin-top: 0; }
@@ -59,7 +59,7 @@
 .sync .sy-address { box-sizing: border-box; flex: 1 1 auto; min-width: 0; min-height: 2rem; padding: .25rem .5rem; color: var(--hw-ink);
                     background: var(--hw-ground); border: 1px solid var(--hw-line); border-radius: .333rem; overflow-wrap: anywhere; }
 .sync .set-row .sy-label { flex: 0 0 8rem; }
-.sync .sy-target { display: flex; flex-wrap: wrap; align-items: center; gap: 0 .5rem; min-height: max(28px, calc(28rem / 12)); margin: .25rem 0 .5rem; color: var(--hw-ink); overflow-wrap: anywhere; }
+.sync .sy-target { display: flex; flex-wrap: wrap; align-items: center; gap: 0 .5rem; min-height: var(--hw-hit); margin: .25rem 0 .5rem; color: var(--hw-ink); overflow-wrap: anywhere; }
 .sync .sy-target[data-bad="true"] { color: var(--hw-warn); }
 .sync .sy-target[data-bad="true"] .sy-word { text-decoration: underline; }
 /* A shape before the words: a hollow ring (not signed in), a filled dot (signed in), a ring with a dash (the server cannot be asked) and the mark `!`. */
@@ -69,7 +69,7 @@
 .sync .sy-dash { position: relative; border: 1px solid currentColor; }
 .sync .sy-dash::after { content: ""; position: absolute; left: 1px; right: 1px; top: calc(50% - .5px); height: 1px; background: currentColor; }
 .sync .sy-mark { width: auto; height: auto; min-width: .667rem; border-radius: 0; font-weight: 700; text-align: center; }
-.sync .sy-link { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; min-height: max(28px, calc(28rem / 12)); padding: 0 .25rem; color: var(--hw-ink);
+.sync .sy-link { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; min-height: var(--hw-hit); padding: 0 .25rem; color: var(--hw-ink);
                  text-decoration: underline; cursor: pointer; }
 .sync .sy-link:hover { background: var(--hw-rose-wash); }
 .sync .sy-link:focus-visible { outline: 2px solid var(--hw-ink); outline-offset: 2px; }
@@ -77,7 +77,6 @@
 .sync .sy-connect:disabled { border-style: dashed; }
 
 @media (pointer: coarse) {
-  .sync .sy-option, .sync .sy-link { min-height: max(44px, calc(44rem / 12)); }
   .sync .sy-option input[type="radio"] { width: 1.25rem; height: 1.25rem; }
 }
 

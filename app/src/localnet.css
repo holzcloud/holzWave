@@ -19,12 +19,12 @@
 .localnet .localnet-status { min-height: 1.4em; margin: 0; color: var(--hw-warn); overflow-wrap: anywhere; }
 .localnet .localnet-status:empty { display: none; }
 .dlg.localnet button, .settings .set-net button { display: inline-flex; align-items: center; justify-content: center;
-                                                   min-height: max(28px, calc(28rem / 12)); font-size: calc(11rem / 12); }
+                                                   min-height: var(--hw-hit); font-size: calc(11rem / 12); }
 
 /* The group `.set-net`: one read-only row, the name, the dim meta and the state, then one sentence and the buttons. The state is
    words first; a state that needs attention is also underlined (denied) or marked (denied "!", not known "?"). */
 .settings .set-net-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0 .667rem; box-sizing: border-box;
-                         min-height: max(28px, calc(28rem / 12)); }
+                         min-height: var(--hw-hit); }
 .settings .set-net-row:focus-visible { outline: 2px solid var(--hw-ink); outline-offset: 2px; }
 .settings .set-net-name { flex: none; color: var(--hw-ink); }
 .settings .set-net-meta { min-width: 0; color: var(--hw-dim); }
