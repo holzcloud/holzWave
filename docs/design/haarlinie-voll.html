@@ -74,6 +74,7 @@ p.lead{margin:6px 0 0;color:var(--ink2);max-width:70ch}
 .fw.flat.rgt{margin-left:4px}.fw.round.rgt{padding:0 8px 0 4px}.fw.round.lft{padding:0 4px 0 8px}
 .fr-page{flex:1;min-height:0;display:flex;flex-direction:column;gap:7px;padding:14px 20px;background:var(--ground);overflow:hidden}
 .fr-page .cap{margin:0}
+.fs-foot .btn{white-space:nowrap}
 .fr-bars{display:flex;flex-direction:column;gap:7px}
 .fr-bar.titlebar{border:1px solid var(--edge);padding-left:8px}
 .fr-bar.titlebar .fw.lft:first-child{margin-left:-8px}
@@ -1457,7 +1458,7 @@ const fsAdvButtons='Auto follows the desktop: round on GNOME, flat on every othe
 const fsDialog=linux=>`<div class="fs-dlg float" role="dialog" aria-label="Settings"><div class="grp lbl" style="padding:0">Accessibility</div>
  <div class="field"><span class="dim">Motion</span><span class="seg" style="border-radius:6px"><button aria-pressed="true">System</button><button aria-pressed="false">On</button><button aria-pressed="false">Off</button></span></div>
  <div class="ap" style="padding:6px 0 0">${apG('Window frame',`${fsChoice('Frame','Windows and Linux',['Auto','Own','System'],linux?2:0)}<p class="fs-adv">${fsAdvFrame}${linux?' '+fsAdvWayland:''}</p>${linux?`${fsChoice('Buttons','Linux',['Auto','Flat','Round'],0)}<p class="fs-adv">${fsAdvButtons}</p>`:''}<p class="fs-status" role="status">${linux?'Applies after the next start.':'&nbsp;'}</p>`)}</div>
- <span class="fill"></span><div class="row" style="gap:8px;justify-content:flex-end"><span class="btn">Reload from file</span><span class="btn">Key bindings</span><span class="btn">AI providers</span><span class="btn p">Close settings</span></div></div>`;
+ <span class="fill"></span><div class="row fs-foot" style="gap:8px;justify-content:flex-end;flex-wrap:wrap"><span class="btn">Reload from file</span><span class="btn">Key bindings</span><span class="btn">AI providers</span><span class="btn p">Close settings</span></div></div>`;
 
 /* The screens of the browser build (docs/design.md 6.28 to 6.30). The page before sign-in is a ground with one box, with no window around it. */
 const wbHead='<div class="wb-brand"><b class="wb-mark">holzWave</b><span class="wb-host dim" title="The server">holz.example.net</span></div>';
