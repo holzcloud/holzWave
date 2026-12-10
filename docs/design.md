@@ -3240,7 +3240,7 @@ not a picture. Every size is in `rem`, and each button is at least 28 px high (4
 
 ### 6.37 Asking twice and saying why
 
-Two rules for the words of a dialog: a button that ends or removes something asks a second time in one way everywhere, and a failure is said in a sentence a person can act on. This part is the first rule, **asking twice**.
+Two rules for the words of a dialog: a button that ends or removes something asks a second time in one way everywhere, and a failure is said in a sentence a person can act on. The first part is **asking twice**; the second part, **saying why**, follows it.
 
 **The pattern.** A button that ends, removes, signs out of or forgets something does not act on the first press. The first press **arms** it and changes nothing else; a second press on the same button acts. The armed button says `Press again to ` followed by its plain label in lower case: `Delete` becomes `Press again to delete`, `Sign out everywhere` becomes `Press again to sign out everywhere`. Three plain labels are a bare word or an icon and have their own phrase (the table below): the `×` of a chat row, `Close` of a dialog that holds unsaved changes, and `Allow once` of an integration card on production (6.26, which has had these words from the start). No button asks with the words of a click or with a bare question (a word and a question mark); the words are always the pattern. Closing a pane, a tab or a workspace keeps its question dialog; the pattern is for the buttons of a row or a dialog, where a second press is the whole question.
 
@@ -3281,5 +3281,50 @@ Two rules for the words of a dialog: a button that ends or removes something ask
 | Integration card on production: allow once (6.26) | `Allow once` | `Press again to allow on production` | 34 |
 
 The rule in one line: the armed words are `Press again to ` and the plain label in lower case, except for the three rows whose plain label is a bare word or an icon (`×`, `Close`, `Allow once`). The integration card of 6.26 keeps its own state machine (the half second in which a second press is ignored, the line of an armed card, and no timer of 4 seconds: it stays armed until its ticket ends); it speaks the same words and shows the same cues, and the rest of this section is its rule too where 6.26 does not say otherwise.
+
+**Saying why.** A failure is said in words that the page owns, never in the words of the program that failed. The host, the core and the server write their errors for a developer: they can quote a path, a host name, a user name or a line of a person's own file. None of that reaches the screen. Every failure becomes one **code** from a closed list, and the code has two fixed sentences: what happened and what to do. The list is one table in one place of the page, and no other place writes a sentence for a failure.
+
+**The form of a sentence.** `<What happened.> <What to do.>`: two plain sentences, each ending with a full stop, with no name, address or path of the host in them. None contains `/`, `\`, `@`, or a colon followed by a digit or a quote. A "what to do" names only labels that exist on screen (`Sync now`, `Sign in…`, `Reload from file`). One code, `server_certificate`, has no second sentence: its first sentence is final and trying again changes nothing (6.35).
+
+**Where it is drawn.** In the status line of the dialog that failed (the line that is `role="status"`), with the mark `!` and an underline in `--hw-warn`, as 6.28 draws an error; where the old text went to the status line of the window, it is drawn there as a notice. Where a section has already fixed a sentence (6.35), that sentence stays word for word as the first sentence, and the second is added only where the place has room.
+
+**How a failure becomes a code.** The page compares the failure with the fixed sentences that the host is known to say, **exactly**: the same characters, with no search for a word inside a longer text and no folding of case. A match gives that sentence's code: `The server cannot be reached.` gives `server_unreachable`, `The certificate of the server was not accepted.` gives `server_certificate`, `This feature is off on the server.` gives `server_off`, and the text of a store of secrets that is locked gives `secrets_locked`. A sentence that carries a variable part (a name, a path, a number) cannot be matched exactly and is never matched in part. **Anything else, a text that is empty, a failure that is not text and a host that said nothing known, is `unknown`:** `Something went wrong.` and `Try again. If it happens again, restart holzWave.` An unknown failure is never shown as it came.
+
+**Raw host text is never shown.** It is not drawn as text, not put in a `title`, not put in any other attribute and not written to the console. This holds for every place of the page that can show a failure. A test over the page's own source guards it: it counts the places that read a failure's text and lets none of them show it.
+
+**What is kept for diagnosis: the code, as `data-reason`.** The element that shows the sentence carries the code alone as `data-reason="save_failed"`. It holds nothing of the host's text, so a person who shares a screenshot or a page source shares no path. A developer can tell which code a failure had without the text that it came from. There is no development build in which a line could be logged instead, and the page writes nothing to the console, so an attribute is the smallest place that keeps the diagnosis.
+
+**The table.** Twenty-six codes. The column on the right is where each is raised.
+
+| Code | What happened | What to do | Raised by |
+|---|---|---|---|
+| `unknown` | `Something went wrong.` | `Try again. If it happens again, restart holzWave.` | any failure with no code |
+| `host_unreachable` | `Could not reach the host.` | `Check the name, the port and your network, then try again.` | connect (SSH, WSL, Docker) |
+| `host_timeout` | `The host did not answer in time.` | `Check that it is running, then try again.` | connect |
+| `login_refused` | `The host refused the login.` | `Check the user and the login method, then try again.` | connect |
+| `key_unusable` | `The key file cannot be used.` | `Check the path and that it is a private key.` | connect |
+| `host_key_changed` | `The host key is not the one you trusted.` | `Do not connect until you know why it changed.` | connect |
+| `known_hosts_unreadable` | `The list of known hosts could not be read.` | `Check your known_hosts file, then try again.` | connect |
+| `secrets_locked` | `Your saved passwords are locked.` | `Unlock them first.` | connect, account, server (the quiet line `Locked: unlock to connect` of 6.6 stays for Android) |
+| `not_found` | `That item is no longer there.` | `Close this view and open it again.` | save or delete a connection, a block, a session |
+| `invalid_entry` | `One of the entries is not valid.` | `Check Name, Host and the numbers, then save again.` | save a connection |
+| `save_failed` | `The change could not be saved.` | `Check that the disk has room and is not read-only, then try again.` | save a connection, a note of the sidebar, an editor |
+| `server_unreachable` | `The server cannot be reached.` | `Check the address and your network.` | server row, sessions, sign-in, sync |
+| `server_certificate` | `The certificate of the server was not accepted.` | none (6.35: final, no reason) | server row, sign-in |
+| `server_off` | `This feature is off on the server.` | `Ask the person who runs the server to turn it on.` | server row, sync |
+| `server_busy` | `The server is busy.` | `Try again in a moment.` | sessions |
+| `server_limit` | `The server has reached a limit.` | `End a session or a device you do not need, then try again.` | new session, sign-in |
+| `session_gone` | `That session is no longer there.` | `Pick another one or make a new session.` | Attach, End |
+| `signed_out` | `You are not signed in to the server.` | `Choose Sign in….` | sessions, sync |
+| `sync_refused` | `The sync server refused the sign-in.` | `Check the user and the app password in Sync.` | Sync now |
+| `sync_failed` | `The sync did not finish.` | `Check the address and your network, then choose Sync now.` | Sync now |
+| `setting_refused` | `That value is not allowed.` | `Use a value inside the range shown.` | Settings |
+| `files_unreadable` | `The settings files could not be read.` | `Check that the settings files exist and can be read, then choose Reload from file.` | Settings (the one sentence for every problem with the settings files) |
+| `block_failed` | `The block could not be opened.` | `Check the source, then try again.` | open a block |
+| `file_unreadable` | `The file cannot be read.` | `Check that it exists and that you may read it.` | file browser, preview, editor |
+| `file_not_saved` | `The file could not be saved.` | `Your changes are still in the editor. Try again.` | editor |
+| `system_no_answer` | `The system did not answer.` | `Try again. If it keeps failing, restart holzWave.` | host shell, local network, window frame |
+
+**Sentences that stay outside the table.** A sentence that the page already words for the person, and that does not quote a failure, is not a row: `Enter a whole number.` (Settings), `Use an address that starts with https://.`, `That code did not match. Try again.`, the sentences of 6.28 and 6.29, the AI sentences of 6.13 to 6.21 and the integration sentences of 6.25 to 6.27. The line that a pane shows on a failed connection (6.8) is written by the host onto the pane and keeps its own words; it is not drawn from this table. The words tables of 6.35 stay where they are and are rows of this table: the first sentence of a state of the sign-in is the first sentence of its code.
 
 **Not run.** Nothing in this section was tried with a real screen reader, a real touch screen or a real window of Windows or Linux; the pictures are drawings of the design.
