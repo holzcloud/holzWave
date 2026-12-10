@@ -96,6 +96,31 @@ function choose(open: Open, row: MenuRow): void {
   })();
 }
 
+/** A row the keyboard may land on: a dim row is skipped, as are the hairlines (they are not in the list). */
+const usable = (item: HTMLButtonElement): boolean => item.getAttribute("aria-disabled") !== "true";
+
+/** Move the highlight: Home and End go to the first and last usable row, the arrows to the next and previous one, wrapping at the ends. */
+function step(items: HTMLButtonElement[], key: string): void {
+  const rows = items.filter(usable);
+  if (rows.length === 0) return;
+  const at = items.indexOf(document.activeElement as HTMLButtonElement);
+  let to: HTMLButtonElement | undefined;
+  if (key === "Home") to = rows[0];
+  else if (key === "End") to = rows[rows.length - 1];
+  else {
+    // From a row that is not usable (a dim one pressed by the pointer) or from nowhere, walk from its place in the full list.
+    const dir = key === "ArrowDown" ? 1 : -1;
+    for (let k = 1; k <= items.length; k++) {
+      const next = items[(((at < 0 ? (dir > 0 ? -1 : 0) : at) + dir * k) % items.length + items.length) % items.length];
+      if (next !== undefined && usable(next)) {
+        to = next;
+        break;
+      }
+    }
+  }
+  to?.focus({ preventScroll: true });
+}
+
 /** Open the menu of `pane` under `button`, or close it when it is already open there. */
 export function openPaneMenu(button: HTMLButtonElement, pane: number): void {
   if (current?.button === button) {
@@ -125,7 +150,7 @@ export function openPaneMenu(button: HTMLButtonElement, pane: number): void {
     items.push(item);
   }
   node.addEventListener("keydown", (e) => {
-    // The menu is modal for the keyboard: none of its keys reaches the terminal (a row pressed with Enter is a click of the button).
+    // The menu is modal for the keyboard: none of its keys reaches the terminal (a row pressed with Enter or Space is a click of the button).
     e.stopPropagation();
     if (e.key === "Escape") {
       e.preventDefault();
@@ -133,6 +158,9 @@ export function openPaneMenu(button: HTMLButtonElement, pane: number): void {
     } else if (e.key === "Tab") {
       // Tab leaves the menu: it closes and the key goes on from the button.
       closePaneMenu(true);
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Home" || e.key === "End") {
+      e.preventDefault();
+      step(items, e.key);
     }
   });
   const box = button.getBoundingClientRect();

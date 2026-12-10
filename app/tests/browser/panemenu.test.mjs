@@ -5,23 +5,30 @@
 // first, through the core); the menu closes and the keyboard goes back to the button. Escape, a press outside, Tab and a second press on
 // the button close it. The stub plays the core: `focus_pane` answers a view whose focus is the pane asked for.
 import assert from "node:assert/strict";
-import { callsOf, emit } from "./lib.mjs";
+import { callsOf, currentBackend, emit } from "./lib.mjs";
+import { mockSettings } from "./hit-lib.mjs";
 
 export const backends = ["tauri", "ws"];
 
-const view = (focus, tabs = 1) => ({
+const view = (focus, tabs = 1, stacked = false) => ({
   rev: 0,
   workspaces: [{ name: "main", active: true, panes: 2, pane_ids: [1, 2] }],
   tabs: Array.from({ length: tabs }, (_, i) => ({ title: `tab ${i + 1}`, active: i === 0, focus: i === 0 ? focus : 10 + i, panes: i === 0 ? 2 : 1 })),
   focus,
-  panes: [[1, { x: 0, y: 0, w: 0.5, h: 1 }], [2, { x: 0.5, y: 0, w: 0.5, h: 1 }]],
-  dividers: [{ split: 10, axis: "Row", area: { x: 0, y: 0, w: 1, h: 1 }, ratio: 0.5 }],
+  panes: stacked
+    ? [[1, { x: 0, y: 0, w: 1, h: 0.5 }], [2, { x: 0, y: 0.5, w: 1, h: 0.5 }]]
+    : [[1, { x: 0, y: 0, w: 0.5, h: 1 }], [2, { x: 0.5, y: 0, w: 0.5, h: 1 }]],
+  dividers: [{ split: 10, axis: stacked ? "Column" : "Row", area: { x: 0, y: 0, w: 1, h: 1 }, ratio: 0.5 }],
   pane_names: [],
   windows: 1,
 });
 
 /** Open the page with `focus` on pane `focus` and `tabs` tabs; `focus_pane` answers the view with the new focus. */
-async function open(page, url, { focus = 1, tabs = 1, remote = null } = {}) {
+async function open(page, url, { focus = 1, tabs = 1, remote = null, stacked = false, scale = 100, size = null } = {}) {
+  if (size !== null) await page.setViewportSize(size);
+  if (scale !== 100) await mockSettings(page, scale);
+  // The browser build says `web` (the ws backend plays it): the actions that need a window of the desktop shell are then not registered here.
+  if (currentBackend() === "ws") await page.addInitScript(() => window.__MOCK__.on("app_info", () => ({ os: "web", version: "t", hostname: "h" })));
   await page.addInitScript((r) => {
     if (r === null) return;
     const sessions = window.__MOCK__.remoteSessions;
@@ -42,9 +49,9 @@ async function open(page, url, { focus = 1, tabs = 1, remote = null } = {}) {
       window.__MOCK__.setView(v);
       void t;
     },
-    [view(focus, tabs), tabs],
+    [view(focus, tabs, stacked), tabs],
   );
-  await emit(page, "layout", view(focus, tabs));
+  await emit(page, "layout", view(focus, tabs, stacked));
   await page.waitForFunction((n) => document.querySelectorAll("#bar .tab-item").length === n, tabs);
 }
 
@@ -60,6 +67,8 @@ export default async function ({ page, url, errors }) {
   await closeCase(page, url);
   await entriesCase(page, url);
   await remoteCase(page, url);
+  await keysCase(page, url);
+  await actionsCase(page, url);
   assert.deepEqual(errors, [], "the page reported errors");
 }
 
@@ -87,7 +96,8 @@ async function splitCase(page, url) {
   assert.equal(await menu(page).getAttribute("role"), "menu");
   assert.equal(await page.locator(".pane-menu [role=menuitem]").count() > 0, true);
   const split = menu(page).getByRole("menuitem", { name: /^Split right/ });
-  assert.equal((await split.locator(".pm-chord").textContent()).trim() !== "", true, "Split right shows its chord");
+  // The static table of the browser build binds nothing (the core's table is what a real browser gets): a blank is right there.
+  if (currentBackend() === "tauri") assert.equal((await split.locator(".pm-chord").textContent()).trim() !== "", true, "Split right shows its chord");
   await split.click();
   await page.waitForFunction(() => window.__MOCK__.callsOf("split").length === 1);
   assert.deepEqual(await callsOf(page, "focus_pane"), [{ pane: 2 }], "the pane of the button is focused first");
@@ -149,6 +159,8 @@ async function entriesCase(page, url) {
   await more(page, 1).click();
   await menu(page).waitFor();
   const rows = await rowsOf(page);
+  // The page of the browser build has no `Move to new window` (the action is not registered there); the desktop shell lists it.
+  assert.equal(rows.includes("Move to new window"), currentBackend() === "tauri", `Move to new window is ${currentBackend() === "tauri" ? "listed" : "absent"} on the ${currentBackend()} backend`);
   const noWindow = rows.filter((r) => r !== "Move to new window");
   assert.deepEqual(noWindow, ["Split right", "Split down", "---", "Rename…", "Move to next tab", "Move to previous tab", "---", "Close pane"]);
   const dim = await menu(page).evaluate((m) =>
@@ -181,3 +193,89 @@ async function remoteCase(page, url) {
   await menu(page).waitFor();
   assert.equal((await rowsOf(page)).at(-1), "Close pane", "an ordinary pane keeps Close pane");
 }
+
+const focused = (page) => page.evaluate(() => document.activeElement?.closest(".pm-item")?.querySelector(".pm-label")?.textContent ?? null);
+
+/** `Enter` and `Space` on `⋯` open the menu with the first row highlighted; arrows skip dim rows and hairlines and wrap, Home and End go to the ends. */
+async function keysCase(page, url) {
+  await open(page, url, { tabs: 1 });
+  for (const key of ["Enter", " "]) {
+    await more(page, 1).focus();
+    await page.keyboard.press(key);
+    await menu(page).waitFor();
+    assert.equal(await focused(page), "Split right", `${JSON.stringify(key)} on ⋯ opens the menu with the first row highlighted`);
+    assert.equal((await callsOf(page, "key")).length, 0, "the key did not reach the terminal");
+    await page.keyboard.press("Escape");
+    await menu(page).waitFor({ state: "detached" });
+  }
+
+  await more(page, 1).focus();
+  await page.keyboard.press("Enter");
+  await menu(page).waitFor();
+  // One tab: the two move rows are dim, so the arrows pass over them and over the hairlines.
+  const usable = (await rowsOf(page)).filter((r) => r !== "---" && r !== "Move to next tab" && r !== "Move to previous tab");
+  const walk = [];
+  for (let i = 0; i < usable.length; i++) {
+    walk.push(await focused(page));
+    await page.keyboard.press("ArrowDown");
+  }
+  assert.deepEqual(walk, usable, "ArrowDown visits every usable row in order and skips the dim ones");
+  assert.equal(await focused(page), usable[0], "and wraps from the last row to the first");
+  await page.keyboard.press("ArrowUp");
+  assert.equal(await focused(page), usable.at(-1), "ArrowUp wraps from the first row to the last");
+  await page.keyboard.press("ArrowUp");
+  assert.equal(await focused(page), usable.at(-2));
+  await page.keyboard.press("Home");
+  assert.equal(await focused(page), "Split right", "Home goes to the first row");
+  await page.keyboard.press("End");
+  assert.equal(await focused(page), "Close pane", "End goes to the last row");
+  assert.equal((await callsOf(page, "key")).length, 0, "no arrow, Home or End reached the terminal");
+  // Enter chooses the highlighted row: Home, then Down, is Split down.
+  await page.keyboard.press("Home");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await menu(page).waitFor({ state: "detached" });
+  await page.waitForFunction(() => window.__MOCK__.callsOf("split").length === 1);
+  assert.deepEqual(await callsOf(page, "split"), [{ column: true }], "Enter on Split down splits down");
+  assert.equal(await activeIs(page, 1), true, "the keyboard is back on ⋯");
+
+  // With two tabs no row is dim: the arrows visit the move rows too.
+  await open(page, url, { tabs: 2 });
+  await more(page, 1).focus();
+  await page.keyboard.press("Enter");
+  await menu(page).waitFor();
+  for (const row of ["Split right", "Split down", "Rename…", "Move to next tab", "Move to previous tab"]) {
+    assert.equal(await focused(page), row);
+    await page.keyboard.press("ArrowDown");
+  }
+}
+
+/** `Rename…` starts the name editor over the title of that pane; the two move rows move that pane to the other tab. */
+async function actionsCase(page, url) {
+  await open(page, url, { focus: 1, tabs: 2 });
+  await more(page, 2).click();
+  await menu(page).getByRole("menuitem", { name: /^Rename…/ }).click();
+  await page.locator("input.rename-input").waitFor();
+  assert.deepEqual(await callsOf(page, "focus_pane"), [{ pane: 2 }], "the pane of the menu is focused before it is renamed");
+  const over = await page.evaluate(() => {
+    const input = document.querySelector("input.rename-input").getBoundingClientRect();
+    const head = document.querySelector('.panehead[data-pane="2"]').getBoundingClientRect();
+    return { inHead: input.top >= head.top - 1 && input.bottom <= head.bottom + 1 && input.left >= head.left - 1 };
+  });
+  assert.equal(over.inHead, true, "the name editor sits over the header of pane 2");
+  await page.keyboard.type("build");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => window.__MOCK__.callsOf("rename_pane").length === 1);
+  assert.deepEqual(await callsOf(page, "rename_pane"), [{ pane: 2, name: "build" }]);
+
+  for (const [label, count] of [["Move to next tab", 1], ["Move to previous tab", 2]]) {
+    await page.evaluate(() => window.__MOCK__.calls.splice(0));
+    await more(page, 2).click();
+    await menu(page).getByRole("menuitem", { name: new RegExp(`^${label}`) }).click();
+    await page.waitForFunction(() => window.__MOCK__.callsOf("move_pane").length === 1);
+    // The tab the pane goes to has the focus pane 11; the pane moved is the one of the menu, not the focused one.
+    assert.deepEqual(await callsOf(page, "move_pane"), [{ pane: 2, target: 11, edge: "right" }], `${label} moves pane 2 into the other tab (${count})`);
+    assert.equal(await menu(page).count(), 0);
+  }
+}
+
