@@ -110,6 +110,7 @@ const field = (page, label) => dialog(page).getByLabel(label, { exact: true });
 /** A choice is a group of radio buttons named by its legend (WebKit reports a CSP violation for a `<select>`). */
 const choice = (page, name) => dialog(page).getByRole("group", { name, exact: true });
 const options = (page, name) => choice(page, name).locator("label").allTextContents();
+const optionValues = (page, name) => choice(page, name).locator("input").evaluateAll((nodes) => nodes.map((n) => n.value));
 const chosen = (page, name) => choice(page, name).locator("input:checked").inputValue();
 const pick = (page, name, label) => choice(page, name).getByRole("radio", { name: label, exact: true }).click();
 const status = (page) => dialog(page).getByRole("status");
@@ -162,7 +163,8 @@ async function openCase(page, url) {
 
   // Every control has a label of its own and shows what the core said.
   assert.equal(await chosen(page, "Theme"), "aubergine");
-  assert.deepEqual(await options(page, "Theme"), ["aubergine", "Schiefer", "Papier"], "the theme list is the core's, in its order");
+  assert.deepEqual(await options(page, "Theme"), ["aubergine", "Slate", "Paper"], "the theme list is the core's, in its order, with the English names");
+  assert.deepEqual(await optionValues(page, "Theme"), ["aubergine", "Schiefer", "Papier"], "the stored ids are not the labels");
   assert.equal(await field(page, "Font size").inputValue(), "14");
   assert.equal(await field(page, "UI scale").inputValue(), "100");
   await section(page, "Terminal");
@@ -256,7 +258,7 @@ async function controlsCase(page, url) {
     return calls[n - 1];
   };
 
-  await pick(page, "Theme", "Papier");
+  await pick(page, "Theme", "Paper");
   assert.deepEqual(await last(1), { key: "theme", value: "Papier" });
   await page.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue("--hw-ground").trim() === "#fff3f8");
 
@@ -366,7 +368,7 @@ async function errorCase(page, url) {
   await page.evaluate(() => {
     window.__core.fail = { key: "theme", message: 'there is no theme called "Papier"' };
   });
-  await pick(page, "Theme", "Papier");
+  await pick(page, "Theme", "Paper");
   await status(page).filter({ hasText: REFUSED }).waitFor();
   assert.equal(await chosen(page, "Theme"), "aubergine", "a refused choice goes back to the last good one");
   assert.equal((await everything()).includes("no theme called"), false);

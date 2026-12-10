@@ -13,7 +13,7 @@ import { openProviders } from "./aisettings.js";
 import { openKeybindings } from "./keybindings-ui.js";
 import { focusInput, setBindings, setPasteConfirm } from "./keyboard.js";
 import {
-  DEFAULT_FONT_SIZE, colorSchemeOf, cursorColorOf, fontStep, lookOf, readSettingsView, rootFontPx, tokenEntries,
+  DEFAULT_FONT_SIZE, colorSchemeOf, cursorColorOf, fontStep, lookOf, readSettingsView, rootFontPx, themeLabel, tokenEntries,
 } from "./settings-model.js";
 import type { Look, SettingsView, ThemeInfo } from "./settings-model.js";
 import { reasonOf } from "./reasons.js";
@@ -194,7 +194,7 @@ function syncThemeActions(themes: ThemeInfo[]): void {
   for (const t of themes) {
     replaceAction({
       id: themeActionId(t.name),
-      title: `Theme: ${t.name}`,
+      title: `Theme: ${themeLabel(t.name, t.builtin)}`,
       run: () => void change("theme", () => t.name),
     });
   }

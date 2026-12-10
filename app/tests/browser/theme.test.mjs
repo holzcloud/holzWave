@@ -167,11 +167,11 @@ async function switchCase(page, url, query) {
   const themes = list.filter(([id]) => id.startsWith("theme.set."));
   assert.deepEqual(
     themes.map(([, title]) => title),
-    ["Theme: aubergine", "Theme: Schiefer", "Theme: Papier"],
+    ["Theme: aubergine", "Theme: Slate", "Theme: Paper"],
     "one action per listed theme, in the core's order",
   );
 
-  const id = themes.find(([, title]) => title === "Theme: Papier")[0];
+  const id = themes.find(([, title]) => title === "Theme: Paper")[0];
   await page.evaluate(async (actionId) => {
     const { runAction } = await import(new URL("actions.js", location.href).href);
     runAction(actionId);
@@ -201,10 +201,11 @@ async function listCase(page, url) {
     { name: "aubergine", kind: "dark", builtin: true },
     { name: "Papier", kind: "light", builtin: true },
     { name: "Mine", kind: "dark", builtin: false },
+    { name: "Slate", kind: "dark", builtin: false },
   ];
   await emit(page, "settings", view);
   const titles = (await actionList(page)).filter(([id]) => id.startsWith("theme.set.")).map(([, t]) => t);
-  assert.deepEqual(titles, ["Theme: aubergine", "Theme: Papier", "Theme: Mine"]);
+  assert.deepEqual(titles, ["Theme: aubergine", "Theme: Paper", "Theme: Mine", "Theme: Slate (yours)"], "a person's own theme called like a built-in label is told apart");
 }
 
 /** No answer, a failing core or an answer that is not a settings view: the page starts with the built-in look. */

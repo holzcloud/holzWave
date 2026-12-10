@@ -20,7 +20,7 @@ import { mountHostShellGroup } from "./hostshell.js";
 import { mountLocalNetworkGroup } from "./localnet.js";
 import { clearReason, showReason } from "./reasons.js";
 import type { ReasonCode } from "./reasons.js";
-import { FONT_SIZE_RANGE, SCROLLBACK_RANGE, UI_SCALE_RANGE, typedInteger } from "./settings-model.js";
+import { FONT_SIZE_RANGE, SCROLLBACK_RANGE, UI_SCALE_RANGE, themeLabel, typedInteger } from "./settings-model.js";
 import type { SettingsValues } from "./settings-model.js";
 import { state } from "./state.js";
 
@@ -435,13 +435,16 @@ async function show(api: SettingsApi): Promise<void> {
         return;
       }
       // The theme list is the core's; a name the core keeps but cannot find stays selectable as what it is.
+      // The radio's value is the stored id; only its words come from `themeLabel` (docs/design.md 6.38).
       const known = view.themes.map((t) => t.name);
-      const names = known.includes(view.settings.theme) ? known : [...known, view.settings.theme];
-      if (names.join("\n") !== themeNames) {
-        themeNames = names.join("\n");
-        theme.setOptions(
-          names.map((name) => [name, known.includes(name) ? name : `${name} (not found, aubergine is used)`] as const),
-        );
+      const shown = view.themes.map((t) => [t.name, themeLabel(t.name, t.builtin)] as const);
+      const options = known.includes(view.settings.theme)
+        ? shown
+        : [...shown, [view.settings.theme, `${view.settings.theme} (not found, aubergine is used)`] as const];
+      const key = options.map(([id, label]) => `${id}\t${label}`).join("\n");
+      if (key !== themeNames) {
+        themeNames = key;
+        theme.setOptions(options);
       }
       for (const c of controls) {
         if (c.dirty) continue;

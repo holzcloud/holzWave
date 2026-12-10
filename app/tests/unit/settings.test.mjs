@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
-  DEFAULT_FONT_SIZE, fontStep, lookOf, parseHex, readSettingsView, rootFontPx, tokenEntries, typedInteger,
+  DEFAULT_FONT_SIZE, fontStep, lookOf, parseHex, readSettingsView, rootFontPx, themeLabel, tokenEntries, typedInteger,
 } from "../../dist/settings-model.js";
 
 const golden = JSON.parse(readFileSync(fileURLToPath(new URL("../fixtures/protocol.json", import.meta.url)), "utf8"));
@@ -206,6 +206,24 @@ test("malformed theme entries and warnings are left out, the rest stays", () => 
   assert.ok(read);
   assert.deepEqual(read.themes.map((t) => t.name), ["aubergine", "Schiefer", "Papier", "Mine"]);
   assert.deepEqual(read.warnings, ["settings.json: font_size 9999 is outside 8..=40; 40 is used"]);
+});
+
+test("themeLabel shows the two German built-in names in English and leaves every stored id alone", () => {
+  assert.equal(themeLabel("aubergine"), "aubergine");
+  assert.equal(themeLabel("Schiefer"), "Slate");
+  assert.equal(themeLabel("Papier"), "Paper");
+  assert.equal(themeLabel("Mine"), "Mine", "the name of a person's own theme is its own");
+  assert.equal(themeLabel("Schiefer", true), "Slate");
+  // A theme of the person's own file is shown under its own name, even when that is a label of a built-in one: `(yours)` tells the two apart.
+  assert.equal(themeLabel("Schiefer", false), "Schiefer", "a file called Schiefer is not the built-in Slate");
+  assert.equal(themeLabel("Slate", false), "Slate (yours)");
+  assert.equal(themeLabel("Paper", false), "Paper (yours)");
+  assert.equal(themeLabel("aubergine", false), "aubergine (yours)");
+  assert.equal(themeLabel("Mine", false), "Mine");
+  // The names the page cannot trust are text: nothing is looked up on the prototype chain.
+  assert.equal(themeLabel("constructor"), "constructor");
+  assert.equal(themeLabel("__proto__"), "__proto__");
+  assert.equal(themeLabel("toString", false), "toString");
 });
 
 test("the UI scale is the root font size: 12 px at 100 %", () => {

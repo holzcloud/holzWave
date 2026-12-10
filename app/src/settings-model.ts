@@ -169,6 +169,20 @@ export function tokenEntries(theme: unknown): [string, string][] {
   return out;
 }
 
+/** The built-in themes by their stored id and the name a person reads (docs/design.md 6.38). A `Map`, so no name is looked up on the prototype chain. */
+const THEME_LABELS: ReadonlyMap<string, string> = new Map([["aubergine", "aubergine"], ["Schiefer", "Slate"], ["Papier", "Paper"]]);
+const SHOWN_LABELS: ReadonlySet<string> = new Set(THEME_LABELS.values());
+
+/**
+ * The name a theme is shown under, in the dialog and in the palette. Only the label is English: the stored id (`Schiefer`, `Papier`)
+ * never changes, so a file written by an earlier version still names the same theme. A theme of the person's own files
+ * (`builtin` false) keeps its own name, and one that reads like a built-in label gets `(yours)` so two options never read the same.
+ */
+export function themeLabel(id: string, builtin = true): string {
+  if (builtin) return THEME_LABELS.get(id) ?? id;
+  return SHOWN_LABELS.has(id) ? `${id} (yours)` : id;
+}
+
 /** The terminal's cursor colour of a theme, or null when it is not a `#rrggbb`. */
 export function cursorColorOf(theme: unknown): number | null {
   return isObject(theme) && isObject(theme.terminal) ? parseHex(theme.terminal.cursor) : null;
