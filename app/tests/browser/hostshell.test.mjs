@@ -236,9 +236,12 @@ async function toggleCase(page, url) {
   assert.deepEqual(await calls(page, "host_shell_set"), [], "unavailable: nothing is sent");
 }
 
-/** A refusal restores the box and says why as bounded plain text; the next press works. */
+/** The two sentences of `system_no_answer` (docs/design.md 6.37): the group says these, never the shell's own words. */
+const NO_ANSWER = "The system did not answer. Try again. If it keeps failing, restart holzWave.";
+
+/** A refusal restores the box and says why in the fixed sentences of its code, with nothing of the shell's text; the next press works. */
 async function refusalCase(page, url) {
-  const hostile = "<img src=x onerror=boom()> no\u0007 permission\u0000\nhere";
+  const hostile = "<img src=x onerror=boom()> no\u0007 permission\u0000\nhere /home/someone/.config/holzwave";
   await groupOn(page, url, "off", { setFails: hostile });
   await box(page).focus();
   await page.keyboard.press("Space");
@@ -247,31 +250,43 @@ async function refusalCase(page, url) {
   assert.equal(await text(page, ".set-hs-word"), "off");
   const line = await page.evaluate(() => {
     const n = document.querySelector(".set-hs-line");
-    return { text: n.textContent, role: n.getAttribute("role"), children: n.children.length, imgs: document.querySelectorAll(".set-hs img").length };
+    return {
+      text: n.textContent, role: n.getAttribute("role"), children: n.children.length, imgs: document.querySelectorAll(".set-hs img").length,
+      reason: n.getAttribute("data-reason"), title: n.getAttribute("title"),
+      mark: getComputedStyle(n, "::before").content, decoration: getComputedStyle(n).textDecorationLine,
+      everything: [document.body.textContent, ...[...document.querySelectorAll(".settings, .settings *")].flatMap((m) => [...m.attributes].map((a) => a.value))].join("\n"),
+    };
   });
-  assert.equal(line.text, "<img src=x onerror=boom()> no  permission  here", "the reason is plain text with the control characters as blanks");
+  assert.equal(line.text, NO_ANSWER, "the two fixed sentences of the code");
+  assert.equal(line.reason, "system_no_answer", "the code alone is kept");
+  assert.equal(line.title, null, "no title");
+  assert.equal(line.mark, '"! "', "the mark is the second cue");
+  assert.match(line.decoration, /underline/, "and so is the underline");
+  for (const part of ["<img", "onerror", "boom", "no  permission", "someone", ".config", "/home"]) {
+    assert.equal(line.everything.includes(part), false, `nothing of the shell's text (${part}) in the dialog`);
+  }
   assert.equal(line.role, "status");
   assert.equal(line.children, 0);
   assert.equal(line.imgs, 0);
   assert.equal(await box(page).evaluate((n) => document.activeElement === n), true, "the keyboard stays on the box");
 
-  // A very long reason is shown bounded.
+  // A very long text of the shell is the same two sentences: nothing of it is kept.
   await groupOn(page, url, "off", { setFails: "x".repeat(5000) });
   await box(page).focus();
   await page.keyboard.press("Space");
   await page.waitForFunction(() => document.querySelector(".set-hs-line")?.textContent !== "");
-  const long = await text(page, ".set-hs-line");
-  assert.ok(long.length <= 240 && long.length > 100, `bounded: ${long.length}`);
+  assert.equal(await text(page, ".set-hs-line"), NO_ANSWER);
   assert.equal(await box(page).isChecked(), false);
 
-  // A refusal with nothing to say shows the plain sentence, and a later press that works clears the line.
+  // A refusal with nothing to say shows the same sentences, and a later press that works clears the line and its code.
   await page.evaluate(() => window.__MOCK__.hostShell.setFails("   "));
   await page.keyboard.press("Space");
-  await page.waitForFunction(() => document.querySelector(".set-hs-line")?.textContent === "The command failed.");
+  await page.waitForFunction((t) => document.querySelector(".set-hs-line")?.textContent === t, NO_ANSWER);
   await page.evaluate(() => window.__MOCK__.hostShell.setFails(null));
   await page.keyboard.press("Space");
   await page.waitForFunction(() => document.querySelector(".set-hs-word")?.textContent === "on");
   assert.equal(await text(page, ".set-hs-line"), "");
+  assert.equal(await page.locator(".set-hs-line").getAttribute("data-reason"), null, "the code goes with the line");
   assert.equal(await box(page).isChecked(), true);
 }
 

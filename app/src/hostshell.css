@@ -29,6 +29,8 @@
 .settings .set-hs-advice { flex: 1 0 100%; margin: .167rem 0 .333rem; color: var(--hw-dim); overflow-wrap: anywhere; }
 .settings .set-hs-advice:empty { display: none; }
 .settings .set-hs-line { min-height: 1.4em; margin: .333rem 0 0; color: var(--hw-dim); overflow-wrap: anywhere; }
+/* A refusal of the shell is said by its reason code (docs/design.md 6.37): the warn colour; the mark and the underline come from `.dlg [data-reason]`. */
+.settings .set-hs-line[data-reason] { color: var(--hw-warn); }
 
 /* ---- forced colours: system colours outline the row; the group keeps its border, the dashed box its dashes -------------------- */
 
