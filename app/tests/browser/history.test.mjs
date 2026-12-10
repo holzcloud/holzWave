@@ -3,6 +3,7 @@
 // The history search (design.md section 6.10): fuzzy results with the matched letters marked, Enter puts the command on
 // the prompt without running it, Shift+Delete forgets one, Clear all asks twice. The stub plays the core.
 import assert from "node:assert/strict";
+import { shown } from "./lib.mjs";
 
 export default async function ({ page, url, errors }) {
   page.setDefaultTimeout(5000);
@@ -60,10 +61,25 @@ export default async function ({ page, url, errors }) {
   await page.waitForFunction(() => window.__MOCK__.callsOf("history_delete").length === 1);
   assert.deepEqual(await page.evaluate(() => window.__MOCK__.callsOf("history_delete")[0]), { cmd: "kubectl get pods -n kube-system" });
 
-  // Clear all needs a second click; Escape closes.
-  await page.locator(".history-clear").click();
+  // Clear all asks twice (6.37): the plain label, then `Press again to clear all`; the button keeps its width; Escape takes the
+  // question back first and the dialog stays; the second press clears once.
+  const clear = page.locator(".history-clear");
+  assert.equal(await shown(clear), "Clear all");
+  assert.equal(await clear.getAttribute("data-armed"), "false");
+  const width = (await clear.boundingBox()).width;
+  await clear.click();
+  assert.equal(await shown(clear), "Press again to clear all");
+  assert.equal(await clear.getAttribute("data-armed"), "true");
+  assert.equal(await clear.getAttribute("aria-label"), "Press again to clear all");
+  assert.equal((await clear.boundingBox()).width, width, "arming moves nothing");
   assert.equal((await page.evaluate(() => window.__MOCK__.callsOf("history_clear"))).length, 0);
-  await page.locator(".history-clear").click();
+  await page.keyboard.press("Escape");
+  assert.equal(await shown(clear), "Clear all");
+  assert.equal(await clear.getAttribute("data-armed"), "false");
+  assert.equal(await page.locator(".history").count(), 1, "the first Escape only takes the question back");
+  await clear.click();
+  assert.equal(await shown(clear), "Press again to clear all");
+  await clear.click();
   await page.waitForFunction(() => window.__MOCK__.callsOf("history_clear").length === 1);
   await page.waitForSelector(".history", { state: "detached" });
   await page.keyboard.press("Meta+Shift+H");

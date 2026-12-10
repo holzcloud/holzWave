@@ -6,7 +6,7 @@
 // every key. Every command goes in with `textContent`; the matched letters are wrapped in elements the page makes.
 import { registerAction } from "./actions.js";
 import { call, listen } from "./bridge.js";
-import { el, loadStyles, setAttr, setText } from "./dom.js";
+import { armed, armedWords, el, loadStyles, setAttr, setText } from "./dom.js";
 import { pushKeyHandler } from "./keystack.js";
 import { state } from "./state.js";
 import { meta, pieces, readHits, readOpenPane } from "./historystate.js";
@@ -14,6 +14,7 @@ import type { Hit } from "./historystate.js";
 
 export const HISTORY_ACTION = "history.open";
 const LIMIT = 50;
+const CLEAR = "Clear all";
 
 let open: Promise<void> | null = null;
 
@@ -58,13 +59,10 @@ async function show(target?: number): Promise<void> {
     const foot = el("div", "history-foot", box);
     for (const t of ["↑↓ choose", "⏎ to the prompt", "⇧⌫ forget"]) el("span", "", foot).textContent = t;
     const clear = el("button", "history-clear", foot);
-    clear.type = "button";
-    clear.textContent = "Clear all";
 
     let hits: Hit[] = [];
     let active = -1;
     let seq = 0;
-    let armed = false;
 
     const setActive = (at: number): void => {
       active = at;
@@ -110,7 +108,9 @@ async function show(target?: number): Promise<void> {
     };
 
     let pop: () => void = () => {};
+    const life = new AbortController();
     const finish = (): void => {
+      life.abort();
       pop();
       backdrop.remove();
       focusInput();
@@ -145,14 +145,10 @@ async function show(target?: number): Promise<void> {
     backdrop.addEventListener("click", (e) => {
       if (e.target === backdrop) finish();
     });
-    clear.addEventListener("click", () => {
-      if (!armed) {
-        armed = true;
-        clear.dataset.armed = "true";
-        clear.textContent = "Click again to clear";
-        return;
-      }
-      void call("history_clear").catch(() => {}).then(() => finish());
+    // One drawing, one signal: the dialog is built once and `finish` ends it, so the armed button goes with it.
+    armed(clear, CLEAR, armedWords(CLEAR), box, life.signal, async () => {
+      await call("history_clear").catch(() => {});
+      finish();
     });
 
     pop = pushKeyHandler((e) => {
