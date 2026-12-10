@@ -164,12 +164,12 @@ async function accessibilityCase(page, url) {
   await page.keyboard.press("Escape");
   await gone(page);
 
-  // A coarse pointer asks for 44 px: the sheet says so for the buttons and the field.
+  // The buttons and the field are at least the one hit floor: the sheet reads the token, which is 44 px under a coarse pointer
+  // (app.css), and has no floor or coarse rule of its own.
   const css = readFileSync(join(APP_DIR, "dist", "serversignin.css"), "utf8");
-  const coarse = css.slice(css.indexOf("@media (pointer: coarse)"), css.indexOf("@media (forced-colors"));
-  assert.ok(coarse.includes(":is(button, .web-input)"));
-  assert.match(coarse, /min-height: max\(44px, calc\(44rem \/ 12\)\)/);
-  assert.match(css, /min-height: max\(28px, calc\(28rem \/ 12\)\)/);
+  assert.match(css, /:is\(button, \.web-input\) \{ min-height: var\(--hw-hit\); \}/);
+  assert.equal(css.includes("@media (pointer: coarse)"), false, "no coarse rule of its own");
+  assert.doesNotMatch(css, /max\((28|44)px/, "no floor written here");
   assert.equal(/#[0-9a-fA-F]{3,8}\b/.test(css), false, "no literal colour");
 }
 

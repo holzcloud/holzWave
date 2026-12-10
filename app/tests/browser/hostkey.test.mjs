@@ -468,14 +468,15 @@ async function presentation(page) {
   assert.ok((await measure()).heights.every((h) => h >= 44), "targets of 44 px on a phone");
   await page.evaluate(() => document.documentElement.classList.remove("layout-phone"));
 
-  // Tokens and rem only; a pixel is the hairline, the ring and the floor of a target.
+  // Tokens and rem only; a pixel is the hairline and the ring, and the floor of a target is the token `--hw-hit`.
   const css = await page.evaluate(() => Array.from(document.styleSheets)
     .filter((s) => s.href?.endsWith("/hostkey.css"))
     .flatMap((s) => Array.from(s.cssRules, (r) => r.cssText)).join("\n"));
   assert.ok(css.length > 0, "the sheet of the dialog is loaded");
   assert.ok(!/#[0-9a-f]{3,8}\b|rgb|gradient|blur/i.test(css), "no literal colour");
   // The engines write a zero as `0px`.
-  assert.deepEqual([...new Set(css.match(/[\d.]+px/g))].filter((size) => size !== "0px").sort(), ["1px", "28px", "2px", "44px"]);
+  assert.deepEqual([...new Set(css.match(/[\d.]+px/g))].filter((size) => size !== "0px").sort(), ["1px", "2px"]);
+  assert.ok(css.includes("var(--hw-hit)"), "the floor is the token");
   await page.keyboard.press("Escape");
   await gone(page);
 }

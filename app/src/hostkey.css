@@ -29,7 +29,7 @@
 .hostkey .hk-check { margin: .833rem 0 0; color: var(--hw-dim); }
 .hostkey .hk-command { color: var(--hw-ink-2); overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
 .hostkey .dlg-actions { flex-wrap: wrap; gap: .667rem; margin-top: 1.167rem; }
-.dlg.hostkey button { display: inline-flex; align-items: center; justify-content: center; min-height: max(28px, calc(28rem / 12));
+.dlg.hostkey button { display: inline-flex; align-items: center; justify-content: center; min-height: var(--hw-hit);
                       padding: 0 1rem; border-radius: .5rem; font-size: calc(11rem / 12); }
 /* The yes before it takes an answer: the look of a disabled button, a dashed border besides the dim colour. Only paint changes
    when it turns solid, so nothing moves. */
@@ -42,6 +42,6 @@
 }
 /* `:focus` and not only `:focus-visible`: `Cancel` is focused when the question opens, whatever opened it, and keeps its ring. */
 .dlg.hostkey button:focus { outline: 2px solid var(--hw-ink); outline-offset: 2px; }
-/* A finger presses these on a phone and a tablet, so each is a 44 px target. */
+/* A finger presses these on a phone and a tablet: the token is 44 px there, so each is that wide as well as that high. */
 :root.layout-phone .dlg.hostkey button,
-:root.layout-tablet .dlg.hostkey button { min-width: 44px; min-height: 44px; }
+:root.layout-tablet .dlg.hostkey button { min-width: var(--hw-hit); }

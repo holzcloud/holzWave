@@ -294,7 +294,7 @@
    box of at least 28 px on the desktop and 44 px with a coarse pointer: the reach above and below the strip is not drawn. The strip of
    such a pane is clipped by a clip path instead of its overflow, so that reach stays operable while nothing is drawn outside the strip
    and the chip and the button stay whole while the context is cut. Nothing moves. */
-.panehead.remote { overflow: visible; --ph-hit: max(28px, calc(28rem / 12));
+.panehead.remote { overflow: visible; --ph-hit: var(--hw-hit);
                    clip-path: inset(min(0px, calc((var(--hw-header) - var(--ph-hit)) / 2)) 0); }
 .ph-writer {
   flex: none; display: inline-flex; align-items: center; gap: .417rem; box-sizing: border-box; height: calc(16rem / 12); padding: 0 .5rem;
@@ -314,9 +314,6 @@
 .ph-take::before { content: ""; position: absolute; left: 0; right: 0; top: calc((100% - var(--ph-hit)) / 2); bottom: calc((100% - var(--ph-hit)) / 2); }
 .ph-take:hover { background: var(--hw-rose-wash); }
 .ph-take:focus-visible { outline: 2px solid var(--hw-ink); outline-offset: 0; }
-@media (pointer: coarse) {
-  .panehead.remote { --ph-hit: max(44px, calc(44rem / 12)); }
-}
 @media (forced-colors: active) {
   :root .ph-writer { border-color: CanvasText; color: CanvasText; }
   :root .ph-sq { border-color: CanvasText; }

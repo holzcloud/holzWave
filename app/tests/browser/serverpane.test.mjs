@@ -137,13 +137,15 @@ async function takeoverCase(page, url) {
   const fine = await reach();
   assert.ok(fine.hit >= 28, `the hit box is at least 28 px (${fine.hit})`);
   assert.ok(fine.drawn <= fine.strip, "the drawn button fits the strip");
-  // A coarse pointer asks for 44 px (the sheet's rule, played here on the strip).
+  // The reach is the token: the remote header reads `--hw-hit` and has no hit size of its own, so a coarse pointer, which makes the
+  // token 44 px on :root (app.css), makes the reach 44 px; the token is played here on the strip.
   const css = readFileSync(join(APP_DIR, "dist", "chrome.css"), "utf8");
-  assert.match(css.slice(css.indexOf("@media (pointer: coarse)", css.indexOf(".ph-take"))), /^@media \(pointer: coarse\) \{\s*\.panehead\.remote \{ --ph-hit: max\(44px, calc\(44rem \/ 12\)\); \}/);
-  await head(page, 2).evaluate((h) => h.style.setProperty("--ph-hit", "44px"));
+  assert.match(css, /\.panehead\.remote \{ overflow: visible; --ph-hit: var\(--hw-hit\);/, "the remote header's hit size is the token");
+  assert.doesNotMatch(css, /\.panehead\.remote \{ --ph-hit: max\(44px/, "no coarse override of its own");
+  await head(page, 2).evaluate((h) => h.style.setProperty("--hw-hit", "44px"));
   const coarse = await reach();
-  assert.ok(coarse.hit >= 44, `the hit box is at least 44 px with a coarse pointer (${coarse.hit})`);
-  await head(page, 2).evaluate((h) => h.style.removeProperty("--ph-hit"));
+  assert.ok(coarse.hit >= 44, `the hit box is at least 44 px when the token is 44 px (${coarse.hit})`);
+  await head(page, 2).evaluate((h) => h.style.removeProperty("--hw-hit"));
   // The keyboard reaches it (a real button in the tab order), with the 2 px ring of the sheet.
   await take.focus();
   const ring = await take.evaluate((b) => ({ focused: document.activeElement === b, tab: b.tabIndex }));

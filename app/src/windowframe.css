@@ -33,7 +33,7 @@
    does not depend on a font. The floor of 28 px holds at any UI scale. */
 #bar .bar-window .wf-btn {
   position: relative; display: flex; align-items: center; justify-content: center;
-  width: max(28px, calc(46rem / 12)); height: max(28px, calc(32rem / 12)); min-width: 0; max-width: none;
+  width: max(var(--hw-hit), calc(46rem / 12)); height: max(var(--hw-hit), calc(32rem / 12)); min-width: 0; max-width: none;
   padding: 0; border: 0; border-radius: 0; background: none; color: var(--hw-dim); line-height: 1;
 }
 #bar .bar-window .wf-btn:hover { background: var(--hw-rose-wash); color: var(--hw-ink); }
@@ -45,7 +45,7 @@
 /* Round: the hit box is 28 by 28 px (floor 28 px at every scale); the drawn shape is a circle of 24 px with a 1 px `--hw-line`
    ring, made by the button's own pseudo element so there is still one focusable element. The wash of the pointer fills the
    circle, the glyph is 8 px, and the 2 px keyboard ring stays on the hit box. */
-.frame-round #bar .bar-window .wf-btn { width: max(28px, calc(28rem / 12)); height: max(28px, calc(28rem / 12)); }
+.frame-round #bar .bar-window .wf-btn { width: var(--hw-hit); height: var(--hw-hit); }
 .frame-round #bar .bar-window .wf-btn:hover { background: none; }
 .frame-round #bar .bar-window .wf-btn::before {
   content: ""; position: absolute; inset: 0; margin: auto; box-sizing: border-box; border-radius: 50%;

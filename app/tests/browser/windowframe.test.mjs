@@ -551,7 +551,8 @@ async function roundCase(page, url) {
   assert.match(sheet, /frame-left/);
   assert.match(sheet, /\.frame-windows[^{]*\[data-button="close"\]:hover/, "the red close hover is for Windows only");
   assert.doesNotMatch(sheet, /\.os-windows|\.os-linux/, "the facts decide the classes, not the platform name of the page");
-  assert.match(sheet, /max\(28px, calc\(28rem \/ 12\)\)/, "the round hit box floor");
+  assert.match(sheet, /\.frame-round #bar \.bar-window \.wf-btn \{ width: var\(--hw-hit\); height: var\(--hw-hit\); \}/, "the round hit box is the token");
+  assert.doesNotMatch(sheet, /max\(28px/, "the floor is written once, in app.css");
 }
 
 /** 46 by 32 px at the base scale, never below 28 by 28 px, and in rem so the UI scale moves them. */

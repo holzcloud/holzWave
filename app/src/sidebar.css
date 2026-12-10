@@ -57,11 +57,11 @@
 
 /* ---- the Context section (integratecontext.ts, docs/design.md 6.11) --------------------------------------------------- */
 
-.cx-refresh { padding: 0 .333rem; min-width: max(28px, calc(28rem / 12)); min-height: max(28px, calc(20rem / 12)); background: none;
+.cx-refresh { padding: 0 .333rem; min-width: var(--hw-hit); min-height: var(--hw-hit); background: none;
               border: 1px solid transparent; border-radius: .333rem; color: var(--hw-dim); cursor: pointer; }
 .cx-refresh:hover { border-color: var(--hw-line); color: var(--hw-ink); }
 .cx-head-acts { display: flex; align-items: center; gap: .333rem; }
-.cx-profiles { padding: 0 .333rem; min-height: max(28px, calc(20rem / 12)); background: none; border: 1px solid transparent; border-radius: .333rem;
+.cx-profiles { padding: 0 .333rem; min-height: var(--hw-hit); background: none; border: 1px solid transparent; border-radius: .333rem;
                color: var(--hw-dim); cursor: pointer; }
 .cx-profiles:hover { border-color: var(--hw-line); color: var(--hw-ink); }
 .cx-row { padding: .25rem 0 .5rem; }
@@ -76,11 +76,11 @@
 .cx-acts:empty { display: none; }
 #sidebar button.cx-act, #sidebar button.cx-value, #sidebar button.ig-pathbtn { box-sizing: border-box; background: none; color: var(--hw-ink-2);
                                                                          border: 1px solid var(--hw-line); border-radius: .5rem; cursor: pointer; }
-#sidebar button.cx-act { display: inline-flex; align-items: center; min-height: max(28px, calc(20rem / 12)); padding: 0 .5rem; }
+#sidebar button.cx-act { display: inline-flex; align-items: center; min-height: var(--hw-hit); padding: 0 .5rem; }
 #sidebar button.cx-act:hover, #sidebar button.cx-value:hover, #sidebar button.ig-pathbtn:hover { background: var(--hw-rose-wash); color: var(--hw-ink); }
 .cx-sel { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem; margin-left: 2rem; min-width: 0; color: var(--hw-ink); }
 .cx-sep { color: var(--hw-dim); }
-#sidebar button.cx-value { max-width: 100%; min-height: max(28px, calc(20rem / 12)); padding: 0 .5rem; overflow: hidden; text-overflow: ellipsis;
+#sidebar button.cx-value { max-width: 100%; min-height: var(--hw-hit); padding: 0 .5rem; overflow: hidden; text-overflow: ellipsis;
                            white-space: nowrap; color: var(--hw-ink); }
 #sidebar button.cx-value[aria-expanded="true"] { background: var(--hw-rose-wash); border-color: var(--hw-rose); }
 #sidebar button.cx-small { font-size: calc(11rem / 12); color: var(--hw-ink-2); }
@@ -96,7 +96,7 @@
 
 /* The list and the path field of an integration block (integratepick.ts) drawn in the narrow column. */
 #sidebar .ig-list { margin: .25rem 0 0 2rem; max-height: 14rem; overflow-y: auto; border: 1px solid var(--hw-line); background: var(--hw-ground-2); }
-#sidebar button.ig-opt { display: flex; align-items: center; gap: .5rem; box-sizing: border-box; width: 100%; min-height: max(28px, calc(20rem / 12));
+#sidebar button.ig-opt { display: flex; align-items: center; gap: .5rem; box-sizing: border-box; width: 100%; min-height: var(--hw-hit);
                          padding: 0 .5rem; border: 0; border-left: 2px solid transparent; border-radius: 0; background: none; color: var(--hw-ink);
                          text-align: left; white-space: nowrap; cursor: pointer; }
 #sidebar button.ig-opt:hover { background: var(--hw-rose-wash); }
@@ -109,11 +109,10 @@
 #sidebar .ig-list-msg[data-tone="warn"] { color: var(--hw-warn); text-decoration: underline; }
 #sidebar .ig-list-msg[data-tone="warn"]::before { content: "! "; font-weight: 700; }
 #sidebar .ig-pathrow { display: flex; flex-wrap: wrap; align-items: center; gap: .333rem; }
-#sidebar .ig-path { flex: 1 1 100%; min-width: 0; box-sizing: border-box; min-height: max(28px, calc(20rem / 12)); padding: .167rem .5rem; font: inherit;
+#sidebar .ig-path { flex: 1 1 100%; min-width: 0; box-sizing: border-box; min-height: var(--hw-hit); padding: .167rem .5rem; font: inherit;
                     color: var(--hw-ink); background: var(--hw-ground); border: 1px solid var(--hw-line); border-radius: .333rem; }
 #sidebar .ig-path:focus-visible { outline: 2px solid var(--hw-rose); outline-offset: 0; }
-#sidebar button.ig-pathbtn { min-height: max(28px, calc(20rem / 12)); padding: 0 .5rem; }
+#sidebar button.ig-pathbtn { min-height: var(--hw-hit); padding: 0 .5rem; }
 @media (max-width: 640px) {
   .cx-profiles { display: none; }
-  #sidebar button.cx-act, #sidebar button.cx-value, #sidebar button.ig-opt, #sidebar button.ig-pathbtn, #sidebar .ig-path, .cx-refresh { min-height: max(44px, calc(28rem / 12)); }
 }

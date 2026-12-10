@@ -78,13 +78,13 @@
 .conns .cx-sq { box-sizing: border-box; flex: none; width: .583rem; height: .583rem; border: 1px solid currentColor; }
 .conns .cx-sq[data-shape="filled"] { background: currentColor; }
 .conns .cx-sq[data-shape="dashed"] { border-style: dashed; }
-.conns .cx-server .cx-sv-btn { min-height: max(28px, calc(28rem / 12)); display: inline-flex; align-items: center; justify-content: center;
+.conns .cx-server .cx-sv-btn { min-height: var(--hw-hit); display: inline-flex; align-items: center; justify-content: center;
                                white-space: nowrap; }
 .conns .cx-server .cx-sv-btn[data-armed="true"] { color: var(--hw-danger); border-color: var(--hw-danger); }
 .conns .cx-server .cx-sv-btn:disabled { opacity: .5; cursor: default; }
 
 @media (pointer: coarse) {
-  .conns .cx-server .cx-sv-btn, .conns .cx-srv, .conns .cx-sess { min-height: max(44px, calc(44rem / 12)); }
+  .conns .cx-srv, .conns .cx-sess { min-height: var(--hw-hit); }
 }
 
 @media (forced-colors: active) {
