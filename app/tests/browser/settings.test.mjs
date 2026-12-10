@@ -18,6 +18,7 @@ export default async function ({ page, url, errors }) {
   await errorCase(page, url);
   await warningsCase(page, url);
   await railCase(page, url);
+  await linksCase(page, url);
   await platformRailCase(page, url);
   await keyboardCase(page, url);
   await fontActionCase(page, url);
@@ -538,12 +539,11 @@ async function keyboardCase(page, url) {
     }
     return seen;
   };
-  // Appearance: its row (the start), then the radio of Theme, Font size, UI scale and the four buttons of the footer, and round again.
+  // Appearance: its row (the start), the two rows that open a dialog, the radio of Theme, Font size, UI scale and the two buttons of the footer, and round again.
   assert.equal(await where(), "Appearance");
   assert.deepEqual(await walk(9), [
-    "set-theme-0", "set-font-size", "set-ui-scale", "Reload from file", "Key bindings", "AI providers", "Close settings", "Appearance", "set-theme-0",
+    "Key bindings…", "AI providers…", "set-theme-0", "set-font-size", "set-ui-scale", "Reload from file", "Close settings", "Appearance", "Key bindings…",
   ]);
-  assert.deepEqual(await page.evaluate(() => document.activeElement.id), "set-theme-0");
   await page.keyboard.press("Shift+Tab");
   assert.equal(await where(), "Appearance", "Shift+Tab goes back to the row");
   await page.keyboard.press("Shift+Tab");
@@ -556,7 +556,10 @@ async function keyboardCase(page, url) {
   assert.equal(await activeText(page), "Terminal");
   await dialog(page).getByRole("tabpanel", { name: "Terminal", exact: true }).waitFor();
   await page.keyboard.press("Tab");
-  assert.equal(await where(), "set-cursor-blink-0", "Tab goes from the rail into the panel");
+  assert.equal(await where(), "Key bindings…", "Tab goes on from the chosen row to the two rows that open a dialog");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  assert.equal(await where(), "set-cursor-blink-0", "and from them into the panel");
   const terminalStops = await walk(6);
   assert.ok(!terminalStops.some((id) => /^set-(theme|motion)-/.test(id)), `the other panels are not visited: ${terminalStops.join(", ")}`);
   // A group of radios is one stop: the three radios of Cursor blink are visited once.
@@ -678,8 +681,78 @@ async function railCase(page, url) {
   // Tab from the rail goes to the panel's first control.
   await row(page, "Terminal").focus();
   await page.keyboard.press("Tab");
-  assert.equal(await activeId(page), "set-cursor-blink-0");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  assert.equal(await activeId(page), "set-cursor-blink-0", "the rows that open a dialog come between the chosen row and the panel");
   await page.keyboard.press("Escape");
+}
+
+/**
+ * The end of the rail and the footer (docs/design.md 6.38): after a hairline the rail ends with `Key bindings…` and `AI providers…`, buttons
+ * outside the tablist that are never chosen; a press closes the dialog and opens theirs; the footer holds `Reload from file` and `Close settings` only.
+ */
+async function linksCase(page, url) {
+  await open(page, url, AUBERGINE(), "?renderer=canvas", "");
+  await page.keyboard.press("Meta+,");
+  await dialog(page).waitFor();
+
+  const shape = await page.evaluate(() => {
+    const rail = document.querySelector(".set-rail");
+    const kids = [...rail.children].map((n) => n.getAttribute("role") ?? n.tagName.toLowerCase());
+    const links = [...rail.querySelectorAll("button:not([role='tab'])")];
+    return {
+      kids,
+      links: links.map((b) => b.textContent),
+      insideTablist: links.map((b) => b.closest('[role="tablist"]') !== null),
+      chosen: links.map((b) => b.hasAttribute("aria-current") || b.hasAttribute("aria-selected")),
+      type: links.map((b) => b.type),
+      footer: [...document.querySelectorAll(".settings > .dlg-actions button")].map((b) => b.textContent),
+    };
+  });
+  assert.deepEqual(shape.kids, ["tablist", "separator", "div"], "the tablist, a hairline, then the two rows that open a dialog");
+  assert.deepEqual(shape.links, ["Key bindings…", "AI providers…"]);
+  assert.deepEqual(shape.insideTablist, [false, false], "they are buttons outside the tablist");
+  assert.deepEqual(shape.chosen, [false, false], "and are never chosen");
+  assert.deepEqual(shape.footer, ["Reload from file", "Close settings"], "the footer holds two buttons");
+  assert.equal(await rail(page).getByRole("tab").count(), 3, "the tablist holds only the rows that have a panel");
+
+  // They are as high as a row and have the look of one: a row of the chosen look would be told apart by the wash and the bar, these have neither.
+  const look = (name) =>
+    dialog(page).getByRole("button", { name, exact: true }).evaluate((n) => {
+      const c = getComputedStyle(n);
+      return { shadow: c.boxShadow, h: n.getBoundingClientRect().height, w: n.getBoundingClientRect().width, align: c.textAlign };
+    });
+  const tab = await row(page, "Appearance").evaluate((n) => ({ h: n.getBoundingClientRect().height, w: n.getBoundingClientRect().width }));
+  for (const name of ["Key bindings…", "AI providers…"]) {
+    const l = await look(name);
+    assert.equal(l.h, tab.h, `${name} is as high as a row`);
+    assert.equal(l.w, tab.w, `${name} is as wide as a row`);
+    assert.equal(l.shadow, "none", `${name} has no bar`);
+    assert.equal(l.align, "left");
+  }
+  const hairline = await page.locator(".set-rail > [role='separator']").evaluate((n) => {
+    const c = getComputedStyle(n);
+    return { style: c.borderTopStyle, width: c.borderTopWidth, h: n.getBoundingClientRect().height };
+  });
+  assert.equal(hairline.style, "solid");
+  assert.equal(hairline.width, "1px");
+
+  // A press on the first closes Settings and opens the key binding editor (which has the keyboard); the keyboard then goes back to the terminal.
+  await dialog(page).getByRole("button", { name: "Key bindings…", exact: true }).click();
+  await page.getByRole("dialog", { name: "Key bindings" }).waitFor();
+  assert.equal(await dialog(page).count(), 0, "Settings closed");
+  assert.equal(await page.getByRole("dialog").count(), 1, "one dialog at a time");
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({ state: "detached" });
+
+  // The second does the same for the providers dialog.
+  await page.keyboard.press("Meta+,");
+  await dialog(page).waitFor();
+  await dialog(page).getByRole("button", { name: "AI providers…", exact: true }).click();
+  await page.getByRole("dialog", { name: "AI providers" }).waitFor();
+  assert.equal(await dialog(page).count(), 0, "Settings closed");
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({ state: "detached" });
 }
 
 /** Cmd+=, Cmd+- and Cmd+0 ask for size plus one, minus one and the default; fast repeats do not lose steps. */

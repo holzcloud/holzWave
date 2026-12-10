@@ -123,10 +123,24 @@ async function show(api: SettingsApi): Promise<void> {
     const warningNodes: HTMLLIElement[] = [];
     // The rail and the panels side by side (docs/design.md 6.38): one tab per group, one group shown.
     const body = el("div", "set-body", box);
+    // The rail holds the tablist (a row for each group that has a panel), a hairline and the two rows that open a dialog: those are buttons
+    // outside the tablist, because they own no panel and are never chosen.
     const rail = el("div", "set-rail", body);
-    rail.setAttribute("role", "tablist");
-    rail.setAttribute("aria-orientation", "vertical");
-    rail.setAttribute("aria-label", "Settings sections");
+    const tabs = el("div", "set-tabs", rail);
+    tabs.setAttribute("role", "tablist");
+    tabs.setAttribute("aria-orientation", "vertical");
+    tabs.setAttribute("aria-label", "Settings sections");
+    el("div", "set-sep", rail).setAttribute("role", "separator");
+    const links = el("div", "set-links", rail);
+    /** A row of the rail that opens a dialog: a button with the look of a row, never chosen. The trailing `…` says that a dialog opens. */
+    const linkRow = (text: string): HTMLButtonElement => {
+      const b = el("button", "set-link", links);
+      b.type = "button";
+      el("span", "set-tab-name", b).textContent = text;
+      return b;
+    };
+    const bindings = linkRow("Key bindings…");
+    const providers = linkRow("AI providers…");
     const panels = el("div", "set-panels", body);
 
     /** One rail row and the panel it shows. */
@@ -173,11 +187,11 @@ async function show(api: SettingsApi): Promise<void> {
       const section: Section = { tab, panel, name };
       const next = sections.find((s) => rankOf(s.name) > rankOf(name));
       if (next) {
-        rail.insertBefore(tab, next.tab);
+        tabs.insertBefore(tab, next.tab);
         panels.insertBefore(panel, next.panel);
         sections.splice(sections.indexOf(next), 0, section);
       } else {
-        rail.append(tab);
+        tabs.append(tab);
         panels.append(panel);
         sections.push(section);
       }
@@ -388,12 +402,6 @@ async function show(api: SettingsApi): Promise<void> {
     const reload = el("button", "", actions);
     reload.type = "button";
     reload.textContent = "Reload from file";
-    const bindings = el("button", "", actions);
-    bindings.type = "button";
-    bindings.textContent = "Key bindings";
-    const providers = el("button", "", actions);
-    providers.type = "button";
-    providers.textContent = "AI providers";
     const close = el("button", "dlg-ok", actions);
     close.type = "button";
     close.textContent = "Close settings";

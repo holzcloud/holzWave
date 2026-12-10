@@ -20,12 +20,15 @@
    inside its left edge (an inset line, not a shadow). The panel is the box of its group, so the group has no border of its own. */
 .settings > .set-body { display: flex; flex: 1 1 auto; min-height: 0; }
 .settings .set-rail { box-sizing: border-box; display: flex; flex: 0 0 12rem; flex-direction: column; min-width: 0; overflow-y: auto; border-right: 1px solid var(--hw-line); }
-.dlg.settings .set-rail .set-tab { display: flex; align-items: center; flex: none; width: 100%; min-height: var(--hw-hit); padding: .25rem .667rem; border: 0; border-radius: 0;
-                                   color: var(--hw-ink); font-size: 1rem; letter-spacing: 0; text-align: left; text-transform: none; }
+.settings .set-tabs, .settings .set-links { display: flex; flex: none; flex-direction: column; min-width: 0; }
+/* After the rows of the groups, a hairline and the two rows that open a dialog: buttons with the look of a row that are never chosen (no wash, no bar). */
+.settings .set-sep { flex: none; margin: .333rem 0; border-top: 1px solid var(--hw-line); }
+.dlg.settings .set-rail .set-tab, .dlg.settings .set-rail .set-link { display: flex; align-items: center; flex: none; width: 100%; min-height: var(--hw-hit); padding: .25rem .667rem; border: 0;
+                                   border-radius: 0; color: var(--hw-ink); font-size: 1rem; letter-spacing: 0; text-align: left; text-transform: none; }
 .settings .set-tab-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dlg.settings .set-rail .set-tab:hover { background: var(--hw-rose-wash); }
+.dlg.settings .set-rail .set-tab:hover, .dlg.settings .set-rail .set-link:hover { background: var(--hw-rose-wash); }
 .dlg.settings .set-rail .set-tab[aria-current="true"] { background: var(--hw-rose-wash); box-shadow: inset 2px 0 0 var(--hw-rose); }
-.dlg.settings .set-rail .set-tab:focus-visible { outline: 2px solid var(--hw-ink); outline-offset: -2px; }
+.dlg.settings .set-rail .set-tab:focus-visible, .dlg.settings .set-rail .set-link:focus-visible { outline: 2px solid var(--hw-ink); outline-offset: -2px; }
 .settings .set-panels { flex: 1 1 auto; min-width: 0; min-height: 0; padding: 0 0 0 1rem; overflow-y: auto; }
 .settings .set-panel[hidden] { display: none; }
 .settings .set-group { min-width: 0; margin: 0; padding: 0; border: 0; }

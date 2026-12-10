@@ -422,7 +422,7 @@ async function settingsButtonCase(page, url) {
   await page.keyboard.press("Meta+,");
   const settings = page.getByRole("dialog", { name: "Settings" });
   await settings.waitFor();
-  await settings.getByRole("button", { name: "Key bindings" }).click();
+  await settings.getByRole("button", { name: "Key bindings…", exact: true }).click();
   await dialog(page).waitFor();
   await settle(page);
   assert.equal(await settings.count(), 0, "the settings dialog closed");

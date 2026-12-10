@@ -808,7 +808,7 @@ async function entryCase(page, url) {
   // From the Settings dialog: it closes, this one opens, and the keyboard goes back to the terminal at the end.
   await page.evaluate(() => window.__registry.runAction("settings.open"));
   await page.getByRole("dialog", { name: "Settings" }).waitFor();
-  await page.getByRole("dialog", { name: "Settings" }).getByRole("button", { name: "AI providers", exact: true }).click();
+  await page.getByRole("dialog", { name: "Settings" }).getByRole("button", { name: "AI providers…", exact: true }).click();
   await page.waitForSelector(dlg);
   await openDialog(page);
   assert.equal(await page.locator(".dlg.settings").count(), 0, "the Settings dialog is gone");
