@@ -10,7 +10,7 @@ import { aiFormShown, columnChanged, initAiSidebar, showSidebarForm } from "./ai
 import { call } from "./bridge.js";
 import { connect, connections } from "./connections.js";
 import { paneConns } from "./connstate.js";
-import { el, setText } from "./dom.js";
+import { chipParts, el, setText } from "./dom.js";
 import { mountContextSection } from "./integratecontext.js";
 import { readHits, meta } from "./historystate.js";
 import type { Hit } from "./historystate.js";
@@ -327,7 +327,7 @@ export async function initSidebar(): Promise<void> {
   if (info) {
     button = el("button", "sidebar-btn label");
     button.type = "button";
-    button.textContent = "▥ Sidebar";
+    chipParts(button, "▥", " Sidebar", "Show or hide the sidebar");
     button.setAttribute("aria-pressed", "false");
     button.addEventListener("click", toggleSidebar);
     info.append(button);

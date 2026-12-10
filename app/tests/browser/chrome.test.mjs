@@ -16,6 +16,7 @@ export default async function ({ page, url }) {
   await statusSizeCase(page, url);
   await statusGivesWayCase(page, url);
   await narrowSyncCase(page, url);
+  await narrowChipsCase(page, url);
   await barSizeCase(page, url);
   await rendererCase(page, url);
   await hostileCase(page, url);
@@ -788,6 +789,107 @@ async function narrowSyncCase(page, url) {
   assert.ok(chip.width >= 56 - 0.5 && chip.height >= 56 - 0.5, `at 200 % the chip is at least the token, 56 px (${chip.width} by ${chip.height})`);
   assert.equal(chip.title, "Sync: error");
   await scale(12);
+  await page.setViewportSize({ width: 1280, height: 800 });
+}
+
+/**
+ * The whole right group in the narrow bar (docs/design.md 6.2): the host name and the clock are not drawn and the three chips show only
+ * `☁ ✦ ▥`, each at the size of the token with its words as its name and title; the bar does not overflow where the spec says the glyph
+ * form fits (two workspaces and the three window buttons of a Windows window from 467 px at 100 %); and a pressed chip has the rose look
+ * of the spec (the AI chat or the sidebar is on screen) without changing its size.
+ */
+async function narrowChipsCase(page, url) {
+  await open(page, url, { ...INFO, os: "windows" }, WINDOWS_FRAME);
+  await showView(page, BAR_VIEW);
+  await page.waitForSelector("#bar .sidebar-btn .chip-word");
+  const right = () =>
+    page.evaluate(() => {
+      const shown = (sel) => getComputedStyle(document.querySelector(sel)).display !== "none";
+      const bar = document.getElementById("bar");
+      const win = document.querySelector("#bar .wf-btn:last-child, #bar [class*=window-button]:last-child");
+      return {
+        host: shown("#bar .host"), clock: shown("#bar .clock"),
+        // The words that are on screen: what `innerText` gives of the right group, without the space between the chips.
+        text: document.querySelector("#bar .bar-info").innerText.replace(/\s+/g, ""),
+        overflow: Math.max(0, bar.scrollWidth - bar.clientWidth),
+        pills: document.querySelector("#bar .bar-workspaces").scrollWidth - document.querySelector("#bar .bar-workspaces").clientWidth,
+        winRight: win ? win.getBoundingClientRect().right : null,
+        width: window.innerWidth,
+      };
+    });
+
+  await page.setViewportSize({ width: 1000, height: 640 });
+  let now = await right();
+  assert.deepEqual([now.host, now.clock], [true, true], "wide: the host name and the clock are drawn");
+  assert.match(now.text, /woodbox.*AI.*Sidebar/i, `wide: the words of the chips are drawn (${now.text})`);
+
+  for (const name of [".ai-btn", ".sidebar-btn"]) {
+    const chip = await chipOf(page, name);
+    assert.notEqual(chip.word, "none", `${name}: the word is drawn when wide`);
+  }
+
+  await page.setViewportSize({ width: 600, height: 640 });
+  now = await right();
+  assert.deepEqual([now.host, now.clock], [false, false], "600 px: neither the host name nor the clock is drawn");
+  assert.equal(now.text, "\u2601\u2726\u25a5", "600 px: the right group is the three glyphs and nothing else");
+  const names = { ".sync-btn": null, ".ai-btn": "AI chat", ".sidebar-btn": "Show or hide the sidebar" };
+  for (const [sel, name] of Object.entries(names)) {
+    const chip = await chipOf(page, sel);
+    assert.equal(chip.word, "none", `${sel}: the word is not drawn`);
+    assert.ok(chip.width >= chip.hit - 0.5 && chip.height >= chip.hit - 0.5, `${sel}: at least the token (${chip.width} by ${chip.height})`);
+    if (name !== null) assert.deepEqual([chip.label, chip.title], [name, name], `${sel}: its words are its name and title`);
+  }
+
+  // A pressed chip: the rose wash and the rose border of the spec, ink text, and the same box as at rest.
+  const before = await chipOf(page, ".sidebar-btn");
+  await page.locator("#bar .sidebar-btn").click();
+  await page.waitForFunction(() => document.querySelector("#bar .sidebar-btn").getAttribute("aria-pressed") === "true");
+  await page.mouse.move(600, 400);
+  // The chips ease their colours (chat.css, sidebar.css, unless motion is reduced): wait until the wash has arrived.
+  await page.waitForFunction(() => {
+    const node = document.createElement("span");
+    node.style.backgroundColor = "var(--hw-rose-wash)";
+    node.style.color = "var(--hw-ink)";
+    document.body.append(node);
+    const [wash, ink] = [getComputedStyle(node).backgroundColor, getComputedStyle(node).color];
+    node.remove();
+    const style = getComputedStyle(document.querySelector("#bar .sidebar-btn"));
+    return style.backgroundColor === wash && style.color === ink;
+  });
+  const pressed = await page.evaluate(() => {
+    const chip = document.querySelector("#bar .sidebar-btn");
+    const probe = (token, prop) => {
+      const node = document.createElement("span");
+      node.style[prop] = `var(${token})`;
+      document.body.append(node);
+      const value = getComputedStyle(node)[prop];
+      node.remove();
+      return value;
+    };
+    const style = getComputedStyle(chip);
+    const r = chip.getBoundingClientRect();
+    return {
+      background: style.backgroundColor, wash: probe("--hw-rose-wash", "backgroundColor"),
+      border: style.borderTopColor, width: style.borderTopWidth, rose: probe("--hw-rose", "color"),
+      color: style.color, ink: probe("--hw-ink", "color"), box: [r.width, r.height],
+    };
+  });
+  assert.equal(pressed.background, pressed.wash, "pressed: the rose wash");
+  assert.deepEqual([pressed.border, pressed.width], [pressed.rose, "1px"], "pressed: the rose border, a shape and not only a colour");
+  assert.equal(pressed.color, pressed.ink, "pressed: ink text");
+  assert.deepEqual(pressed.box, [before.width, before.height], "pressed: the chip keeps its size");
+  await page.locator("#bar .sidebar-btn").click();
+  await page.mouse.move(600, 400);
+
+  // The glyph form fits where the spec says it does: two pills and the window buttons down to a window of 483 px at 100 % (measured in
+  // Chromium; 500 px here leaves a few pixels for the other engine's text), and the window buttons stay in the window below that.
+  for (const w of [640, 560, 500, 480]) {
+    await page.setViewportSize({ width: w, height: 640 });
+    now = await right();
+    assert.equal(now.overflow, 0, `${w} px at 100 %: the bar does not overflow`);
+    if (w >= 500) assert.equal(now.pills, 0, `${w} px at 100 %: both workspace pills are whole`);
+    assert.ok(now.winRight === null || now.winRight <= w + 0.5, `${w} px at 100 %: the window buttons are inside the window (${now.winRight})`);
+  }
   await page.setViewportSize({ width: 1280, height: 800 });
 }
 

@@ -484,7 +484,7 @@ async function badgeCase(page, url) {
   await finished(page);
   assert.equal((await button.textContent()).trim(), "✦ AI");
   assert.equal(await button.getAttribute("data-waiting"), null);
-  assert.equal(await button.getAttribute("aria-label"), null);
+  assert.equal(await button.getAttribute("aria-label"), "AI chat");
 
   // Two calls in one turn.
   await scriptTool(page, {
@@ -501,7 +501,7 @@ async function badgeCase(page, url) {
   await page.locator('section[data-call="call_3"] .approval-deny').click();
   await page.waitForFunction(() => document.querySelector(".ai-btn")?.dataset.waiting === undefined);
   assert.equal((await button.textContent()).trim(), "✦ AI");
-  assert.equal(await button.getAttribute("aria-label"), null);
+  assert.equal(await button.getAttribute("aria-label"), "AI chat");
 }
 
 /** A result that tries to be markup, a link and a handler: it must be shown as exactly this text. */

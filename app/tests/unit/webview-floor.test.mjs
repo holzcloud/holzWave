@@ -8,7 +8,11 @@
 //
 // The versions were read on 2026-11-21 from MDN's compatibility data (the tables of the MDN pages, @mdn/browser-compat-data
 // 8.1.10 of 2026-11-19, and for the rows of the page itself also from MDN's live data behind each page). When a row is added,
-// read its version from the MDN page now, never from memory.
+// read its version from the MDN page now, never from memory. The row of container size queries was read on 2026-12-10 from the MDN
+// page of the at-rule (https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/At-rules/@container, last changed 2026-09-21) and
+// its compatibility data (@mdn/browser-compat-data 8.1.12 of 2026-12-10, `css.at-rules.container` and `css.properties.container-type`):
+// WebView Android 105 for the at-rule, `container-type` and the value `inline-size` alike. Newer parts of the page (style, scroll-state
+// and anchor queries, 111 to 143) are not used.
 //
 // TypeScript's lib is ES2022, so a newer ECMAScript built-in (findLast, toSorted, iterator helpers, Set methods, ...) does not
 // compile without this table moving with it; the DOM lib is current, so DOM and CSS features are found by the patterns below.
@@ -127,6 +131,11 @@ const FEATURES = [
     css: /:has\(/, js: /:has\(/, check: '"selector(:has(a))"',
   },
   {
+    // The title bar and the status line are size containers (`container-type: inline-size`) and give way by `@container (max-width: ...)`.
+    name: "Container size queries (container-type, @container)", webview: 105, mdn: `${MDN}Web/CSS/Reference/At-rules/@container`,
+    css: /(^|[;{\s])container-type\s*:/, check: '"container-type: inline-size"',
+  },
+  {
     name: "Dynamic, small and large viewport units (dvh, svh, lvh)", webview: 108, mdn: `${MDN}Web/CSS/Reference/Values/length`,
     css: /\d[dsl]v(h|w|i|b|min|max)\b/, js: /\d[dsl]v(h|w|i|b|min|max)\b/, check: '"height: 1dvh"',
   },
@@ -167,6 +176,7 @@ const VENDORED = [
 const REQUIRED = [
   "Object.hasOwn", "Array.prototype.at and String.prototype.at", "Element.replaceChildren", "The inert attribute", ":has()", "color-mix()",
   "Dynamic, small and large viewport units (dvh, svh, lvh)", "scrollbar-width", "overflow: clip", "accent-color",
+  "Container size queries (container-type, @container)",
 ];
 
 /** The boot script and its stylesheet are the gate, not the page: they are scanned on their own rules below. */
@@ -238,6 +248,11 @@ test("the_page_is_scanned_for_every_feature_of_the_table_and_the_floor_is_the_hi
   const floor = floorOf(used);
   t.diagnostic(`floor: ${floor}`);
   assert.ok(floor >= 93, `the floor ${floor} is below Object.hasOwn (93)`);
+  // The title bar and the status line are size containers: the page uses the row, and the floor is at or above its version (105).
+  const container = used.find((r) => r.name === "Container size queries (container-type, @container)");
+  assert.ok(container, "the page uses container size queries and the table has the row for them");
+  assert.equal(container.webview, 105, "MDN: WebView Android 105 (read 2026-12-10)");
+  assert.ok(floor >= container.webview, `the floor ${floor} is below container size queries (${container.webview})`);
   for (const row of used) if (row.webview !== null) assert.ok(row.webview <= floor, `${row.name} is above the floor`);
 });
 
@@ -253,6 +268,9 @@ test("the_patterns_find_the_feature_and_not_a_word_that_looks_like_it", () => {
   assert.ok(at.js.test("done.failed.at(-1)") && !at.js.test("// look at (this)") && !at.js.test("const flat = ["));
   const gap = row("gap in a flex container");
   assert.ok(gap.css.test(".a { display: flex; gap: .5rem; }") && !gap.css.test("--hw-gap-x: 1px"));
+  const container = row("Container size queries (container-type, @container)");
+  assert.ok(container.css.test("#bar { container-type: inline-size; }") && container.css.test("a{container-type:size}"));
+  assert.ok(!container.css.test("--my-container-type: 1") && !container.css.test("contain: layout"));
   const dvh = row("Dynamic, small and large viewport units (dvh, svh, lvh)");
   assert.ok(dvh.css.test("height: 100dvh;") && !dvh.css.test("height: 100vh;"));
   // Comments are not uses: the page's own comments name features it does not use.

@@ -77,6 +77,10 @@
 }
 #bar .bar-info > .sync-btn { margin: 0 .667rem 0 0; }
 #bar .bar-info > button:hover { text-decoration: underline; }
+/* A pressed chip (the AI chat or the sidebar is on screen) has the chosen look of the spec: the rose wash and the rose border, with its ink
+   colour and `aria-pressed`. The border is there at rest (transparent, taken out of the padding), so the chip does not change size. The
+   sheets of the chips say the same, but `#bar button` above beats a class. */
+#bar .bar-info > button[aria-pressed="true"] { background: var(--hw-rose-wash); border-color: var(--hw-rose); color: var(--hw-ink); }
 /* The state of the sync chip (docs/design.md 6.9): a colour and, on an error and a sync that waits for a new sign-in, the underline that is
    the cue besides the colour (and the only one in the glyph-only form, where the word is not drawn). They are written here because
    sync.css loads with the popover, after the first press, and `#bar button` beats its class rules. */
