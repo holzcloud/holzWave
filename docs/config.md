@@ -224,8 +224,11 @@ real program that writes hyperlinks was run against this version, only the tests
 
 A theme is one JSON file in `themes/` (the directory is created by you). The three built-in themes are `aubergine`
 (the default, dark), `Schiefer` (neutral dark grey with the rose accent) and `Papier` (light, cream with aubergine
-ink). A user theme has the same shape and is listed after them in the settings dialog and the palette, in file name
-order.
+ink). The settings dialog and the palette show them as `aubergine`, `Slate` and `Paper`; the ids stay `aubergine`,
+`Schiefer` and `Papier`, so `settings.json` and a theme file keep writing and reading `Schiefer` and `Papier`, and a file
+written by an earlier version names the same theme. A user theme has the same shape and is listed after them in the
+settings dialog and the palette, in file name order; one whose `name` is `Slate` or `Paper` is shown as `Slate (yours)`
+or `Paper (yours)`, so that two entries never read the same.
 
 | Key | Meaning |
 |---|---|

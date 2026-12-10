@@ -289,7 +289,7 @@ Each view is a state of the same window. Overlays use the 24 px radius and the s
 | Host key | ![](design/host-key.png) | the question for a host key seen for the first time (6.36): the title and host of your own saved connection, the fixed sentence, the type and the SHA-256 fingerprint in a bordered block, the `ssh-keygen` line that checks it, `Cancel` focused and `Trust and connect` solid rose |
 | Host key, another type known | ![](design/host-key-other.png) | the same question for a host that holzWave or `~/.ssh/known_hosts` knows by a key of another type (6.36): in place of the fixed sentence, the mark `!` and the label `ANOTHER KEY KNOWN` over the sentence that names the known types, beside a warn bar |
 | Settings | ![](design/settings.png) | the dialog as a rail of rows and one panel (6.38): `Appearance` chosen, with the radios of `Theme` (`aubergine`, `Slate`, `Paper`), `Font size` and `UI scale`; the rows `Terminal` and `Accessibility` and, after a hairline, `Key bindings…` and `AI providers…`; the footer `Reload from file` and `Close settings`; a problem with the settings files is said by one fixed sentence and nothing of the files' own text (6.37) |
-| Shortcuts | ![](design/shortcuts.png) | the key binding editor, see 6.4 |
+| Shortcuts | ![](design/shortcuts.png) | the key binding editor, a dialog of its own that the row `Key bindings…` of the Settings rail opens, see 6.4 |
 | Previews | ![](design/previews.png) | file browser (local and SFTP) with image, PDF and video panes, see 6.5 |
 | Sync | ![](design/sync.png) | Nextcloud endpoint, last sync, end-to-end encryption, conflicts with their backup |
 | Sync target | ![](design/sync-transport.png) | the set-up popover with the choice `WebDAV` or `holzWave server` (6.9): set up with WebDAV, set up with the server and not signed in (`Sign in…`), the server with its sync target off (`Sync is off on this server.`, `Connect` disabled), and connected to the server |
@@ -313,11 +313,11 @@ Each view is a state of the same window. Overlays use the 24 px radius and the s
 | Monitor states | ![](design/monitor-ssh-states.png) | the line above the bars in four states (6.5): connecting, no answer with the numbers kept dimmed, not a Linux host, and no answer with nothing to keep; each warn line has words, an underline and the mark `!` |
 | Attention marks | ![](design/attention.png) | the marks of 6.23 on the tab row and the title-bar pills: `?` waits for you, `▲` rang the bell, `!` command failed, `✓` command finished, each in its status colour and never rose; the tab `2 holzkube` holds all four side by side in that order, the pill `infra` shows `! ✓` (the kinds of its tabs, once each), the shown tab and the shown workspace carry none; a floating card lists the four kinds with their words and sources |
 | Local network notice | ![](design/local-network.png) | the notice of 6.24 over the daily window, on a Mac with macOS 15 or later: `Allow local network access?`, the lead, the three reasons, the note that macOS asks next and that panes count as holzWave, `Not now` (hairline) and `Allow` (solid, focused) |
-| Local network states | ![](design/local-network-states.png) | the group `Local network` of the Settings dialog in four states (6.24): `allowed`, `denied` (underlined, `!`), `not asked yet` and `not known` (`?`), each with its advice and the buttons it offers; `Open System Settings` is always there |
-| Host shell | ![](design/host-shell.png) | the Settings dialog on the Linux window inside a Flatpak (6.32): the group `Host shell` after Accessibility and before the buttons, one row `Run panes on the host` with the dim meta `Flatpak`, the state word `off` at the right and one sentence of advice; absent everywhere outside a Flatpak |
-| Host shell states | ![](design/host-shell-states.png) | the group `Host shell` in its three states (6.32): `off`, `on` (warn, underlined, `!`, the box ticked) and `not available` (`?`, the box dashed and disabled), each with its advice; and the line a new local pane shows while the switch is off or not available |
+| Local network states | ![](design/local-network-states.png) | the panel of the row `Local network` of the Settings dialog in four states (6.24): `allowed`, `denied` (underlined, `!`), `not asked yet` and `not known` (`?`), each with its advice and the buttons it offers; `Open System Settings` is always there |
+| Host shell | ![](design/host-shell.png) | the Settings dialog on the Linux window inside a Flatpak (6.32): the row `Host shell` of the rail, chosen, and its panel with one row `Run panes on the host` with the dim meta `Flatpak`, the state word `off` at the right and one sentence of advice; absent everywhere outside a Flatpak |
+| Host shell states | ![](design/host-shell-states.png) | the panel of the row `Host shell` in its three states (6.32): `off`, `on` (warn, underlined, `!`, the box ticked) and `not available` (`?`, the box dashed and disabled), each with its advice; and the line a new local pane shows while the switch is off or not available |
 | Window frame | ![](design/window-frame.png) | the window buttons of Windows and Linux (6.33): the bar in each style and on each side (Windows flat on the right, GNOME round, stock GNOME with one close button, a layout with the buttons on the left, every other desktop flat) and the states of a button, each with a second cue: rest, hover, close under the pointer on Windows, keyboard focus, maximised, close under the pointer on Linux |
-| Window frame settings | ![](design/window-frame-settings.png) | the group `Window frame` of the Settings dialog on Windows and on Linux (6.33): the row `Frame`, on Linux also the row `Buttons`, the advice under each, and the status line `Applies after the next start.` |
+| Window frame settings | ![](design/window-frame-settings.png) | the row `Window frame` of the Settings rail on Windows and on Linux (6.33), with its panel: the row `Frame`, on Linux also the row `Buttons`, the advice under each, and the status line `Applies after the next start.` |
 | Integration block | ![](design/integration-block.png) | a Kubernetes pods block beside its shell (6.25): header `pods`, context `Kubernetes · prod · payments · 10 s` marked as production, the bar with the context and namespace chips and `↻ Refresh`, a table with the status in words, a selected row with its `Logs` button, and the line `Updated 4 s ago` |
 | Integration states | ![](design/integration-states.png) | the block in four states (6.25): `Reading …`, the tool not found with the places searched, a path field, `Set path` and `Check again`, an error line with the last rows kept dimmed, and a table cut with its note |
 | Context section | ![](design/integration-context.png) | the sidebar's Context section (6.11): one `--hw-hit` row for each of Kubernetes, Talos, Azure and GAM with the mark, the selection as buttons and `▾` and no drawn name, `production` (warn, underlined, `!`) as a dim line under the Kubernetes row, the listbox open under it with the current value marked and, after a hairline, `Shell` and `Make default…`, the line `New blocks start with prod-eu.`, the status line segments `⎈ prod-eu/payments` `! PRODUCTION` and `az holz-prod`, and a shell pane whose header has the chip `⎈ prod-eu` `! production`; beside it the section in two states, a tool not found with `Set path` and Azure `signed out` |
@@ -342,7 +342,7 @@ Each view is a state of the same window. Overlays use the 24 px radius and the s
 
 ### 6.4 Shortcuts view
 
-The editor lists every action grouped as in the palette (pane, tab, workspace, view and tools, line editing). A row is
+The editor is a dialog of its own. It opens from the row `Key bindings…` of the Settings rail (6.38), which closes the Settings dialog, and from the palette. It lists every action grouped as in the palette (pane, tab, workspace, view and tools, line editing). A row is
 the action's name, its action id in mono, and the chord of the **running platform**; a row without a chord shows `–`.
 Selecting a row starts the capture (`Press a key …`); a chord that is taken shows the conflict with the action that owns
 it and offers *Replace* or *Cancel*. The footer names the fixed shortcuts. The tables in [config.md](config.md) are the
@@ -445,7 +445,7 @@ A chat pane on a phone is the screen, with a sheet from the bottom edge for the 
 
 **No screen lock.** A device with no screen lock gets a plain notice in the notice style: `This device has no screen lock. holzWave still keeps your secrets encrypted with a key of this device, but anyone who can open the phone can use them. Set a screen lock in the system settings to protect them.` The chip shows `Not protected`. The notice has a text button `Dismiss`, is shown once at each start of the app, and the chip keeps saying it after it is dismissed. When a screen lock has been set in the meantime, the notice keeps its words and offers the button `Use protected mode` beside `Dismiss`; it asks the system once (the unlock prompt) and then switches, and until the person presses it the app does not ask again.
 
-**Preferences row.** The Settings dialog gets one group `Security`, after Accessibility and before the buttons, on Android only. It holds one row: the label `Protect secrets with the screen lock` and a switch, on by default, that carries the word `ON` or `OFF` inside it so that its state is not told by position or colour alone, with the help text `Asked once when you open holzWave and again after 5 minutes in the background. Live connections keep running while locked.` Turning the switch off opens a dialog in the box of the Settings dialog with the text `Anyone who can open this phone can then use your saved passwords and keys.`, the line `This applies to this device only`, and the buttons `Turn off` and `Keep on`; the switch is a fact of this device and is never synced. The switch has two states that differ by shape and by word: `ON` has the knob at the right, a filled knob, a rose outline and the rose wash; `OFF` has the knob at the left, a hollow knob and a dim hairline outline with no wash.
+**Preferences row.** The Settings dialog gets one row `Security` in its rail, after Accessibility and before `Key bindings…`, on Android only; its panel is one group `Security`. It holds one row: the label `Protect secrets with the screen lock` and a switch, on by default, that carries the word `ON` or `OFF` inside it so that its state is not told by position or colour alone, with the help text `Asked once when you open holzWave and again after 5 minutes in the background. Live connections keep running while locked.` Turning the switch off opens a dialog in the box of the Settings dialog with the text `Anyone who can open this phone can then use your saved passwords and keys.`, the line `This applies to this device only`, and the buttons `Turn off` and `Keep on`; the switch is a fact of this device and is never synced. The switch has two states that differ by shape and by word: `ON` has the knob at the right, a filled knob, a rose outline and the rose wash; `OFF` has the knob at the left, a hollow knob and a dim hairline outline with no wash.
 
 **Vault lost.** When the system has deleted the key (the screen lock was removed or the key was invalidated), a dialog in the same box says `Saved secrets can no longer be read` and `The key that protected them is gone from this device. Your passwords, keys and the AI key have to be entered again.`, with the buttons `Start fresh` and `Not now`, and the line `Nothing else is lost: layouts, history and settings stay.` Until a person chooses, the chip shows `Locked` and the locked answers apply.
 
@@ -824,8 +824,8 @@ It looks and keys like the Settings dialog and does nothing else: it contacts no
 nothing.
 
 **Ways in.** The bar button `Providers…` of the chat (the text is `Set up…` while the list of providers is known to be
-empty), the palette entry `AI providers…` (it has no chord) and the button `AI providers` of the Settings dialog, beside
-`Key bindings`. One dialog at a time; a second ask while it is open changes nothing. When it closes the keyboard goes back
+empty), the palette entry `AI providers…` (it has no chord) and the row `AI providers…` of the Settings rail (6.38), beside
+`Key bindings…`. One dialog at a time; a second ask while it is open changes nothing. When it closes the keyboard goes back
 to where it came from: the composer of the chat, else the terminal.
 
 **Box.** The box of the Settings dialog (a floating layer: hairline, 8 px radius, the one shadow), 40 rem wide, scrolling
@@ -1905,8 +1905,8 @@ Tab moves between the two buttons, Enter presses the focused one, Space too, Esc
 no key reaches the terminal while the notice is open. While `Allow` waits for the answer (up to about 3 s) the two buttons ignore
 presses. When the notice closes the keyboard goes back to the terminal.
 
-**The group `Local network`.** In the Settings dialog, after Accessibility and before the buttons, on macOS only (and removed
-when the shell says the system has no such setting). A `fieldset` with `role="group"` labelled by its legend, in the manner
+**The group `Local network`.** A row `Local network` of the Settings rail (6.38), after Accessibility and before `Key bindings…`, on macOS only (the row is
+removed when the shell says the system has no such setting); its panel is this group. A `fieldset` with `role="group"` labelled by its legend, in the manner
 of the group of 6.21: one row with the name `Access`, the dim meta `Privacy & Security`, the state at the right, one sentence
 of advice below it and the buttons. The state is words first; a state that needs attention is also underlined or marked.
 
@@ -2717,7 +2717,7 @@ under the left part of the row, and it is kept inside the window. `Enter`, `Spac
 entry losing the focus and a change of the panes' layout close it (the focus moving to another pane does not), and each of them puts the keyboard
 back in the terminal. The entry shows the focus with the 2 px ring and a rose wash; the words are the second cue. The desktop has no such menu.
 
-**Notifications.** The Settings dialog gets a group `Notifications` after Accessibility, in the browser build only, in the manner of 6.24: one
+**Notifications.** The Settings rail (6.38) gets a row `Notifications`, after Accessibility and before `Key bindings…`, in the browser build only; its panel is a group in the manner of 6.24: one
 row with the name `Notify me`, the dim meta `bell and attention`, the state as a word at the right, one sentence of advice and one button.
 They are off until the person turns them on, and the browser is asked only when `Turn on` is pressed, never at load.
 
@@ -2875,7 +2875,7 @@ link underline takes the system link colour under `forced-colors` and keeps its 
 
 ### 6.32 Host shell in a Flatpak
 
-A Flatpak runs an app in a sandbox, and a terminal in a sandbox sees none of the person's own tools. holzWave can start a local pane on the computer itself through `flatpak-spawn --host`, which takes that pane out of the sandbox and gives it the person's rights. That is a choice about safety, so it is a switch of the Settings dialog, and it is off. The group exists only inside a Flatpak. On macOS, Windows, a Linux session that is not a Flatpak, a phone and the browser build it is not drawn at all (section 7), and there is no phone drawing.
+A Flatpak runs an app in a sandbox, and a terminal in a sandbox sees none of the person's own tools. holzWave can start a local pane on the computer itself through `flatpak-spawn --host`, which takes that pane out of the sandbox and gives it the person's rights. That is a choice about safety, so it is a switch in the Settings dialog (the row `Host shell`), and it is off. The group exists only inside a Flatpak. On macOS, Windows, a Linux session that is not a Flatpak, a phone and the browser build it is not drawn at all (section 7), and there is no phone drawing.
 
 **The rule.**
 
@@ -2884,7 +2884,7 @@ A Flatpak runs an app in a sandbox, and a terminal in a sandbox sees none of the
 3. The switch cannot grant the permission. The permission to run commands on the host (`org.freedesktop.Flatpak`) is fixed in the manifest when the Flatpak is built, so the group can only use it or say that it is missing. If a Flatpak tool revokes it, the group reads `not available`.
 4. Nothing asks by itself: there is no notice at the start and no timer. The way to the switch is the Settings dialog.
 
-**The group `Host shell`.** In the Settings dialog, after Accessibility and before the buttons, inside a Flatpak only. A `fieldset` with `role="group"` labelled by its legend, in the manner of the group of 6.24: one toggle row with the name `Run panes on the host`, the dim meta `Flatpak`, the state at the right and one sentence of advice below it. The toggle is a real checkbox with the accent colour of the page and the 2 px focus ring. The state is words first; a state that needs attention is also underlined or marked.
+**The group `Host shell`.** A row `Host shell` of the Settings rail (6.38), after Accessibility (and after `Window frame` where that is drawn) and before `Key bindings…`, inside a Flatpak only; its panel is this group. A `fieldset` with `role="group"` labelled by its legend, in the manner of the group of 6.24: one toggle row with the name `Run panes on the host`, the dim meta `Flatpak`, the state at the right and one sentence of advice below it. The toggle is a real checkbox with the accent colour of the page and the 2 px focus ring. The state is words first; a state that needs attention is also underlined or marked.
 
 | State word | Shown as | Tone and second cue | Advice |
 |---|---|---|---|
@@ -2959,9 +2959,9 @@ When the desktop cannot be read, the style is flat, on the right, with all three
 | Keyboard focus | the 2 px ring `outline: 2px solid var(--hw-ink)`, offset -2 px, on the hit box | the ring |
 | Maximised | the Maximize button shows the restore glyph; its name and title are `Restore` | a shape and a word, not a colour |
 
-`--hw-danger` as a fill with `--hw-ground` as the glyph keeps at least 4.5 to 1 in the three built-in themes: 7.4 to 1 in the dark default, 6.5 to 1 in Schiefer and 6.0 to 1 in Papier, whose `--hw-danger` is a dark red. The red close button is Windows only; on Linux the close button is as quiet as the other two.
+`--hw-danger` as a fill with `--hw-ground` as the glyph keeps at least 4.5 to 1 in the three built-in themes: 7.4 to 1 in the dark default, 6.5 to 1 in Slate (stored as `Schiefer`) and 6.0 to 1 in Paper (stored as `Papier`), whose `--hw-danger` is a dark red. The red close button is Windows only; on Linux the close button is as quiet as the other two.
 
-**The group `Window frame` of the Settings dialog.** On Windows and Linux only (a Flatpak is Linux), after Accessibility and the group `Host shell` where that is drawn, and before the buttons. It is absent, not disabled, on macOS, on Android and in the browser. A `fieldset` with `role="group"` labelled by its legend, with two rows in the manner of the dialog's choice rows (the accessibility rows `System / On / Off` are the pattern).
+**The group `Window frame` of the Settings dialog.** A row `Window frame` of the Settings rail (6.38), on Windows and Linux only (a Flatpak is Linux), after Accessibility, before `Host shell` where that is drawn and before `Key bindings…`; its panel is this group. It is absent, not disabled, on macOS, on Android and in the browser. A `fieldset` with `role="group"` labelled by its legend, with two rows in the manner of the dialog's choices (`Cursor blink`, `Motion` and `Contrast` are the pattern: a legend, radios in a wrapping row, then the advice).
 
 | Part | Words |
 |---|---|

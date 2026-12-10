@@ -74,18 +74,16 @@ p.lead{margin:6px 0 0;color:var(--ink2);max-width:70ch}
 .fw.flat.rgt{margin-left:4px}.fw.round.rgt{padding:0 8px 0 4px}.fw.round.lft{padding:0 4px 0 8px}
 .fr-page{flex:1;min-height:0;display:flex;flex-direction:column;gap:7px;padding:14px 20px;background:var(--ground);overflow:hidden}
 .fr-page .cap{margin:0}
-.fs-foot .btn{white-space:nowrap}
 .fr-bars{display:flex;flex-direction:column;gap:7px}
 .fr-bar.titlebar{border:1px solid var(--edge);padding-left:8px}
 .fr-bar.titlebar .fw.lft:first-child{margin-left:-8px}
 .fr-states{display:grid;grid-template-columns:repeat(3,1fr);gap:8px 20px}
 .fr-strip{display:flex;align-items:center;justify-content:flex-end;height:34px;background:var(--ground2);border:1px solid var(--edge)}
 .fr-cue{margin:2px 0 0;color:var(--ink3);font:400 10.5px/1.35 var(--mono)}
-.fs-page{flex:1;min-height:0;display:flex;justify-content:center;gap:20px;padding:16px 20px;background:var(--ground)}
-.fs-cell{display:flex;flex-direction:column;gap:4px;width:520px}.fs-cell .cap{margin:0}
-.fs-dlg{flex:1;min-height:0;display:flex;flex-direction:column;padding:14px 20px 14px;border:1px solid var(--edge);border-radius:24px;background:var(--ground2);box-shadow:0 18px 48px rgba(0,0,0,.6)}
+.fs-page{flex:1;min-height:0;display:flex;justify-content:center;align-items:center;gap:16px;padding:16px 20px;background:var(--ground)}
+.fs-cell{display:flex;flex-direction:column;gap:4px;width:528px}.fs-cell .cap{margin:0}
 .fs-row{display:flex;align-items:center;gap:10px;min-height:28px;font:400 12px/1.4 var(--mono)}
-.fs-name{color:var(--ink)}.fs-meta{color:var(--ink3)}.fs-row .seg{margin-left:auto}
+.fs-name{color:var(--ink)}.fs-meta{color:var(--ink3)}
 .fs-adv{margin:2px 0 4px;color:var(--ink3);font:400 10.5px/1.35 var(--mono)}
 .fs-status{min-height:15px;margin:2px 0 0;color:var(--ink2);font:400 10.5px/1.35 var(--mono)}
 /* The Settings dialog (docs/design.md 6.38): a rail of 12 rem and one panel, 44 rem wide and 34 rem high. Every size here is the app's rem at 12 px. The chosen row is `.it.on` (the wash and
@@ -1192,8 +1190,7 @@ function keysModal(os){
   const rows=KEYS.map(g=>`<div class="grp lbl" style="padding:10px 0 2px">${g[0]}</div>`+g[1].map(r=>{
     const on=r[1]===sel,c=chord(os,r[2]);
     return `<div class="kr ${on?'on':''}"><span>${r[0]}</span><span class="dim pre">${r[1]}</span><span class="kc">${on?'<span class="kbd" style="border-color:var(--rose);color:var(--rose)">⏺ Press a key …</span>':(c.indexOf('dim')>0?c:'<span class="kbd">'+c+'</span>')}</span></div>`}).join('')).join('');
-  return `<div class="scrim"></div><div class="ov float modal" style="left:120px;top:40px;width:880px;height:600px;display:flex;overflow:hidden">
-  <div style="width:190px;border-right:1px solid var(--edge);padding:16px 0"><div class="it"><span>Appearance</span></div><div class="it"><span>Terminal</span></div><div class="it on"><span>Shortcuts</span></div><div class="it"><span>Accessibility</span></div><div class="it"><span>Sync</span></div><div class="it"><span>AI</span></div></div>
+  return `<div class="scrim"></div><div class="ov float modal" role="dialog" aria-label="Key bindings" style="left:215px;top:40px;width:690px;height:600px;display:flex;overflow:hidden">
   <div class="fill col" style="padding:18px 24px;overflow:hidden"><div class="row" style="gap:10px"><div class="input fill" style="margin:0">⌕ Search action or key<span class="cur"></span></div><span class="btn">Reset all</span></div>
    <div class="row" style="gap:8px;margin:10px 0 0" ><span class="chip">Platform: ${os==='mac'?'macOS':os==='win'?'Windows':'Linux'}</span><span class="chip w">1 conflict</span><span class="dim">Custom bindings do not travel between platforms.</span></div>
    <div class="fill" style="overflow:hidden">${rows}</div>
@@ -1482,7 +1479,7 @@ const adStates=()=>`<div class="ad-grid">${[['On device · available',adFrame(ad
 
 /* The group Local network (docs/design.md 6.24) in the four states the shell can report. The words, tones and sentences are the design record's. */
 const lnRow=(state,tone,word,line,btns,note)=>`<div class="ln-row" data-state="${state}" data-tone="${tone}"><span class="ln-name">Access</span><span class="ln-meta">Privacy &amp; Security</span><span class="ln-state">${word}</span><p class="ln-adv">${line}</p><div class="ln-btns">${btns.map(b=>`<span class="ln-btn">${b}</span>`).join('')}</div></div><p class="ln-line">${note}</p>`;
-const lnFrame=row=>`<div class="ad-frame"><div class="ap">${apG('Local network',row)}</div></div>`;
+const lnFrame=row=>`<div class="ad-frame"><div class="ap">${stGrp('Local network',row)}</div></div>`;
 const lnStates=()=>`<div class="ad-grid">${[
  ['Allowed',lnFrame(lnRow('allowed','ok','allowed','holzWave can reach computers on your local network.',['Open System Settings'],'Checked.'))],
  ['Denied',lnFrame(lnRow('denied','warn','denied','macOS blocks holzWave from your local network. Turn holzWave on in System Settings, then choose Check again.',['Open System Settings','Check again'],'&nbsp;'))],
@@ -1502,7 +1499,7 @@ const hsNotice={
  unavailable:'holzWave: this pane runs inside the Flatpak sandbox. This Flatpak has no permission to run commands on the host; see the Flatpak page of the documentation.'
 };
 const hsRow=state=>`<div class="hs-row" data-state="${state}" data-tone="${state==='on'?'warn':'plain'}"><span class="hs-name"><span class="hs-box" aria-hidden="true">${state==='on'?'✓':''}</span>Run panes on the host</span><span class="hs-meta">Flatpak</span><span class="hs-state">${hsWords[state]}</span><p class="hs-adv">${hsAdvice[state]}</p></div>`;
-const hsFrame=state=>`<div class="ad-frame"><div class="ap">${apG('Host shell',hsRow(state))}</div></div>`;
+const hsFrame=state=>`<div class="ad-frame"><div class="ap">${stGrp('Host shell',hsRow(state))}</div></div>`;
 const hsPane=state=>`<div class="hs-pane">${P('','❯','shell','pane 1 · local',`<div class="term pre"><span class="wa">${hsNotice[state]}</span>
 <span class="ro">❯</span> <span class="cur"></span></div>`)}</div>`;
 const hsStates=()=>`<div class="ad-grid hs-grid">${[
@@ -1512,13 +1509,7 @@ const hsStates=()=>`<div class="ad-grid hs-grid">${[
  ['A new local pane while it is off',hsPane('off')],
  ['A new local pane while it is not available',hsPane('unavailable')]
 ].map(([cap,frame])=>`<div class="ad-cell"><div class="cap">${cap}</div>${frame}</div>`).join('')}</div>`;
-const hsDialog=()=>`<div class="scrim"></div><div class="ov float modal" role="dialog" aria-label="Settings" style="left:170px;top:50px;width:780px;height:580px;display:flex;overflow:hidden">
-  <div style="width:190px;border-right:1px solid var(--edge);padding:16px 0"><div class="it"><span>Appearance</span></div><div class="it"><span>Terminal</span></div><div class="it"><span>Shortcuts</span></div><div class="it on"><span>Accessibility</span></div><div class="it"><span>Sync</span></div><div class="it"><span>AI</span></div><div class="it"><span>Integrations</span></div><div class="it"><span>Privacy</span></div></div>
-  <div class="fill col" style="padding:20px 24px"><div class="grp lbl" style="padding:0">Accessibility</div>
-   <div class="field"><span class="dim">Motion</span><span class="seg" style="border-radius:6px"><button aria-pressed="true">System</button><button aria-pressed="false">On</button><button aria-pressed="false">Off</button></span></div><div class="field"><span class="dim">Contrast</span><span class="seg"><button aria-pressed="true">System</button><button aria-pressed="false">High</button><button aria-pressed="false">Normal</button></span></div>
-   <div class="ap" style="padding:6px 0 0">${apG('Host shell',hsRow('off'))}</div>
-   <span class="fill"></span>
-   <div class="row" style="gap:8px;justify-content:flex-end"><span class="btn">Reload from file</span><span class="btn">Key bindings</span><span class="btn">AI providers</span><span class="btn p">Close settings</span></div></div></div>`;
+const hsDialog=()=>`<div class="scrim"></div><div class="ov" style="left:296px;top:136px">${stDlg([...stRows('lin'),'Host shell'],'Host shell',stGrp('Host shell',hsRow('off')))}</div>`;
 
 /* The window frame (docs/design.md 6.33). `frame` draws the bar in each style and side, and the states of a button; `frame-settings` draws the group `Window frame` of the Settings dialog
    on Windows and on Linux. The words of the group are the design record's: the choices are Auto, Own, System and Auto, Flat, Round, and the host's words are auto, own, system and auto, flat, round. */
@@ -1541,18 +1532,15 @@ const frViews={
  ${frCell('Linux: close under the pointer',frStrip(fwGroup('round',['min','max','x'],{x:'hov'},' rgt')),'The normal wash on the circle, not red. The hit box is 28 px.')}
  </div></div>`,
  'frame-settings':()=>`<div class="fs-page">${[
-  ['Windows: the group after Accessibility, nothing to apply',fsDialog(false)],
+  ['Windows: the row Window frame of the rail, nothing to apply',fsDialog(false)],
   ['Linux: Frame changed to System, applies after the next start',fsDialog(true)]
  ].map(([cap,dlg])=>`<div class="fs-cell"><div class="cap">${cap}</div>${dlg}</div>`).join('')}</div>`
 };
-const fsChoice=(name,meta,choices,on)=>`<div class="fs-row" role="radiogroup" aria-label="${name}"><span class="fs-name">${name}</span><span class="fs-meta">${meta}</span><span class="seg" style="border-radius:6px">${choices.map((c,i)=>`<button role="radio" aria-checked="${i===on}" aria-pressed="${i===on}">${c}</button>`).join('')}</span></div>`;
+const fsChoice=(name,meta,choices,on)=>`<div class="st-ch" role="radiogroup" aria-label="${name}"><div class="fs-row"><span class="fs-name">${name}</span><span class="fs-meta">${meta}</span></div>${stRadios(choices,on)}</div>`;
 const fsAdvFrame="Auto draws holzWave's own bar as the window bar. System keeps the system's title bar above holzWave's bar.";
 const fsAdvWayland='Under Wayland the own frame has not been tried; if the window cannot be moved or resized, choose System in this dialog (open it from the palette).';
 const fsAdvButtons='Auto follows the desktop: round on GNOME, flat on every other desktop.';
-const fsDialog=linux=>`<div class="fs-dlg float" role="dialog" aria-label="Settings"><div class="grp lbl" style="padding:0">Accessibility</div>
- <div class="field"><span class="dim">Motion</span><span class="seg" style="border-radius:6px"><button aria-pressed="true">System</button><button aria-pressed="false">On</button><button aria-pressed="false">Off</button></span></div>
- <div class="ap" style="padding:6px 0 0">${apG('Window frame',`${fsChoice('Frame','Windows and Linux',['Auto','Own','System'],linux?2:0)}<p class="fs-adv">${fsAdvFrame}${linux?' '+fsAdvWayland:''}</p>${linux?`${fsChoice('Buttons','Linux',['Auto','Flat','Round'],0)}<p class="fs-adv">${fsAdvButtons}</p>`:''}<p class="fs-status" role="status">${linux?'Applies after the next start.':'&nbsp;'}</p>`)}</div>
- <span class="fill"></span><div class="row fs-foot" style="gap:8px;justify-content:flex-end;flex-wrap:wrap"><span class="btn">Reload from file</span><span class="btn">Key bindings</span><span class="btn">AI providers</span><span class="btn p">Close settings</span></div></div>`;
+const fsDialog=linux=>stDlg(stRows(linux?'lin':'win'),'Window frame',stGrp('Window frame',`${fsChoice('Frame','Windows and Linux',['Auto','Own','System'],linux?2:0)}<p class="fs-adv">${fsAdvFrame}${linux?' '+fsAdvWayland:''}</p>${linux?`${fsChoice('Buttons','Linux',['Auto','Flat','Round'],0)}<p class="fs-adv">${fsAdvButtons}</p>`:''}<p class="fs-status" role="status">${linux?'Applies after the next start.':'&nbsp;'}</p>`));
 
 /* The screens of the browser build (docs/design.md 6.28 to 6.30). The page before sign-in is a ground with one box, with no window around it. */
 const wbHead='<div class="wb-brand"><b class="wb-mark">holzWave</b><span class="wb-host dim" title="The server">holz.example.net</span></div>';
@@ -2049,13 +2037,13 @@ const views=[
  ['hostkey','Host key','A saved connection meets a host key for the first time. The title and the host line are your own saved connection; the type and the SHA-256 fingerprint are what the host presents. The focus starts on Cancel, so Enter never trusts a key by accident. For the first second of every question Trust and connect takes no answer and is drawn dashed and dim, so typing or a double click carried over from the question before trusts nothing; Cancel and Escape work at once. The picture shows the dialog after that second. A changed key is never asked about: it is refused, as is a key your own ~/.ssh/known_hosts marks as revoked. A key that file already holds connects without this dialog.'],
  ['hostkey-other','Host key, another type known','The same question for a host that holzWave or your ~/.ssh/known_hosts knows by a key of another type, here ecdsa-sha2-nistp256, while it presents ssh-ed25519. A host can have keys of several types, but a server in the middle can also offer only a type that is not known yet, so the dialog does not say the host was never seen: the mark !, the label Another key known and a bar in the warn colour stand beside the sentence that names the known types. Cancel keeps the focus, Trust and connect still waits its first second, and a yes learns the new key beside the other one. A background use refuses as for any unknown key.'],
  ['lan','Local network notice','The notice of the first start on a Mac with macOS 15 or later: why holzWave needs the local network (SSH, AI servers on other computers, a Nextcloud) and that macOS asks next. Allow is the only button that touches the network; Not now, Escape and a click outside end it for good. Text only, the box of the Settings dialog.'],
- ['lanstates','Local network states','The group Local network of the Settings dialog in four states: allowed, denied (underlined and marked !), not asked yet, and not known (marked ?). The state is words first; the buttons are Open System Settings always, Allow when macOS has not been asked, Check again when the state is denied or not known. macOS only.'],
- ['host-shell','Host shell','The group Host shell of the Settings dialog on the Linux window, inside a Flatpak, in its default state: off. It sits after Accessibility and before the buttons, one switch with the name Run panes on the host, the dim meta Flatpak, the state word at the right and one sentence of advice. Outside a Flatpak the group is absent, not disabled.'],
- ['host-shell-states','Host shell states','The group Host shell in its three states and the line a new local pane shows while the switch is off: off (the word), on (warn, underlined and marked !, the box ticked) and not available (marked ?, the box dashed and disabled), each with its advice; and a local pane for the off state and one for the not available state, whose first line says it runs inside the Flatpak sandbox and names the setting or the missing permission. Every state has a word besides its colour.'],
+ ['lanstates','Local network states','The panel of the row Local network of the Settings dialog in four states: allowed, denied (underlined and marked !), not asked yet, and not known (marked ?). The state is words first; the buttons are Open System Settings always, Allow when macOS has not been asked, Check again when the state is denied or not known. macOS only.'],
+ ['host-shell','Host shell','The Settings dialog on the Linux window, inside a Flatpak, with the row Host shell of the rail chosen (after Window frame) and its panel in the default state: off. One switch with the name Run panes on the host, the dim meta Flatpak, the state word at the right and one sentence of advice. Outside a Flatpak the row is absent, not disabled.'],
+ ['host-shell-states','Host shell states','The panel of the row Host shell in its three states and the line a new local pane shows while the switch is off: off (the word), on (warn, underlined and marked !, the box ticked) and not available (marked ?, the box dashed and disabled), each with its advice; and a local pane for the off state and one for the not available state, whose first line says it runs inside the Flatpak sandbox and names the setting or the missing permission. Every state has a word besides its colour.'],
  ['frame','Window frame','The window buttons of Windows and Linux, which draw their own window bar (docs/design.md 6.33): the bar in each style and on each side (Windows flat on the right, GNOME round with the Ubuntu layout, stock GNOME with one close button, a layout with the buttons on the left, every other Linux desktop flat), and the states of a button: rest, hover, close under the pointer on Windows (the danger fill with the ground as the glyph), keyboard focus (a 2 px ring), the maximised window (the restore glyph) and close under the pointer on Linux (the normal wash). Every state has a shape or a ring besides its colour. A drawing of the design: no window has been seen with it.'],
- ['frame-settings','Window frame settings','The group Window frame of the Settings dialog, on Windows and on Linux only, after Accessibility and before the buttons: the row Frame with the choices Auto, Own and System, and on Linux the row Buttons with Auto, Flat and Round, each with its advice, and the status line that says Applies after the next start. when the stored choice differs from the one the open windows were built with. Absent, not disabled, on macOS, Android and in the browser.'],
+ ['frame-settings','Window frame settings','The row Window frame of the Settings rail and its panel, on Windows and on Linux only, after Accessibility and before Key bindings…: the row Frame with the radios Auto, Own and System, and on Linux the row Buttons with Auto, Flat and Round, each with its advice, and the status line that says Applies after the next start. when the stored choice differs from the one the open windows were built with. Absent, not disabled, on macOS, Android and in the browser.'],
  ['settings','Settings','The Settings dialog of docs/design.md 6.38 as a rail and one panel: the rows of the platform in order (here the platform chosen above: Appearance, Terminal, Accessibility, then Window frame on Windows and Linux, Local network on macOS or Notifications in the browser), Appearance chosen with the radios of Theme (aubergine, Slate, Paper), Font size and UI scale, and after a hairline the two rows that open a dialog, Key bindings… and AI providers…. The footer is Reload from file and Close settings. Right: the same dialog under 40 rem, where the rail is a row of buttons and the chosen one is underlined.'],
- ['keys','Shortcuts','The key binding editor. Grouped by pane, tab, workspace and tools. Always shows the keys of the running platform (see the platform switch). Capture, conflicts and fixed shortcuts are visible.'],
+ ['keys','Shortcuts','The key binding editor, the dialog that the row Key bindings… of the Settings rail opens (docs/design.md 6.4 and 6.38): a dialog of its own with no rail. Grouped by pane, tab, workspace and tools. Always shows the keys of the running platform (see the platform switch). Capture, conflicts and fixed shortcuts are visible.'],
  ['preview','Previews','File browser (local and SFTP) with image, PDF and video as panes of their own. Markdown and the editor are in Daily. Space in the browser opens the preview beside it.'],
  ['kimon','Monitor over SSH','The system monitor of another computer, here a Linux host with its shell beside it. The header says the name of the connection in place of local, and the numbers are read from the host: only numbers and process names leave it, through one fixed command that nothing from the page is put into. Only Linux is supported.'],
  ['kimonstates','Monitor states','What the pane says while it connects, when the host does not answer and when it is not Linux. The reason is in words, underlined and marked with ! besides its colour, and the last numbers stay, dimmed, until the host answers again. A host whose key is not known yet is refused, and the line says to connect to it once.'],

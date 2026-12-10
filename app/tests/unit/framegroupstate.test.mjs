@@ -170,7 +170,7 @@ test("every word and sentence of the page is in the design record", () => {
   assert.ok(section.includes("a word that is in no table reads as `auto`"), "an unknown word reads as auto");
   assert.ok(section.includes("whenever the stored choice differs from the one the open windows were built with"), "when the status shows");
   assert.ok(section.includes("`role=\"group\"` labelled by its legend"), "the group is a labelled fieldset");
-  assert.ok(section.includes("after Accessibility and the group `Host shell` where that is drawn, and before the buttons"), "the place");
+  assert.ok(section.includes("after Accessibility, before `Host shell` where that is drawn and before `Key bindings…`"), "the place");
 });
 
 // The design record says that a failed command is told by the reason table, not by a sentence of this group (docs/design.md 6.33, the
