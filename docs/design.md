@@ -3294,7 +3294,7 @@ The rule in one line: the armed words are `Press again to ` and the plain label 
 
 **Raw host text is never shown.** It is not drawn as text, not put in a `title`, not put in any other attribute and not written to the console. This holds for every place of the page that can show a failure. A test over the page's own source guards it: it counts the places that read a failure's text and lets none of them show it.
 
-**What is kept for diagnosis: the code, as `data-reason`.** The element that shows the sentence carries the code alone as `data-reason="save_failed"`. It holds nothing of the host's text, so a person who shares a screenshot or a page source shares no path. A developer can tell which code a failure had without the text that it came from. There is no development build in which a line could be logged instead, and the page writes nothing to the console, so an attribute is the smallest place that keeps the diagnosis.
+**What is kept for diagnosis: the code, as `data-reason`.** The element that shows the sentence carries the code alone as `data-reason="save_failed"`. It holds nothing of the host's text, so a person who shares a screenshot or a page source shares no path. A developer can tell which code a failure had without the text that it came from. There is no development build in which a line could be logged instead, and no failure of the host, the core or the server is written to the console, so an attribute is the smallest place that keeps the diagnosis.
 
 **The table.** Twenty-six codes. The column on the right is where each is raised.
 
