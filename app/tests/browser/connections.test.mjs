@@ -19,6 +19,7 @@ export default async function ({ engine, page, url, errors }) {
   await installCase(page, url);
   await segmentedCase(engine, page, url);
   await orderCase(page, url);
+  await advancedCase(page, url);
   assert.deepEqual(errors, [], "the page reported errors");
 }
 
@@ -33,6 +34,13 @@ async function noHostText(page, parts) {
 
 /** Choose a segment the way a person does: a click on the segment (the radio inside is hidden), not on the radio. */
 const pick = (page, group, value) => page.locator(`.conns label.cx-seg-opt:has(input[name="${group}"][value="${value}"])`).click();
+
+/** Open the `ADVANCED` disclosure of the form if it is closed (a press on its button, as a person does). */
+async function openAdvanced(page) {
+  const toggle = page.locator(".conns .cx-adv-toggle");
+  if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+  await page.waitForSelector(".conns .cx-adv:not([hidden])");
+}
 
 /** The facts of one segmented choice that a person can see: the mark, the wash, the underline of its words. */
 const looks = (page, group) =>
@@ -214,23 +222,34 @@ async function segmentedCase(engine, page, url) {
 async function orderCase(page, url) {
   const WSL = { ...TALOS, id: "wsl", name: "Ubuntu", kind: "wsl", host: "Ubuntu-24.04", has_secret: false };
   await openDialog(page, url, [TALOS, WEB, WSL]);
-  // What is drawn, top to bottom, as the person reads it: the label (or the legend) of every shown row.
+  // What is drawn, top to bottom, as the person reads it: the label (or the legend) of every shown row; the rows under ADVANCED follow it
+  // while it is open.
   const shownRows = () =>
     page.locator(".conns .cx-form").evaluate((form) =>
       Array.from(form.children)
+        .flatMap((n) => (n.classList.contains("cx-adv") ? Array.from(n.children) : [n]))
         .filter((n) => !n.hidden && n.getBoundingClientRect().height > 0)
-        .map((n) => (n.classList.contains("cx-hint") ? (n.id === "cx-wsh-note" ? "wsh note" : "hint") : n.querySelector("label:not(.cx-option):not(.cx-seg-opt), .cx-label")?.textContent ?? n.querySelector(".cx-option")?.textContent ?? "?")));
+        .map((n) =>
+          n.classList.contains("cx-adv-toggle")
+            ? "ADVANCED"
+            : n.classList.contains("cx-hint")
+              ? n.id === "cx-wsh-note" ? "wsh note" : "hint"
+              : n.querySelector("label:not(.cx-option):not(.cx-seg-opt), .cx-label")?.textContent ?? n.querySelector(".cx-option")?.textContent ?? "?"));
   assert.deepEqual(await shownRows(), [
-    "Type", "Name", "Host", "User", "Login", "Key file", "Passphrase", "Remove the saved passphrase", "hint",
+    "Type", "Name", "Host", "User", "Login", "Key file", "Passphrase", "Remove the saved passphrase", "hint", "ADVANCED",
+  ], "an SSH connection with a key and a saved secret: ADVANCED closed ends the form");
+  await openAdvanced(page);
+  assert.deepEqual(await shownRows(), [
+    "Type", "Name", "Host", "User", "Login", "Key file", "Passphrase", "Remove the saved passphrase", "hint", "ADVANCED",
     "Port", "Jump host", "Startup line", "Reconnects", "Seconds between", "Use wsh on this host", "wsh note",
-  ], "an SSH connection with a key and a saved secret");
+  ], "opened, Port to the note of wsh follow it in this order");
 
   await pick(page, "cx-auth", "password");
-  assert.deepEqual((await shownRows()).slice(4, 9), ["Login", "Password", "Remove the saved password", "hint", "Port"], "a password login keeps its rows under Login");
+  assert.deepEqual((await shownRows()).slice(4, 9), ["Login", "Password", "Remove the saved password", "hint", "ADVANCED"], "a password login keeps its rows under Login");
   await pick(page, "cx-auth", "agent");
-  assert.deepEqual((await shownRows()).slice(4, 8), ["Login", "Public key (optional)", "hint", "Port"], "the agent has the optional public key only");
+  assert.deepEqual((await shownRows()).slice(4, 8), ["Login", "Public key (optional)", "hint", "ADVANCED"], "the agent has the optional public key only");
   await pick(page, "cx-auth", "interactive");
-  assert.deepEqual((await shownRows()).slice(4, 7), ["Login", "hint", "Port"], "the prompt has no row of its own");
+  assert.deepEqual((await shownRows()).slice(4, 7), ["Login", "hint", "ADVANCED"], "the prompt has no row of its own");
 
   await page.locator(".conns .cx-list button", { hasText: "Web" }).click();
   assert.deepEqual(await shownRows(), ["Type", "Name", "Container", "Shell", "hint"], "a Docker connection: Name, Container and Shell");
@@ -242,6 +261,153 @@ async function orderCase(page, url) {
   assert.equal((await shownRows())[3], "User");
   await pick(page, "cx-kind", "docker");
   assert.deepEqual(await shownRows(), ["Type", "Name", "Container", "Shell", "hint"]);
+  await page.keyboard.press("Escape");
+  await page.waitForSelector(".dlg.conns", { state: "detached" });
+}
+
+/** What a Tab key visits from `start` until the first button of the row of buttons (`Delete`): the id, else the radio's group, else the class. */
+async function tabsFrom(page, start) {
+  await page.locator(start).focus();
+  const seen = [];
+  for (let i = 0; i < 30; i++) {
+    await page.keyboard.press("Tab");
+    const at = await page.evaluate(() => {
+      const n = document.activeElement;
+      return n.id || (n.name ? `${n.name}=${n.value}` : n.className);
+    });
+    if (at.includes("cx-danger")) break;
+    seen.push(at);
+  }
+  return seen;
+}
+
+/** `ADVANCED` (docs/design.md section 5 `Disclosure`, 6.8): closed with its summary, opened by the keyboard, rows in the tab order only while open. */
+async function advancedCase(page, url) {
+  const HOPS = { ...TALOS, id: "bastion", name: "Bastion <b>1</b>", has_secret: false };
+  const FAR = { ...TALOS, id: "far", name: "Far", port: 2200, jump: "bastion", startup: "tmux a", reconnect_attempts: 0, reconnect_delay_secs: 9, wsh: true, has_secret: false };
+  const WSL = { ...TALOS, id: "wsl", name: "Ubuntu", kind: "wsl", host: "Ubuntu-24.04", has_secret: false };
+  await openDialog(page, url, [TALOS, WEB, HOPS, FAR, WSL]);
+  const floor = await hitPx(page);
+  const toggle = page.locator(".conns .cx-adv-toggle");
+  const region = page.locator("#cx-adv");
+  const summary = page.locator(".conns .cx-adv-sum");
+  const SUMMARY = "Port 22 \u00b7 No jump host \u00b7 Reconnect 5 \u00d7 3 s \u00b7 wsh off";
+
+  // Closed by default, with the summary; the toggle is a real button that names its region.
+  assert.equal(await toggle.evaluate((n) => n.tagName), "BUTTON");
+  assert.equal(await toggle.getAttribute("type"), "button");
+  assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+  assert.equal(await toggle.getAttribute("aria-controls"), "cx-adv");
+  assert.equal(await region.count(), 1, "the region it controls exists");
+  assert.equal(await region.isHidden(), true, "the region is hidden while it is closed");
+  assert.equal(await summary.textContent(), SUMMARY);
+  assert.equal(await toggle.getAttribute("title"), SUMMARY, "the whole text is the title");
+  assert.equal(await toggle.locator(".cx-adv-gl").textContent(), "\u25b8");
+  assert.equal(await toggle.locator(".cx-adv-gl").getAttribute("aria-hidden"), "true", "the glyph is not read");
+  const look = await toggle.evaluate((n) => {
+    const word = n.querySelector(".cx-adv-lbl");
+    const sum = n.querySelector(".cx-adv-sum");
+    const form = n.closest("form").getBoundingClientRect();
+    const box = n.getBoundingClientRect();
+    return {
+      word: word.textContent, label: word.classList.contains("label"), upper: getComputedStyle(word).textTransform, tracked: getComputedStyle(word).letterSpacing,
+      dim: getComputedStyle(word).color === getComputedStyle(sum).color, one: getComputedStyle(sum).whiteSpace, ellipsis: getComputedStyle(sum).textOverflow,
+      h: box.height, across: Math.abs(box.width - form.width) <= 1, shown: !sum.hidden, sumColor: getComputedStyle(sum).color,
+    };
+  });
+  assert.deepEqual([look.word, look.label, look.upper], ["ADVANCED", true, "uppercase"], "the word is a .label");
+  assert.notEqual(look.tracked, "normal", "tracked");
+  assert.equal(look.dim, true, "the word and the summary are dim");
+  assert.deepEqual([look.one, look.ellipsis], ["nowrap", "ellipsis"], "the summary is one line with an ellipsis");
+  assert.ok(look.h >= floor - 0.5 && look.across, `the toggle is ${look.h} high (floor ${floor}) and across the form`);
+  assert.equal(look.shown, true, "the summary is drawn while it is closed");
+
+  assert.equal(await summary.evaluate((n) => n.scrollWidth <= n.clientWidth), true, "the default summary fits the dialog, `wsh off` is not cut");
+  // The rows are neither in the tab order nor drawn while it is closed: from Passphrase the order goes through the toggle to the buttons.
+  const closed = await tabsFrom(page, "#cx-secret");
+  assert.deepEqual(closed, ["cx-clear", "cx-adv-toggle"], `closed: only the toggle follows the hint (${closed.join(", ")})`);
+  for (const id of ["cx-port", "cx-startup", "cx-attempts", "cx-delay", "cx-wsh"]) assert.equal(await page.locator(`#${id}`).isVisible(), false, `${id} is hidden while closed`);
+
+  // Enter opens it, Space closes it; the glyph and the summary follow.
+  await toggle.focus();
+  await page.keyboard.press("Enter");
+  assert.equal(await toggle.getAttribute("aria-expanded"), "true");
+  assert.equal(await region.isVisible(), true);
+  assert.equal(await toggle.locator(".cx-adv-gl").textContent(), "\u25be");
+  assert.equal(await summary.isHidden(), true, "open, the rows say it: no summary is drawn");
+  assert.equal(await page.evaluate(() => document.activeElement?.className), "cx-adv-toggle", "the focus stays on the toggle");
+  const open = await tabsFrom(page, ".conns .cx-adv-toggle");
+  assert.deepEqual(open, ["cx-port", "cx-jump=", "cx-startup", "cx-attempts", "cx-delay", "cx-wsh"], `open: the rows follow in order (${open.join(", ")})`);
+  await toggle.focus();
+  await page.keyboard.press("Space");
+  assert.equal(await toggle.getAttribute("aria-expanded"), "false", "Space closes it");
+  assert.equal(await region.isHidden(), true);
+  assert.equal(await summary.isVisible(), true);
+
+  // The summary follows the values as they are edited (it is read while closed).
+  await toggle.click();
+  assert.deepEqual(await page.locator("#cx-adv .set-row, #cx-adv .cx-row-choice").evaluateAll((rows) => rows.every((r) => r.getBoundingClientRect().height >= 28)), true, "the opened rows are drawn");
+  await page.fill("#cx-port", "2222");
+  await toggle.click();
+  assert.equal(await summary.textContent(), "Port 2222 \u00b7 No jump host \u00b7 Reconnect 5 \u00d7 3 s \u00b7 wsh off", "the port");
+  await toggle.click();
+  await page.fill("#cx-attempts", "2");
+  await page.fill("#cx-delay", "10");
+  await page.fill("#cx-startup", "tmux a");
+  await page.locator("#cx-wsh").check();
+  await page.locator('.conns label.cx-option:has(input[name="cx-jump"][value="bastion"])').click();
+  await toggle.click();
+  assert.equal(await summary.textContent(), "Port 2222 \u00b7 Jump host Bastion <b>1</b> \u00b7 Reconnect 2 \u00d7 10 s \u00b7 Startup line set \u00b7 wsh on", "every part");
+  assert.equal(await summary.evaluate((n) => n.children.length), 0, "a saved name goes in as text, never as markup");
+  assert.equal(await toggle.getAttribute("title"), await summary.textContent(), "the title follows");
+  assert.ok(!(await summary.textContent()).includes("tmux"), "the startup line is not printed");
+  await toggle.click();
+  await page.fill("#cx-attempts", "0");
+  await toggle.click();
+  assert.match(await summary.textContent(), /Reconnect off/, "no attempts: off");
+
+  // A save keeps ADVANCED as it was (the same connection is shown again); another connection closes it and says its own values.
+  await page.evaluate(() => {
+    window.__MOCK__.on("connection_save", ({ profile }) => {
+      window.__LIST = window.__LIST.map((c) => (c.id === profile.id ? { ...profile, has_secret: c.has_secret } : c));
+      return window.__LIST.find((c) => c.id === profile.id);
+    });
+  });
+  await toggle.click();
+  await page.getByRole("button", { name: "Save connection", exact: true }).click();
+  await page.waitForFunction(() => window.__MOCK__.callsOf("connection_save").length === 1);
+  assert.equal(await toggle.getAttribute("aria-expanded"), "true", "a save of the same connection keeps it open");
+  assert.equal(await page.locator("#cx-port").inputValue(), "2222");
+  await page.locator(".conns .cx-list button", { hasText: "Far" }).click();
+  assert.equal(await toggle.getAttribute("aria-expanded"), "false", "loading another connection closes it");
+  assert.equal(await region.isHidden(), true);
+  assert.equal(await summary.textContent(), "Port 2200 \u00b7 Jump host Bastion <b>1</b> \u00b7 Reconnect off \u00b7 Startup line set \u00b7 wsh on");
+  await page.locator(".conns .cx-new").click();
+  assert.equal(await toggle.getAttribute("aria-expanded"), "false", "a new connection starts closed");
+  assert.equal(await summary.textContent(), SUMMARY, "and says the defaults");
+  await toggle.click();
+  await page.locator(".conns .cx-list button", { hasText: "Talos" }).click();
+  assert.equal(await toggle.getAttribute("aria-expanded"), "false", "the same list entry again closes it too");
+
+  // WSL and Docker have no ADVANCED; changing the type of the form takes it away and brings it back.
+  await toggle.click();
+  await page.locator(".conns .cx-list button", { hasText: "Web" }).click();
+  assert.equal(await toggle.isHidden(), true, "Docker: no ADVANCED");
+  assert.equal(await region.isHidden(), true);
+  await page.locator(".conns .cx-list button", { hasText: "Ubuntu" }).click();
+  assert.equal(await toggle.isHidden(), true, "WSL: no ADVANCED");
+  await pick(page, "cx-kind", "ssh");
+  assert.equal(await toggle.isVisible(), true, "an SSH form has it");
+  await toggle.click();
+  assert.equal(await region.isVisible(), true);
+  await pick(page, "cx-kind", "wsl");
+  assert.equal(await region.isHidden(), true, "the region goes with the type");
+  await pick(page, "cx-kind", "ssh");
+
+  // The form draws nothing that is not built: no Test, no Open as block, no Sync row, no reconnect chip.
+  const words = await page.locator(".conns .cx-form button, .conns .dlg-actions button").allTextContents();
+  assert.ok(words.every((w) => !/^\s*(test|open as block|sync)/i.test(w)), `no button of an unbuilt feature (${words.join(" | ")})`);
+  assert.equal(await page.locator(".conns .cx-form").getByText(/open as block|\bsync\b|reconnecting/i).count(), 0, "no row or chip of an unbuilt feature");
   await page.keyboard.press("Escape");
   await page.waitForSelector(".dlg.conns", { state: "detached" });
 }
@@ -605,6 +771,8 @@ async function wshCase(page, url) {
 
   const box = page.locator("#cx-wsh");
   const note = page.locator("#cx-wsh-note");
+  assert.equal(await box.isVisible(), false, "the wsh row is under ADVANCED, closed");
+  await openAdvanced(page);
   assert.equal(await page.locator('label:has(#cx-wsh)').textContent(), "Use wsh on this host");
   assert.equal(await box.isChecked(), false, "unchecked for a connection that never ticked it");
   assert.equal(await note.textContent(), WSH_NOTE, "the note says what it allows and never allows");
@@ -623,6 +791,8 @@ async function wshCase(page, url) {
   assert.equal(await box.isVisible(), false, "a Docker connection has no wsh row");
   assert.equal(await note.isVisible(), false, "and no note");
   await page.locator(".conns .cx-list button", { hasText: "Talos" }).click();
+  assert.equal(await box.isVisible(), false, "ADVANCED is closed again for the connection chosen");
+  await openAdvanced(page);
   assert.equal(await box.isVisible(), true);
   assert.equal(await box.isChecked(), true, "ticked again when the connection is chosen");
   assert.equal(await note.isVisible(), true);
@@ -634,6 +804,7 @@ async function wshCase(page, url) {
   // A WSL connection hides the row and the note; a box ticked before the type changed is not sent.
   await page.fill("#cx-name", "Ubuntu");
   await page.fill("#cx-host", "Ubuntu-24.04");
+  await openAdvanced(page);
   await box.check();
   await pick(page, "cx-kind", "wsl");
   assert.equal(await box.isVisible(), false);
@@ -647,6 +818,7 @@ async function wshCase(page, url) {
 
   // Keyboard: the box is a stop in the dialog's order (after "Seconds between"), Space toggles it, Escape closes.
   await page.locator(".conns .cx-list button", { hasText: "Talos" }).click();
+  await openAdvanced(page);
   await page.locator("#cx-delay").focus();
   await page.keyboard.press("Tab");
   assert.equal(await page.evaluate(() => document.activeElement?.id), "cx-wsh", "Tab from the last text field lands on the box");

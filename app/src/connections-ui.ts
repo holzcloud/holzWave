@@ -7,7 +7,7 @@
 // While it is open it consumes the keys (the key handler stack).
 import { backend, call } from "./bridge.js";
 import { connect, connections, refreshConnections, showOpened } from "./connections.js";
-import { paneOfSession } from "./connstate.js";
+import { advancedSummary, paneOfSession } from "./connstate.js";
 import type { Connection } from "./connstate.js";
 import { state } from "./state.js";
 import { armed, armedWords, el, loadStyles, setText } from "./dom.js";
@@ -171,9 +171,23 @@ async function show(): Promise<void> {
     const clearText = el("span", "", clearWrap);
     rows.push({ row: clearRow, kinds: "ssh" });
     const shell = textRow("cx-shell", "Shell", "docker");
-    // The hint of the chosen login (or of WSL and Docker) closes the rows that belong to the type; the rows below it are the ones the
-    // next change folds under `ADVANCED`.
+    // The hint of the chosen login (or of WSL and Docker) closes the rows that belong to the type; the rows below it are the ones that
+    // fold under `ADVANCED`.
     const hint = el("p", "cx-hint", form);
+    // `ADVANCED` is a disclosure (docs/design.md section 5): a button across the form with the glyph, the word and, while it is closed, a dim
+    // summary of what is under it; the rows are in a region that is `hidden` while it is closed, so they are neither read nor in the tab order.
+    const advToggle = el("button", "cx-adv-toggle", form);
+    advToggle.type = "button";
+    advToggle.setAttribute("aria-expanded", "false");
+    advToggle.setAttribute("aria-controls", "cx-adv");
+    const advGlyph = el("span", "cx-adv-gl", advToggle);
+    advGlyph.setAttribute("aria-hidden", "true");
+    el("span", "label cx-adv-lbl", advToggle).textContent = "ADVANCED";
+    const advSummary = el("span", "cx-adv-sum", advToggle);
+    const adv = el("div", "cx-adv", form);
+    adv.id = "cx-adv";
+    adv.hidden = true;
+    rows.push({ row: advToggle, kinds: "ssh" });
     const port = textRow("cx-port", "Port", "ssh", "number");
     const jump = choiceRow("cx-jump", "Jump host", "ssh", [["", "None"]]);
     const startup = textRow("cx-startup", "Startup line", "ssh");
@@ -191,6 +205,8 @@ async function show(): Promise<void> {
     wshNote.id = "cx-wsh-note";
     wshNote.textContent = WSH_NOTE;
     rows.push({ row: wshNote, kinds: "ssh" });
+    // The rows from Port to the note of wsh are the ones under `ADVANCED`, in the order they were made.
+    adv.append(port.input.parentElement!, jump.row, startup.input.parentElement!, attempts.input.parentElement!, delay.input.parentElement!, wshRow, wshNote);
 
     // ---- the state of the dialog ----
 
@@ -218,9 +234,44 @@ async function show(): Promise<void> {
       shownAuth = next;
     };
 
+    /** The region under `ADVANCED` is open: the person opened it, and the type of the form has the rows (SSH only). */
+    let advOpen = false;
+    const saidAdvanced = (): string =>
+      advancedSummary({
+        port: Number.parseInt(port.input.value, 10) || 22,
+        jump: jumpName(),
+        attempts: Number.parseInt(attempts.input.value, 10) || 0,
+        delay: Number.parseInt(delay.input.value, 10) || 0,
+        startup: startup.input.value,
+        wsh: wsh.checked,
+      });
+    /** The saved name of the chosen jump connection, or null for `None`. Taken from the saved list, never from the page's own text. */
+    const jumpName = (): string | null => {
+      const id = jump.radios.find((r) => r.checked)?.value ?? "";
+      return id === "" ? null : (connections().find((c) => c.id === id)?.name ?? null);
+    };
+    const drawAdvanced = (): void => {
+      const text = saidAdvanced();
+      setText(advSummary, text);
+      advToggle.title = text;
+      advToggle.setAttribute("aria-expanded", String(advOpen));
+      setText(advGlyph, advOpen ? "\u25be" : "\u25b8");
+      advSummary.hidden = advOpen;
+      adv.hidden = !advOpen || kindValue() !== "ssh";
+    };
+    advToggle.addEventListener("click", () => {
+      advOpen = !advOpen;
+      drawAdvanced();
+    });
+    for (const input of [port.input, startup.input, attempts.input, delay.input]) input.addEventListener("input", drawAdvanced);
+    wsh.addEventListener("change", drawAdvanced);
+    // The jump host radios are made again with every connection shown; one listener on the row serves them all.
+    jump.row.addEventListener("change", drawAdvanced);
+
     const syncRows = (): void => {
       const k = kindValue();
       for (const { row, kinds } of rows) row.hidden = !kinds.split(" ").includes(k);
+      drawAdvanced();
       setText(host.label, hostLabel(k));
       const login = authValue();
       const password = login === "password";
@@ -249,8 +300,10 @@ async function show(): Promise<void> {
       );
     };
 
-    const fill = (c: Connection): void => {
+    // `keepAdvanced`: the same connection shown again after a save keeps `ADVANCED` as the person left it; any other fill closes it.
+    const fill = (c: Connection, keepAdvanced = false): void => {
       current = c;
+      if (!keepAdvanced) advOpen = false;
       for (const r of kind.radios) r.checked = r.value === c.kind;
       for (const r of auth.radios) r.checked = r.value === c.auth;
       name.input.value = c.name;
@@ -367,7 +420,7 @@ async function show(): Promise<void> {
         const saved = await call<Connection>("connection_save", { profile: read(), secret: secretChange() });
         await refreshConnections();
         const found = connections().find((c) => c.id === saved.id) ?? null;
-        if (found) fill(found);
+        if (found) fill(found, true);
         say("Saved.");
         return found;
       } catch (e) {

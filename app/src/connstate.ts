@@ -94,6 +94,34 @@ export interface Connection {
   has_secret: boolean;
 }
 
+/** What the one-line summary of the Connections form's `ADVANCED` disclosure is made from; `jump` is the saved name of the jump connection. */
+export interface AdvancedValues {
+  port: number;
+  jump: string | null;
+  attempts: number;
+  delay: number;
+  startup: string;
+  wsh: boolean;
+}
+
+/**
+ * The line `ADVANCED` shows while it is closed (docs/design.md 6.8): parts joined by ` · `, always in this order: the port, the jump host,
+ * the reconnect, `Startup line set` only while a startup line is set, and wsh. The numbers are formatted here, so a value that is not a
+ * whole number reads as its default; the startup line itself is never printed, only the fact that one is set.
+ */
+export function advancedSummary(v: AdvancedValues): string {
+  const whole = (n: number, fallback: number): number => (Number.isFinite(n) && n >= 0 ? Math.trunc(n) : fallback);
+  const attempts = whole(v.attempts, 0);
+  const parts = [
+    `Port ${whole(v.port, 22) || 22}`,
+    v.jump === null ? "No jump host" : `Jump host ${v.jump}`,
+    attempts === 0 ? "Reconnect off" : `Reconnect ${attempts} \u00d7 ${whole(v.delay, 0)} s`,
+  ];
+  if (v.startup !== "") parts.push("Startup line set");
+  parts.push(v.wsh ? "wsh on" : "wsh off");
+  return parts.join(" \u00b7 ");
+}
+
 const STATES: ReadonlySet<string> = new Set(["connecting", "connected", "reconnecting", "failed", "closed"]);
 const KINDS: ReadonlySet<string> = new Set(["ssh", "wsl", "docker"]);
 
