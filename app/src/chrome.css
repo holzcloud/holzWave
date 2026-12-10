@@ -73,12 +73,12 @@
    because the rule `#bar button` above beats a class. */
 #bar .bar-info > button {
   display: inline-flex; align-items: center; justify-content: center; min-height: var(--hw-hit); margin-left: .667rem;
-  padding: 0 calc(.5rem - 1px); border: 1px solid transparent;
+  padding: 0 calc(.5rem - 1px); border: 1px solid transparent; line-height: calc(var(--hw-hit) - 2px);
 }
 #bar .bar-info > .sync-btn { margin: 0 .667rem 0 0; }
 #bar .bar-info > button:hover { text-decoration: underline; }
 /* A pressed chip (the AI chat or the sidebar is on screen) has the chosen look of the spec: the rose wash and the rose border, with its ink
-   colour and `aria-pressed`. The border is there at rest (transparent, taken out of the padding), so the chip does not change size. The
+   colour and `aria-pressed`. The border is there at rest (transparent, taken out of the padding and the line height), so the chip is as high as the token and does not change size. The
    sheets of the chips say the same, but `#bar button` above beats a class. */
 #bar .bar-info > button[aria-pressed="true"] { background: var(--hw-rose-wash); border-color: var(--hw-rose); color: var(--hw-ink); }
 /* The state of the sync chip (docs/design.md 6.9): a colour and, on an error and a sync that waits for a new sign-in, the underline that is

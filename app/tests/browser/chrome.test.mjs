@@ -837,6 +837,7 @@ async function narrowChipsCase(page, url) {
     const chip = await chipOf(page, sel);
     assert.equal(chip.word, "none", `${sel}: the word is not drawn`);
     assert.ok(chip.width >= chip.hit - 0.5 && chip.height >= chip.hit - 0.5, `${sel}: at least the token (${chip.width} by ${chip.height})`);
+    assert.equal(chip.height, chip.hit, `${sel}: and as high as the token, not higher (the transparent border is taken out of the line)`);
     if (name !== null) assert.deepEqual([chip.label, chip.title], [name, name], `${sel}: its words are its name and title`);
   }
 
