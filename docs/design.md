@@ -661,9 +661,9 @@ hidden at first and remembers whether it was shown. Every row and button of the 
   heading. A row is one row of `--hw-hit`. It holds the **mark** (`⎈` Kubernetes, `◇` Talos, and the text marks `az` and `gam`; 1.5 rem wide),
   the **selection** and, after the last button, a dim `▾` (`aria-hidden`), the cue that a press opens a list. The selection is mono text on
   buttons: Kubernetes the context and the namespace (`prod-eu`, `payments`), Talos the context and the node, Azure the subscription, GAM the
-  section; `—` when nothing is selected is plain text with no `▾`. The context is the button that takes the room and is cut with an ellipsis
+  section; a tool that is not found shows `—` as plain text with no `▾`, and a tool that is found with nothing selected shows one `—` button (the first value's) with `▾`, so a value can still be chosen. The context is the button that takes the room and is cut with an ellipsis
   (its whole text is its `title`, and the list shows it whole); the namespace of a Kubernetes row and the node of a Talos row are second,
-  smaller buttons after it. The buttons are drawn 2 px inside the row, which is their hit box. The tool's name is the row's accessible name and title and is not drawn
+  smaller buttons after it. The buttons fill the row (each is `--hw-hit` high, which keeps the touch floor of rule 7), and two rows one under the other touch at their hairlines. The tool's name is the row's accessible name and title and is not drawn
   (the row is a `role="group"` named `Kubernetes`, `Talos`, `Azure` or `GAM`): the column is 18 rem wide, which has no room for the name
   beside two values, and the mark and the value tell the tools apart. The values come from the core, which resolves them for the focused pane: the
   pane's own selection when it has one, else the pick of the tool, else what the tool itself is set to. The page formats them

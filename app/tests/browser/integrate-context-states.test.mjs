@@ -20,6 +20,32 @@ export default async function ({ page, url, errors }) {
   await openContext(page, url, { rows, runs, selectFault: { code: "refused", reason: "invalid", text: "Context dev is not valid for this profile." } });
   await sectionShown(page);
 
+  // Every row is one line of the hit floor in its plain state; a state with a word adds exactly one line under it, and no word adds none.
+  const hit = await page.evaluate(() => {
+    const probe = document.createElement("div");
+    probe.style.height = "var(--hw-hit)";
+    document.body.append(probe);
+    const h = probe.getBoundingClientRect().height;
+    probe.remove();
+    return h;
+  });
+  const lines = async (tool) => {
+    const node = page.locator(`.cx-row[data-tool="${tool}"]`);
+    const first = await node.locator(".cx-r1").boundingBox();
+    assert.ok(Math.abs(first.height - hit) < 0.5, `${tool}: the first line is ${first.height}, not ${hit}`);
+    const words = await node.locator(".cx-state .cx-word").count();
+    const state = node.locator(".cx-state");
+    if (words === 0) {
+      assert.equal(await state.isHidden(), true, `${tool}: no word, no line`);
+      return 0;
+    }
+    return words;
+  };
+  assert.equal(await lines("kube"), 1, "production is one line");
+  assert.equal(await lines("talos"), 1, "stale is one line");
+  assert.equal(await lines("azure"), 1, "signed out is one line");
+  assert.equal(await lines("gam"), 0, "a row in no state has no line");
+
   // Production is the core's flag: the word, an underline and the mark are all there besides the colour.
   const prod = page.locator(`${kube} .cx-word[data-kind=production]`);
   assert.equal(await prod.textContent(), "production");

@@ -688,8 +688,8 @@ p.lead{margin:6px 0 0;color:var(--ink2);max-width:70ch}
 .cx-acts{display:flex;flex-wrap:wrap;gap:4px;margin:0 0 4px 24px}
 .cx-act,.cx-value{display:inline-flex;align-items:center;box-sizing:border-box;min-height:var(--hit);padding:0 6px;border:1px solid var(--edge);border-radius:6px;color:var(--ink2);white-space:nowrap}
 .cx-act.on,.cx-value.on{background:var(--wash);border-color:var(--rose)}
-/* The selection buttons are drawn 2 px inside their row, which is their hit box; the value is cut with an ellipsis (its whole text is the title and the list). */
-.cx-value{display:block;flex:0 1 auto;min-width:0;height:calc(var(--hit) - 4px);min-height:0;line-height:calc(var(--hit) - 6px);overflow:hidden;text-overflow:ellipsis;color:var(--ink)}
+/* The selection buttons fill their row (they are the row's height, so each is at least the hit floor); the value is cut with an ellipsis (its whole text is the title and the list). */
+.cx-value{display:block;flex:0 1 auto;min-width:0;height:var(--hit);min-height:0;line-height:calc(var(--hit) - 2px);overflow:hidden;text-overflow:ellipsis;color:var(--ink)}
 .cx-value.cx-small{font-size:11px;color:var(--ink2)}
 .cx-row.stale .cx-value{color:var(--ink3)}
 .cx-reason,.cx-note{margin:3px 0 0 24px;color:var(--ink3);overflow-wrap:anywhere}

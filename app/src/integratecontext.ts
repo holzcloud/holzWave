@@ -32,7 +32,7 @@ export interface ContextDeps {
   applyView(v: View): void;
 }
 
-/** The verb of a Kubernetes row's `Shell` button: a read verb that opens a terminal, which the core lists. */
+/** The verb of a Kubernetes row's `Shell` entry: a read verb that opens a terminal, which the core lists. */
 const SHELL_VERB = "shell";
 
 let deps: ContextDeps = { changed: () => {}, applyView: () => {} };
@@ -323,21 +323,19 @@ function drawSel(node: HTMLElement, row: ContextRow, entry: ToolEntry | null): v
   }
 }
 
-/** The buttons of the line under the row: `Shell` for a Kubernetes row, `Set path` for a tool that is not there. */
+/** Whether a Kubernetes row can open a shell: the core listed a read verb `shell` that opens a terminal and the tool is there. */
+function canShell(row: ContextRow, entry: ToolEntry | null): boolean {
+  return row.tool === "kube" && row.state === "found" && (entry?.verbs.some((v) => v.id === SHELL_VERB && v.effect === "read" && v.output === "terminal") ?? false);
+}
+
+/** The button of the line under the row: `Set path` for a tool that is not there. (`Shell` is an entry of the list of the context button.) */
 function drawActs(node: HTMLElement, row: ContextRow, entry: ToolEntry | null): void {
   const acts = node.querySelector(".cx-acts") as HTMLElement;
-  const wantShell =
-    row.tool === "kube" && row.state === "found" && (entry?.verbs.some((v) => v.id === SHELL_VERB && v.effect === "read" && v.output === "terminal") ?? false);
   const wantPath = needsPath(row, entry);
-  const shape = `${wantShell ? "s" : ""}${wantPath ? "p" : ""}`;
+  const shape = wantPath ? "p" : "";
   if (acts.dataset.shape === shape) return;
   acts.dataset.shape = shape;
   acts.replaceChildren();
-  if (wantShell) {
-    const b = button(acts, "cx-act", "Shell");
-    b.dataset.act = "shell";
-    b.addEventListener("click", () => void shell(row.tool));
-  }
   if (wantPath) {
     const b = button(acts, "cx-act", "Set path");
     b.dataset.act = "path";
@@ -504,6 +502,8 @@ function togglePicker(tool: ToolId, kind: SelectKind, opener: HTMLElement): void
       closePicker();
       focusInput();
     },
+    // `Shell` is an entry of the list of a Kubernetes row's context button, before `Make default…`.
+    actions: kind === "context" && canShell(row, toolOf(tool)) ? [{ label: "Shell", title: "Opens a terminal in a new tab with this context", run: () => runShell(tool) }] : undefined,
     makeDefault: local !== null && value !== undefined && value !== "" ? () => void makeDefault(tool, local, value, reach) : undefined,
   });
   picking = { tool, kind, list, opener };
@@ -540,7 +540,13 @@ async function makeDefault(tool: ToolId, local: { verb: string; arg: string }, v
 
 // ---- the buttons of a row -----------------------------------------------------------------------------------------------
 
-/** A terminal in a new tab with the person's shell and the context of the row; the core sets the context for that terminal only. */
+/** The `Shell` entry was chosen: the list closes (the new pane takes the keyboard) and the terminal opens. */
+function runShell(tool: ToolId): void {
+  closePicker();
+  void shell(tool);
+}
+
+/** A terminal in a new tab with the person's shell and the context of the row (the `Shell` entry of the list); the core sets the context for that terminal only. */
 async function shell(tool: ToolId): Promise<void> {
   const pane = state.view?.focus ?? null;
   try {
