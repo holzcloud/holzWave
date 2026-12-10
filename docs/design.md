@@ -2224,7 +2224,8 @@ form is empty.
 **Leaving with changes.** The status line says `unsaved` (warn, and the word) while the form differs from the saved profile. A
 press on another row or on `＋ New` says `Changes were not saved.` and shows the other profile. `Close`, `Escape` and the backdrop
 ask first (6.37): `Close` turns into `Press again to discard changes` and the line says "Unsaved changes. Close again to discard them."; any other
-action and the 4 seconds take the question back. A value typed into a secret field is never an unsaved change; it is sent by `Set` or lost when
+action and the 4 seconds take the question back. This is the one button where a second `Escape` confirms instead of taking the question back
+(`Escape` asked, so the next `Escape` discards, as `Close` pressed again or the backdrop pressed again does). A value typed into a secret field is never an unsaved change; it is sent by `Set` or lost when
 the dialog closes.
 
 **Keys and focus.**

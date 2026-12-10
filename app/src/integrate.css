@@ -247,6 +247,4 @@
 .ai-settings .ip-sync { margin: 0 0 .667rem; }
 .ai-settings .ip-add-row { margin-top: .333rem; }
 .ai-settings button:disabled { opacity: .5; cursor: default; }
-.ai-settings button.ip-delete[data-armed="true"] { border-color: var(--hw-danger); color: var(--hw-ink); text-decoration: underline; }
-.ai-settings button.aiset-close[data-armed="true"] { border-color: var(--hw-danger); color: var(--hw-ink); text-decoration: underline; }
 .ai-settings .ip-form .ip-fields:empty { display: none; }

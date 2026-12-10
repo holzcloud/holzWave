@@ -92,8 +92,8 @@
 .ai-settings .aiset-presets input:disabled + span { color: var(--hw-dim); }
 .ai-settings .aiset-presets input:disabled { opacity: .6; }
 
-/* Removing a provider asks with a second click: the armed button has a danger border. */
-.ai-settings button.aiset-remove[data-armed="true"] { border-color: var(--hw-danger); color: var(--hw-ink); }
+/* Removing a provider asks twice through the shared armed button (6.37); its grid display must not show it while no provider is saved. */
+.ai-settings button.aiset-remove[hidden] { display: none; }
 
 /* A provider that waits for its review: the word in the list, and the card in the form. The words are the first cue, the warn
    colour and the bar the second. */

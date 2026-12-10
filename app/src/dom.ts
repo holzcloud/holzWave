@@ -142,12 +142,16 @@ export function armedWords(label: string): string {
  * A name may be a function when the object changes while the button stays (the form of the Connections dialog shows one profile at a
  * time); it is read when the button is drawn plain or armed. `released` runs when the work has settled and the button is free again,
  * before `onError`: a button that the place keeps disabled for a reason of its own (no profile is chosen) says so again there.
+ * `armed()` returns a function that takes the question back at once (a key typed in a field, another row chosen: an action of the place
+ * that the scope's focus and press cannot see).
  */
 export interface ArmedOptions {
   name?: string | (() => string);
   armedName?: string | (() => string);
   onError?: (error: unknown) => void;
   released?: () => void;
+  /** Told when the button becomes armed (`true`) or goes back (`false`), for a place that says the question on a line of its own. */
+  changed?: (armed: boolean) => void;
 }
 
 /** The live region of a scope (one for all its armed buttons) and how many drawings use it. */
@@ -197,7 +201,7 @@ export function armed(
   signal: AbortSignal,
   act: () => Promise<void>,
   options: ArmedOptions = {},
-): void {
+): () => void {
   button.type = "button";
   button.classList.add("arm");
   button.replaceChildren();
@@ -233,6 +237,7 @@ export function armed(
     if (armedIn.get(scope) === disarm) armedIn.delete(scope);
     if (region !== null) region.textContent = "";
     paint();
+    options.changed?.(false);
   };
   const arm = (): void => {
     armedIn.get(scope)?.();
@@ -240,6 +245,7 @@ export function armed(
     on = true;
     paint();
     if (region !== null) region.textContent = spoken();
+    options.changed?.(true);
     timer = setTimeout(disarm, ARM_MS);
     // Escape takes the button back before anything else sees it, so the dialog stays; the next Escape is the dialog's. It listens on the
     // window in the capture phase because the keyboard need not be on the button (a press that did not focus it).
@@ -299,4 +305,5 @@ export function armed(
       options.onError(failure.error);
     })();
   });
+  return disarm;
 }

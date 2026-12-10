@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Deleting a profile and the note about syncing (design.md 6.27): the button arms on the first press and removes on the second.
 import assert from "node:assert/strict";
+import { shown } from "./lib.mjs";
 import { PROD, STAGING, callsOf, countOf, openDialog, openPage } from "./integrate-profiles-lib.mjs";
 
 const NOTE =
@@ -18,7 +19,7 @@ export default async function ({ page, url, errors }) {
 
   // There is nothing to delete in a new profile.
   const del = page.locator("button.ip-delete");
-  assert.equal(await del.textContent(), "Delete");
+  assert.equal(await shown(del), "Delete");
   assert.equal(await del.isVisible(), true);
   await page.locator(".ip-add").click();
   assert.equal(await del.isHidden(), true);
@@ -26,9 +27,12 @@ export default async function ({ page, url, errors }) {
   assert.equal(await del.isVisible(), true);
 
   // The first press only asks: the words change, the border is danger, and nothing is called.
+  const width = (await del.boundingBox()).width;
   await del.click();
-  assert.equal(await del.textContent(), "Delete?");
+  assert.equal(await shown(del), "Press again to delete");
   assert.equal(await del.getAttribute("data-armed"), "true");
+  assert.equal(await del.getAttribute("aria-label"), "Press again to delete");
+  assert.equal((await del.boundingBox()).width, width, "arming moves nothing");
   assert.equal(await countOf(page, "integration_profile_remove"), 0);
   const border = await del.evaluate((n) => getComputedStyle(n).borderTopColor);
   const danger = await page.evaluate(() => {
@@ -40,23 +44,23 @@ export default async function ({ page, url, errors }) {
     return c;
   });
   assert.equal(border, danger);
-  const line = await del.evaluate((n) => getComputedStyle(n).textDecorationLine);
+  const line = await del.locator(".arm-armed").evaluate((n) => getComputedStyle(n).textDecorationLine);
   assert.match(line, /underline/, "the question is underlined as well");
 
   // Any other press takes it back.
   await page.locator("#ip-name").click();
-  assert.equal(await del.textContent(), "Delete");
+  assert.equal(await shown(del), "Delete");
   await del.click();
-  assert.equal(await del.textContent(), "Delete?");
+  assert.equal(await shown(del), "Press again to delete");
   // A key typed in a field takes it back too.
   await page.locator("#ip-name").press("End");
-  assert.equal(await del.textContent(), "Delete");
+  assert.equal(await shown(del), "Delete");
 
   // Escape takes it back and does not close the dialog; the next Escape closes it.
   await del.click();
-  assert.equal(await del.textContent(), "Delete?");
+  assert.equal(await shown(del), "Press again to delete");
   await page.keyboard.press("Escape");
-  assert.equal(await del.textContent(), "Delete");
+  assert.equal(await shown(del), "Delete");
   assert.equal(await page.locator(".dlg.ip-box").count(), 1);
   assert.equal(await countOf(page, "integration_profile_remove"), 0);
 
@@ -69,7 +73,7 @@ export default async function ({ page, url, errors }) {
   await page.waitForFunction(() => window.__MOCK__.callsOf("integration_profile_remove").length === 1);
   await page.waitForFunction(() => !document.querySelector("#ip-error")?.hidden);
   assert.equal(await page.locator("#ip-error").textContent(), "profile prod-eu: the keychain could not be used");
-  assert.equal(await del.textContent(), "Delete");
+  assert.equal(await shown(del), "Delete");
   assert.equal(await page.locator("label.ip-row").count(), 2);
   await page.evaluate(() => {
     window.__PF__.removeFault = null;
@@ -77,7 +81,7 @@ export default async function ({ page, url, errors }) {
 
   // The second press removes it: one call with the id, the list from the answer, an empty form.
   await del.click();
-  assert.equal(await del.textContent(), "Delete?");
+  assert.equal(await shown(del), "Press again to delete");
   await del.click();
   await page.waitForFunction(() => window.__MOCK__.callsOf("integration_profile_remove").length === 2);
   assert.deepEqual((await callsOf(page, "integration_profile_remove"))[1], { id: "prod-eu" });

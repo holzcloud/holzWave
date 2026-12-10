@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { PROFILE, VIEW_CHAT_ONLY, boot, calls, chatBlock, choosePreset, fillField, openAi, openDialog, sendText } from "./ai-lib.mjs";
-import { touchScreen } from "./lib.mjs";
+import { shown, touchScreen } from "./lib.mjs";
 
 export default async function ({ page, url, errors }) {
   page.setDefaultTimeout(5000);
@@ -498,26 +498,37 @@ async function removeCase(page, url) {
   assert.equal(await page.evaluate(() => Object.keys(window.__MOCK__.ai.keys).join()), "gone");
 
   const remove = page.locator(".aiset-remove");
-  assert.equal(await remove.textContent(), "Remove provider");
-  assert.equal(await remove.getAttribute("data-armed"), null);
+  assert.equal(await shown(remove), "Remove provider");
+  assert.equal(await remove.getAttribute("data-armed"), "false");
+  const width = (await remove.boundingBox()).width;
   await remove.click();
   assert.equal(await remove.getAttribute("data-armed"), "true");
-  assert.equal(await remove.textContent(), "Click again to remove");
+  assert.equal(await shown(remove), "Press again to remove provider");
+  assert.equal(await remove.getAttribute("aria-label"), "Press again to remove provider");
+  assert.equal((await remove.boundingBox()).width, width, "arming moves nothing");
   assert.equal((await calls(page, "ai_profile_remove")).length, 0, "the first click calls nothing");
 
   // A click on another control, a key in a field and another row take the question back.
   await page.locator("#aiset-model").click();
-  assert.equal(await remove.getAttribute("data-armed"), null);
-  assert.equal(await remove.textContent(), "Remove provider");
+  assert.equal(await remove.getAttribute("data-armed"), "false");
+  assert.equal(await shown(remove), "Remove provider");
   await remove.click();
   await page.locator("#aiset-model").press("a");
-  assert.equal(await remove.getAttribute("data-armed"), null, "a key in a field");
+  assert.equal(await remove.getAttribute("data-armed"), "false", "a key in a field");
   await fillField(page, "#aiset-model", "g");
   await remove.click();
   await page.locator(".aiset-add").click();
-  assert.equal(await remove.getAttribute("data-armed"), null, "Add provider");
+  assert.equal(await remove.getAttribute("data-armed"), "false", "Add provider");
   await page.locator('label.aiset-row[data-id="gone"] input').check();
   assert.equal(await remove.isVisible(), true);
+  assert.equal((await calls(page, "ai_profile_remove")).length, 0);
+
+  // Escape takes the question back first; the dialog stays and nothing is removed.
+  await remove.click();
+  assert.equal(await shown(remove), "Press again to remove provider");
+  await page.keyboard.press("Escape");
+  assert.equal(await shown(remove), "Remove provider");
+  assert.equal(await page.locator(dlg).count(), 1);
   assert.equal((await calls(page, "ai_profile_remove")).length, 0);
 
   await remove.click();
