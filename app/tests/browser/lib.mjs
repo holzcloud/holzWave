@@ -56,10 +56,11 @@ export async function launch(engine) {
  * A fresh page with the core stub installed before any page script (the Tauri global, or on the ws backend the fake
  * socket of ws-mock.js after the same mock core), plus `errors`: one string for every
  * uncaught page error and every Content-Security-Policy violation. A test fails if `errors` is not empty.
- * `deviceScaleFactor` sets window.devicePixelRatio (1 by default).
+ * `deviceScaleFactor` sets window.devicePixelRatio (1 by default); `hasTouch` gives the page a touch screen (an engine may or may not
+ * report a coarse pointer for it).
  */
-export async function newPage(browser, { viewport = { width: 1000, height: 640 }, deviceScaleFactor = 1 } = {}) {
-  const page = await browser.newPage({ viewport, deviceScaleFactor });
+export async function newPage(browser, { viewport = { width: 1000, height: 640 }, deviceScaleFactor = 1, hasTouch = false } = {}) {
+  const page = await browser.newPage({ viewport, deviceScaleFactor, hasTouch });
   const errors = [];
   page.on("pageerror", (e) => errors.push(`page error: ${e.message}`));
   await page.exposeFunction("__reportCsp__", (what) => errors.push(`csp violation: ${what}`));

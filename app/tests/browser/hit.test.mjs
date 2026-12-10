@@ -1,20 +1,40 @@
 // SPDX-FileCopyrightText: 2026 holzcloud.ch
 // SPDX-License-Identifier: GPL-3.0-only
 // The hit floor (docs/design.md section 6, "Size tokens for touch"): one token, `--hw-hit`, defined once in app.css, is the
-// smallest height a control may have. This file measures boxes in the real page, in both engines, and reads no CSS text: a
-// surface is opened, every control under it is measured, and a control below the floor fails the test with its name and size.
-// Later surfaces are added as cases below.
+// smallest height a control may have. This file measures boxes in the real page, in both engines, and reads no CSS text for the
+// surfaces: a surface is opened, every control under it is measured, and a control below the floor fails the test with its name
+// and size. Every surface is measured with a mouse (28 px, at UI scale 100 % and 75 %) and with a finger (44 px, a page with a touch
+// screen). Later surfaces are added to `SURFACES` below.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { APP_DIR } from "./lib.mjs";
+import { APP_DIR, DIST_DIR, currentBackend, newPage, touchScreen } from "./lib.mjs";
+import { layout, openContext, ROWS } from "./integrate-context-lib.mjs";
 
 export default async function ({ page, url, errors }) {
   page.setDefaultTimeout(5000); // a surface that never appears fails here, not at the runner's 30 s limit
   await tokenCase(page, url);
-  await settingsCase(page, url, 100);
-  await settingsCase(page, url, 75);
+  const browser = page.context().browser();
+  const engine = browser.browserType().name();
+  for (const surface of SURFACES) {
+    if (surface.backend !== undefined && surface.backend !== currentBackend()) {
+      note(`${surface.name} is measured on the ${surface.backend} backend only (${surface.why})`);
+      continue;
+    }
+    for (const scale of [100, 75]) {
+      await measureSurface(browser, engine, url, surface, scale, false);
+      await measureSurface(browser, engine, url, surface, scale, true);
+    }
+  }
   assert.deepEqual(errors, [], "the page reported errors");
+}
+
+const notes = new Set();
+/** One line on the run's output, once per message: a gap the run has is said, never silent. */
+function note(message) {
+  if (notes.has(message)) return;
+  notes.add(message);
+  console.log(`NOTE hit: ${message}`);
 }
 
 const golden = JSON.parse(readFileSync(join(APP_DIR, "tests/fixtures/protocol.json"), "utf8"));
@@ -77,25 +97,6 @@ export const hitPx = (page) =>
     return px;
   });
 
-/**
- * Open the page against the stub with the answers a settings dialog needs; `scale` is the UI scale in percent. The system is Linux
- * on purpose: the macOS dialog adds a local-network button that stretches the whole button row, which would hide a short button.
- */
-async function open(page, url, scale) {
-  const view = structuredClone(golden.settings_view);
-  view.settings.ui_scale = scale;
-  await page.addInitScript((i) => window.__MOCK__.on("app_info", () => i), { version: "0.0.1-alpha1", os: "linux", hostname: "woodbox" });
-  await page.addInitScript((v) => {
-    window.__MOCK__.on("get_settings", () => structuredClone(v));
-    window.__MOCK__.on("reload_settings", () => structuredClone(v));
-    window.__MOCK__.on("set_setting", () => structuredClone(v));
-  }, view);
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto(`${url}index.html?renderer=canvas`);
-  await page.waitForSelector(".divider");
-  await page.waitForFunction(() => window.__MOCK__.callsOf("start_pane").length >= 2);
-}
-
 const rootSize = (page) => page.evaluate(() => getComputedStyle(document.documentElement).fontSize);
 
 /** The token is 28 px with a mouse at 100 % and at 75 %, and 44 px in the tablet and phone layouts. */
@@ -110,18 +111,120 @@ async function tokenCase(page, url) {
   assert.equal(await hitPx(page), 28);
 }
 
-/** Every button of the open Settings dialog is at least as high as the token, at the given UI scale. */
-async function settingsCase(page, url, scale) {
-  await open(page, url, scale);
-  await page.waitForFunction((px) => getComputedStyle(document.documentElement).fontSize === px, `${(12 * scale) / 100}px`);
-  assert.equal(await rootSize(page), `${(12 * scale) / 100}px`, `the root font size follows the UI scale ${scale} %`);
-  await page.keyboard.press("Meta+,");
-  await page.getByRole("dialog", { name: "Settings" }).waitFor();
-  const h = await hitPx(page);
-  assert.ok(h >= 28, `the token is never under 28 px (it is ${h} px at ${scale} %)`);
-  // The dialog's buttons only: its fields, rows and choices rise to the floor in the plan that raises `.set-row`, and this case
-  // then measures them with `CONTROLS`.
-  assert.deepEqual(await boxesBelow(page, '[role="dialog"]', h, BUTTONS), [], `a button of the Settings dialog is under ${h} px at ${scale} %`);
+/**
+ * The answers every surface needs: the system is Linux on purpose (the macOS dialog adds a local-network button that stretches the whole
+ * button row, which would hide a short button) and the settings view carries the UI scale `scale` in percent.
+ */
+async function mockSettings(page, scale) {
+  const view = structuredClone(golden.settings_view);
+  view.settings.ui_scale = scale;
+  await page.addInitScript((i) => window.__MOCK__.on("app_info", () => i), { version: "0.0.1-alpha1", os: "linux", hostname: "woodbox" });
+  await page.addInitScript((v) => {
+    window.__MOCK__.on("get_settings", () => structuredClone(v));
+    window.__MOCK__.on("reload_settings", () => structuredClone(v));
+    window.__MOCK__.on("set_setting", () => structuredClone(v));
+  }, view);
+}
+
+/** Open the page against the stub with the answers a settings dialog needs; `scale` is the UI scale in percent. */
+async function open(page, url, scale) {
+  await mockSettings(page, scale);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(`${url}index.html?renderer=canvas`);
+  await page.waitForSelector(".divider");
+  await page.waitForFunction(() => window.__MOCK__.callsOf("start_pane").length >= 2);
+}
+
+const runAction = (page, id) =>
+  page.evaluate(async (a) => (await import(new URL("actions.js", location.href).href)).runAction(a), id);
+
+/**
+ * The surfaces: `open(page, url, scale)` shows the surface and returns the selector of its root; `kinds` is what is measured under it
+ * (`CONTROLS` unless a surface says why a narrower list is all it can pass today); `after(page, h, scale)` is an extra check.
+ * A surface that exists on one backend only names it in `backend`, with `why`.
+ */
+const SURFACES = [
+  {
+    name: "sidebar",
+    // The rows of the history are `li` elements the person presses, and the note is a field: both are measured with the controls.
+    kinds: `${CONTROLS}, .sb-row, textarea`,
+    async open(page, url, scale) {
+      const widgets = {
+        widgets: [
+          { id: "notes", title: "Notes", kind: "note" },
+          { id: "pomodoro", title: "Pomodoro", kind: "timer", work_min: 25, break_min: 5 },
+          { id: "deploy", title: "Deploy", kind: "list", items: [{ label: "Pods", command: "kubectl get pods" }, { label: "Docs", url: "https://example.org/docs" }] },
+        ],
+        notes: { notes: "buy wood" },
+        warnings: [],
+      };
+      const talos = { id: "talos", name: "Talos", kind: "ssh", host: "h", port: 22, user: "u", auth: "key", key_path: "k", jump: null, startup: "", reconnect_attempts: 5, reconnect_delay_secs: 3, shell: "", has_secret: false };
+      await mockSettings(page, scale);
+      await page.addInitScript(([w, c]) => {
+        window.__MOCK__.on("widgets_list", () => structuredClone(w));
+        window.__MOCK__.on("connections_list", () => [c]);
+        window.__MOCK__.on("history_search", () => [
+          { cmd: "ls -la", cwd: "/", host: "local", last: 1, count: 1, exit: 0, marks: [] },
+          { cmd: "git status", cwd: "/", host: "local", last: 2, count: 1, exit: 0, marks: [] },
+        ]);
+      }, [widgets, talos]);
+      // The Context section is part of the column: the page opens with the sidebar shown and the four tools found.
+      await openContext(page, url, { rows: ROWS, os: "linux", sidebar: true }, layout(1, [1, 2]));
+      await page.waitForSelector("#sidebar:not([hidden]) .sb-host");
+      await page.waitForSelector("#sidebar .sb-row .sb-cmd");
+      await page.waitForSelector("#sidebar .sb-clock");
+      await page.waitForSelector("#sidebar .cx-row");
+      return "#sidebar";
+    },
+  },
+  {
+    name: "Settings",
+    // The dialog's fields, rows and choices rise to the floor in the plan that raises `.set-row`; this surface then measures them with `CONTROLS`.
+    kinds: BUTTONS,
+    async open(page, url, scale) {
+      await open(page, url, scale);
+      await page.keyboard.press("Meta+,");
+      await page.getByRole("dialog", { name: "Settings" }).waitFor();
+      return '[role="dialog"]';
+    },
+    after: settingsProbe,
+  },
+];
+
+/** The engine of this run says it has a coarse pointer for a page with a touch screen, or it does not. */
+const coarseMatches = (page) => page.evaluate(() => matchMedia("(pointer: coarse)").matches);
+
+/**
+ * One surface at one UI scale with a mouse (`touch` false: the token is 28 px) or with a finger (`touch` true: a page with a touch screen;
+ * the token is 44 px). An engine that reports no coarse pointer for a touch screen is said in a `NOTE`: the 44 px rule is then read from
+ * app.css and the surface is measured with the token set as a coarse pointer sets it.
+ */
+async function measureSurface(browser, engine, url, surface, scale, touch) {
+  const { page, errors } = await newPage(browser, { viewport: { width: 1280, height: 800 }, hasTouch: touch });
+  const where = `${surface.name} at ${scale} % ${touch ? "with a finger" : "with a mouse"}`;
+  try {
+    page.setDefaultTimeout(5000);
+    const root = await surface.open(page, url, scale);
+    await page.waitForFunction((px) => getComputedStyle(document.documentElement).fontSize === px, `${(12 * scale) / 100}px`);
+    assert.equal(await rootSize(page), `${(12 * scale) / 100}px`, `the root font size follows the UI scale ${scale} %`);
+    if (touch && !(await coarseMatches(page))) {
+      note(`${engine} reports no coarse pointer for a page with a touch screen: the 44 px floor is read from the rule in app.css and measured with the token set as a coarse pointer sets it`);
+      const css = readFileSync(join(DIST_DIR, "app.css"), "utf8");
+      assert.match(css, /@media \(pointer: coarse\) \{ :root \{ --hw-hit: max\(44px, calc\(44rem \/ 12\)\); \} \}/, "app.css raises the token to 44 px under a coarse pointer");
+      await touchScreen(page);
+    }
+    const h = await hitPx(page);
+    assert.equal(h, touch ? 44 : 28, `the token is ${touch ? 44 : 28} px: ${where}`);
+    assert.deepEqual(await boxesBelow(page, root, h, surface.kinds), [], `a control is under ${h} px: ${where}`);
+    await surface.after?.(page, h, scale);
+    assert.deepEqual(errors, [], `the page reported errors: ${where}`);
+  } finally {
+    await page.close().catch(() => {});
+  }
+}
+
+/** The Settings dialog's own buttons: each is at least the token high, and a short `.dlg button` is too. */
+async function settingsProbe(page, h, scale) {
   // The buttons themselves, counted: the dialog has some, and each is at least the floor high.
   const heights = await page.evaluate(() =>
     [...document.querySelectorAll('[role="dialog"] button')].filter((b) => b.getBoundingClientRect().height > 0).map((b) => b.getBoundingClientRect().height),
