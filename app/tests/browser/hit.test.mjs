@@ -7,14 +7,43 @@
 import assert from "node:assert/strict";
 import { layout, openContext, ROWS } from "./integrate-context-lib.mjs";
 import { currentBackend, newPage, touchScreen } from "./lib.mjs";
-import { boxesBelow, CONTROLS, hitPx, measureSurfaces, mockSettings, open } from "./hit-lib.mjs";
+import { boxesBelow, CONTROLS, hitPx, measureSurfaces, mockSettings, open, runAction } from "./hit-lib.mjs";
 
 export default async function ({ page, url, errors }) {
   page.setDefaultTimeout(5000); // a surface that never appears fails here, not at the runner's 30 s limit
   await tokenCase(page, url);
   await measureSurfaces(page, url, SURFACES);
   await paneHeaderCase(page, url);
+  await phoneFormCase(page, url);
   assert.deepEqual(errors, [], "the page reported errors");
+}
+
+/**
+ * The Connections form in the phone layout (docs/design.md 6.8, "The phone"): the layout class gives the token 44 px, and every segment,
+ * `ADVANCED`, row, input and button of the form, closed and opened, is at least that high and wide, in both builds. The class is put on the
+ * page as `tokenCase` puts it; the sheet of the real phone is in phone-connections.test.mjs.
+ */
+async function phoneFormCase(page, url) {
+  const talos = { id: "talos", name: "Talos", kind: "ssh", host: "h", port: 22, user: "u", auth: "key", key_path: "k", jump: null, startup: "", reconnect_attempts: 5, reconnect_delay_secs: 3, shell: "", wsh: false, has_secret: false };
+  const other = { ...talos, id: "other", name: "Other" };
+  await page.addInitScript((l) => window.__MOCK__.on("connections_list", () => structuredClone(l)), [talos, other]);
+  await open(page, url, 100);
+  await page.evaluate(() => document.documentElement.classList.add("layout-phone"));
+  const h = await hitPx(page);
+  assert.equal(h, 44, "the token is 44 px in the phone layout");
+  await runAction(page, "connections.open");
+  await page.waitForSelector(".dlg.conns .cx-list button");
+  await page.locator(".conns .cx-list button").first().click();
+  await page.waitForSelector(".conns .cx-adv-toggle");
+  const kinds = `${CONTROLS}, .cx-row-choice, .set-row, .cx-seg-opt`;
+  assert.deepEqual(await boxesBelow(page, ".dlg.conns", h, kinds), [], `ADVANCED closed: a control of the form is under ${h} px`);
+  const toggle = await page.locator(".conns .cx-adv-toggle").evaluate((n) => n.getBoundingClientRect().toJSON());
+  assert.ok(toggle.height >= h - 0.5 && toggle.width >= h - 0.5, `ADVANCED is ${toggle.width} by ${toggle.height}`);
+  await page.locator(".conns .cx-adv-toggle").click();
+  await page.waitForSelector("#cx-adv:not([hidden])");
+  assert.deepEqual(await boxesBelow(page, ".dlg.conns", h, kinds), [], `ADVANCED open: a control of the form is under ${h} px`);
+  await page.keyboard.press("Escape");
+  await page.waitForSelector(".dlg.conns", { state: "detached" });
 }
 
 /** The token is 28 px with a mouse at 100 % and at 75 %, and 44 px in the tablet and phone layouts. */

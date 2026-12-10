@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { APP_DIR } from "./lib.mjs";
 import { open as openDevice } from "./touch-lib.mjs";
+import { boxesBelow, CONTROLS } from "./hit-lib.mjs";
 
 // The phone layout is the Android shell's; the web backend never reports `android`.
 export const backends = ["tauri"];
@@ -25,6 +26,8 @@ export default async function ({ engine, page, url, errors }) {
     ["no row elsewhere", elsewhereCase],
     ["words", wordsCase],
     ["cues", cuesCase],
+    ["the form on a phone", formCase],
+    ["ADVANCED on a phone", advancedCase],
   ]) {
     try {
       await run(page, url, engine);
@@ -277,4 +280,97 @@ async function cuesCase(page, url, engine) {
   assert.notEqual(forced.color, forced.bg);
   await page.keyboard.press("Escape");
   await page.emulateMedia({ forcedColors: "none" });
+}
+
+/** A saved SSH connection and a second one to be the jump host: the form that opens has its rows and the choices of the jump host. */
+const TALOS = {
+  id: "talos", name: "Talos", kind: "ssh", host: "10.0.4.12", port: 22, user: "holz", auth: "key", key_path: "~/.ssh/id_ed25519",
+  jump: null, startup: "", reconnect_attempts: 5, reconnect_delay_secs: 3, shell: "", wsh: false, has_secret: true,
+};
+const BASTION = { ...TALOS, id: "bastion", name: "Bastion", has_secret: false };
+
+/** Open the page as a phone with two saved connections and walk the way a person does: the sheet, `Connections…`, the first connection. */
+async function openForm(page, url) {
+  await open(page, url);
+  await page.evaluate((list) => window.__MOCK__.on("connections_list", () => structuredClone(list)), [TALOS, BASTION]);
+  await openSheet(page);
+  await row(page, "Connections…").click();
+  await page.waitForSelector(".dlg.conns .cx-list button");
+  await page.locator(".conns .cx-list button", { hasText: "Talos" }).click();
+  await page.waitForSelector(".conns .cx-adv-toggle");
+}
+
+/** The width and height of each element, as the person's finger meets it. */
+const sizes = (page, selector) =>
+  page.locator(selector).evaluateAll((ns) => ns.filter((n) => n.getBoundingClientRect().height > 0).map((n) => {
+    const b = n.getBoundingClientRect();
+    return { what: (n.textContent ?? "").trim().slice(0, 30) || n.id || n.className, w: Math.round(b.width * 10) / 10, h: Math.round(b.height * 10) / 10 };
+  }));
+
+async function formCase(page, url) {
+  await openForm(page, url);
+  assert.equal(await page.evaluate(() => document.documentElement.classList.contains("layout-phone")), true, "the phone layout");
+  // Nothing scrolls sideways: not the sheet, not the page, and the toggle and every segment lie inside the sheet.
+  const over = await page.evaluate(() => {
+    const sheet = document.querySelector(".dlg.conns");
+    const box = sheet.getBoundingClientRect();
+    const outside = [...sheet.querySelectorAll(".cx-seg-opt, .cx-adv-toggle, .dlg-actions button, .cx-form input[type=text]")]
+      .filter((n) => n.getBoundingClientRect().height > 0)
+      .filter((n) => n.getBoundingClientRect().right > box.right + 0.5 || n.getBoundingClientRect().left < box.left - 0.5)
+      .map((n) => n.textContent.trim() || n.id);
+    return { sheet: sheet.scrollWidth - sheet.clientWidth, page: document.documentElement.scrollWidth - document.documentElement.clientWidth, outside };
+  });
+  assert.deepEqual(over, { sheet: 0, page: 0, outside: [] }, "no horizontal scroll at 390 px");
+
+  // Every segment, ADVANCED and each button is at least 44 by 44.
+  for (const group of ["cx-kind", "cx-auth"]) {
+    const segments = await sizes(page, `.conns .cx-seg:has(input[name="${group}"]) > .cx-seg-opt`);
+    assert.ok(segments.length >= 3, `${group} has its segments`);
+    for (const b of segments) assert.ok(b.w >= 44 && b.h >= 44, `the segment ${b.what} is ${b.w} by ${b.h}`);
+  }
+  const login = await page.locator(".conns .cx-seg:has(input[name=cx-auth]) > .cx-seg-opt").evaluateAll((ns) => new Set(ns.map((n) => Math.round(n.getBoundingClientRect().top))).size);
+  assert.equal(login, 2, "Login is two rows of two on a phone");
+  const toggle = await sizes(page, ".conns .cx-adv-toggle");
+  assert.equal(toggle.length, 1);
+  assert.ok(toggle[0].w >= 44 && toggle[0].h >= 44, `ADVANCED is ${toggle[0].w} by ${toggle[0].h}`);
+  assert.equal(await page.locator(".conns .cx-adv-toggle").getAttribute("aria-expanded"), "false", "closed on the phone as well");
+  const buttons = await sizes(page, ".conns .dlg-actions button");
+  // `Delete` holds the width of its armed words too (6.37), so its text is both; the others are one word each.
+  assert.deepEqual(buttons.map((b) => (b.what.startsWith("Delete") ? "Delete" : b.what)), ["Delete", "Save connection", "Connect", "Close"], "the four buttons, in order");
+  for (const b of buttons) assert.ok(b.w >= 44 && b.h >= 44, `${b.what} is ${b.w} by ${b.h}`);
+  assert.deepEqual(await boxesBelow(page, ".dlg.conns", 44, `${CONTROLS}, .cx-row-choice, .set-row`), [], "no control of the form is under 44 px");
+  await page.keyboard.press("Escape");
+  await page.waitForSelector(".dlg.conns", { state: "detached" });
+}
+
+async function advancedCase(page, url) {
+  await openForm(page, url);
+  const toggle = page.locator(".conns .cx-adv-toggle");
+  await toggle.click();
+  assert.equal(await toggle.getAttribute("aria-expanded"), "true");
+  assert.equal(await page.evaluate(() => document.querySelector(".dlg.conns").scrollWidth <= document.querySelector(".dlg.conns").clientWidth), true, "open, nothing scrolls sideways");
+  // Its rows are at least 44 high and lie in the tab order after the toggle, in the order of the form.
+  for (const id of ["cx-port", "cx-startup", "cx-attempts", "cx-delay"]) {
+    const [b] = await sizes(page, `#${id}`);
+    assert.ok(b && b.h >= 44, `#${id} is ${b?.h} high`);
+  }
+  for (const b of await sizes(page, "#cx-adv .cx-row-choice")) assert.ok(b.h >= 44, `the row ${b.what} is ${b.h} high`);
+  for (const b of await sizes(page, "#cx-adv .cx-option")) assert.ok(b.w >= 44 && b.h >= 44, `the choice ${b.what} is ${b.w} by ${b.h}`);
+  assert.deepEqual(await boxesBelow(page, "#cx-adv", 44, `${CONTROLS}, .cx-row-choice, .set-row`), [], "no row under ADVANCED is under 44 px");
+  await toggle.focus();
+  const seen = [];
+  for (let i = 0; i < 12; i++) {
+    await page.keyboard.press("Tab");
+    const at = await page.evaluate(() => document.activeElement?.id || `${document.activeElement?.name}=${document.activeElement?.value}`);
+    if (at === "undefined=undefined" || !at) break;
+    seen.push(at);
+    if (at === "cx-wsh") break;
+  }
+  assert.deepEqual(seen, ["cx-port", "cx-jump=", "cx-startup", "cx-attempts", "cx-delay", "cx-wsh"], `the rows follow the toggle in order (${seen.join(", ")})`);
+  // Closed again, the rows leave the tab order and the summary is back.
+  await toggle.click();
+  assert.equal(await page.locator("#cx-adv").isHidden(), true);
+  assert.match(await page.locator(".conns .cx-adv-sum").textContent(), /^Port 22 · No jump host · Reconnect 5 × 3 s · wsh off$/);
+  await page.keyboard.press("Escape");
+  await page.waitForSelector(".dlg.conns", { state: "detached" });
 }
