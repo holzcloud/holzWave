@@ -9,7 +9,7 @@
    (the UI scale can only make it larger). Flat and hairline: no gradient, no blur, no shadow, no motion. The key row is placed by keyrow.css
    at the bottom of the window; the divider's 24 px touch area is set by the page (overlay.ts), the line inside it stays 1 px. */
 
-:root.layout-tablet { --tab-target: max(44px, calc(44rem / 12)); }
+:root.layout-tablet { --tab-target: var(--hw-hit); } /* the one hit floor (app.css): 44 px in this layout */
 
 /* The window follows the on-screen keyboard: keyrow.ts writes the visual viewport's height to --hw-vvh while the keyboard is up. */
 :root.layout-tablet #app { height: var(--hw-vvh, 100dvh); }

@@ -12,8 +12,8 @@
    notice line itself (`#phone-notice`) is drawn on a phone only. `layout-tablet` takes nothing else from this file yet. */
 
 :root.layout-phone {
-  /* A touch target is at least 44 px (design.md section 6.6): 44 px at the base size, never less when the UI scale is below 100 %. */
-  --phone-target: max(44px, calc(44rem / 12));
+  /* A touch target is the one hit floor (design.md section 6): 44 px in this layout, never less when the UI scale is below 100 %. */
+  --phone-target: var(--hw-hit);
 }
 
 /* The desktop window bar, the sidebar column and the status line are not drawn on a phone. */
