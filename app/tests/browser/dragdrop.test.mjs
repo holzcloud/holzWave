@@ -56,9 +56,18 @@ export default async function ({ page, url }) {
   const right = await paneBox(page, VIEW.panes[1][1]);
   const left = await paneBox(page, VIEW.panes[0][1]);
   const headerPoint = async (box) => {
-    // The right part of the header strip, left of the ×, is the canvas's (the title is a node of the page): both start a drag.
-    return { x: box.x + box.w - 60, y: box.y + 8 };
+    // The right part of the header strip, left of the ⋯ and the ×, is the canvas's (the title is a node of the page): both start a drag.
+    return { x: box.x + box.w - 100, y: box.y + 8 };
   };
+
+  // A press on the ⋯ or the × of a header is a press on a button: moving the pointer while it is down starts no drag and shows no outline.
+  for (const button of [".ph-more", ".ph-close"]) {
+    const b = await page.locator(`.panehead[data-pane="1"] ${button}`).boundingBox();
+    await drag(page, { x: b.x + b.width / 2, y: b.y + b.height / 2 }, { x: right.x + right.w / 2, y: right.y + right.h - 10 }, { release: false });
+    assert.equal(await page.locator(".drop-outline").count(), 0, `a press on ${button} starts no drag`);
+    await page.mouse.up();
+    assert.deepEqual(await sent(page, "move_pane"), [], `a press on ${button} moves no pane`);
+  }
 
   // A pane header dragged to the bottom edge of the other pane: one move_pane, edge bottom.
   await drag(page, await headerPoint(left), { x: right.x + right.w / 2, y: right.y + right.h - 10 }, { release: false });

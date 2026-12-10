@@ -15,6 +15,7 @@ import { el, fitNodes, loadStyles, setAttr, setText } from "./dom.js";
 import { focusInput } from "./keyboard.js";
 import { clockText, tabLabel } from "./labels.js";
 import { paneLabel, renamePane, setPaneCloseHandler, setPaneRenameHandler } from "./panehead.js";
+import { setPaneMenuHandlers } from "./panemenu.js";
 import { registerRegionActions } from "./regions.js";
 import { startRename } from "./rename.js";
 import { state } from "./state.js";
@@ -407,11 +408,21 @@ export async function initChrome(): Promise<void> {
   registerRegionActions(focusInput);
   setPaneRenameHandler(renamePaneTo);
   setPaneCloseHandler(closePaneAfterAsking);
+  // The pane menu acts on the pane of its button: it focuses that pane through the core first, and closes through the question of the ×.
+  setPaneMenuHandlers({
+    focus: async (pane) => {
+      lastApply(await call<View>("focus_pane", { pane }));
+    },
+    close: closePaneAfterAsking,
+  });
   tick();
   setInterval(tick, CLOCK_MS);
   await Promise.all([
     loadStyles("./chrome.css").catch(() => {
       // the page stays usable without its chrome styles; the layout tests would notice
+    }),
+    loadStyles("./panemenu.css").catch(() => {
+      // the menu would be unstyled; the pane menu test would notice
     }),
     loadInfo(),
     // The window buttons of an own frame (Windows): in the bar before the first measurement.

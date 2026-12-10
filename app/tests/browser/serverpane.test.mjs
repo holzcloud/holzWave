@@ -180,7 +180,7 @@ async function takeoverCase(page, url) {
   assert.ok(Math.abs(fine.drawn - 20) < 0.5, `the drawn button is 20 px (${fine.drawn})`);
   assert.ok(fine.drawn + 4 <= fine.strip, `the ring fits the strip (${fine.drawn} + 4 of ${fine.strip})`);
   const visual = await head(page, 2).evaluate((h) => Array.from(h.querySelectorAll("button")).map((b) => b.className));
-  assert.deepEqual(visual, ["label ph-take", "close ph-close"], "the focus order of the strip is its visual order");
+  assert.deepEqual(visual, ["label ph-take", "ph-more", "close ph-close"], "the focus order of the strip is its visual order");
 
   // A press calls the command once, also when the pointer moves a few pixels while it is down (a finger on a tablet): the button is
   // not a handle of the pane, so no drag starts and swallows the click. After the next poll the label changes and the button goes.
@@ -310,12 +310,13 @@ async function longTitleCase(page, url) {
         return { left: r.left, right: r.right, cut: n.scrollWidth > n.clientWidth, ellipsis: getComputedStyle(n).textOverflow, whole: n.scrollWidth <= n.clientWidth + 1 };
       };
       const r = strip.getBoundingClientRect();
-      return { strip: { left: r.left, right: r.right }, title: box(".ph-title"), chip: box(".ph-writer"), take: box(".ph-take"), close: box(".ph-close") };
+      return { strip: { left: r.left, right: r.right }, title: box(".ph-title"), chip: box(".ph-writer"), take: box(".ph-take"), more: box(".ph-more"), close: box(".ph-close") };
     });
     assert.ok(look.title.cut && look.title.ellipsis === "ellipsis", `UI scale ${scale}: the title is cut with an ellipsis`);
     assert.ok(look.title.right <= look.chip.left + 0.5, `UI scale ${scale}: the title ends before the writer label`);
     assert.ok(look.chip.right <= look.take.left + 0.5, `UI scale ${scale}: the label ends before Take over`);
-    assert.ok(look.take.right <= look.close.left + 0.5, `UI scale ${scale}: Take over ends before the ×`);
+    assert.ok(look.take.right <= look.more.left + 0.5, `UI scale ${scale}: Take over ends before the ⋯`);
+    assert.ok(look.more.right <= look.close.left + 0.5, `UI scale ${scale}: the ⋯ ends before the ×`);
     assert.ok(look.close.right <= look.strip.right + 0.5, `UI scale ${scale}: the × is inside the strip`);
     assert.ok(look.chip.whole && look.take.whole, `UI scale ${scale}: the label and Take over stay whole`);
   }

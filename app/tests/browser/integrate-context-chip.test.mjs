@@ -26,11 +26,11 @@ export default async function ({ page, url, errors }) {
   assert.equal(await chip.getAttribute("title"), "Set by holzWave for this pane");
   assert.equal(await chip.locator(".ph-chip-prod").count(), 0);
   const kids = await page.locator(head(2)).evaluate((n) => Array.from(n.children).map((c) => c.className));
-  assert.deepEqual(kids, ["ph-dot", "label ph-title", "label ph-sub", "ph-chip", "ph-ctx", "close ph-close"]);
+  assert.deepEqual(kids, ["ph-dot", "label ph-title", "label ph-sub", "ph-chip", "ph-ctx", "ph-more", "close ph-close"]);
 
   // A pane the core did not list has none, and its header is the one it always had.
   assert.equal(await page.locator(`${head(1)} .ph-chip`).count(), 0);
-  assert.deepEqual(await page.locator(head(1)).evaluate((n) => Array.from(n.children).map((c) => c.className)), ["ph-dot", "label ph-title", "label ph-sub", "ph-ctx", "close ph-close"]);
+  assert.deepEqual(await page.locator(head(1)).evaluate((n) => Array.from(n.children).map((c) => c.className)), ["ph-dot", "label ph-title", "label ph-sub", "ph-ctx", "ph-more", "close ph-close"]);
 
   // An integration block names its context in its own header; the chip would say it twice.
   await page.waitForFunction(() => document.querySelector('.panehead[data-pane="3"] .ph-ctx')?.textContent?.startsWith("Kubernetes"));

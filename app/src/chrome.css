@@ -211,6 +211,9 @@
 .panehead {
   position: absolute; box-sizing: border-box; display: flex; align-items: center; gap: .5rem;
   height: var(--hw-header); padding: 0 .667rem; overflow: hidden;
+  /* A strip too narrow for its fixed parts (a label and `Take over` at a large UI scale) overflows at its start, so the dot and the
+     words give way and the `⋯` and the `×` at the end stay in view. With room to spare the context takes it and nothing changes. */
+  justify-content: flex-end;
   background: var(--hw-ground-2); color: var(--hw-ink-2);
   pointer-events: none; user-select: none; -webkit-user-select: none;
 }
@@ -288,17 +291,23 @@
 .ph-sub { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--hw-ink-2); margin-left: .667rem; }
 .ph-sub:empty { display: none; }
 .ph-title { pointer-events: auto; }
-/* The × at the right end of a header: as tall as the strip and flush with its edge, so it is easy to hit. The strip
-   takes no pointer events; this button, like the title, does. */
-.ph-close {
-  -webkit-appearance: none; appearance: none; box-sizing: border-box; flex: none; align-self: stretch;
-  margin: 0 -.667rem 0 0; padding: 0 .667rem; border: 0; border-radius: 0; background: none; color: var(--hw-dim);
-  font: inherit; line-height: 1; cursor: pointer; pointer-events: auto;
+/* The two controls at the right end of a header, `⋯` (the pane menu) and `×` (close the pane): each as tall as the strip and at least
+   `--hw-hit` wide, flush with the strip's right edge, so they are easy to hit. The strip takes no pointer events; these buttons, like the
+   title, do. The `⋯` cancels the strip's gap, so the two touch. */
+.ph-more, .ph-close {
+  -webkit-appearance: none; appearance: none; box-sizing: border-box; flex: none; align-self: stretch; min-width: var(--hw-hit);
+  margin: 0; padding: 0; border: 0; border-radius: 0; background: none; color: var(--hw-dim);
+  font: inherit; line-height: 1; text-align: center; cursor: pointer; pointer-events: auto;
 }
+.ph-more { margin-right: -.5rem; }
+.ph-close { margin-right: -.667rem; }
+.ph-more::before { content: "\22ef"; }
 .ph-close::before { content: "\00d7"; }
-.ph-close:hover { background: var(--hw-rose-wash); color: var(--hw-ink); }
-.ph-close:focus-visible { outline: 2px solid var(--hw-ink); outline-offset: -2px; }
-:root:not(.motion-reduce) .ph-close {
+.ph-more:hover, .ph-close:hover { background: var(--hw-rose-wash); color: var(--hw-ink); }
+.ph-more:focus-visible, .ph-close:focus-visible { outline: 2px solid var(--hw-ink); outline-offset: -2px; }
+/* The open menu is the `⋯`'s state: the wash stays while it hangs there (the menu beside it is the second cue). */
+.ph-more[aria-expanded="true"] { background: var(--hw-rose-wash); color: var(--hw-ink); }
+:root:not(.motion-reduce) :is(.ph-more, .ph-close) {
   transition: background-color 160ms cubic-bezier(.2, .7, .3, 1), color 160ms cubic-bezier(.2, .7, .3, 1);
 }
 

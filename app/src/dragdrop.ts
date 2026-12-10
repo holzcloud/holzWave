@@ -93,8 +93,8 @@ function headerPaneAt(x: number, y: number): number {
 
 function sourceOf(e: PointerEvent): Source | null {
   const target = e.target instanceof Element ? e.target : null;
-  // A × and `Take over` are buttons, not handles: a press on one drags nothing, so a finger that moves a few pixels still presses it.
-  if (target?.closest(".close, .ph-take")) return null;
+  // A ⋯, a × and `Take over` are buttons, not handles: a press on one drags nothing, so a finger that moves a few pixels still presses it.
+  if (target?.closest(".close, .ph-take, .ph-more")) return null;
   const tab = indexOf(target, ".tab");
   if (tab >= 0) return { kind: "tab", index: tab };
   const head = target?.closest<HTMLElement>(".panehead");
