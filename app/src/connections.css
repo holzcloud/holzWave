@@ -109,7 +109,12 @@
                                 padding: calc(var(--hw-inset-top, 0px) + .833rem) .833rem .833rem; }
 :root.layout-phone .conns .cx-server .cx-sv-btn, :root.layout-phone .conns .cx-srv, :root.layout-phone .conns .cx-sess {
   min-height: var(--hw-hit); }
-:root.layout-phone .conns .cx-sess { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "writer title acts" "meta meta meta";
-                                     padding: .333rem .333rem; }
+/* The phone keeps the words: the state and the title on the first line, the details wrapped under them. `End` holds the width of its
+   armed words (6.37), so the two buttons do not fit beside a title on 360 px: the row wraps and they sit on a line of their own, `End`
+   after `Attach`, set apart as on the desktop. */
+:root.layout-phone .conns .cx-sess { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "writer title" "meta meta" "acts acts";
+                                     padding: .333rem .333rem; row-gap: .167rem; }
+:root.layout-phone .conns .cx-sess-acts { justify-self: end; }
 :root.layout-phone .conns .cx-sess-meta > span { overflow: visible; white-space: normal; overflow-wrap: anywhere; }
+:root.layout-phone .conns .cx-sess-end { min-height: var(--hw-hit); }
 :root.layout-phone .conns .cx-body { grid-template-columns: minmax(0, 1fr); }
