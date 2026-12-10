@@ -27,7 +27,6 @@ import {
   DEVICE_LABEL,
   LOCKED_LINE,
   OPENING,
-  OPEN_FAILED,
   OPEN_AGAIN,
   Pacer,
   SIGN_IN_TITLE,
@@ -36,16 +35,14 @@ import {
   START_AGAIN,
   checkAddress,
   isFailure,
-  plain,
   readPoll,
   readServerView,
   readSignIn,
   refusalOf,
   waitWords,
-  MAX_SENTENCE,
 } from "./serverstate.js";
 import type { ServerView, SignInView, WaitState } from "./serverstate.js";
-import { REASONS } from "./reasons.js";
+import { REASONS, reasonOf } from "./reasons.js";
 import type { ReasonCode } from "./reasons.js";
 import { openLayer } from "./weblayer.js";
 
@@ -337,7 +334,8 @@ async function run(returnTo?: HTMLElement | null): Promise<ServerView | null> {
           },
           (failure: unknown) => {
             if (mine !== generation || closed) return;
-            openNote = plain(typeof failure === "string" ? failure : "", MAX_SENTENCE) || OPEN_FAILED;
+            // The host's own text is not shown (docs/design.md 6.35, 6.37): the first sentence of the code the table gives the failure.
+            openNote = REASONS[reasonOf(failure)].what;
             drawNote();
           },
         );

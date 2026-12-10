@@ -143,12 +143,15 @@ async function startWithOpenFailing(page, url, value) {
   });
 }
 
-/** A browser that cannot be opened is a failure line under the code, with the host's sentence; the code, Open again and the wait stay. */
+/**
+ * A browser that cannot be opened is a failure line under the code, in the first sentence of the reason code the table gives the
+ * failure (docs/design.md 6.35, 6.37) and never in the host's own words; the code, Open again and the wait stay.
+ */
 async function browserFailureCase(page, url) {
   const HOST = "No app on this device can open this link.";
   await startWithOpenFailing(page, url, HOST);
   const cue = await noteCue(page);
-  assert.equal(cue.text, HOST, "the host's sentence in place of Opening your browser…");
+  assert.equal(cue.text, "Something went wrong.", "a sentence the table does not know is `unknown`, never shown as it came");
   assert.equal(cue.bad, "true");
   assert.ok(cue.mark.includes("!"), "the mark");
   assert.ok(cue.line.includes("underline"), "underlined");
@@ -158,18 +161,25 @@ async function browserFailureCase(page, url) {
   // Open again asks the host once more and the line says the sentence again.
   await dialog(page).getByRole("button", { name: "Open again", exact: true }).click();
   await page.waitForFunction(() => window.__MOCK__.callsOf("open_url").length === 2);
-  await page.waitForFunction(() => document.querySelector(".ss-note")?.textContent === "No app on this device can open this link.");
+  await page.waitForFunction(() => document.querySelector(".ss-note")?.textContent === "Something went wrong.");
   await dialog(page).getByRole("button", { name: "Cancel", exact: true }).click();
   await gone(page);
 
-  // A rejection that is not text, or has none, says the page's own sentence in the same style.
-  for (const value of [{ code: 7 }, "", null]) {
+  // A sentence the table knows says the first sentence of its code.
+  await startWithOpenFailing(page, url, "The server cannot be reached.");
+  assert.equal((await noteCue(page)).text, "The server cannot be reached.");
+  await dialog(page).getByRole("button", { name: "Cancel", exact: true }).click();
+  await gone(page);
+
+  // A text with a path, a rejection that is not text, and one with no text say the same, and nothing of the text is in the dialog.
+  for (const value of ["cannot start /usr/bin/xdg-open: no such file", { code: 7 }, "", null]) {
     await startWithOpenFailing(page, url, value);
     const other = await noteCue(page);
-    assert.equal(other.text, "The link could not be opened.", `a rejection of ${JSON.stringify(value)}`);
+    assert.equal(other.text, "Something went wrong.", `a rejection of ${JSON.stringify(value)}`);
     assert.equal(other.bad, "true");
     assert.ok(other.mark.includes("!"));
     assert.ok(other.line.includes("underline"));
+    assert.equal(await dialog(page).evaluate((box) => [box.textContent, ...[box, ...box.querySelectorAll("*")].flatMap((n) => [...n.attributes].map((a) => a.value))].join("\n").includes("xdg-open")), false, "nothing of the host's text");
     await dialog(page).getByRole("button", { name: "Cancel", exact: true }).click();
     await gone(page);
   }
@@ -182,7 +192,7 @@ async function browserFailureCueCase(page, url) {
     await startWithOpenFailing(page, url, "No app on this device can open this link.");
     if (media === "contrast") await page.waitForFunction(() => document.documentElement.classList.contains("contrast-high"));
     const cue = await noteCue(page);
-    assert.equal(cue.text, "No app on this device can open this link.", value);
+    assert.equal(cue.text, "Something went wrong.", value);
     assert.ok(cue.mark.includes("!"), `${value}: the mark`);
     assert.ok(cue.line.includes("underline"), `${value}: underlined`);
     await dialog(page).getByRole("button", { name: "Cancel", exact: true }).click();

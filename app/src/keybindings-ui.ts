@@ -25,12 +25,12 @@ export interface KeybindingsApi {
 /** The action id of the setting the core keeps the overrides under. */
 const KEY = "keybindings";
 
-/** The hint under the title; the core's refusals are shown beside the rows they concern. */
+/** The hint under the title; a refusal of the core is marked beside the row it concerns, in the page's own sentences. */
 export const KEYBINDINGS_HINT =
   "Choose Change, then press the new key combination; Escape cancels. A combination needs Cmd, or two modifiers " +
-  "including Ctrl or Alt, or is a function key; the core refuses the others and says why.";
+  "including Ctrl or Alt, or is a function key; the core refuses the others.";
 
-/** The words that mark a warning as one about key bindings (the core's resolver and its load notes). */
+/** The words that mark a warning as one about key bindings (the core's resolver and its load notes). The warning is only read for that: its text is never shown. */
 const BINDING_NOTE = /binding|key combination/i;
 
 let opened: Promise<void> | null = null;
@@ -231,14 +231,17 @@ async function show(api: KeybindingsApi): Promise<void> {
         setDisabled(row.unbind, row, entry.chord === null || here);
         // An entry the core refused is still in the map, so it can be reset although the row shows the default.
         setDisabled(row.reset, row, !Object.hasOwn(overrides, entry.action) || here);
-        const mine = view.warnings.filter((w) => mentions(w, entry.action));
-        fitNodes(row.warn, row.warnNodes, mine.length, () => el("li"));
-        mine.forEach((w, j) => setText(row.warnNodes[j] as HTMLLIElement, w));
+        // The core's warnings quote the person's own settings, so none is shown (docs/design.md 6.4, 6.37): a row that has one says
+        // the pair of `setting_refused` once, with the mark and the underline of a failure.
+        const refused = view.warnings.some((w) => mentions(w, entry.action));
+        fitNodes(row.warn, row.warnNodes, refused ? 1 : 0, () => el("li"));
+        if (refused) showReason(row.warnNodes[0] as HTMLLIElement, "setting_refused");
       });
 
-      const loose = view.warnings.filter((w) => BINDING_NOTE.test(w) && !table.some((r) => mentions(w, r.action)));
-      fitNodes(notes, noteNodes, loose.length, () => el("li"));
-      loose.forEach((w, i) => setText(noteNodes[i] as HTMLLIElement, w));
+      // A warning about a binding that names no row comes from the settings files: one line with the pair of `files_unreadable`.
+      const loose = view.warnings.some((w) => BINDING_NOTE.test(w) && !table.some((r) => mentions(w, r.action)));
+      fitNodes(notes, noteNodes, loose ? 1 : 0, () => el("li"));
+      if (loose) showReason(noteNodes[0] as HTMLLIElement, "files_unreadable");
     }
     render();
 

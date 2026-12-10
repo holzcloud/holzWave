@@ -55,6 +55,6 @@
 .keybindings .kb-buttons { display: flex; gap: .333rem; }
 .keybindings .kb-row button { flex: none; min-width: var(--hw-hit); min-height: var(--hw-hit); padding: .25rem .5rem; }
 .keybindings .kb-row button:disabled { opacity: .5; cursor: default; }
-.keybindings .kb-warn { grid-column: 1 / -1; margin: .25rem 0 0; padding: 0 0 0 1.25rem; color: var(--hw-warn);
+.keybindings .kb-warn { grid-column: 1 / -1; margin: .25rem 0 0; padding: 0; list-style: none; color: var(--hw-warn);
                         overflow-wrap: anywhere; }
 .keybindings .kb-warn:empty { display: none; }
