@@ -12,7 +12,7 @@ import {
   END,
   END_ARMED,
   FREE_WORD,
-  HELD_WORD,
+  IN_USE_WORD,
   HELP_UNKNOWN,
   MAX_SESSIONS,
   NEW_SESSION,
@@ -20,7 +20,8 @@ import {
   SERVER_LEGEND,
   STATE_WORDS,
   THIS_SERVER,
-  attachedText,
+  windowsText,
+  sinceText,
   isRemoteOff,
   webView,
   dirText,
@@ -52,13 +53,18 @@ const VIEW = { state: "signed_in", url: "https://holz.example.net", name: "Holz 
 // ---- the words ---------------------------------------------------------------------------------------------------------------------
 
 test("every word of the server row and the session rows is a word of the record", () => {
-  for (const word of [SERVER_LEGEND, NEW_SESSION, ATTACH, END, END_ARMED, FREE_WORD, HELD_WORD, REMOTE_OFF, THIS_SERVER, SIGN_IN_LINK, SIGN_OUT, SIGN_OUT_ARMED, LOCKED_LINE]) {
+  for (const word of [SERVER_LEGEND, NEW_SESSION, ATTACH, END, END_ARMED, FREE_WORD, IN_USE_WORD, REMOTE_OFF, THIS_SERVER, SIGN_IN_LINK, SIGN_OUT, SIGN_OUT_ARMED, LOCKED_LINE]) {
     assert.ok(quoted(word), `the record has no word ${word}`);
   }
   for (const word of Object.values(STATE_WORDS)) assert.ok(quoted(word), `the record has no state word ${word}`);
   assert.deepEqual(Object.values(STATE_WORDS), ["signed in", "not signed in", "signing in…", "unreachable"]);
-  // The patterns of the table: `N attached` and `Session N`.
-  assert.ok(quoted("N attached") && attachedText(0) === "0 attached" && attachedText(3) === "3 attached");
+  // The patterns of the table: `since T`, the three counts of windows and `Session N`.
+  assert.ok(quoted("since T") && quoted("no window attached") && quoted("1 window attached") && quoted("N windows attached"));
+  assert.equal(windowsText(0), "no window attached");
+  assert.equal(windowsText(1), "1 window attached");
+  assert.equal(windowsText(3), "3 windows attached");
+  assert.equal(windowsText(2), "2 windows attached", "the number counts attachments: a window that shows a session twice counts two");
+  assert.deepEqual([IN_USE_WORD, FREE_WORD], ["in use", "free"]);
   assert.ok(quoted("Session N") && untitled(2) === "Session 2");
   assert.equal(sizeText(120, 40), "120×40");
   assert.ok(section.includes("`120×40`"), "the record writes the size with the multiplication sign");
@@ -84,6 +90,10 @@ test("the start of a session is a clock today, a weekday and a clock within a we
   assert.equal(startText(at(new Date(2026, 10, 9, 9, 40)), now), "Mon 09:40");
   assert.equal(startText(at(new Date(2026, 10, 3, 9, 40)), now), "2026-11-03");
   assert.equal(startText(at(new Date(2026, 10, 13, 1, 0)), now), "2026-11-13", "a start in the future (a skewed clock) is a date");
+  // The row says it with the word `since` before it.
+  assert.equal(sinceText(at(new Date(2026, 10, 12, 14, 2)), now), "since 14:02");
+  assert.equal(sinceText(at(new Date(2026, 10, 9, 9, 40)), now), "since Mon 09:40");
+  assert.equal(sinceText(at(new Date(2026, 10, 3, 9, 40)), now), "since 2026-11-03");
 });
 
 test("a directory of the server shows its home as ~ on either convention", () => {
@@ -120,16 +130,21 @@ test("a malformed row is dropped and a list over the bound or not a list is refu
   assert.deepEqual(readSessions([]), []);
 });
 
-test("the words of a row: the title or Session N, the directory with ~, the size, the start, the attached count, held or free", () => {
+test("the words of a row: the title or Session N, in use or free, the directory with ~, the size, since the start, the windows attached", () => {
   const now = new Date(1_700_000_000 * 1000);
   const w = rowWords({ ...ROW, title: "" }, 2, now);
   assert.equal(w.title, "Session 2");
+  assert.equal(w.state, IN_USE_WORD);
   assert.equal(w.dir, "~/holzWave");
   assert.equal(w.size, "120×40");
-  assert.equal(w.attached, "1 attached");
-  assert.equal(w.writer, HELD_WORD);
-  assert.equal(rowWords({ ...ROW, held: false }, 1, now).writer, FREE_WORD);
+  assert.match(w.since, /^since \d\d:\d\d$/);
+  assert.equal(w.windows, "1 window attached");
+  assert.deepEqual(Object.keys(w), ["title", "state", "dir", "size", "since", "windows"], "in the order of the record");
+  assert.equal(rowWords({ ...ROW, held: false }, 1, now).state, FREE_WORD);
+  assert.equal(rowWords({ ...ROW, attached: 0 }, 1, now).windows, "no window attached");
+  assert.equal(rowWords({ ...ROW, attached: 2 }, 1, now).windows, "2 windows attached");
   assert.equal(rowWords(ROW, 1, now).title, "cargo build");
+  assert.ok(!Object.values(w).some((v) => /\bheld\b|\d attached/.test(v)), "the old words are gone");
 });
 
 // ---- the server row ---------------------------------------------------------------------------------------------------------------

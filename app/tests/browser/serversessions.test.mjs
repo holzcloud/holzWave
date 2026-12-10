@@ -255,6 +255,52 @@ async function freshCase(page, url) {
   await page.keyboard.press("Escape");
 }
 
+/**
+ * A session row reads on two lines (6.34): the state, the title, `Attach` and, set apart by a gap and a hairline, `End` on the first;
+ * under the title, dim and in order, the directory, the size, `since` and the windows attached on the second; the buttons sit in the
+ * middle of both lines.
+ */
+async function twoLines(row) {
+  const boxes = await row.evaluate((r) => {
+    const box = (sel) => {
+      const b = r.querySelector(sel).getBoundingClientRect();
+      return { left: b.left, right: b.right, top: b.top, bottom: b.bottom };
+    };
+    const end = r.querySelector(".cx-sess-end");
+    const endCss = getComputedStyle(end);
+    const attach = r.querySelector('[data-key^="attach-"]').getBoundingClientRect();
+    return {
+      writer: box(".cx-sess-writer"),
+      title: box(".cx-sess-title"),
+      meta: box(".cx-sess-meta"),
+      parts: [".cx-sess-dir", ".cx-sess-size", ".cx-sess-start", ".cx-sess-att"].map((s) => box(s)),
+      attach: { left: attach.left, right: attach.right, top: attach.top, bottom: attach.bottom },
+      end: box(".cx-sess-end"),
+      row: r.getBoundingClientRect().toJSON(),
+      rule: { width: endCss.borderLeftWidth, style: endCss.borderLeftStyle, gap: parseFloat(endCss.marginLeft) },
+      metaColor: getComputedStyle(r.querySelector(".cx-sess-meta")).color,
+      titleColor: getComputedStyle(r.querySelector(".cx-sess-title")).color,
+      order: [...r.children].map((c) => c.className),
+    };
+  });
+  const same = (a, b) => Math.abs(a - b) < 6;
+  assert.ok(boxes.writer.right <= boxes.title.left + 1, "the state comes before the title");
+  assert.ok(same(boxes.writer.top, boxes.title.top) && boxes.attach.left > boxes.title.left, "state, title and Attach share the first line");
+  assert.ok(boxes.attach.right <= boxes.end.left + 1, "End comes after Attach");
+  assert.ok(boxes.end.left - boxes.attach.right >= 11, `End is set apart by a gap of 12 px (${boxes.end.left - boxes.attach.right})`);
+  assert.deepEqual([boxes.rule.width, boxes.rule.style], ["1px", "solid"], "and by a hairline");
+  assert.ok(boxes.meta.top >= boxes.title.bottom - 1 && same(boxes.meta.left, boxes.title.left), "the details sit under the title");
+  // In reading order: to the right on the same line, or on a line below (the details wrap when the dialog is narrow).
+  for (let i = 1; i < boxes.parts.length; i++) {
+    const [a, b] = [boxes.parts[i - 1], boxes.parts[i]];
+    assert.ok(b.left >= a.right - 1 || b.top >= a.bottom - 1, "directory, size, since, windows in order");
+  }
+  assert.notEqual(boxes.metaColor, boxes.titleColor, "the second line is dim");
+  const middle = (boxes.end.top + boxes.end.bottom) / 2;
+  assert.ok(Math.abs(middle - (boxes.row.top + boxes.row.bottom) / 2) < 6, "the buttons sit in the middle of both lines");
+  assert.ok(boxes.row.height >= 40, `a row is at least 3.5 rem high (${boxes.row.height})`);
+}
+
 async function listCase(page, url) {
   const hostile = { id: 9, title: "<img src=x onerror=window.__PWNED=1>", cwd: "/srv/x", cols: 100, rows: 30, started: 1_700_000_300, attached: 2, held: true };
   await open(page, url, { rows: [ROWS[1], ROWS[0], hostile] });
@@ -264,13 +310,16 @@ async function listCase(page, url) {
   const first = page.locator(".conns .cx-sess").first();
   assert.equal(await first.locator(".cx-sess-dir").textContent(), "~/holzWave");
   assert.equal(await first.locator(".cx-sess-size").textContent(), "120×40");
-  assert.match(await first.locator(".cx-sess-start").textContent(), /^(\d\d:\d\d|[A-Z][a-z]{2} \d\d:\d\d|\d{4}-\d\d-\d\d)$/);
-  assert.equal(await first.locator(".cx-sess-att").textContent(), "1 attached");
-  assert.equal(await first.locator(".cx-sess-writer").textContent(), "held");
+  assert.match(await first.locator(".cx-sess-start").textContent(), /^since (\d\d:\d\d|[A-Z][a-z]{2} \d\d:\d\d|\d{4}-\d\d-\d\d)$/);
+  assert.equal(await first.locator(".cx-sess-att").textContent(), "1 window attached");
+  assert.equal(await first.locator(".cx-sess-writer").textContent(), "in use");
   assert.equal(await first.locator(".cx-sq").getAttribute("data-shape"), "filled");
   const second = page.locator(".conns .cx-sess").nth(1);
   assert.equal(await second.locator(".cx-sess-writer").textContent(), "free");
   assert.equal(await second.locator(".cx-sq").evaluate((n) => getComputedStyle(n).borderTopStyle), "dashed", "free is a dashed square");
+  assert.equal(await second.locator(".cx-sess-att").textContent(), "no window attached");
+  assert.equal(await page.locator(".conns .cx-sess").nth(2).locator(".cx-sess-att").textContent(), "2 windows attached", "attachments, not windows");
+  await twoLines(first);
   assert.deepEqual(await first.locator("button").evaluateAll((all) => all.map((b) => b.getAttribute("aria-label"))), ["Attach cargo build", "End cargo build"], "named for their session");
   assert.deepEqual(await shownAll(first.locator("button")), ["Attach", "End"]);
   assert.equal(await page.locator(".conns .cx-help").textContent(),

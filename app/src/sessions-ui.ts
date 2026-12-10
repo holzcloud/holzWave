@@ -243,18 +243,19 @@ export function buildServerRow(parent: HTMLElement, source: ServerSource, hooks:
         const item = el("div", "cx-sess", list);
         item.setAttribute("role", "listitem");
         item.dataset.session = String(s.id);
-        el("span", "cx-sess-title", item).textContent = words.title;
-        // The directory, the size, the start and the attached count: columns of the row on the desktop, one wrapped line on a phone.
-        const meta = el("span", "cx-sess-meta", item);
-        el("span", "cx-sess-dir", meta).textContent = words.dir;
-        el("span", "cx-sess-size", meta).textContent = words.size;
-        el("span", "cx-sess-start", meta).textContent = words.start;
-        el("span", "cx-sess-att", meta).textContent = words.attached;
+        // First line: the state (a square and a word), the title, then the buttons; second line, dim, under the title: the directory,
+        // the size, `since` and the start, and how many windows are attached (docs/design.md 6.34). Every part is set as text.
         const writer = el("span", "cx-sess-writer", item);
         const sq = el("span", "cx-sq", writer);
         sq.setAttribute("aria-hidden", "true");
         sq.dataset.shape = s.held ? "filled" : "dashed";
-        el("span", "", writer).textContent = words.writer;
+        el("span", "", writer).textContent = words.state;
+        el("span", "cx-sess-title", item).textContent = words.title;
+        const meta = el("span", "cx-sess-meta", item);
+        el("span", "cx-sess-dir", meta).textContent = words.dir;
+        el("span", "cx-sess-size", meta).textContent = words.size;
+        el("span", "cx-sess-start", meta).textContent = words.since;
+        el("span", "cx-sess-att", meta).textContent = words.windows;
         const buttons = el("span", "cx-sess-acts", item);
         const attach = button(buttons, ATTACH);
         attach.dataset.key = `attach-${s.id}`;
@@ -268,7 +269,9 @@ export function buildServerRow(parent: HTMLElement, source: ServerSource, hooks:
             }),
           { signal: drawn.signal },
         );
-        const end = el("button", "cx-sv-btn", buttons);
+        // `End` is set apart from `Attach` by a gap and a hairline: it is the one button of the row that cannot be undone.
+        const endBox = el("span", "cx-sess-end", buttons);
+        const end = el("button", "cx-sv-btn", endBox);
         end.dataset.key = `end-${s.id}`;
         armed(
           end,
