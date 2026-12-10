@@ -83,10 +83,13 @@ test("the header height follows the root font size, snaps to device pixels and n
   assert.equal(headerHeight(12, 1, "phone"), 28);
 });
 
-test("a coarse pointer makes the header 44 px at any UI scale, as the tablet does", () => {
+test("a coarse pointer makes the header 44 px at 100 % and follows `--hw-hit` (44/12 of the root size) above, as the tablet does", () => {
   assert.equal(headerHeight(12, 1, undefined, true), 44);
   assert.equal(headerHeight(9, 1, undefined, true), 44, "never under 44 px");
-  assert.equal(headerHeight(24, 1, undefined, true), 56, "a larger UI scale is larger");
+  assert.equal(headerHeight(15, 1, undefined, true), 55, "125 %: the token is 55 px, so is the strip");
+  assert.equal(headerHeight(24, 1, undefined, true), 88, "200 %: the token is 88 px, so is the strip");
+  assert.equal(headerHeight(24, 1, undefined, false), 56, "a mouse keeps 28/12 of the root size");
+  assert.equal(headerHeight(24, 1, "tablet", true), headerHeight(24, 1, undefined, true), "the tablet and a touch screen agree");
   assert.equal(headerHeight(12, 1, "tablet", true), 44);
   assert.equal(headerHeight(12, 1, "desktop", false), 28);
 });

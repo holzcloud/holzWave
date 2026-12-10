@@ -6,13 +6,14 @@
 // dialogs of the web build are in hit-web.test.mjs and the Connections, key binding and sync dialogs in hit-dialogs.test.mjs. Later surfaces are added to `SURFACES` below.
 import assert from "node:assert/strict";
 import { layout, openContext, ROWS } from "./integrate-context-lib.mjs";
-import { currentBackend } from "./lib.mjs";
-import { CONTROLS, hitPx, measureSurfaces, mockSettings, open } from "./hit-lib.mjs";
+import { currentBackend, newPage, touchScreen } from "./lib.mjs";
+import { boxesBelow, CONTROLS, hitPx, measureSurfaces, mockSettings, open } from "./hit-lib.mjs";
 
 export default async function ({ page, url, errors }) {
   page.setDefaultTimeout(5000); // a surface that never appears fails here, not at the runner's 30 s limit
   await tokenCase(page, url);
   await measureSurfaces(page, url, SURFACES);
+  await paneHeaderCase(page, url);
   assert.deepEqual(errors, [], "the page reported errors");
 }
 
@@ -26,6 +27,86 @@ async function tokenCase(page, url) {
   assert.equal(await hitPx(page), 44, "44 px in the phone layout");
   await page.evaluate(() => document.documentElement.classList.remove("layout-phone"));
   assert.equal(await hitPx(page), 28);
+}
+
+/**
+ * The pane header (docs/design.md 6.1): the `⋯` and the `×` of every strip are at least the token wide and as tall as the strip, which is
+ * itself at least the token high, with a mouse and with a finger, at UI scale 100 %, 75 %, 125 % and 200 %. A finger is played on the page
+ * as the strip's own tests play it: the engine says `(pointer: coarse)` and the token is the one a coarse pointer sets. A hovered control
+ * has a 1 px hairline in `--hw-ink-3` besides the wash (rule 4: the wash is not the only cue).
+ */
+async function paneHeaderCase(page, url) {
+  const browser = page.context().browser();
+  for (const coarse of [false, true]) {
+    for (const scale of [100, 75, 125, 200]) {
+      const where = `the pane header at ${scale} % ${coarse ? "with a finger" : "with a mouse"}`;
+      const { page: p, errors } = await newPage(browser, { viewport: { width: 1280, height: 800 }, hasTouch: coarse });
+      try {
+        p.setDefaultTimeout(5000);
+        await open(p, url, scale);
+        if (coarse) {
+          await touchScreen(p);
+          await p.evaluate(() => {
+            const real = window.matchMedia.bind(window);
+            window.matchMedia = (q) =>
+              /pointer:\s*coarse/.test(q) ? { matches: true, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} } : real(q);
+            window.dispatchEvent(new Event("resize"));
+          });
+        }
+        const h = await hitPx(p);
+        assert.equal(h >= (coarse ? 44 : 28), true, `the token is ${h}: ${where}`);
+        // The strip follows the token once the page has measured again.
+        await p.waitForFunction((px) => [...document.querySelectorAll(".panehead")].every((n) => Math.abs(n.getBoundingClientRect().height - px) < 0.5), h, { timeout: 1500 }).catch(() => {});
+        const boxes = await p.evaluate(() =>
+          [...document.querySelectorAll(".panehead")].flatMap((strip) =>
+            [".ph-more", ".ph-close"].map((sel) => {
+              const b = strip.querySelector(sel).getBoundingClientRect();
+              return { sel, w: b.width, h: b.height, strip: strip.getBoundingClientRect().height };
+            }),
+          ),
+        );
+        assert.equal(boxes.length >= 4, true, `both strips have both controls: ${where}`);
+        for (const b of boxes) {
+          assert.ok(b.w >= h - 0.5, `${b.sel} is ${b.w} wide, under ${h} px: ${where}`);
+          assert.ok(b.h >= h - 0.5, `${b.sel} is ${b.h} high, under ${h} px: ${where}`);
+          assert.ok(Math.abs(b.h - b.strip) < 0.5, `${b.sel} is ${b.h} high, the strip ${b.strip}: ${where}`);
+        }
+        assert.deepEqual(await boxesBelow(p, ".panehead", h, CONTROLS), [], `a control of the strip is under ${h} px: ${where}`);
+        if (!coarse && scale === 100) await hoverCue(p);
+        assert.deepEqual(errors, [], `the page reported errors: ${where}`);
+      } finally {
+        await p.close().catch(() => {});
+      }
+    }
+  }
+}
+
+/** A hovered `⋯` or `×` has the wash and a 1 px hairline in `--hw-ink-3`; at rest it has neither. */
+async function hoverCue(page) {
+  const ink3 = await page.evaluate(() => {
+    const probe = document.createElement("div");
+    probe.style.cssText = "position:fixed;visibility:hidden;color:var(--hw-ink-3)";
+    document.body.append(probe);
+    const c = getComputedStyle(probe).color;
+    probe.remove();
+    return c;
+  });
+  const look = (sel) => page.evaluate((s) => {
+    const c = getComputedStyle(document.querySelector(`.panehead[data-pane="1"] ${s}`));
+    return { outline: `${c.outlineStyle} ${c.outlineWidth} ${c.outlineColor}`, wash: c.backgroundColor, offset: c.outlineOffset };
+  }, sel);
+  for (const sel of [".ph-more", ".ph-close"]) {
+    const rest = await look(sel);
+    assert.match(rest.outline, /^none/, `${sel} has no outline at rest`);
+    await page.hover(`.panehead[data-pane="1"] ${sel}`);
+    // The wash fades in over 160 ms: wait for the end of it.
+    await page.waitForFunction(([s, was]) => getComputedStyle(document.querySelector(`.panehead[data-pane="1"] ${s}`)).backgroundColor !== was, [sel, rest.wash]);
+    await page.waitForTimeout(250);
+    const hot = await look(sel);
+    assert.equal(hot.outline, `solid 1px ${ink3}`, `${sel} has a 1 px hairline in --hw-ink-3 when hovered`);
+    assert.notEqual(hot.wash, rest.wash, `${sel} has the wash when hovered`);
+    await page.mouse.move(2, 2);
+  }
 }
 
 /**

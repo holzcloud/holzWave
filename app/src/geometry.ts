@@ -28,14 +28,16 @@ const BASE_ROOT_PX = 12;
  * The header height in CSS px for a root font size: `HEADER_REM` root sizes, snapped to whole device pixels so the
  * grid below it starts on a pixel edge. The UI scale changes the root size, so header and chrome scale together.
  * The tablet layout has a taller strip (`TABLET_HEADER_REM`, never under `TABLET_HEADER_MIN_PX`). Any other layout, or none, gives the
- * desktop's, never under `HEADER_MIN_PX`; with a coarse pointer (a touch screen) its floor is the tablet's 44 px.
+ * desktop's, never under `HEADER_MIN_PX`; with a coarse pointer (a touch screen) it is the tablet's height, so it follows `--hw-hit`.
  */
 export function headerHeight(rootFontPx: number, dpr: number, layout?: Layout, coarse = false): number {
   const root = Number.isFinite(rootFontPx) && rootFontPx > 0 ? rootFontPx : BASE_ROOT_PX;
   const ratio = Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
   if (layout === "tablet") return Math.max(TABLET_HEADER_MIN_PX * ratio, Math.round(TABLET_HEADER_REM * root * ratio)) / ratio;
-  const floor = coarse ? TABLET_HEADER_MIN_PX : HEADER_MIN_PX;
-  return Math.max(floor * ratio, Math.round(HEADER_REM * root * ratio)) / ratio;
+  // With a coarse pointer the strip is as tall as `--hw-hit` is then (44 px, or 44/12 of the root size when that is more), so the `⋯` and the
+  // `×`, each `--hw-hit` wide and as tall as the strip, are squares of the floor at every UI scale.
+  if (coarse) return Math.max(TABLET_HEADER_MIN_PX * ratio, Math.round(TABLET_HEADER_REM * root * ratio)) / ratio;
+  return Math.max(HEADER_MIN_PX * ratio, Math.round(HEADER_REM * root * ratio)) / ratio;
 }
 
 /** CSS px of a divider's hit area across its axis. */

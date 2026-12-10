@@ -275,6 +275,7 @@
   :root #bar button.active { text-decoration-color: Highlight; }
   :root #bar .ws-item.active { outline: 2px solid Highlight; outline-offset: -2px; }
   :root .panehead::after { background: CanvasText; }
+  :root .ph-more:hover, :root .ph-close:hover { outline-color: Highlight; }
   :root .panehead.focus-line::before { background: Highlight; }
   :root .ph-dot { border-color: CanvasText; }
   :root .ph-dot[data-state="focused"] { background: CanvasText; }
@@ -303,7 +304,9 @@
 .ph-close { margin-right: -.667rem; }
 .ph-more::before { content: "\22ef"; }
 .ph-close::before { content: "\00d7"; }
-.ph-more:hover, .ph-close:hover { background: var(--hw-rose-wash); color: var(--hw-ink); }
+/* Hover is the wash and a 1 px hairline in `--hw-ink-3` drawn inside the button (rule 4: the wash is not the only cue). An outline, not a
+   border, so the button's box does not move; forced colours take the system's outline colour. */
+.ph-more:hover, .ph-close:hover { background: var(--hw-rose-wash); color: var(--hw-ink); outline: 1px solid var(--hw-ink-3); outline-offset: -1px; }
 .ph-more:focus-visible, .ph-close:focus-visible { outline: 2px solid var(--hw-ink); outline-offset: -2px; }
 /* The open menu is the `⋯`'s state: the wash stays while it hangs there (the menu beside it is the second cue). */
 .ph-more[aria-expanded="true"] { background: var(--hw-rose-wash); color: var(--hw-ink); }
