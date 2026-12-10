@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { APP_DIR, callsOf, emit } from "./lib.mjs";
+import { APP_DIR, callsOf, currentBackend, emit } from "./lib.mjs";
 import { headerPx } from "./mouse-lib.mjs";
 
 export default async function ({ page, url, errors }) {
@@ -18,6 +18,7 @@ export default async function ({ page, url, errors }) {
   await errorCase(page, url);
   await warningsCase(page, url);
   await railCase(page, url);
+  await platformRailCase(page, url);
   await keyboardCase(page, url);
   await fontActionCase(page, url);
   await fitCase(page, url);
@@ -446,9 +447,74 @@ async function warningsCase(page, url) {
   assert.equal((await everything()).includes("x.toml"), false);
 }
 
+/**
+ * A group that a platform draws gets its row of the rail in its place in the order (docs/design.md 6.38) and loses it when it leaves. The groups
+ * themselves are tested in their own files; this one is about the rail: the order whichever answer arrives first, a late group, a row that goes.
+ */
+async function platformRailCase(page, url) {
+  if (currentBackend() !== "tauri") return; // the shell's groups are asked of the Tauri shell only
+  const platform = async (os, { frame = null, shell = null, net = null, holdShell = false } = {}) => {
+    await page.addInitScript(
+      ([o, f, h, n, held]) => {
+        window.__MOCK__.on("app_info", () => ({ version: "0.0.1-alpha1", os: o, hostname: "woodbox" }));
+        if (f !== null) window.__MOCK__.windowFrame.set(f);
+        if (h !== null) window.__MOCK__.hostShell.set(h);
+        if (held) window.__MOCK__.hostShell.hold();
+        else window.__MOCK__.hostShell.release();
+        if (n !== null) window.__MOCK__.localNetwork.set(n);
+      },
+      [os, frame, shell, net, holdShell],
+    );
+    await page.addInitScript(installCore, [AUBERGINE(), PAPIER]);
+    await page.goto(`${url}index.html?renderer=canvas`);
+    await page.waitForSelector(".divider");
+    await page.waitForFunction(() => window.__MOCK__.callsOf("start_pane").length >= 2);
+    await page.keyboard.press("Meta+,");
+    await dialog(page).waitFor();
+  };
+  const names = () => rail(page).getByRole("tab").allTextContents();
+  const FRAME = { applies: true, frame: "auto", buttons: "auto", pending: false };
+  const HOST = { applies: true, state: "off" };
+
+  // macOS: Local network, after Accessibility.
+  await platform("macos", { net: { supported: true, notice_due: false, state: "allowed" } });
+  await row(page, "Local network").waitFor();
+  assert.deepEqual(await names(), ["Appearance", "Terminal", "Accessibility", "Local network"], "macOS");
+
+  // Windows: Window frame only (no Host shell question).
+  await platform("windows", { frame: FRAME });
+  await row(page, "Window frame").waitFor();
+  assert.deepEqual(await names(), ["Appearance", "Terminal", "Accessibility", "Window frame"], "Windows");
+
+  // Linux in a Flatpak: the frame answers first, the shell later; the rail keeps the order of the spec, and the dialog was usable before both.
+  await platform("linux", { frame: FRAME, shell: HOST, holdShell: true });
+  await row(page, "Window frame").waitFor();
+  assert.deepEqual(await names(), ["Appearance", "Terminal", "Accessibility", "Window frame"], "Linux before the shell answers");
+  await row(page, "Terminal").click(); // the dialog is not waiting for anything
+  await page.evaluate(() => window.__MOCK__.hostShell.release());
+  await row(page, "Host shell").waitFor();
+  assert.deepEqual(await names(), ["Appearance", "Terminal", "Accessibility", "Window frame", "Host shell"], "Linux after: Window frame, then Host shell");
+  assert.equal(await row(page, "Terminal").getAttribute("aria-selected"), "true", "a row that comes does not take the choice away");
+
+  // A row goes when its group leaves; when it was the chosen one, Appearance is chosen and the panel of the group is gone.
+  await row(page, "Host shell").click();
+  await dialog(page).getByRole("tabpanel", { name: "Host shell", exact: true }).waitFor();
+  await page.evaluate(() => document.querySelector("fieldset.set-hs").remove());
+  await row(page, "Host shell").waitFor({ state: "detached" });
+  assert.deepEqual(await names(), ["Appearance", "Terminal", "Accessibility", "Window frame"], "the row went with its group");
+  assert.equal(await row(page, "Appearance").getAttribute("aria-selected"), "true", "Appearance is chosen again");
+  assert.equal(await dialog(page).getByRole("tabpanel").count(), 1, "one panel shows");
+  assert.equal(await dialog(page).locator(".set-panel").count(), 4, "and the panel of the group is gone");
+  assert.equal(await activeText(page), "Appearance", "the keyboard stays on the rail when the group it was in goes");
+
+  // The closed dialog leaves nothing: the next opening starts with the core rows only.
+  await page.keyboard.press("Escape");
+  await dialog(page).waitFor({ state: "detached" });
+}
+
 /** The dialog is keyboard-operable and keeps its keys to itself. */
 async function keyboardCase(page, url) {
-  await open(page, url);
+  await open(page, url, AUBERGINE(), "?renderer=canvas", ""); // no platform group, no Option key
   await page.keyboard.press("Meta+,");
   await dialog(page).waitFor();
   const keysBefore = (await callsOf(page, "key")).length;
@@ -488,7 +554,7 @@ async function keyboardCase(page, url) {
   assert.equal(await activeText(page), "Terminal");
   await dialog(page).getByRole("tabpanel", { name: "Terminal", exact: true }).waitFor();
   await page.keyboard.press("Tab");
-  assert.equal(await where(), "set-option-as-alt", "Tab goes from the rail into the panel");
+  assert.equal(await where(), "set-cursor-blink-0", "Tab goes from the rail into the panel");
   const terminalStops = await walk(6);
   assert.ok(!terminalStops.some((id) => /^set-(theme|motion)-/.test(id)), `the other panels are not visited: ${terminalStops.join(", ")}`);
   // A group of radios is one stop: the three radios of Cursor blink are visited once.
@@ -519,10 +585,10 @@ async function keyboardCase(page, url) {
 
   // A checkbox works from the keyboard: Space toggles and sends once.
   await section(page, "Terminal");
-  await field(page, "Option as Alt").focus();
+  await field(page, "Smooth scrolling").focus();
   await page.keyboard.press("Space");
   await page.waitForFunction(() => window.__MOCK__.callsOf("set_setting").length >= 2);
-  assert.deepEqual((await settingCalls(page)).at(-1), { key: "option_as_alt", value: true });
+  assert.deepEqual((await settingCalls(page)).at(-1), { key: "smooth_scroll", value: true });
 
   // Typed characters belong to the field: nothing reaches the terminal.
   await field(page, "Scrollback lines").focus();
@@ -546,7 +612,7 @@ async function keyboardCase(page, url) {
  * the chosen row with the wash, the 2 px bar and `aria-current`, the box 44 rem wide with a rail of 12 rem, the same size whichever row is chosen.
  */
 async function railCase(page, url) {
-  await open(page, url);
+  await open(page, url, AUBERGINE(), "?renderer=canvas", ""); // no platform group: the rows are the three of every platform
   await page.keyboard.press("Meta+,");
   await dialog(page).waitFor();
 
@@ -610,7 +676,7 @@ async function railCase(page, url) {
   // Tab from the rail goes to the panel's first control.
   await row(page, "Terminal").focus();
   await page.keyboard.press("Tab");
-  assert.equal(await activeId(page), "set-option-as-alt");
+  assert.equal(await activeId(page), "set-cursor-blink-0");
   await page.keyboard.press("Escape");
 }
 

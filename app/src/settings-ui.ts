@@ -190,6 +190,38 @@ async function show(api: SettingsApi): Promise<void> {
       }
       return section;
     };
+    /** Take a row and its panel away. When it was the chosen one, `Appearance` is chosen, and the keyboard stays on the rail if it was there. */
+    const removeSection = (section: Section): void => {
+      const at = sections.indexOf(section);
+      if (at < 0) return;
+      // The keyboard goes to the chosen row when it was in the group or on its row, or when the group took its focus with it as it left.
+      const hadFocus =
+        section.panel.contains(document.activeElement) || document.activeElement === section.tab || !box.contains(document.activeElement);
+      sections.splice(at, 1);
+      section.tab.remove();
+      section.panel.remove();
+      if (chosen === section) {
+        const home = sections.find((s) => s.name === "Appearance") ?? sections[0];
+        if (home) choose(home, hadFocus);
+      }
+    };
+    // A group that a platform mounts is appended to `panels` by its own module, now or after an answer from the host. It gets its row and its panel in its
+    // place in the order when it draws and loses both when it leaves, so the dialog never waits for it.
+    const adopted = new Map<HTMLFieldSetElement, Section>();
+    const syncPlatformGroups = (): void => {
+      for (const node of Array.from(panels.children)) {
+        if (node instanceof HTMLFieldSetElement && node.classList.contains("set-group") && !adopted.has(node)) {
+          adopted.set(node, addSection(node.querySelector(":scope > legend")?.textContent ?? "", node));
+        }
+      }
+      for (const [set, section] of adopted) {
+        if (set.isConnected) continue;
+        adopted.delete(set);
+        removeSection(section);
+      }
+    };
+    const watchGroups = new MutationObserver(syncPlatformGroups);
+    watchGroups.observe(panels, { childList: true, subtree: true });
 
     const controls: Control[] = [];
     const byNode = new Map<Element, Control>();
@@ -365,33 +397,28 @@ async function show(api: SettingsApi): Promise<void> {
     const close = el("button", "dlg-ok", actions);
     close.type = "button";
     close.textContent = "Close settings";
-    // The group sits after Accessibility and before the buttons; it reads the permission itself and leaves when the system has none.
-    const removeNetwork = state.os === "macos" ? mountLocalNetworkGroup(box, actions) : null;
-    // The group `Host shell` is for a Flatpak: Linux in the desktop app only. It asks the shell and draws nothing when this is not a Flatpak (docs/design.md 6.32).
-    // The group `Window frame` is for Windows and Linux in the desktop app (docs/design.md 6.33). Its place is one slot before the buttons, so the order is Accessibility, Host shell where that applies, Window frame, then the buttons whichever answer of the shell arrives first: the host shell group is mounted before the slot, the frame group inside it.
-    let frameSlot: HTMLElement | null = null;
-    if ((state.os === "windows" || state.os === "linux") && backend === "tauri") {
-      frameSlot = el("div", "set-fr-slot");
-      box.insertBefore(frameSlot, actions);
-    }
-    const removeHostShell =
-      state.os === "linux" && backend === "tauri" ? mountHostShellGroup(box, frameSlot ?? actions) : null;
-    const removeFrame = frameSlot !== null ? mountFrameGroup(frameSlot, state.os) : null;
-    // The group `Security` is for Android: the one switch of the vault's protection (docs/design.md 6.6). Its module is loaded on demand, so no other platform fetches it.
+    // The groups of a platform are mounted into the panels container; each one gets its row of the rail when it draws (docs/design.md 6.38).
+    // `Local network` is macOS: it reads the permission itself and leaves when the system has none (6.24).
+    const removeNetwork = state.os === "macos" ? mountLocalNetworkGroup(panels, null) : null;
+    // `Host shell` is for a Flatpak: Linux in the desktop app only. It asks the shell and draws nothing when this is not a Flatpak (6.32).
+    const removeHostShell = state.os === "linux" && backend === "tauri" ? mountHostShellGroup(panels, null) : null;
+    // `Window frame` is for Windows and Linux in the desktop app (6.33). Whichever answer arrives first, the rail keeps the order of 6.38.
+    const removeFrame = (state.os === "windows" || state.os === "linux") && backend === "tauri" ? mountFrameGroup(panels, state.os) : null;
+    // `Security` is for Android: the one switch of the vault's protection (6.6). Its module is loaded on demand, so no other platform fetches it.
     let removeSecurity: (() => void) | null = null;
     if (state.os === "android") {
       void import("./vault.js")
         .then((m) => {
-          if (!done) removeSecurity = m.mountSecurityGroup(box, actions);
+          if (!done) removeSecurity = m.mountSecurityGroup(panels, null);
         })
         .catch(() => {});
     }
-    // The browser build has a group for notifications in the same place. Its module is loaded on demand, so the desktop never loads it.
+    // The browser build has a group for notifications. Its module is loaded on demand, so the desktop never loads it.
     let removeNotify: (() => void) | null = null;
     if (state.os === "web") {
       void import("./webnotice.js")
         .then((m) => {
-          if (!done) removeNotify = m.mountNotificationsGroup(box, actions);
+          if (!done) removeNotify = m.mountNotificationsGroup(panels, null);
         })
         .catch(() => {});
     }
@@ -440,6 +467,7 @@ async function show(api: SettingsApi): Promise<void> {
       removeFrame?.();
       removeNotify?.();
       removeSecurity?.();
+      watchGroups.disconnect();
       stop();
       pop();
       backdrop.remove();

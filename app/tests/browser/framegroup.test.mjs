@@ -97,11 +97,18 @@ async function closeSettings(page) {
   await settings(page).waitFor({ state: "detached" });
 }
 
+/** The group is in a panel of its own: wait until it is drawn, then choose its row of the rail (docs/design.md 6.38). */
+async function showGroup(page) {
+  await group(page).waitFor({ state: "attached" });
+  await settings(page).getByRole("tab", { name: LEGEND, exact: true }).click();
+  await group(page).waitFor();
+}
+
 /** Open the Settings dialog with the group present. */
 async function groupOn(page, url, opts = {}) {
   await open(page, url, opts);
   await openSettings(page);
-  await group(page).waitFor();
+  await showGroup(page);
 }
 
 /** The group as the page drew it. */
@@ -249,7 +256,7 @@ async function placementCase(page, url) {
     await page.waitForFunction(() => window.__MOCK__.callsOf("host_shell_status").length >= 1);
     assert.equal(await group(page).count(), 0, `${order}: nothing before an answer`);
     const release = (which) => page.evaluate((w) => window.__MOCK__[w].release(), which);
-    const waitFor = (selector) => page.locator(selector).waitFor();
+    const waitFor = (selector) => page.locator(selector).waitFor({ state: "attached" });
     if (order === "frame first") {
       await release("windowFrame");
       await waitFor("fieldset.set-fr");
@@ -262,7 +269,13 @@ async function placementCase(page, url) {
       await waitFor("fieldset.set-fr");
     }
     const shape = await snapshot(page);
-    assert.deepEqual(shape.legends.slice(-3), ["Accessibility", "Host shell", LEGEND], `${order}: the order of the groups`);
+    // The order of the rail is the same whichever answer comes first: Window frame, then Host shell (docs/design.md 6.38).
+    assert.deepEqual(shape.legends.slice(-3), ["Accessibility", LEGEND, "Host shell"], `${order}: the order of the groups`);
+    assert.deepEqual(
+      await settings(page).getByRole("tab").allTextContents(),
+      ["Appearance", "Terminal", "Accessibility", LEGEND, "Host shell"],
+      `${order}: the order of the rows`,
+    );
     assert.equal(shape.beforeActions, true, `${order}: before the buttons`);
     await closeSettings(page);
   }
@@ -301,7 +314,7 @@ async function pressCase(page, url) {
   await page.waitForFunction(() => document.querySelector('input[name="set-frame"]:checked')?.value === "system");
   await closeSettings(page);
   await openSettings(page);
-  await group(page).waitFor();
+  await showGroup(page);
   assert.deepEqual((await snapshot(page)).rows.map((r) => r.selected), [["system"], ["round"]]);
   await closeSettings(page);
 }
@@ -470,21 +483,23 @@ async function keyboardCase(page, url) {
     option: document.querySelector(".set-fr-row .set-option").getBoundingClientRect().height,
     animation: getComputedStyle(document.querySelector(".set-fr")).animationName,
     transition: getComputedStyle(document.querySelector(".set-fr")).transitionDuration,
-    slot: getComputedStyle(document.querySelector(".set-fr-slot")).display,
+    slot: document.querySelectorAll(".set-fr-slot").length,
   }));
   assert.equal(sizes.root, 12);
   assert.ok(sizes.option >= 28, `the target is at least 28 px high: ${sizes.option}`);
   assert.equal(sizes.animation, "none");
   assert.equal(sizes.transition, "0s");
-  assert.equal(sizes.slot, "contents");
+  assert.equal(sizes.slot, 0, "the group is mounted into the panels, with no slot of its own");
 
   // Higher contrast and forced colours keep the group and its words.
   await page.evaluate(() => document.documentElement.classList.add("contrast-high"));
-  assert.equal(await group(page).evaluate((n) => getComputedStyle(n).borderTopStyle), "solid", "contrast-high: the group keeps its border");
+  const hairline = () => page.locator(".set-rail").evaluate((n) => getComputedStyle(n).borderRightStyle);
+  assert.equal(await hairline(), "solid", "contrast-high: the hairline of the rail stays (the panel is the box of the group)");
+  assert.equal(await group(page).evaluate((n) => getComputedStyle(n).borderTopStyle), "none", "the group has no box of its own");
   await page.evaluate(() => document.documentElement.classList.remove("contrast-high"));
   await page.emulateMedia({ forcedColors: "active" });
   try {
-    assert.equal(await group(page).evaluate((n) => getComputedStyle(n).borderTopStyle), "solid", "forced colours: the group keeps its border");
+    assert.equal(await hairline(), "solid", "forced colours: the hairline of the rail stays");
     assert.equal(await page.locator(".set-fr-advice").first().textContent(), `${ADVICE_FRAME} ${ADVICE_WAYLAND}`);
   } finally {
     await page.emulateMedia({ forcedColors: null });
@@ -505,7 +520,7 @@ async function readCountCase(page, url) {
   await settle(page);
   assert.equal((await calls(page, "window_frame_status")).length, 1, "none after the dialog closes");
   await openSettings(page);
-  await group(page).waitFor();
+  await showGroup(page);
   assert.equal((await calls(page, "window_frame_status")).length, 2, "one read per opening");
   await closeSettings(page);
 

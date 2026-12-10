@@ -268,6 +268,13 @@ async function openSettings(page) {
   await settings(page).waitFor();
 }
 
+/** The group is in a panel of its own: wait until it is drawn, then choose its row of the rail (docs/design.md 6.38). */
+async function showGroup(page) {
+  await group(page).waitFor({ state: "attached" });
+  await settings(page).getByRole("tab", { name: "Local network", exact: true }).click();
+  await group(page).waitFor();
+}
+
 async function closeSettings(page) {
   await page.keyboard.press("Escape");
   await settings(page).waitFor({ state: "detached" });
@@ -277,6 +284,7 @@ async function closeSettings(page) {
 async function groupOn(page, url, state, extra = {}) {
   await open(page, url, { view: { state }, ...extra });
   await openSettings(page);
+  await showGroup(page);
   await page.waitForFunction(() => document.querySelector(".set-net-state")?.textContent !== "");
 }
 
@@ -301,6 +309,11 @@ async function groupCase(page, url) {
     assert.equal(shape.role, "group");
     assert.equal(shape.label, "Local network");
     assert.equal(shape.beforeActions, true, `${state}: before the buttons of the dialog`);
+    assert.deepEqual(
+      await settings(page).getByRole("tab").allTextContents(),
+      ["Appearance", "Terminal", "Accessibility", "Local network"],
+      `${state}: the row of the group is the last of the rail`,
+    );
     assert.equal(await text(page, ".set-net-name"), "Access");
     assert.equal(await text(page, ".set-net-meta"), "Privacy & Security");
     const r = row(page);
@@ -328,7 +341,7 @@ async function groupCase(page, url) {
   // Until the first answer the group says `Checking…` and shows no state word.
   await open(page, url, { view: { state: "allowed" }, hold: true });
   await openSettings(page);
-  await group(page).waitFor();
+  await showGroup(page);
   assert.equal(await text(page, ".set-net-line"), "Checking…");
   assert.equal(await page.locator(".set-net-line").getAttribute("role"), "status");
   assert.equal(await text(page, ".set-net-state"), "");
@@ -470,12 +483,14 @@ async function accessibilityCase(page, url) {
 
   await page.evaluate(() => document.documentElement.classList.add("contrast-high"));
   const high = await page.evaluate(() => ({
-    border: getComputedStyle(document.querySelector("fieldset.set-net")).borderTopStyle,
+    border: getComputedStyle(document.querySelector(".set-rail")).borderRightStyle,
+    own: getComputedStyle(document.querySelector("fieldset.set-net")).borderTopStyle,
     mark: getComputedStyle(document.querySelector(".set-net-state"), "::before").content,
     line: getComputedStyle(document.querySelector(".set-net-state")).textDecorationLine,
     word: document.querySelector(".set-net-state").textContent,
   }));
-  assert.equal(high.border, "solid");
+  assert.equal(high.border, "solid", "contrast-high: the hairline of the rail stays (the panel is the box of the group)");
+  assert.equal(high.own, "none", "the group has no box of its own");
   assert.match(high.mark, /!/);
   assert.equal(high.line, "underline");
   assert.equal(high.word, "denied");
@@ -488,14 +503,14 @@ async function accessibilityCase(page, url) {
       const s = getComputedStyle(r);
       return {
         outline: s.outlineStyle, width: s.outlineWidth,
-        border: getComputedStyle(document.querySelector("fieldset.set-net")).borderTopStyle,
+        border: getComputedStyle(document.querySelector(".set-rail")).borderRightStyle,
         mark: getComputedStyle(document.querySelector(".set-net-state"), "::before").content,
         word: document.querySelector(".set-net-state").textContent,
       };
     });
     assert.equal(forced.outline, "solid", "the row has a system-colour outline");
     assert.equal(forced.width, "2px");
-    assert.equal(forced.border, "solid");
+    assert.equal(forced.border, "solid", "the hairline of the rail stays");
     assert.match(forced.mark, /!/);
     assert.equal(forced.word, "denied");
   } finally {

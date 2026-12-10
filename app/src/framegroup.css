@@ -9,8 +9,6 @@
    inputs in settings.css. Only what those do not give is here. Every colour is a `--hw-*` token and every size is in rem, so the
    UI scale moves it with the rest of the chrome; a pixel value appears only for the 28 px desktop minimum of a target. Flat and
    hairline: no gradient, no blur, no shadow. Nothing here moves. */
-/* The slot that keeps the group in its place before the buttons takes no box of its own. */
-.settings .set-fr-slot { display: contents; }
 .settings .set-fr-meta { margin-left: .667rem; color: var(--hw-dim); }
 .settings .set-fr-row .set-option { box-sizing: border-box; min-height: var(--hw-hit); }
 .settings .set-fr-advice { margin: .167rem 0 .333rem; color: var(--hw-dim); overflow-wrap: anywhere; }

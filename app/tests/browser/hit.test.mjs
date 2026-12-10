@@ -204,6 +204,21 @@ const SURFACES = [
     },
     after: settingsProbe,
   },
+  // The panel of Terminal holds the checkboxes, the number field and the radios that the first panel does not show; the panel of Accessibility holds two
+  // groups of radios, the form of the radios of Theme. Terminal is measured with its row of the rail chosen (docs/design.md 6.38).
+  ...["Terminal"].map((row) => ({
+    name: `Settings, ${row}`,
+    kinds: `${CONTROLS}, .set-row`,
+    async open(page, url, scale) {
+      await open(page, url, scale);
+      await page.keyboard.press("Meta+,");
+      const dialog = page.getByRole("dialog", { name: "Settings" });
+      await dialog.waitFor();
+      await dialog.getByRole("tab", { name: row, exact: true }).click();
+      await dialog.getByRole("tabpanel", { name: row, exact: true }).waitFor();
+      return '[role="dialog"]';
+    },
+  })),
   {
     name: "palette",
     // The rows of the list are the thing the person presses; the input above them is a field.
@@ -266,7 +281,7 @@ async function settingsProbe(page, h, scale) {
   assert.ok(heights.length > 0, "the Settings dialog has buttons to measure");
   for (const bh of heights) assert.ok(bh >= h - 0.5, `a button is ${bh} px high, under ${h} px at ${scale} %`);
 
-  // A label is never broken inside its button: the row of buttons wraps instead (the dialog is 36 rem wide, the four labels are wider),
+  // A label is never broken inside its button: the row of buttons wraps instead (the footer is a row that may be too narrow for its four labels on a small window),
   // so no button is a two-line box that only looks tall, and each one lies inside the dialog.
   const row = await page.evaluate(() => {
     const dlg = document.querySelector('[role="dialog"]').getBoundingClientRect();

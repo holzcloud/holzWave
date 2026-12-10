@@ -253,12 +253,24 @@ async function openSettings(page) {
   await settingsDialog(page).waitFor();
 }
 
+/** The group is in a panel of its own: wait until it is drawn, then choose its row of the rail (docs/design.md 6.38). */
+async function showGroup(page) {
+  await group(page).waitFor({ state: "attached" });
+  await settingsDialog(page).getByRole("tab", { name: "Notifications", exact: true }).click();
+  await group(page).waitFor();
+}
+
 /** The group stands after Accessibility, before the buttons; it asks nothing of the browser and stores nothing by being shown. */
 async function groupCase(page, url) {
   await openWith(page, url);
   await openSettings(page);
-  await group(page).waitFor();
+  await showGroup(page);
   assert.equal(await group(page).count(), 1);
+  assert.deepEqual(
+    await settingsDialog(page).getByRole("tab").allTextContents(),
+    ["Appearance", "Terminal", "Accessibility", "Notifications"],
+    "the row of the group is the last of the rail",
+  );
   const shape = await page.evaluate(() => {
     const sets = [...document.querySelectorAll(".dlg.settings .set-group")];
     const mine = document.querySelector("fieldset.set-notify");
@@ -297,7 +309,7 @@ async function groupCase(page, url) {
 async function turnOnCase(page, url) {
   await openWith(page, url);
   await openSettings(page);
-  await group(page).waitFor();
+  await showGroup(page);
   await page.getByRole("button", { name: "Turn on" }).click();
   await page.waitForFunction(() => document.querySelector(".set-notify-state")?.textContent === "on");
   assert.equal(await asked(page), 1, "one request, from the press");
@@ -358,6 +370,7 @@ async function turnOnCase(page, url) {
 async function blockedCase(page, url) {
   await openWith(page, url, { answer: "denied" });
   await openSettings(page);
+  await showGroup(page);
   await page.getByRole("button", { name: "Turn on" }).click();
   await page.waitForFunction(() => document.querySelector(".set-notify-state")?.textContent === "blocked by the browser");
   assert.equal(await asked(page), 1);
@@ -424,7 +437,7 @@ async function desktopCase(page, url) {
 async function keyboardCase(page, url) {
   await openWith(page, url);
   await openSettings(page);
-  await group(page).waitFor();
+  await showGroup(page);
   for (let i = 0; i < 40; i++) {
     if (await page.evaluate(() => document.activeElement?.closest(".set-notify-buttons") !== null && document.activeElement?.closest(".set-notify-buttons") !== undefined)) break;
     await page.keyboard.press("Tab");

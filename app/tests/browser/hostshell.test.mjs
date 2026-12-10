@@ -80,6 +80,13 @@ async function openSettings(page) {
   await settings(page).waitFor();
 }
 
+/** The group is in a panel of its own: wait until it is drawn, then choose its row of the rail (docs/design.md 6.38). */
+async function showGroup(page) {
+  await group(page).waitFor({ state: "attached" });
+  await settings(page).getByRole("tab", { name: "Host shell", exact: true }).click();
+  await group(page).waitFor();
+}
+
 async function closeSettings(page) {
   await page.keyboard.press("Escape");
   await settings(page).waitFor({ state: "detached" });
@@ -89,7 +96,7 @@ async function closeSettings(page) {
 async function groupOn(page, url, state, extra = {}) {
   await open(page, url, { view: { state }, ...extra });
   await openSettings(page);
-  await group(page).waitFor();
+  await showGroup(page);
 }
 
 /** The group sits after Accessibility and before the buttons; every state has its word, tone, mark, box and advice. */
@@ -116,6 +123,12 @@ async function statesCase(page, url) {
     assert.equal(shape.role, "group");
     assert.equal(shape.label, "Host shell");
     assert.equal(shape.beforeActions, true, `${state}: before the buttons of the dialog`);
+    assert.deepEqual(
+      await settings(page).getByRole("tab").allTextContents(),
+      ["Appearance", "Terminal", "Accessibility", "Host shell"],
+      `${state}: the row of the group is the last of the rail`,
+    );
+    assert.equal(await settings(page).getByRole("tab", { name: "Host shell" }).getAttribute("aria-current"), "true", `${state}: chosen`);
     assert.equal(shape.inputs, 1, `${state}: one checkbox`);
     assert.equal(shape.buttons, 0, `${state}: no button and no link in the group`);
     assert.equal(shape.statusRole, "status");
@@ -185,7 +198,7 @@ async function absentCase(page, url) {
   // A word the page does not know reads as the safe one (and an answer that is no view draws nothing).
   await open(page, url, { view: { applies: true, state: "<b>on</b>" } });
   await openSettings(page);
-  await group(page).waitFor();
+  await showGroup(page);
   assert.equal(await text(page, ".set-hs-word"), "not available");
   assert.equal(await box(page).isDisabled(), true);
   assert.equal(await page.locator(".set-hs-row b").count(), 0);
@@ -223,7 +236,7 @@ async function toggleCase(page, url) {
   await page.waitForFunction(() => document.querySelector(".set-hs-word")?.textContent === "on");
   await closeSettings(page);
   await openSettings(page);
-  await group(page).waitFor();
+  await showGroup(page);
   await page.waitForFunction(() => document.querySelector(".set-hs-word")?.textContent === "on");
   assert.equal(await box(page).isChecked(), true);
   assert.equal((await calls(page, "host_shell_status")).length, 2, "one read per opening of the dialog");
@@ -348,12 +361,14 @@ async function accessibilityCase(page, url) {
 
   await page.evaluate(() => document.documentElement.classList.add("contrast-high"));
   const high = await page.evaluate(() => ({
-    border: getComputedStyle(document.querySelector("fieldset.set-hs")).borderTopStyle,
+    border: getComputedStyle(document.querySelector(".set-rail")).borderRightStyle,
+    own: getComputedStyle(document.querySelector("fieldset.set-hs")).borderTopStyle,
     line: getComputedStyle(document.querySelector(".set-hs-word")).textDecorationLine,
     word: document.querySelector(".set-hs-word").textContent,
     mark: document.querySelector(".set-hs-mark").textContent,
   }));
-  assert.equal(high.border, "solid");
+  assert.equal(high.border, "solid", "contrast-high: the hairline of the rail stays (the panel is the box of the group)");
+  assert.equal(high.own, "none", "the group has no box of its own");
   assert.equal(high.line, "underline");
   assert.equal(high.word, "on");
   assert.equal(high.mark, "!");
@@ -366,7 +381,7 @@ async function accessibilityCase(page, url) {
       const s = getComputedStyle(r);
       return {
         outline: s.outlineStyle, width: s.outlineWidth,
-        border: getComputedStyle(document.querySelector("fieldset.set-hs")).borderTopStyle,
+        border: getComputedStyle(document.querySelector(".set-rail")).borderRightStyle,
         word: document.querySelector(".set-hs-word").textContent,
         mark: document.querySelector(".set-hs-mark").textContent,
         underline: getComputedStyle(document.querySelector(".set-hs-word")).textDecorationLine,
@@ -374,7 +389,7 @@ async function accessibilityCase(page, url) {
     });
     assert.equal(forced.outline, "solid", "the row has a system-colour outline");
     assert.equal(forced.width, "2px");
-    assert.equal(forced.border, "solid");
+    assert.equal(forced.border, "solid", "the hairline of the rail stays");
     assert.equal(forced.word, "on");
     assert.equal(forced.mark, "!");
     assert.equal(forced.underline, "underline");

@@ -419,7 +419,10 @@ const settingsOpen = async (page) => {
 async function preferencesCase(page, url) {
   await open(page, url, { vault: OPEN });
   await settingsOpen(page);
+  await page.waitForSelector("fieldset.vault-group", { state: "attached" });
+  await page.getByRole("tab", { name: STRINGS.group, exact: true }).click();
   await page.waitForSelector("fieldset.vault-group");
+  assert.deepEqual(await page.getByRole("tab").allTextContents(), ["Appearance", "Terminal", "Accessibility", STRINGS.group], "the row is the last of the rail");
   const labels = await page.locator(".dlg.settings fieldset.set-group > legend").allTextContents();
   assert.deepEqual(labels.slice(-2), ["Accessibility", STRINGS.group], "the group sits after Accessibility");
   assert.equal(await text(page, "#vault-row-label"), STRINGS.rowLabel);
