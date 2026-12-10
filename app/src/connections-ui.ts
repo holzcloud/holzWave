@@ -10,7 +10,7 @@ import { connect, connections, refreshConnections, showOpened } from "./connecti
 import { paneOfSession } from "./connstate.js";
 import type { Connection } from "./connstate.js";
 import { state } from "./state.js";
-import { el, loadStyles, setText } from "./dom.js";
+import { armed, armedWords, el, loadStyles, setText } from "./dom.js";
 import { pushKeyHandler } from "./keystack.js";
 import { INTERACTIVE_HINT } from "./loginpromptstate.js";
 import { lockedAnswer } from "./vaultstate.js";
@@ -184,7 +184,6 @@ async function show(): Promise<void> {
 
     /** The connection the form shows; `blank` for one that is not saved. */
     let current: Connection = blankConnection();
-    let armed = false;
 
     const kindValue = (): Connection["kind"] => (kind.radios.find((r) => r.checked)?.value ?? "ssh") as Connection["kind"];
     const authValue = (): Connection["auth"] => {
@@ -240,7 +239,6 @@ async function show(): Promise<void> {
 
     const fill = (c: Connection): void => {
       current = c;
-      armed = false;
       for (const r of kind.radios) r.checked = r.value === c.kind;
       for (const r of auth.radios) r.checked = r.value === c.auth;
       name.input.value = c.name;
@@ -333,10 +331,11 @@ async function show(): Promise<void> {
     close.type = "button";
     close.textContent = "Close";
 
+    // `Delete` asks twice through the shared armed button (docs/design.md 6.37). The dialog is drawn once, so one signal serves it; a
+    // press on the list or in the form takes the button back, as does a new profile in the form.
+    const drawn = new AbortController();
     const renderButtons = (): void => {
       del.disabled = current.id === "";
-      del.dataset.armed = armed ? "true" : "false";
-      del.textContent = armed ? "Click again to delete" : "Delete";
     };
 
     // An agent or an interactive login has no secret: whatever was typed before the login was chosen is not sent.
@@ -367,23 +366,24 @@ async function show(): Promise<void> {
     };
 
     save.addEventListener("click", () => void doSave());
-    del.addEventListener("click", () => {
-      if (!armed) {
-        armed = true;
-        renderButtons();
-        return;
-      }
-      void (async () => {
-        try {
-          await call("connection_delete", { id: current.id });
-          await refreshConnections();
-          fill(connections()[0] ?? blankConnection());
-          setText(statusLine, "Deleted.");
-        } catch (e) {
-          setText(statusLine, String(e));
-        }
-      })();
-    });
+    armed(
+      del,
+      "Delete",
+      armedWords("Delete"),
+      box,
+      drawn.signal,
+      async () => {
+        await call("connection_delete", { id: current.id });
+        await refreshConnections();
+        fill(connections()[0] ?? blankConnection());
+        setText(statusLine, "Deleted.");
+      },
+      {
+        armedName: () => `${armedWords("Delete")} ${current.name}`,
+        released: renderButtons,
+        onError: (e) => setText(statusLine, String(e)),
+      },
+    );
     open.addEventListener("click", () => {
       void (async () => {
         const target = await doSave();
@@ -402,6 +402,7 @@ async function show(): Promise<void> {
 
     let pop: () => void = () => {};
     const finish = (): void => {
+      drawn.abort();
       server.dispose();
       pop();
       backdrop.remove();

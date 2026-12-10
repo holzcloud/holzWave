@@ -139,11 +139,15 @@ export function armedWords(label: string): string {
  * What a caller may add to `armed()`: `name` and `armedName` are what a screen reader hears at rest and when armed, for a button whose
  * words are a glyph or that has to name its object (`End cargo build`); `onError` is told when the work failed, so that the caller can
  * draw the reason (the button is plain and enabled again by then). Without `onError` a failure is left to the page as it always was.
+ * A name may be a function when the object changes while the button stays (the form of the Connections dialog shows one profile at a
+ * time); it is read when the button is drawn plain or armed. `released` runs when the work has settled and the button is free again,
+ * before `onError`: a button that the place keeps disabled for a reason of its own (no profile is chosen) says so again there.
  */
 export interface ArmedOptions {
-  name?: string;
-  armedName?: string;
+  name?: string | (() => string);
+  armedName?: string | (() => string);
   onError?: (error: unknown) => void;
+  released?: () => void;
 }
 
 /** The live region of a scope (one for all its armed buttons) and how many drawings use it. */
@@ -201,7 +205,9 @@ export function armed(
   plain.textContent = label;
   const words = el("span", "arm-armed", button);
   words.textContent = armedLabel;
-  const spoken = options.armedName ?? armedLabel;
+  const read = (name: string | (() => string) | undefined, fallback: string | null): string | null =>
+    name === undefined ? fallback : typeof name === "function" ? name() : name;
+  const spoken = (): string => read(options.armedName, armedLabel) ?? armedLabel;
   const region = signal.aborted ? null : liveRegion(scope, signal);
   let on = false;
   let busy = false;
@@ -212,7 +218,7 @@ export function armed(
     button.dataset.armed = on ? "true" : "false";
     setAttr(plain, "aria-hidden", on ? "true" : null);
     setAttr(words, "aria-hidden", on ? null : "true");
-    setAttr(button, "aria-label", on ? spoken : (options.name ?? null));
+    setAttr(button, "aria-label", on ? spoken() : read(options.name, null));
   };
   const stop = (): void => {
     if (timer !== null) clearTimeout(timer);
@@ -233,7 +239,7 @@ export function armed(
     armedIn.set(scope, disarm);
     on = true;
     paint();
-    if (region !== null) region.textContent = spoken;
+    if (region !== null) region.textContent = spoken();
     timer = setTimeout(disarm, ARM_MS);
     // Escape takes the button back before anything else sees it, so the dialog stays; the next Escape is the dialog's. It listens on the
     // window in the capture phase because the keyboard need not be on the button (a press that did not focus it).
@@ -286,6 +292,7 @@ export function armed(
       busy = false;
       button.disabled = false;
       setAttr(button, "aria-busy", null);
+      options.released?.();
       disarm();
       if (failure === null) return;
       if (options.onError === undefined) throw failure.error;

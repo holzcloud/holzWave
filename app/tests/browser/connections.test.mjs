@@ -4,6 +4,7 @@
 // edits and opens them, the pane header and the status line show the state of a connection, and a connection that
 // is being made again is a shape, not only a colour. The browser stub plays the core.
 import assert from "node:assert/strict";
+import { shown } from "./lib.mjs";
 
 export default async function ({ page, url, errors }) {
   page.setDefaultTimeout(5000);
@@ -160,13 +161,39 @@ async function dialogCase(page, url) {
   await page.getByRole("button", { name: "Save" }).click();
   await page.waitForFunction(() => document.querySelector(".conns .set-status")?.textContent.includes("starts with a dash"));
 
-  // Delete needs a second click.
+  // Delete asks twice through the shared armed button (docs/design.md 6.37): the words, the name with the profile, the cue.
   const deleteButton = page.locator(".conns .cx-danger");
+  assert.equal(await shown(deleteButton), "Delete");
   await deleteButton.click();
-  assert.equal(await deleteButton.textContent(), "Click again to delete");
+  assert.equal(await shown(deleteButton), "Press again to delete");
+  assert.equal(await deleteButton.getAttribute("data-armed"), "true", "armed has a cue besides the words");
+  assert.equal(await deleteButton.getAttribute("aria-label"), "Press again to delete NAS", "armed it names the profile");
   assert.equal((await page.evaluate(() => window.__MOCK__.callsOf("connection_delete"))).length, 0, "one click deletes nothing");
+
+  // Escape takes the button back first and the dialog stays; the next Escape would close it.
+  await page.keyboard.press("Escape");
+  assert.equal(await shown(deleteButton), "Delete");
+  assert.equal(await deleteButton.getAttribute("data-armed"), "false");
+  assert.equal(await page.locator(".dlg.conns").count(), 1, "the first Escape does not close the dialog");
+
+  // A press somewhere else in the dialog takes it back too, and so does choosing another connection.
   await deleteButton.click();
-  await page.waitForFunction(() => window.__MOCK__.callsOf("connection_delete").length === 1);
+  await page.locator("#cx-name").click();
+  assert.equal(await shown(deleteButton), "Delete");
+
+  // A failure brings the plain label back, enabled, with the line in the status line; the next two presses work.
+  await page.evaluate(() => window.__MOCK__.on("connection_delete", () => { throw "the store is read only"; }));
+  await deleteButton.click();
+  await deleteButton.click();
+  await page.waitForFunction(() => document.querySelector(".conns .set-status")?.textContent.includes("read only"));
+  assert.equal(await shown(deleteButton), "Delete", "a failure shows the plain label");
+  assert.equal(await deleteButton.isEnabled(), true, "and the button works again");
+  assert.equal((await page.evaluate(() => window.__MOCK__.callsOf("connection_delete"))).length, 1, "the refused press was one command");
+  await page.evaluate(() => window.__MOCK__.on("connection_delete", () => null));
+  await deleteButton.click();
+  await deleteButton.click();
+  await page.waitForFunction(() => window.__MOCK__.callsOf("connection_delete").length === 2);
+  await page.waitForFunction(() => document.querySelector(".conns .set-status")?.textContent === "Deleted.");
 
   // Connect saves, opens and closes the dialog.
   await page.evaluate(() => window.__MOCK__.on("connect", () => window.__MOCK__.view()));
@@ -363,8 +390,7 @@ async function wshCase(page, url) {
   await page.keyboard.press("Space");
   assert.equal(await box.isChecked(), !before, "Space toggles it");
   await page.keyboard.press("Tab");
-  const after = await page.evaluate(() => document.activeElement?.textContent);
-  assert.equal(after, "Delete", "the next stop is the first button");
+  assert.equal(await shown(page.locator(".conns .dlg-actions .cx-danger:focus")), "Delete", "the next stop is the first button");
   await page.keyboard.press("Escape");
   await page.waitForSelector(".dlg.conns", { state: "detached" });
 }
