@@ -127,7 +127,7 @@ The own window frame of Windows and Linux (the page's bar is the window bar, wit
 <tr><th><code>wsh ai</code> request</th><th>Chats in the sidebar</th><th>Changing a file</th></tr>
 <tr>
 <td><img src="docs/design/ai-wsh.png" alt="A wsh ai request waiting for an answer in the window"></td>
-<td><img src="docs/design/ai-sidebar-list.png" alt="The list of stored chats in the sidebar column"></td>
+<td><img src="docs/design/ai-sidebar-list.png" alt="The list of stored chats in the sidebar column, with one delete asked a second time"></td>
 <td><img src="docs/design/ai-write.png" alt="The diff card of a file change with its Undo button"></td>
 </tr>
 </table>
@@ -163,11 +163,11 @@ Drawings of the design for the server as a sync target and for terminal sessions
 
 | The server row and its sessions | The writer label and the states of a remote pane | The sessions on a phone |
 |---|---|---|
-| ![Drawing of the design: the Connections view with the server above the saved connections, its two sessions with Attach and End, and behind it a remote pane whose header says WRITING](docs/design/server-sessions.png) | ![Drawing of the design: the writer label WRITING, WATCHING and FREE as a square and a word with Take over, the eight states of a remote pane, with Not sent shown for a watcher, for a pane whose write right was gone when its connection came back and for a first attach whose early keys did not fit, and the server row in its states](docs/design/server-pane-states.png) | ![Drawing of the design: the phone's sheet with the row Connections…, the sessions sheet of the Connections view, and a remote pane that watches, with the label WATCHING and Take over](docs/design/server-sessions-phone.png) |
+| ![Drawing of the design: the Connections view with the server above the saved connections, its two sessions, each on two lines with in use or free, the title, the details, Attach and End, and behind it a remote pane whose header says WRITING](docs/design/server-sessions.png) | ![Drawing of the design: the writer label WRITING, WATCHING and FREE as a square and a word with Take over, the eight states of a remote pane, with Not sent shown for a watcher, for a pane whose write right was gone when its connection came back and for a first attach whose early keys did not fit, and the server row in its states](docs/design/server-pane-states.png) | ![Drawing of the design: the phone's sheet with the row Connections…, the sessions sheet of the Connections view with each session wrapped and Attach and End on a line of their own, and a remote pane that watches, with the label WATCHING and Take over](docs/design/server-sessions-phone.png) |
 
 | Signing in to a server | Devices and the two switches | The target of the sync |
 |---|---|---|
-| ![Drawing of the design: the two steps of the sign-in in the app, the page Authorize device of the browser and the states of the sign-in, a certificate that is not accepted and a browser that could not be opened among them](docs/design/device-authorize.png) | ![Drawing of the design: the list of devices of a person and of an administrator, and the group Device access with the switches Sync target and Remote sessions](docs/design/device-lists.png) | ![Drawing of the design: the sync popover with the choice WebDAV or holzWave server, set up and connected](docs/design/sync-transport.png) |
+| ![Drawing of the design: the two steps of the sign-in in the app, the page Authorize device of the browser and the states of the sign-in, a certificate that is not accepted and a browser that could not be opened among them](docs/design/device-authorize.png) | ![Drawing of the design: the list of devices of a person with one revoke asked a second time (Press again to revoke) and the empty list with its next step, the list of an administrator, and the group Device access with the switches Sync target and Remote sessions](docs/design/device-lists.png) | ![Drawing of the design: the sync popover with the choice WebDAV or holzWave server, set up and connected](docs/design/sync-transport.png) |
 
 | Links at rest and under the pointer | The question before a link opens | Pictures in a pane |
 |---|---|---|
