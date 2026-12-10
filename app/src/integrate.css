@@ -19,7 +19,7 @@
 .ig-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; box-sizing: border-box;
           min-height: calc(36rem / 12); padding: .333rem .833rem; border-bottom: 1px solid var(--hw-line); color: var(--hw-ink-2); }
 .block-integration button.ig-chip { display: inline-flex; align-items: center; box-sizing: border-box; max-width: 100%;
-                                    min-height: max(28px, calc(28rem / 12)); padding: 0 .667rem; border: 1px solid var(--hw-line);
+                                    min-height: var(--hw-hit); padding: 0 .667rem; border: 1px solid var(--hw-line);
                                     border-radius: 62.5rem; background: none; color: var(--hw-ink); font-size: 1rem;
                                     letter-spacing: normal; text-transform: none; overflow: hidden; text-overflow: ellipsis;
                                     white-space: nowrap; cursor: pointer; }
@@ -30,14 +30,14 @@
 .ig-prod { color: var(--hw-warn); text-decoration: underline; white-space: nowrap; }
 .ig-prod::before { content: "! "; font-weight: 700; }
 .block-integration button.ig-refresh { display: inline-flex; align-items: center; box-sizing: border-box; margin-left: auto;
-                                       min-height: max(28px, calc(28rem / 12)); padding: 0 .667rem; border-radius: .5rem; }
+                                       min-height: var(--hw-hit); padding: 0 .667rem; border-radius: .5rem; }
 .block-integration button.ig-refresh:focus-visible { outline: 2px solid var(--hw-ink); outline-offset: 2px; }
 
 /* ---- the list under a chip ----------------------------------------------------------------------------------------- */
 
 .ig-list { flex: none; max-height: 60%; overflow-y: auto; border-bottom: 1px solid var(--hw-line); background: var(--hw-ground-2); }
 .block-integration button.ig-opt { display: flex; align-items: center; gap: .667rem; box-sizing: border-box; width: 100%;
-                                   min-height: max(28px, calc(28rem / 12)); padding: 0 .833rem; border: 0;
+                                   min-height: var(--hw-hit); padding: 0 .833rem; border: 0;
                                    border-left: 2px solid transparent; border-radius: 0; background: none; color: var(--hw-ink);
                                    font-size: 1rem; letter-spacing: normal; text-align: left; text-transform: none; white-space: nowrap;
                                    cursor: pointer; }
@@ -59,7 +59,7 @@
 .ig-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .ig-th { position: sticky; top: 0; padding: .25rem .667rem; border-bottom: 1px solid var(--hw-line); background: var(--hw-pane);
          color: var(--hw-dim); font-weight: 500; text-align: left; white-space: nowrap; }
-.ig-cell { box-sizing: border-box; height: max(28px, calc(20rem / 12)); max-width: 32rem; padding: .167rem .667rem;
+.ig-cell { box-sizing: border-box; height: var(--hw-hit); max-width: 32rem; padding: .167rem .667rem;
            border-bottom: 1px solid var(--hw-line); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ig-row { cursor: default; }
 .ig-row:hover { background: var(--hw-rose-wash); }
@@ -71,7 +71,7 @@
 .ig-row[data-tone="danger"] > .ig-cell:first-child { text-decoration: underline; }
 .ig-cell[data-mark]::before { content: attr(data-mark) " "; font-weight: 700; text-decoration: none; display: inline-block; }
 .ig-acts { width: 1%; text-align: right; overflow: visible; }
-.block-integration button.ig-act { display: inline-flex; align-items: center; box-sizing: border-box; min-height: max(28px, calc(20rem / 12));
+.block-integration button.ig-act { display: inline-flex; align-items: center; box-sizing: border-box; min-height: var(--hw-hit);
                                    margin-left: .333rem; padding: 0 .5rem; border: 1px solid var(--hw-line); border-radius: .5rem;
                                    background: none; color: var(--hw-ink-2); cursor: pointer; }
 .block-integration button.ig-act:hover { background: var(--hw-rose-wash); color: var(--hw-ink); }
@@ -83,7 +83,7 @@
 
 .ig-kv { padding: .333rem 0; }
 .ig-kvrow { display: grid; grid-template-columns: minmax(6rem, 14rem) minmax(0, 1fr); column-gap: .833rem; padding: .167rem .833rem;
-            min-height: max(28px, calc(20rem / 12)); align-items: baseline; border-bottom: 1px solid var(--hw-line); }
+            min-height: var(--hw-hit); align-items: baseline; border-bottom: 1px solid var(--hw-line); }
 .ig-k { color: var(--hw-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ig-v { min-width: 0; overflow-wrap: anywhere; }
 .ig-kvrow[data-tone="dim"] .ig-v { color: var(--hw-dim); }
@@ -105,11 +105,11 @@
 .ig-places { margin: 0 0 .667rem; padding-left: 1.25rem; color: var(--hw-ink-2); overflow-wrap: anywhere; }
 .ig-pathrow { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .ig-pathlabel { color: var(--hw-dim); }
-.ig-path { flex: 1 1 14rem; min-width: 0; box-sizing: border-box; min-height: max(28px, calc(28rem / 12)); padding: .25rem .5rem;
+.ig-path { flex: 1 1 14rem; min-width: 0; box-sizing: border-box; min-height: var(--hw-hit); padding: .25rem .5rem;
            background: var(--hw-ground); color: var(--hw-ink); border: 1px solid var(--hw-line); border-radius: .333rem; font: inherit; }
 .ig-path:focus-visible { outline: 2px solid var(--hw-rose); outline-offset: 0; }
 .block-integration button.ig-pathbtn { display: inline-flex; align-items: center; box-sizing: border-box;
-                                       min-height: max(28px, calc(28rem / 12)); padding: 0 .667rem; }
+                                       min-height: var(--hw-hit); padding: 0 .667rem; }
 .block-integration button.ig-pathbtn:focus-visible { outline: 2px solid var(--hw-ink); outline-offset: 2px; }
 
 /* ---- the status line ------------------------------------------------------------------------------------------------ */
@@ -135,11 +135,8 @@
 /* ---- narrow screens: 640 px and narrower ------------------------------------------------------------------------------ */
 
 @media (max-width: 640px) {
-  .block-integration button.ig-chip, .block-integration button.ig-refresh, .block-integration button.ig-opt,
-  .block-integration button.ig-act, .block-integration button.ig-pathbtn, .ig-path {
-    min-height: max(44px, calc(44rem / 12));
-  }
-  .ig-cell { height: max(44px, calc(28rem / 12)); }
+  /* The targets of this block read the one hit floor in their own rules above (44 px on a touch screen, 28 px with a mouse), so a
+     narrow window changes only the text size of the path field, which a phone keeps at 16 px so that it does not zoom. */
   .ig-path { font-size: max(16px, 1rem); }
 }
 
@@ -191,7 +188,7 @@
 
 /* The buttons: `Deny` at the left, `Allow once` solid at the right, armed in the danger colour with its words. */
 .ic-actions { display: flex; flex-direction: row-reverse; justify-content: space-between; gap: .5rem; margin: 0 0 .5rem; }
-.dlg.ic button { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-height: max(28px, calc(28rem / 12));
+.dlg.ic button { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-height: var(--hw-hit);
                  padding: 0 .833rem; border: 1px solid var(--hw-line); border-radius: .333rem; background: none; color: var(--hw-ink); cursor: pointer;
                  font-family: "JetBrains Mono", ui-monospace, monospace; font-size: calc(11rem / 12); letter-spacing: .1em; text-transform: uppercase;
                  text-align: center; }
@@ -212,11 +209,11 @@
   :root .dlg.ic button:focus-visible, :root .ic-args:focus-visible { outline: 2px solid Highlight; }
 }
 
-/* A phone: the card is a bottom sheet over the full width; every target is at least 44 px and the text is at least 16 px. */
+/* A phone: the card is a bottom sheet over the full width; every target is at least `--hw-hit` (44 px on a touch screen) and the text is at least 16 px. */
 @media (max-width: 640px) {
   .dlg.ic { top: auto; right: 0; bottom: 0; left: 0; width: auto; max-height: 70vh; border-radius: .5rem .5rem 0 0; }
   .ic-effect, .ic-title, .ic-row, .ic-guard, .ic-line, .ic-fault { font-size: 1.334rem; }
-  .dlg.ic button { min-height: max(44px, calc(44rem / 12)); min-width: max(44px, calc(44rem / 12)); }
+  .dlg.ic button { min-width: var(--hw-hit); }
   .ic-actions { gap: .667rem; }
 }
 
