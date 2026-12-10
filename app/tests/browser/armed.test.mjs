@@ -81,14 +81,15 @@ async function sessionEnd(page) {
   assert.deepEqual(await sessionCalls(page, "server_session_end"), [{ session: 4 }], "one command");
 }
 
-/** A refusal: the button is plain and enabled again, the dialog says the host's sentence, and a new press asks again. */
+/** A refusal: the button is plain and enabled again, the dialog says the sentences of the reason code (6.37), and a new press asks again. */
 async function sessionEndFails(page) {
   const sentence = "The server cannot be reached.";
   await page.evaluate((s) => window.__MOCK__.remoteSessions.fails("server_session_end", s), sentence);
   const row = end(page, 7);
   await row.click();
   await row.click();
-  await page.waitForFunction((s) => document.querySelector(".conns .set-status")?.textContent === s, sentence);
+  await page.waitForFunction(() => document.querySelector(".conns .set-status")?.dataset.reason === "server_unreachable");
+  assert.equal(await page.locator(".conns .set-status").textContent(), "The server cannot be reached. Check the address and your network.");
   assert.equal(await seen(row), "End", "plain again after a refusal");
   assert.equal(await armedOf(row), "false");
   assert.equal(await row.isEnabled(), true);
