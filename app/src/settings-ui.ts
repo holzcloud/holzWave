@@ -3,7 +3,9 @@
 // The settings dialog: one modal with a labelled control per setting. It renders from `state.settings` only, which
 // is the last view the core sent; a control that changes asks the core through `api.change` and shows whatever the
 // core answered, so a clamped number appears clamped and a refused value goes back to the last good one. Every
-// string (a theme name, a reason, a warning) goes in with `textContent`. While it is open it consumes the keys
+// string (a theme name, a reason) goes in with `textContent`. The core's own text is never drawn: a refused value or a problem with the
+// settings files is said by the fixed sentences of a reason code (docs/design.md 6.37), and a warning about the files, which may quote a
+// path or a line of a person's own file, is not read at all. While it is open it consumes the keys
 // (the key handler stack): nothing reaches the terminal behind it.
 //
 // A choice (theme, cursor blink, motion, contrast) is a group of radio buttons, not a `<select>`: WebKit builds
@@ -16,16 +18,18 @@ import { pushKeyHandler } from "./keystack.js";
 import { mountFrameGroup } from "./framegroup.js";
 import { mountHostShellGroup } from "./hostshell.js";
 import { mountLocalNetworkGroup } from "./localnet.js";
+import { clearReason, showReason } from "./reasons.js";
+import type { ReasonCode } from "./reasons.js";
 import { FONT_SIZE_RANGE, SCROLLBACK_RANGE, UI_SCALE_RANGE, typedInteger } from "./settings-model.js";
 import type { SettingsValues } from "./settings-model.js";
 import { state } from "./state.js";
 
 /** What the dialog needs from `settings.ts` (injected: the dialog never imports the module that opens it). */
 export interface SettingsApi {
-  /** Ask the core to set `key` to `value()`; resolves to null on success and to the core's reason on failure. */
-  change(key: string, value: () => unknown): Promise<string | null>;
+  /** Ask the core to set `key` to `value()`; resolves to null on success and to the code of the reason on failure. */
+  change(key: string, value: () => unknown): Promise<ReasonCode | null>;
   /** Ask the core to look at the files now; resolves like `change`. */
-  reload(): Promise<string | null>;
+  reload(): Promise<ReasonCode | null>;
   /** Call `fn` whenever a new view was accepted; the returned function stops it. */
   watch(fn: () => void): () => void;
   /** The person asked for the key binding editor: called as the dialog closes, which then opens the editor. */
@@ -102,6 +106,16 @@ async function show(api: SettingsApi): Promise<void> {
     title.textContent = "Settings";
     const statusLine = el("p", "set-status", box);
     statusLine.setAttribute("role", "status");
+    /** Say a plain line (empty clears it): the code and the mark of an earlier failure go with it. */
+    const say = (text: string): void => {
+      clearReason(statusLine);
+      setText(statusLine, text);
+    };
+    /** Say what a request answered: nothing for success, the sentences of the code for a failure. */
+    const sayResult = (reason: ReasonCode | null, ok = ""): void => {
+      if (reason === null) say(ok);
+      else showReason(statusLine, reason);
+    };
     const warnings = el("ul", "set-warnings", box);
     const warningNodes: HTMLLIElement[] = [];
 
@@ -113,7 +127,7 @@ async function show(api: SettingsApi): Promise<void> {
       const typed = c.read();
       const current = state.settings?.settings[c.key];
       if (typed === null) {
-        setText(statusLine, "Enter a whole number.");
+        say("Enter a whole number.");
         render();
         return;
       }
@@ -123,10 +137,10 @@ async function show(api: SettingsApi): Promise<void> {
         return;
       }
       c.pending = typed;
-      setText(statusLine, "");
+      say("");
       const reason = await api.change(c.key, () => typed);
       c.pending = undefined;
-      setText(statusLine, reason ?? "");
+      sayResult(reason);
       render();
     };
 
@@ -317,7 +331,7 @@ async function show(api: SettingsApi): Promise<void> {
     function render(): void {
       const view = state.settings;
       if (!view) {
-        setText(statusLine, "The settings are not available.");
+        say("The settings are not available.");
         return;
       }
       // The theme list is the core's; a name the core keeps but cannot find stays selectable as what it is.
@@ -333,8 +347,10 @@ async function show(api: SettingsApi): Promise<void> {
         if (c.dirty) continue;
         c.write(view.settings[c.key]);
       }
-      fitNodes(warnings, warningNodes, view.warnings.length, () => el("li"));
-      view.warnings.forEach((w, i) => setText(warningNodes[i]!, w));
+      // Every problem with the settings files is one fixed pair. The warnings are only counted to know whether there is one: their text
+      // quotes a person's own files, so it is never read into the page (docs/design.md 6.37, no exception).
+      fitNodes(warnings, warningNodes, view.warnings.length > 0 ? 1 : 0, () => el("li"));
+      if (warningNodes[0] !== undefined && warningNodes[0].dataset["reason"] !== "files_unreadable") showReason(warningNodes[0], "files_unreadable");
     }
     render();
 
@@ -371,7 +387,7 @@ async function show(api: SettingsApi): Promise<void> {
       reload.disabled = true;
       void api.reload().then((reason) => {
         reload.disabled = false;
-        setText(statusLine, reason ?? "Settings reloaded from the files.");
+        sayResult(reason, "Settings reloaded from the files.");
         render();
       });
     });

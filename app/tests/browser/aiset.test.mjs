@@ -593,12 +593,14 @@ async function privacyCase(page, url) {
   assert.deepEqual(await settingCalls(), [{ key: "ai_local_only", value: true }]);
   await page.waitForFunction(() => document.getElementById("aiset-local-only").checked);
 
-  // A refusal of the core: its reason is in the status line and the box goes back to the last good state.
+  // A refusal of the core: the fixed sentences of its reason are in the status line (never the core's own text) and the box goes back
+  // to the last good state.
   await page.evaluate(() => {
     window.__core.fail = { key: "ai_local_only", message: "the core refused this change" };
   });
   await only.click();
-  await page.waitForFunction(() => document.querySelector(".aiset-status")?.textContent === "the core refused this change");
+  await page.waitForFunction(() => document.querySelector(".aiset-status")?.textContent === "That value is not allowed. Use a value inside the range shown.");
+  assert.equal(await page.locator(".aiset-status").getAttribute("data-reason"), "setting_refused");
   assert.equal(await page.locator(".aiset-status").getAttribute("data-kind"), "error");
   assert.equal(await only.isChecked(), true, "the last good state");
   await page.evaluate(() => {

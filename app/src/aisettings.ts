@@ -16,6 +16,8 @@ import { call } from "./bridge.js";
 import { armed, armedWords, el, fitNodes, loadStyles, setText } from "./dom.js";
 import { focusInput } from "./keyboard.js";
 import { pushKeyHandler } from "./keystack.js";
+import { clearReason, showReason } from "./reasons.js";
+import type { ReasonCode } from "./reasons.js";
 import {
   AVAILABLE, DEVICE_CHECK, DEVICE_CHECKED, DEVICE_LEGEND, DEVICE_META, DEVICE_NAME, deviceAvailable, deviceWords, readDevice,
 } from "./ondevice.js";
@@ -33,7 +35,7 @@ type ProfilesListener = (raw: unknown) => void;
 /** What the dialog needs from `settings.ts` (injected: the dialog never imports the module that changes settings). */
 export interface AiSettingsApi {
   /** Ask the core to set `key` to `value()`; resolves to null on success and to the core's reason on failure. */
-  change(key: string, value: () => unknown): Promise<string | null>;
+  change(key: string, value: () => unknown): Promise<ReasonCode | null>;
   /** Call `fn` whenever a new settings view was accepted; the returned function stops it. */
   watch(fn: () => void): () => void;
 }
@@ -129,6 +131,7 @@ async function show(focus: string | undefined): Promise<void> {
     const noteNodes: HTMLLIElement[] = [];
 
     const status = (text: string, kind: "" | "error" = ""): void => {
+      clearReason(statusLine);
       setText(statusLine, text);
       if (kind === "") statusLine.removeAttribute("data-kind");
       else statusLine.dataset.kind = kind;
@@ -187,7 +190,11 @@ async function show(focus: string | undefined): Promise<void> {
         drawPrivacy(); // back to what the core last said, until it answers
         void settings.change(key, () => wanted).then((reason) => {
           if (done) return;
-          if (reason !== null) status(reason, "error");
+          if (reason !== null) {
+            // The core's text is not drawn: the fixed sentences of the reason are (docs/design.md 6.37).
+            status("", "error");
+            showReason(statusLine, reason);
+          }
           drawPrivacy();
         });
       };

@@ -17,6 +17,7 @@ export default async function ({ page, url, errors }) {
   await changeCase(page, url);
   await captureCase(page, url);
   await refusalCase(page, url);
+  await failedRequestCase(page, url);
   await conflictCase(page, url);
   await settingsButtonCase(page, url);
   await sourceCase();
@@ -100,6 +101,7 @@ function installCore([initial, down]) {
   window.__core = {
     view: () => structuredClone(view),
     down,
+    fail: null,
   };
   window.__MOCK__.on("get_settings", () => {
     if (window.__core.down) throw new Error("the core is not ready");
@@ -107,6 +109,7 @@ function installCore([initial, down]) {
   });
   window.__MOCK__.on("reload_settings", () => structuredClone(view));
   window.__MOCK__.on("set_setting", ({ key, value }) => {
+    if (window.__core.fail) throw window.__core.fail;
     if (key !== "keybindings") {
       if (!(key in view.settings)) throw `there is no setting called "${key}"`;
       view.settings[key] = value;
@@ -342,6 +345,23 @@ async function refusalCase(page, url) {
   await page.waitForFunction(() => window.__MOCK__.callsOf("set_setting").length >= 2);
   assert.deepEqual((await bindingCalls(page))[1].value, {}, "the refused entry is removed");
   await page.waitForFunction(() => document.querySelectorAll('[data-action="pane.split_right"] .kb-warn li').length === 0);
+}
+
+/** A request that fails says why in the fixed sentences of `setting_refused` (6.37), never in the core's own words. */
+async function failedRequestCase(page, url) {
+  await open(page, url);
+  await runAction(page, "keybindings.open");
+  await dialog(page).waitFor();
+  await page.evaluate(() => {
+    window.__core.fail = "could not write /Users/someone/.config/holzwave/settings.json: disk full";
+  });
+  await rowOf(page, "pane.split_right").getByRole("button", { name: "Change Split pane right" }).click();
+  await page.keyboard.press("Meta+x");
+  const line = dialog(page).getByRole("status");
+  await line.filter({ hasText: "That value is not allowed. Use a value inside the range shown." }).waitFor();
+  assert.equal(await line.getAttribute("data-reason"), "setting_refused");
+  const shown = await dialog(page).evaluate((box) => [box.textContent, ...[box, ...box.querySelectorAll("*")].flatMap((n) => [...n.attributes].map((a) => a.value))].join("\n"));
+  assert.equal(/someone|disk full|settings\.json/.test(shown), false, "nothing of the core's text");
 }
 
 /** An override beats a default: the displaced action is unbound and the core's warning shows beside both rows. */

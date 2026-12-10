@@ -10,12 +10,14 @@
 import { el, fitNodes, loadStyles, setAttr, setText } from "./dom.js";
 import { pushKeyHandler } from "./keystack.js";
 import { primaryChord } from "./keymap.js";
+import { clearReason, showReason } from "./reasons.js";
+import type { ReasonCode } from "./reasons.js";
 import { state } from "./state.js";
 
 /** What the editor needs from `settings.ts` (injected: the editor never imports the module that opens it). */
 export interface KeybindingsApi {
-  /** Ask the core to set `key` to `value()`; resolves to null on success and to the core's reason on failure. */
-  change(key: string, value: () => unknown): Promise<string | null>;
+  /** Ask the core to set `key` to `value()`; resolves to null on success and to the code of its reason on failure (6.37). */
+  change(key: string, value: () => unknown): Promise<ReasonCode | null>;
   /** Call `fn` whenever a new view was accepted; the returned function stops it. */
   watch(fn: () => void): () => void;
 }
@@ -113,6 +115,7 @@ async function show(api: KeybindingsApi): Promise<void> {
      * comes, from the last view, so two quick changes both land.
      */
     const apply = async (action: string, chord: string | null): Promise<void> => {
+      clearReason(statusLine);
       setText(statusLine, "");
       const reason = await api.change(KEY, () => {
         const map: Record<string, string> = { ...(state.settings?.settings.keybindings ?? {}) };
@@ -120,7 +123,8 @@ async function show(api: KeybindingsApi): Promise<void> {
         else map[action] = chord;
         return map;
       });
-      setText(statusLine, reason ?? "");
+      if (reason === null) setText(statusLine, "");
+      else showReason(statusLine, reason);
       render();
     };
 
@@ -196,6 +200,7 @@ async function show(api: KeybindingsApi): Promise<void> {
     function render(): void {
       const view = state.settings;
       if (!view) {
+        clearReason(statusLine);
         setText(statusLine, "The settings are not available.");
         return;
       }

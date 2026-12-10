@@ -15,6 +15,7 @@ export default async function ({ page, url, errors }) {
   await platformCase(page, url);
   await controlsCase(page, url);
   await errorCase(page, url);
+  await warningsCase(page, url);
   await keyboardCase(page, url);
   await fontActionCase(page, url);
   await fitCase(page, url);
@@ -27,6 +28,11 @@ export default async function ({ page, url, errors }) {
 
 const golden = JSON.parse(readFileSync(join(APP_DIR, "tests/fixtures/protocol.json"), "utf8"));
 const AUBERGINE = () => structuredClone(golden.settings_view);
+
+/** The two sentences of `files_unreadable` and of `setting_refused` (docs/design.md 6.37), word for word. */
+const FILES_WHAT = "The settings files could not be read.";
+const FILES_TODO = "Check that the settings files exist and can be read, then choose Reload from file.";
+const REFUSED = "That value is not allowed. Use a value inside the range shown.";
 
 const PAD = 6; // CSS px between a pane's edge and its grid (geometry.ts)
 const HEADER = 24; // CSS px of a pane's header strip at the base root font size of 12 px
@@ -52,13 +58,17 @@ function installCore([initial, papier]) {
   const RANGES = { font_size: [8, 40], ui_scale: [75, 200], scrollback_lines: [100, 100000] };
   window.__core = {
     fail: null,
+    reloadFail: null,
     view: () => structuredClone(view),
     set(v) {
       view = structuredClone(v);
     },
   };
   window.__MOCK__.on("get_settings", () => structuredClone(view));
-  window.__MOCK__.on("reload_settings", () => structuredClone(view));
+  window.__MOCK__.on("reload_settings", () => {
+    if (window.__core.reloadFail) throw window.__core.reloadFail;
+    return structuredClone(view);
+  });
   window.__MOCK__.on("set_setting", ({ key, value }) => {
     const fail = window.__core.fail;
     if (fail && fail.key === key) throw fail.message;
@@ -165,8 +175,11 @@ async function openCase(page, url) {
   const hint = await dialog(page).locator("[data-hint=scrollback]").textContent();
   assert.match(hint, /fewer/i, `the scrollback hint must name the engine's limit: ${hint}`);
 
-  // The core's warnings are shown as text.
-  assert.match(await dialog(page).textContent(), /font_size 9999 is outside 8\.\.=40/);
+  // The core's warning (it quotes a settings file) is not shown: one fixed pair says that the files could not be read (6.37).
+  assert.equal(await dialog(page).textContent().then((t) => /font_size 9999|settings\.json|8\.\.=40/.test(t)), false, "nothing of the core's warning is shown");
+  assert.equal(await dialog(page).locator(".set-warnings li").count(), 1, "one line for every problem");
+  assert.equal(await dialog(page).locator(".set-warnings li").textContent(), `${FILES_WHAT} ${FILES_TODO}`);
+  assert.equal(await dialog(page).locator(".set-warnings li").getAttribute("data-reason"), "files_unreadable");
 
   await page.keyboard.press("Escape");
   await settle(page);
@@ -304,37 +317,114 @@ async function controlsCase(page, url) {
   assert.equal(await field(page, "Font size").inputValue(), "40");
 }
 
-/** A refused value shows the core's reason in the dialog and the control goes back to the last good value. */
+/**
+ * A refused value says why in the fixed sentences of `setting_refused` (6.37) and the control goes back to the last good value.
+ * Nothing of the core's own text reaches the dialog: not as text, not in an attribute, not as markup.
+ */
 async function errorCase(page, url) {
   await open(page, url);
   await page.keyboard.press("Meta+,");
   await dialog(page).waitFor();
+  /** Everything the dialog shows or carries: its text and the value of every attribute below it. */
+  const everything = () =>
+    dialog(page).evaluate((box) => [box.textContent, ...[box, ...box.querySelectorAll("*")].flatMap((n) => [...n.attributes].map((a) => a.value))].join("\n"));
   await page.evaluate(() => {
-    window.__core.fail = { key: "font_size", message: "invalid value for font_size: expected a whole number" };
+    window.__core.fail = { key: "font_size", message: "invalid value for font_size: expected a whole number (/Users/someone/.config/holzwave/settings.json:3)" };
   });
 
   await field(page, "Font size").fill("18");
   await field(page, "Font size").press("Enter");
   await page.waitForFunction(() => window.__MOCK__.callsOf("set_setting").length >= 1);
-  await status(page).filter({ hasText: "invalid value for font_size" }).waitFor();
+  await status(page).filter({ hasText: REFUSED }).waitFor();
+  assert.equal(await status(page).getAttribute("data-reason"), "setting_refused", "the code alone is kept");
+  assert.equal(await status(page).getAttribute("title"), null, "no title");
   assert.equal(await field(page, "Font size").inputValue(), "14", "a rejected value must not stay in the control");
   assert.equal(await pageState(page, "settings.settings.font_size"), 14, "the page's state is the core's");
+  assert.equal(/someone|holzwave\/settings|invalid value|whole number \(/.test(await everything()), false, "nothing of the core's text");
+  assert.equal(await status(page).evaluate((n) => getComputedStyle(n, "::before").content), '"! "', "the mark is the second cue");
+  assert.match(await status(page).evaluate((n) => getComputedStyle(n).textDecorationLine), /underline/, "and so is the underline");
 
   // A choice returns to the last good value as well.
   await page.evaluate(() => {
     window.__core.fail = { key: "theme", message: 'there is no theme called "Papier"' };
   });
   await pick(page, "Theme", "Papier");
-  await status(page).filter({ hasText: "there is no theme called" }).waitFor();
+  await status(page).filter({ hasText: REFUSED }).waitFor();
   assert.equal(await chosen(page, "Theme"), "aubergine", "a refused choice goes back to the last good one");
+  assert.equal((await everything()).includes("no theme called"), false);
 
-  // The reason is text: markup in it is shown as it is.
+  // The core's reason is never drawn, so markup in it is not shown either.
   await page.evaluate(() => {
     window.__core.fail = { key: "contrast", message: "<img src=x onerror=alert(1)>" };
   });
   await pick(page, "Contrast", "High");
-  await status(page).filter({ hasText: "<img src=x" }).waitFor();
+  await page.waitForFunction(() => window.__MOCK__.callsOf("set_setting").length >= 3);
+  await status(page).filter({ hasText: REFUSED }).waitFor();
   assert.equal(await dialog(page).locator("img").count(), 0, "an error message is never markup");
+  assert.equal((await everything()).includes("<img"), false, "and it is not shown as text");
+
+  // The next plain line takes the mark and the code off.
+  await field(page, "Font size").fill("");
+  await field(page, "Font size").press("Enter");
+  await status(page).filter({ hasText: "Enter a whole number." }).waitFor();
+  assert.equal(await status(page).getAttribute("data-reason"), null, "a plain line has no code");
+
+  // A reload that fails says the files could not be read, in the one fixed pair.
+  await page.evaluate(() => {
+    window.__core.reloadFail = "could not read /Users/someone/.config/holzwave/settings.json: permission denied";
+  });
+  await dialog(page).getByRole("button", { name: "Reload from file" }).click();
+  await status(page).filter({ hasText: `${FILES_WHAT} ${FILES_TODO}` }).waitFor();
+  assert.equal(await status(page).getAttribute("data-reason"), "files_unreadable");
+  assert.equal(/someone|permission denied/.test(await everything()), false, "nothing of the core's text");
+  await page.evaluate(() => {
+    window.__core.reloadFail = null;
+  });
+  await dialog(page).getByRole("button", { name: "Reload from file" }).click();
+  await status(page).filter({ hasText: "Settings reloaded from the files." }).waitFor();
+  assert.equal(await status(page).getAttribute("data-reason"), null);
+}
+
+/**
+ * Whatever the settings files report, Settings draws the one pair of `files_unreadable` and nothing of the files' own text: no path, no
+ * line, no count (docs/design.md 6.37, the decision that has no exception). No problem draws no line.
+ */
+async function warningsCase(page, url) {
+  const view = AUBERGINE();
+  view.warnings = [
+    "/Users/someone/.config/holzwave/settings.json: line 12: unknown key `bogus`",
+    "theme file /Users/someone/.config/holzwave/themes/night.toml, line 7: bad colour #12345",
+  ];
+  await open(page, url, view);
+  await page.keyboard.press("Meta+,");
+  await dialog(page).waitFor();
+  const lines = dialog(page).locator(".set-warnings li");
+  assert.equal(await lines.count(), 1, "two warnings are one line");
+  assert.equal(await lines.textContent(), `${FILES_WHAT} ${FILES_TODO}`);
+  assert.equal(await lines.getAttribute("data-reason"), "files_unreadable");
+  assert.equal(await lines.getAttribute("title"), null);
+  const everything = () =>
+    dialog(page).evaluate((box) => [box.textContent, ...[box, ...box.querySelectorAll("*")].flatMap((n) => [...n.attributes].map((a) => a.value))].join("\n"));
+  for (const part of ["someone", "settings.json", "night.toml", "line 12", "line 7", "bogus", "12345", "/Users"]) {
+    assert.equal((await everything()).includes(part), false, `nothing of the files' text (${part}) in the dialog`);
+  }
+  assert.equal(await lines.evaluate((n) => getComputedStyle(n, "::before").content), '"! "', "the mark is the second cue");
+
+  // The files are fine again: the line goes, and a later problem brings it back.
+  await page.evaluate(() => {
+    const v = window.__core.view();
+    v.warnings = [];
+    window.__MOCK__.emit("settings", v);
+  });
+  await page.waitForFunction(() => document.querySelectorAll(".set-warnings li").length === 0);
+  await page.evaluate(() => {
+    const v = window.__core.view();
+    v.warnings = ["x.toml: broken"];
+    window.__MOCK__.emit("settings", v);
+  });
+  await dialog(page).locator(".set-warnings li").waitFor();
+  assert.equal(await dialog(page).locator(".set-warnings li").textContent(), `${FILES_WHAT} ${FILES_TODO}`);
+  assert.equal((await everything()).includes("x.toml"), false);
 }
 
 /** The dialog is keyboard-operable and keeps its keys to itself. */
