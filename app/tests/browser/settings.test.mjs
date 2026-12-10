@@ -19,6 +19,8 @@ export default async function ({ page, url, errors }) {
   await warningsCase(page, url);
   await railCase(page, url);
   await linksCase(page, url);
+  await narrowCase(page, url);
+  await railScaleCase(page, url);
   await platformRailCase(page, url);
   await keyboardCase(page, url);
   await fontActionCase(page, url);
@@ -753,6 +755,183 @@ async function linksCase(page, url) {
   assert.equal(await dialog(page).count(), 0, "Settings closed");
   await page.keyboard.press("Escape");
   await page.getByRole("dialog").waitFor({ state: "detached" });
+}
+
+/**
+ * The narrow rule (docs/design.md 6.38): when the box is narrower than 40 rem the rail is a row of buttons above the panel that wraps, the chosen one has the wash
+ * and a 2 px underline instead of the bar, the two rows that open a dialog come last after a short vertical hairline, the panel takes the whole width and
+ * nothing in it is wider than the box. Left and Right move as well as Up and Down. At a wide size nothing of this applies.
+ */
+async function narrowCase(page, url) {
+  await open(page, url, AUBERGINE(), "?renderer=canvas", "");
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.keyboard.press("Meta+,");
+  await dialog(page).waitFor();
+  const rem = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
+  const hitPx = await page.evaluate(() => {
+    const probe = document.createElement("div");
+    probe.style.height = "var(--hw-hit)";
+    document.body.append(probe);
+    const h = probe.getBoundingClientRect().height;
+    probe.remove();
+    return h;
+  });
+  const layout = () =>
+    page.evaluate(() => {
+      const box = (sel) => document.querySelector(sel).getBoundingClientRect();
+      const tab = (n) => [...document.querySelectorAll(".set-rail [role='tab']")].find((t) => t.textContent === n);
+      const on = document.querySelector(".set-rail [aria-current='true']");
+      const sep = document.querySelector(".set-sep");
+      const panel = document.querySelector(".set-panels");
+      return {
+        dialog: box(".dlg.settings").width,
+        orientation: document.querySelector("[role='tablist']").getAttribute("aria-orientation"),
+        direction: getComputedStyle(document.querySelector(".set-body")).flexDirection,
+        rail: { top: box(".set-rail").top, bottom: box(".set-rail").bottom, width: box(".set-rail").width },
+        panel: { top: panel.getBoundingClientRect().top, width: panel.getBoundingClientRect().width, over: panel.scrollWidth - panel.clientWidth },
+        tabTops: ["Appearance", "Terminal", "Accessibility"].map((n) => Math.round(tab(n).getBoundingClientRect().top)),
+        lastTab: tab("Accessibility").getBoundingClientRect(),
+        links: [...document.querySelectorAll(".set-link")].map((b) => b.getBoundingClientRect()),
+        whole: [...document.querySelectorAll(".set-rail button")].map((b) => b.querySelector(".set-tab-name").scrollWidth <= b.querySelector(".set-tab-name").clientWidth),
+        shadow: getComputedStyle(on).boxShadow,
+        buttonBorder: getComputedStyle(document.querySelector(".set-link")).borderTopWidth,
+        sep: { w: sep.getBoundingClientRect().width, h: sep.getBoundingClientRect().height, left: getComputedStyle(sep).borderLeftStyle, top: getComputedStyle(sep).borderTopStyle },
+        rowOver: [...document.querySelectorAll(".set-panel:not([hidden]) .set-row")].map((r) => r.scrollWidth - r.clientWidth),
+      };
+    });
+
+  let l = await layout();
+  assert.ok(l.dialog >= 40 * rem, "a wide window: the box is not narrow");
+  assert.equal(l.orientation, "vertical");
+  assert.equal(l.direction, "row", "the rail is beside the panel");
+  assert.ok(l.links[0].top > l.lastTab.bottom - 1, "wide: the two rows come under the rows of the groups");
+
+  // Narrow: a box under 40 rem (a window of 460 px with a root size of 12 px is 412 px wide).
+  await page.setViewportSize({ width: 460, height: 800 });
+  await page.waitForFunction(() => document.querySelector(".dlg.settings").getBoundingClientRect().width < 40 * parseFloat(getComputedStyle(document.documentElement).fontSize));
+  await page.waitForFunction(() => document.querySelector("[role='tablist']").getAttribute("aria-orientation") === "horizontal");
+  l = await layout();
+  assert.ok(l.dialog < 40 * rem, `the box is narrower than 40 rem: ${l.dialog}`);
+  assert.equal(l.direction, "column", "the rail is above the panel");
+  assert.equal(l.orientation, "horizontal", "and says so");
+  assert.ok(l.panel.top >= l.rail.bottom - 0.5, "the panel starts under the rail");
+  assert.ok(l.rail.width > 12 * rem, "the rail is the whole width, not 12 rem");
+  assert.ok(Math.abs(l.rail.width - l.panel.width) < 1, "the panel takes the whole width");
+  assert.ok(new Set(l.tabTops).size >= 1 && l.tabTops[1] >= l.tabTops[0], "the rows are in order");
+  assert.ok(l.whole.every(Boolean), "every label is whole");
+  assert.match(l.shadow, /inset/);
+  assert.match(l.shadow, /(^|\s)0px -2px 0px/, "the chosen row has a 2 px underline");
+  assert.doesNotMatch(l.shadow, /(^|\s)2px 0px 0px/, "and not the bar");
+  assert.ok(l.links[0].top >= l.lastTab.top - 1, "the two rows that open a dialog come last");
+  assert.ok(l.links[0].left >= l.lastTab.right - 1 || l.links[0].top >= l.lastTab.bottom - 1, "after the last row, on its line or under it");
+  assert.equal(l.sep.top, "none", "no horizontal hairline");
+  assert.equal(l.sep.left, "solid", "a short vertical hairline");
+  assert.equal(l.sep.w, 1);
+  assert.ok(l.sep.h > 0 && l.sep.h <= hitPx + 0.5, `it is as high as a button, no more: ${l.sep.h}`);
+  assert.equal(l.buttonBorder, "1px", "a button of the row has a hairline of its own");
+  assert.ok(l.rowOver.every((n) => n <= 0), `no row of the panel is wider than the panel: ${l.rowOver}`);
+  assert.equal(l.panel.over <= 0, true, "the panel does not scroll sideways");
+  for (const b of [...l.links]) assert.ok(b.height >= hitPx - 0.5, `a row is ${hitPx} px high at least: ${b.height}`);
+
+  // Left and Right move along the row, as Up and Down do; Home and End as before.
+  await row(page, "Appearance").focus();
+  await page.keyboard.press("ArrowRight");
+  assert.equal(await activeText(page), "Terminal");
+  assert.equal(await row(page, "Terminal").getAttribute("aria-selected"), "true");
+  await page.keyboard.press("ArrowDown");
+  assert.equal(await activeText(page), "Accessibility");
+  await page.keyboard.press("ArrowLeft");
+  assert.equal(await activeText(page), "Terminal");
+  await page.keyboard.press("End");
+  assert.equal(await activeText(page), "Accessibility");
+  await page.keyboard.press("ArrowRight");
+  assert.equal(await activeText(page), "Appearance", "after the last comes the first");
+  await section(page, "Appearance");
+  l = await layout();
+  assert.ok(l.rowOver.every((n) => n <= 0), `Appearance fits the narrow panel: ${l.rowOver}`);
+  await section(page, "Terminal");
+  l = await layout();
+  assert.ok(l.rowOver.every((n) => n <= 0), `Terminal fits the narrow panel: ${l.rowOver}`);
+
+  // The same window wide again: the rail is back beside the panel and the keys are the vertical ones.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.waitForFunction(() => document.querySelector("[role='tablist']").getAttribute("aria-orientation") === "vertical");
+  l = await layout();
+  assert.equal(l.direction, "row");
+  assert.equal(l.rail.width, 12 * rem);
+  await row(page, "Terminal").focus();
+  await page.keyboard.press("ArrowRight");
+  assert.equal(await activeText(page), "Terminal", "Right does nothing in the vertical rail");
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 1000, height: 640 }); // the size the other cases of this file run at
+}
+
+/** The rail at 75 % and 200 % (docs/design.md 6.38), wide and narrow: no two rows overlap and every label is whole or cut with an ellipsis. */
+async function railScaleCase(page, url) {
+  const fits = () =>
+    page.evaluate(() => {
+      const items = [...document.querySelectorAll(".set-rail button")];
+      const boxes = items.map((b) => b.getBoundingClientRect());
+      const overlap = [];
+      for (let i = 0; i < boxes.length; i++) {
+        for (let j = i + 1; j < boxes.length; j++) {
+          const a = boxes[i];
+          const b = boxes[j];
+          if (a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5) overlap.push([items[i].textContent, items[j].textContent]);
+        }
+      }
+      const rail = document.querySelector(".set-rail").getBoundingClientRect();
+      const names = items.map((b) => b.querySelector(".set-tab-name")).map((n) => {
+        const c = getComputedStyle(n);
+        return { whole: n.scrollWidth <= n.clientWidth, ellipsis: c.textOverflow === "ellipsis" && c.overflow === "hidden" };
+      });
+      return {
+        overlap,
+        names,
+        outside: boxes.filter((b) => b.right > rail.right + 0.5 || b.left < rail.left - 0.5).length,
+        boxHeight: document.querySelector(".dlg.settings").getBoundingClientRect().height,
+        railScroll: document.querySelector(".set-rail").scrollHeight > document.querySelector(".set-rail").clientHeight,
+      };
+    });
+  for (const [scale, width, height = 800] of [[75, 1280], [200, 1280], [75, 420], [200, 900], [100, 360], [100, 320], [100, 320, 480]]) {
+    await open(page, url, AUBERGINE(), "?renderer=canvas", "");
+    await page.setViewportSize({ width, height });
+    const view = AUBERGINE();
+    view.settings.ui_scale = scale;
+    await emit(page, "settings", view);
+    await page.waitForFunction((px) => getComputedStyle(document.documentElement).fontSize === `${px}px`, 12 * scale / 100);
+    await page.keyboard.press("Meta+,");
+    await dialog(page).waitFor();
+    const got = await fits();
+    const label = `${scale} %, ${width} x ${height} px`;
+    assert.deepEqual(got.overlap, [], `${label}: no two rows overlap`);
+    assert.equal(got.outside, 0, `${label}: every row is inside the rail`);
+    assert.ok(got.names.every((n) => n.whole || n.ellipsis), `${label}: a label is whole or cut with an ellipsis`);
+    assert.ok(got.boxHeight <= height, `${label}: the box fits the window`);
+    // Nothing covers a button of the rail or of the footer: what is at its middle is the button itself.
+    const covered = await page.evaluate(() =>
+      [...document.querySelectorAll(".set-rail button, .settings > .dlg-actions button")]
+        .filter((b) => {
+          const r = b.getBoundingClientRect();
+          const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          return !(at === b || b.contains(at));
+        })
+        .map((b) => `${b.textContent} at ${Math.round(b.getBoundingClientRect().top)}..${Math.round(b.getBoundingClientRect().bottom)} of ${innerHeight}`),
+    );
+    assert.deepEqual(covered, [], `${label}: no button is covered`);
+    // A panel is never wider than itself: no row and no panel scrolls sideways, in any of the three groups.
+    for (const name of ["Appearance", "Terminal", "Accessibility"]) {
+      await section(page, name);
+      const over = await page.evaluate(() => {
+        const panel = document.querySelector(".set-panels");
+        return [panel.scrollWidth - panel.clientWidth, ...[...document.querySelectorAll(".set-panel:not([hidden]) .set-row")].map((r) => r.scrollWidth - r.clientWidth)];
+      });
+      assert.ok(over.every((n) => n <= 0), `${label}, ${name}: nothing is wider than the panel ${over}`);
+    }
+    await page.keyboard.press("Escape");
+    await dialog(page).waitFor({ state: "detached" });
+  }
+  await page.setViewportSize({ width: 1000, height: 640 }); // the size the other cases of this file run at
 }
 
 /** Cmd+=, Cmd+- and Cmd+0 ask for size plus one, minus one and the default; fast repeats do not lose steps. */

@@ -9,7 +9,7 @@
 /* The box (docs/design.md 6.38): 44 rem wide and 34 rem high whichever row is chosen, so it never changes its size; the title, the status line and the
    buttons keep their height and the panel scrolls inside. */
 .dlg.settings { display: flex; flex-direction: column; width: min(44rem, calc(100vw - 4rem)); height: min(34rem, calc(100vh - 4rem)); overflow: hidden;
-                font-size: 1rem; line-height: 1.4; }
+                font-size: 1rem; line-height: 1.4; container-type: inline-size; }
 .settings > * { flex: none; }
 .settings .set-title { margin: 0 0 .667rem; font-size: 1rem; font-weight: 700; line-height: 1.3; }
 .settings .set-status { min-height: 1.4em; margin: 0 0 .5rem; color: var(--hw-warn); overflow-wrap: anywhere; }
@@ -54,6 +54,22 @@
 /* A button keeps its label whole: a row of them that is too narrow for the words wraps onto a second line, and no label breaks inside its button. */
 .settings > .dlg-actions { flex-wrap: wrap; padding-top: .667rem; border-top: 1px solid var(--hw-line); }
 .settings > .dlg-actions button { white-space: nowrap; }
+
+/* A narrow box (docs/design.md 6.38): under 40 rem the rail is a row of buttons above the panel that wraps onto more lines, the chosen one has a 2 px underline in
+   place of the bar, and the two rows that open a dialog come last after a short vertical hairline. The box is the container; its width here is the content width, so the
+   padding (2 x 16 px) and the border (2 x 1 px) are taken off 40 rem. `settings-ui.ts` reads the direction of `.set-body` to know which arrow keys move the rail. */
+@container (max-width: calc(40rem - 34px)) {
+  /* The rail stays at the top of the box while the panel scrolls under it; a rail of several lines in a tiny box scrolls with the panel instead of covering the buttons. */
+  .settings > .set-body { flex-direction: column; overflow-y: auto; }
+  .settings .set-panels { flex: none; overflow: visible; min-height: auto; }
+  .settings .set-rail { position: sticky; top: 0; z-index: 1; flex: none; flex-direction: row; flex-wrap: wrap; align-items: center; gap: .333rem; padding: .5rem 1rem;
+                        overflow: visible; border-right: 0; border-bottom: 1px solid var(--hw-line); background: var(--hw-ground-2); }
+  .settings .set-tabs, .settings .set-links { flex: 0 1 auto; flex-direction: row; flex-wrap: wrap; gap: .333rem; }
+  .dlg.settings .set-rail .set-tab, .dlg.settings .set-rail .set-link { width: auto; padding: 0 .833rem; border: 1px solid var(--hw-line); border-radius: .333rem; }
+  .dlg.settings .set-rail .set-tab[aria-current="true"] { box-shadow: inset 0 -2px 0 var(--hw-rose); }
+  .settings .set-sep { align-self: center; height: var(--hw-hit); margin: 0 .333rem; border-top: 0; border-left: 1px solid var(--hw-line); }
+  .settings .set-panels { padding: .667rem 0 0; }
+}
 
 @media (forced-colors: active) {
   .dlg.settings .set-rail .set-tab[aria-current="true"] { outline: 2px solid Highlight; outline-offset: -2px; }

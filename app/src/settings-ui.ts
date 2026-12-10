@@ -479,6 +479,7 @@ async function show(api: SettingsApi): Promise<void> {
       removeNotify?.();
       removeSecurity?.();
       watchGroups.disconnect();
+      unsize();
       stop();
       pop();
       backdrop.remove();
@@ -540,6 +541,12 @@ async function show(api: SettingsApi): Promise<void> {
       items[next]!.focus();
     };
 
+    // The rail is a column beside the panel or, in a narrow box, a row above it (settings.css decides); the keys follow what is drawn.
+    const narrow = (): boolean => getComputedStyle(body).flexDirection === "column";
+    const sizing = new ResizeObserver(() => tabs.setAttribute("aria-orientation", narrow() ? "horizontal" : "vertical"));
+    sizing.observe(box);
+    const unsize = (): void => sizing.disconnect();
+
     pop = pushKeyHandler((e) => {
       if (e.key === "Escape") {
         e.preventDefault();
@@ -549,13 +556,16 @@ async function show(api: SettingsApi): Promise<void> {
         trap(e);
       } else if (
         e.target instanceof HTMLElement && e.target.getAttribute("role") === "tab" &&
-        !e.altKey && !e.ctrlKey && !e.metaKey && (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Home" || e.key === "End")
+        !e.altKey && !e.ctrlKey && !e.metaKey &&
+        (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Home" || e.key === "End" || ((e.key === "ArrowRight" || e.key === "ArrowLeft") && narrow()))
       ) {
-        // The rail: Up and Down choose the next or the previous row (the last goes to the first and back), Home and End the first and the last.
+        // The rail: Up and Down (and Right and Left when the rail is a row) choose the next or the previous row (the last goes to the first and back),
+        // Home and End the first and the last.
         e.preventDefault();
         const at = sections.findIndex((x) => x.tab === e.target);
         const last = sections.length - 1;
-        const to = e.key === "Home" ? 0 : e.key === "End" ? last : e.key === "ArrowDown" ? (at >= last ? 0 : at + 1) : at <= 0 ? last : at - 1;
+        const forward = e.key === "ArrowDown" || e.key === "ArrowRight";
+        const to = e.key === "Home" ? 0 : e.key === "End" ? last : forward ? (at >= last ? 0 : at + 1) : at <= 0 ? last : at - 1;
         const section = sections[to];
         if (section) choose(section, true);
       } else if (e.key === "Enter" && e.target instanceof HTMLInputElement && e.target.type === "number") {
