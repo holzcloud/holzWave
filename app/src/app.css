@@ -81,10 +81,11 @@ button { font: inherit; color: inherit; }
 /* The armed confirm (docs/design.md 6.37): the plain label and the armed words share one grid cell, so the button is as wide as the longer
    one whether it is armed or not; the label that is not shown is hidden and not read. Armed: the words, a danger border and an underline
    (never rose), and under forced colours a 2 px outline. Nothing moves and nothing fades, so motion-reduce has nothing to remove. */
-.arm { display: inline-grid; justify-items: center; align-items: center; }
+/* `.dlg button` (dialogs.css) is a stronger rule than a class, so the dialogs' buttons are named here as well. */
+.arm, .dlg button.arm { display: inline-grid; justify-items: center; align-items: center; }
 .arm > .arm-plain, .arm > .arm-armed { grid-area: 1 / 1; white-space: nowrap; }
 .arm[data-armed="false"] > .arm-armed, .arm[data-armed="true"] > .arm-plain { visibility: hidden; }
-.arm[data-armed="true"] { border-color: var(--hw-danger); color: var(--hw-danger); }
+.arm[data-armed="true"], .dlg button.arm[data-armed="true"] { border-color: var(--hw-danger); color: var(--hw-danger); }
 .arm[data-armed="true"] > .arm-armed { text-decoration: underline; }
 @media (forced-colors: active) { .arm[data-armed="true"] { outline: 2px solid Mark; outline-offset: -2px; } }
 /* Labels: mono, 11 px at the base size, uppercase, tracked. */

@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { APP_DIR, DIST_DIR, callsOf } from "./lib.mjs";
+import { APP_DIR, DIST_DIR, callsOf, shown } from "./lib.mjs";
 import { PROFILE } from "./ai-lib.mjs";
 
 // The vault belongs to the Android shell; the web backend never reports `android`.
@@ -522,7 +522,7 @@ async function syncCase(page, url) {
 /** While the secrets are locked `Turn off` waits, so that no sync secret is left behind in the vault; its reason is the paused line. */
 async function turnOffWhileLocked(page) {
   const off = await page.evaluate(() => {
-    const b = [...document.querySelectorAll(".dlg.sync button")].find((n) => n.textContent === "Turn off");
+    const b = document.querySelector(".dlg.sync .sy-off");
     const others = [...document.querySelectorAll(".dlg.sync button")].filter((n) => n !== b);
     const note = document.querySelector(".dlg.sync .set-status");
     const box = b?.getBoundingClientRect();
@@ -558,9 +558,36 @@ async function turnOffWhenOpen(page, url) {
   assert.equal(await off.isDisabled(), false, "Turn off works when the secrets are open");
   assert.equal(await off.evaluate((n) => getComputedStyle(n).borderTopStyle), "solid", "and has the plain border");
   assert.equal(await off.evaluate((n) => n.hasAttribute("aria-describedby")), false);
+  assert.equal(await shown(off), "Turn off");
+  const widthOf = () => off.evaluate((n) => n.getBoundingClientRect().width);
+  const before = await widthOf();
   await off.click();
-  assert.equal(await off.textContent(), "Click again to turn off", "it still asks with a second click");
-  assert.equal(await page.evaluate(() => window.__MOCK__.callsOf("sync_off").length), 0, "the first click turns nothing off");
+  assert.equal(await widthOf(), before, "arming does not change the width of the button");
+  const inside = await page.evaluate(() => {
+    const box = document.querySelector(".dlg.sync").getBoundingClientRect();
+    const spans = [...document.querySelectorAll(".dlg.sync .sy-off > span")].map((s) => s.getBoundingClientRect());
+    return {
+      kept: [...document.querySelectorAll(".dlg.sync .dlg-actions button")].every((b) => b.getBoundingClientRect().right <= box.right + 0.5),
+      overlap: Math.abs(spans[0].left + spans[0].width / 2 - (spans[1].left + spans[1].width / 2)),
+    };
+  });
+  assert.equal(inside.kept, true, "the buttons stay inside the popover: the row wraps when the reserved width has no room");
+  assert.ok(inside.overlap < 1, "the two labels share one cell in a dialog too");
+  assert.equal(await shown(off), "Press again to turn off", "it still asks with a second press");
+  assert.equal(await off.getAttribute("data-armed"), "true");
+  assert.equal(await off.getAttribute("aria-label"), "Press again to turn off", "armed, the words are its name");
+  assert.equal(await page.evaluate(() => window.__MOCK__.callsOf("sync_off").length), 0, "the first press turns nothing off");
+  // Escape takes it back before the popover closes: the popover stays, and the next Escape is the popover's own.
+  await page.keyboard.press("Escape");
+  assert.equal(await shown(off), "Turn off", "Escape disarms");
+  assert.equal(await page.locator(".dlg.sync").count(), 1, "the popover stays open");
+  await off.click();
+  assert.equal(await off.getAttribute("data-armed"), "true");
+  await off.click();
+  await page.waitForFunction(() => window.__MOCK__.callsOf("sync_off").length === 1);
+  assert.equal(await page.evaluate(() => window.__MOCK__.callsOf("sync_off").length), 1, "the second press turns it off once");
+  await page.keyboard.press("Escape");
+  await page.waitForSelector(".dlg.sync", { state: "detached" });
 }
 
 async function visibilityCase(page, url) {

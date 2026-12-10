@@ -171,7 +171,13 @@ async function signInCase(page, url) {
   assert.equal(await page.locator(".sync .sy-change").count(), 0, "so is the sentence under it");
   assert.equal(await page.locator("#sy-passphrase").count(), 0);
   assert.equal(await page.locator(".sync-btn").textContent(), "☁ synced");
-  assert.deepEqual(await page.locator(".sync .dlg-actions button").allTextContents(), ["Close", "Turn off", "Sync now"]);
+  // `Turn off` asks twice and holds two labels (docs/design.md 6.37): each button is read by the label that is shown.
+  assert.deepEqual(
+    await page.locator(".sync .dlg-actions button").evaluateAll((all) =>
+      all.map((b) => (b.classList.contains("arm") ? Array.from(b.children).filter((c) => getComputedStyle(c).visibility !== "hidden").map((c) => c.textContent).join("") : b.textContent)),
+    ),
+    ["Close", "Turn off", "Sync now"],
+  );
   await closePopover(page);
 }
 

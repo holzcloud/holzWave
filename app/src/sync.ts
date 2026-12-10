@@ -7,7 +7,7 @@
 // `textContent`. While the popover is open it takes the keys (the key handler stack).
 import { registerAction } from "./actions.js";
 import { backend, call } from "./bridge.js";
-import { chipParts, el, loadStyles, setAttr, setText } from "./dom.js";
+import { armed, armedWords, chipParts, el, loadStyles, setAttr, setText } from "./dom.js";
 import { pushKeyHandler } from "./keystack.js";
 import { NOT_SIGNED_IN, SIGNED_OUT, SIGN_IN_LINK, readServerView } from "./serverstate.js";
 import type { ServerView } from "./serverstate.js";
@@ -120,8 +120,11 @@ async function show(): Promise<void> {
     let pop: () => void = () => {};
     let unlockTimer: ReturnType<typeof setInterval> | null = null;
     let gone = false;
+    /** One signal for each drawing of the popover, so the armed `Turn off` of an old drawing goes with it (docs/design.md 6.37). */
+    let drawn = new AbortController();
     const finish = (): void => {
       gone = true;
+      drawn.abort();
       if (unlockTimer !== null) clearInterval(unlockTimer);
       unlockTimer = null;
       pop();
@@ -213,6 +216,8 @@ async function show(): Promise<void> {
     });
 
     const render = (message = "", failed = false): void => {
+      drawn.abort();
+      drawn = new AbortController();
       box.replaceChildren();
       const head = el("div", "sy-head", box);
       const title = el("h2", "set-title", head);
@@ -259,28 +264,19 @@ async function show(): Promise<void> {
       closeBtn.addEventListener("click", done);
       if (status.configured) {
         const off = el("button", "sy-off", actions);
-        off.type = "button";
-        off.textContent = "Turn off";
-        // While the secrets are locked the sync's own secrets cannot be removed from the vault, so turning the sync off would leave them
-        // behind: the button waits, and its reason is the paused line above it, the same words as the title-bar button's (docs/design.md 6.6).
+        // The button asks twice through the shared component (docs/design.md 6.37) with the popover as its scope, so Escape takes it back
+        // before the popover closes. While the secrets are locked the sync's own secrets cannot be removed from the vault, so turning the
+        // sync off would leave them behind: the button waits, and its reason is the paused line above it, the same words as the title-bar
+        // button's (docs/design.md 6.6). A disabled button is never armed.
+        armed(off, "Turn off", armedWords("Turn off"), box, drawn.signal, async () => {
+          if (status.state === "paused") return;
+          status = readSync(await call<unknown>("sync_off").catch(() => null));
+          draw();
+          again("Sync is off. The files on the server and here stay.");
+        });
         const locked = status.state === "paused";
         off.disabled = locked;
         if (locked) off.setAttribute("aria-describedby", note.id);
-        let armed = false;
-        off.addEventListener("click", () => {
-          if (status.state === "paused") return;
-          if (!armed) {
-            armed = true;
-            off.textContent = "Click again to turn off";
-            off.dataset.armed = "true";
-            return;
-          }
-          void (async () => {
-            status = readSync(await call<unknown>("sync_off").catch(() => null));
-            draw();
-            again("Sync is off. The files on the server and here stay.");
-          })();
-        });
         const now = el("button", "primary", actions);
         now.type = "button";
         now.textContent = "Sync now";

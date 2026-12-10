@@ -37,7 +37,8 @@
   border-radius: .333rem; }
 .sync input:focus-visible { outline: 2px solid var(--hw-ink); outline-offset: 2px; }
 .sync .sy-connect-row { display: flex; justify-content: flex-end; margin-top: .5rem; }
-.sync .dlg-actions { margin-top: .833rem; }
+/* `Press again to turn off` is wider than the room beside the other two buttons: the row wraps, the button never changes its width (docs/design.md 6.37). */
+.sync .dlg-actions { margin-top: .833rem; flex-wrap: wrap; }
 .sync button:disabled { opacity: .5; cursor: default; }
 /* Turn off while the secrets are locked: dim (the opacity above) and a dashed border, so that it is not told by colour alone; the paused line is its reason. */
 .sync .sy-off:disabled { border-style: dashed; }

@@ -58,7 +58,10 @@ async function sessionEnd(page) {
   assert.equal(await armedOf(first), "false");
   assert.equal(await page.getByRole("button", { name: "End cargo build", exact: true }).count(), 1, "the name of a session's End is its object");
 
+  const width = () => first.evaluate((n) => n.getBoundingClientRect().width);
+  const resting = await width();
   await first.click();
+  assert.equal(await width(), resting, "arming moves nothing: the button keeps its width in the dialog");
   assert.equal(await seen(first), "Press again to end", "the first press changes the words");
   assert.equal(await armedOf(first), "true");
   assert.equal(await page.getByRole("button", { name: "Press again to end cargo build", exact: true }).count(), 1, "armed, the name says the words and the object");
