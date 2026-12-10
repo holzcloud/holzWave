@@ -174,6 +174,38 @@ p.lead{margin:6px 0 0;color:var(--ink2);max-width:70ch}
 .ar>.ar-h{visibility:hidden}
 .ar.arm{border-color:var(--danger);color:var(--danger)}
 .ar.arm>.ar-l{text-decoration:underline}
+/* The Connections form (docs/design.md 6.8) and the two components it brings, the segmented choice and the disclosure (section 5). Every size here is the app's rem at 12 px. */
+/* Rose marks focus, action and the chosen state (selected segment, selected rail row, highlighted menu row) and the hover wash, each with a second cue; never decoration, never a warning (docs/design.md section 6 rule 4). */
+.sg{display:grid;grid-template-columns:repeat(var(--n,3),minmax(0,1fr));gap:1px;background:var(--edge);border:1px solid var(--edge);border-radius:4px;overflow:hidden}
+.sg.fit{grid-template-columns:repeat(var(--n),auto)}
+.sg-o{box-sizing:border-box;min-height:var(--hit);display:flex;align-items:center;gap:6px;padding:0 8px;background:var(--ground2);color:var(--ink2);overflow-wrap:anywhere}
+.sg-o .mk{flex:none;font-weight:400}
+.sg-o.on{background:color-mix(in srgb,var(--rose) 14%,var(--ground2));color:var(--ink)}
+.sg-o.on .tx{text-decoration:underline 2px var(--rose);text-underline-offset:5px}
+.dc{display:flex;align-items:center;gap:8px;min-height:var(--hit);min-width:0;color:var(--ink3)}
+.dc .gl{flex:none;width:12px;text-align:center}
+.dc .lbl{flex:none}
+.dc .sm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px}
+.cf-dlg{padding:14px 20px 14px;display:flex;flex-direction:column;font:400 12px/1.4 var(--mono);color:var(--ink)}
+.cf-t{font-size:12px;font-weight:700;line-height:1.3;margin:0 0 8px}
+.cf-st{min-height:17px;margin:0 0 6px}
+.cf-body{display:grid;grid-template-columns:168px minmax(0,1fr);gap:10px}
+.cf-list{align-self:start;border:1px solid var(--edge);border-radius:4px;overflow:hidden}
+.cf-list .it{padding:5px 8px;border-bottom:1px solid var(--edge)}.cf-list .it:last-child{border-bottom:0}
+.cf{display:flex;flex-direction:column;gap:2px;min-width:0}
+.cf-r{display:grid;grid-template-columns:108px minmax(0,1fr);gap:8px;align-items:center;min-height:var(--hit)}
+.cf-r .l{color:var(--ink2)}
+.cf-r .v{display:flex;align-items:center;min-height:var(--hit);padding:0 8px;border:1px solid var(--edge);border-radius:4px;background:var(--ground);color:var(--ink);overflow:hidden;white-space:nowrap}
+.cf-r .o{display:flex;flex-wrap:wrap;gap:0 12px;color:var(--ink2)}
+.cf-s{display:flex;flex-direction:column;gap:2px}.cf-s .l{color:var(--ink2)}
+.cf-h{margin:0;color:var(--ink3)}
+.cf-acts{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-top:12px}
+.cf-acts .btn{white-space:nowrap}
+.cf-page{flex:1;min-height:0;display:flex;gap:18px;padding:12px 18px;background:var(--ground);overflow:hidden}
+.cf-col{display:flex;flex-direction:column;gap:4px;flex:none}
+.cf-col .cap{margin:0}
+.cf-ph{--hit:44px;padding:10px;box-sizing:border-box}
+.cf-ph .cf-acts{margin-top:0}
 .sw{display:flex;gap:3px}.sw i{width:14px;height:14px;border-radius:3px;display:block}
 .kr{display:grid;grid-template-columns:210px 1fr 170px;gap:12px;padding:3px 8px;min-height:var(--hit);align-items:center}
 .kr .kc{display:flex;justify-content:flex-end}.kr .kbd{display:inline-flex;align-items:center;min-height:var(--hit);padding:0 8px}.kr.on{background:var(--wash);box-shadow:inset 2px 0 var(--rose)}.kr .kc{text-align:right}
@@ -795,7 +827,7 @@ td:first-child{color:var(--ink);font-weight:600;white-space:nowrap}
 .im-sel{background:var(--sel);z-index:6}
 .im-cur{background:var(--rose);width:7.2px;height:16px;z-index:6}
 /* Server sessions (docs/design.md 6.34) and devices (6.35). The state dot of the server row and of a remote pane is a shape: filled, hollow, dotted, hollow with a dash. The writer label is a square and a word:
-   filled square for WRITING, hollow for WATCHING, dashed for FREE. It is never rose: rose marks focus and action only. */
+   filled square for WRITING, hollow for WATCHING, dashed for FREE. It is never rose: rose marks focus, action and a chosen state, and this label is none of them. */
 .sv-dot{position:relative;display:inline-block;flex:none;width:7px;height:7px;box-sizing:border-box;border-radius:50%;border:1px solid var(--ink3)}
 .sv-dot[data-s=in]{background:var(--ink);border-color:var(--ink)}
 .sv-dot[data-s=wait]{border-style:dotted;border-color:var(--ink2)}
@@ -1574,6 +1606,20 @@ const wbNState=(cap,group)=>`<div class="wb-nstate"><div class="cap" style="marg
 const wbNotif=()=>`<div class="float wb-notif" role="group" aria-label="Settings: Notifications"><div class="cap wb-nhead" style="margin:0">Settings</div>${wbNState('Off, the default',apG('Notifications',wbNRow('off','plain','off','Bell and attention marks also show in the tab title. Turn this on to get a browser notification as well.',['Turn on'])))}${wbNState('On, after Turn on',apG('Notifications',wbNRow('on','ok','on','A browser notification appears when a pane out of view rings the bell or needs you. It never contains terminal text.',['Turn off'])))}${wbNState('Blocked in the browser',apG('Notifications',wbNRow('blocked','warn','blocked by the browser','The browser blocks notifications for this site. Allow them in the site settings of the browser, then choose Check again.',['Check again'])))}</div>`;
 wbViews['web-signin']=()=>wbPage([['Password, step 1',wbSignIn({cur:1})],['Authenticator code, after a wrong code',wbCode(wbGeneric)]]);
 
+/* The Connections form (docs/design.md 6.8): `Type` and `Login` are segmented choices (section 5) with the label above, `ADVANCED` is a disclosure closed with its one-line summary. The label of a text row sits at its left, as in the app. */
+const sgO=(txt,on)=>`<span class="sg-o${on?' on':''}" role="radio" aria-checked="${on}"><b class="mk" aria-hidden="true">${on?'●':'○'}</b><span class="tx">${txt}</span></span>`;
+const sg=(label,opts,sel,cols)=>`<div class="cf-s"><span class="l">${label}</span><div class="sg${cols>3?' fit':''}" role="radiogroup" aria-label="${label}" style="--n:${cols}">${opts.map((o,k)=>sgO(o,k===sel)).join('')}</div></div>`;
+const cfRow=(label,v)=>`<div class="cf-r"><span class="l">${label}</span><span class="v">${v}</span></div>`;
+const CF_SUM='Port 22 · No jump host · Reconnect 5 × 3 s · wsh off';
+const cfAdv=open=>`<div class="dc" role="button" aria-expanded="${open}" aria-controls="cf-adv" title="${CF_SUM}"><span class="gl" aria-hidden="true">${open?'▾':'▸'}</span><span class="lbl">ADVANCED</span>${open?'':`<span class="sm">${CF_SUM}</span>`}</div>`;
+const CF_WSH_NOTE='A program on this host can then open files and rename this pane in holzWave through a private tunnel. It can never use the AI or approve anything. The host must allow Unix socket forwarding.';
+const CF_AGENT_HINT='The ssh-agent signs the login. Nothing is stored. The public key file picks one of its keys.';
+const cfForm=(open,loginCols=2)=>`<div class="cf">${sg('Type',['SSH','WSL','Docker'],0,3)}${cfRow('Name','talos-2')}${cfRow('Host','10.0.4.12')}${cfRow('User','holz')}${sg('Login',['Key file','Password','Agent','Code or password prompt'],2,loginCols)}${cfRow('Public key (optional)','id_ed25519.pub')}<p class="cf-h">${CF_AGENT_HINT}</p>${cfAdv(open)}${open?`<div id="cf-adv" class="cf">${cfRow('Port','22')}<div class="cf-r"><span class="l">Jump host</span><span class="o"><span>● None</span><span>○ bastion</span></span></div>${cfRow('Startup line','')}${cfRow('Reconnects','5')}${cfRow('Seconds between','3')}<div class="cf-r"><span class="l"></span><span>☐ Use wsh on this host</span></div><p class="cf-h">${CF_WSH_NOTE}</p></div>`:''}</div>`;
+const cfList=`<div class="cf-list" role="group" aria-label="Saved connections"><div class="it"><span>talos-1</span><span class="dim">ssh</span></div><div class="it on"><span>talos-2</span><span class="dim">ssh</span></div><div class="it"><span>nas</span><span class="dim">wsl</span></div><div class="it"><span>build-box</span><span class="dim">docker</span></div><div class="it"><span class="dim">＋ New connection</span></div></div>`;
+const cfActs=`<div class="cf-acts">${armBtn('Delete','Press again to delete')}<span class="btn">Save connection</span><span class="btn p">Connect</span><span class="btn">Close</span></div>`;
+const cfDialog=()=>`<div class="float modal cf-dlg" role="dialog" aria-label="Connections"><div class="cf-t">Connections</div><div class="cf-st" role="status"></div><div class="cf-body">${cfList}${cfForm(false)}</div>${cfActs}</div>`;
+/* The view `conn`: the dialog as it opens, the form with ADVANCED open, and the button row on a phone, on a ground with captions (no window around them). */
+const cfPage=()=>`<div class="cf-page"><div class="cf-col" style="width:624px"><div class="cap">Connections: ADVANCED closed</div>${cfDialog()}<div class="cap" style="margin-top:12px">On a phone, 360 px: the buttons wrap and keep their words whole</div><div class="float cf-ph" role="group" aria-label="Buttons of the form on a phone" style="width:360px;border-radius:8px">${cfActs}</div></div><div class="cf-col" style="width:442px"><div class="cap">The same form with ADVANCED open</div><div class="float modal cf-dlg" role="group" aria-label="The form with ADVANCED open">${cfForm(true)}</div></div></div>`;
 const ovl={
  'web-account':`<div class="scrim"></div>${wbAccount()}${wbStepUp}`,
  'web-people':`<div class="scrim"></div>${wbPeople()}`,
@@ -1587,11 +1633,6 @@ const ovl={
   <div class="grp lbl">Actions</div><div class="it on"><span>Split pane right</span><span class="kbd">⌘D</span></div><div class="it"><span>Split pane down</span><span class="kbd">⇧⌘D</span></div><div class="it deskonly"><span>Move pane to new window</span><span class="kbd"></span></div><div class="it webonly"><span>Toggle full screen</span></div>
   <div class="grp lbl">Connect</div><div class="it"><span>SSH: talos-1</span><span class="dim">host</span></div><div class="it"><span>K8s: exec in pod etcd-0</span><span class="dim">kubectl</span></div>
   <div class="grp lbl">Switch</div><div class="it"><span>Workspace: infra</span><span class="dim">3 tabs</span></div><div class="it"><span>Theme: aubergine</span><span class="dim">Theme</span></div><div style="height:8px"></div></div>`,
- conn:`<div class="scrim"></div><div class="ov float modal" style="left:170px;top:60px;width:780px;height:560px;display:flex;overflow:hidden">
-  <div style="width:240px;border-right:1px solid var(--edge);padding:16px 0"><div class="grp lbl">Connections</div><div class="it"><span><span class="ok">●</span> talos-1</span><span class="dim">ssh</span></div><div class="it on"><span><span class="wa">⟳</span> talos-2</span><span class="dim">ssh</span></div><div class="it"><span><span class="ok">●</span> nas</span><span class="dim">wsl</span></div><div class="it"><span><span class="dim">○</span> build-box</span><span class="dim">docker</span></div><div class="it"><span class="dim">＋ New connection</span></div></div>
-  <div class="fill" style="padding:20px 24px"><b style="font-size:15px">talos-2</b> <span class="chip w">Reconnecting 2/5</span>
-   <div style="height:12px"></div><div class="field"><span class="dim">Host</span><span class="v">10.0.4.12</span></div><div class="field"><span class="dim">User</span><span class="v">holz</span></div><div class="field"><span class="dim">Login</span><span><span class="dim">○ Key file</span> &nbsp; <span class="dim">○ Password</span> &nbsp; ◉ Agent &nbsp; <span class="dim">○ Code or password prompt</span></span></div><div class="field"><span class="dim">Public key (optional)</span><span class="v">id_ed25519.pub</span></div><div class="field"><span class="dim">Jump host</span><span class="v">bastion.holzcloud.ch</span></div><div class="field"><span class="dim">Reconnect</span><span class="v">automatic · 5 attempts · buffer input</span></div><div class="field"><span class="dim">Startup</span><span class="v">tmux attach -t main</span></div><div class="field"><span></span><span>☐ Use wsh on this host</span></div><div class="dim" style="margin:0 0 6px 118px">A program on this host can then open files and rename this pane in holzWave through a private tunnel. It can never use the AI or approve anything. The host must allow Unix socket forwarding.</div><div class="dim" style="margin:0 0 6px 118px">The ssh-agent signs the login. Nothing is stored. The public key file picks one of its keys.</div><div class="field"><span class="dim">Sync</span><span class="v"><span class="ok">☁</span> synced, encrypted</span></div>
-   <div class="row" style="gap:8px;margin-top:2px"><span class="btn p">Connect</span><span class="btn">Test</span><span class="btn">Open as block</span><span class="btn" style="margin-left:auto;color:var(--danger)">Delete</span></div></div></div>`,
  login:`<div class="scrim"></div><div class="ov float modal" role="dialog" aria-label="Login prompt from Talos" style="left:290px;top:96px;width:540px;padding:18px 22px">
   <b style="font-size:15px">Login prompt from Talos</b>
   <div class="dim" style="margin:3px 0 8px">Host: talos.example</div>
@@ -1859,9 +1900,7 @@ const svConn=()=>{
  <div class="ap" style="padding:14px 20px 0">${apG('Server',`${svSrv('in',{web})}<p class="sv-help">${SV_HELP}</p>${svList()}`)}</div>
  <div class="sv-mgr" style="margin:6px 0 0">
   <div style="width:240px;border-right:1px solid var(--edge);padding:12px 0"><div class="grp lbl">Connections</div><div class="it"><span><span class="ok">●</span> talos-1</span><span class="dim">ssh</span></div><div class="it on"><span><span class="wa">⟳</span> talos-2</span><span class="dim">ssh</span></div><div class="it"><span><span class="ok">●</span> build-linux</span><span class="dim">wsl</span></div><div class="it dim"><span>＋ New connection</span></div></div>
-  <div class="fill" style="padding:14px 22px"><b style="font-size:14px">talos-2</b> <span class="chip w">Reconnecting 2/5</span>
-   <div style="height:8px"></div><div class="field"><span class="dim">Host</span><span class="v">10.0.4.12</span></div><div class="field"><span class="dim">User</span><span class="v">holz</span></div><div class="field"><span class="dim">Login</span><span class="v">● Key file &nbsp; ○ Password &nbsp; ○ Agent</span></div>
-   <div class="row" style="gap:8px;margin-top:4px"><span class="btn p">Connect</span><span class="btn">Test</span><span class="btn" style="margin-left:auto">Close</span></div></div></div></div>`;
+  <div class="fill" style="padding:10px 22px">${cfForm(false,4)}${cfActs}</div></div></div>`;
 };
 Object.defineProperty(ovl,'server-sessions',{enumerable:true,get:svConn});
 /* The panes of the states view: three headers with the three writer words, and the eight states of 6.34 in ten cells, three of them with Not sent (one while attaching). */
@@ -1898,7 +1937,8 @@ const svViews={
  ${svCell('Android, saved secrets locked',`<div class="sv-rowf">${svSrv('out',{locked:1})}</div>`)}
  </div></div>`,
  'device-authorize':()=>dvAuthorize(),
- 'device-lists':()=>dvLists()
+ 'device-lists':()=>dvLists(),
+ conn:()=>cfPage()
 };
 /* Signing in to a server (6.35): the dialog of the app in two steps and the page of the browser, with the states of each. */
 const dvBox=(label,inner)=>`<div class="float wb-box dv-box" role="dialog" aria-label="${label}">${inner}</div>`;
@@ -1967,7 +2007,7 @@ const views=[
  ['pane-menu','Pane menu','The pane header ends with \u22ef and \u00d7. \u22ef opens the worded pane menu under it, right-aligned (docs/design.md section 5): Split right (highlighted: the rose wash and its 2 px bar), Split down, Rename\u2026, Move to next tab and Move to previous tab (dim: the workspace has one tab), Move to new window (not drawn in the browser), Close pane; the chords are the platform\u2019s. The header keeps the context chip, as in 6.1.'],
  ['search','Search','Scrollback search in the pane: hits marked, current hit in yellow, with case, regex and whole-word switches.'],
  ['copy','Copy mode','Keyboard selection as in tmux. Hint letters (a, s, d) grab hashes, paths and links. The status line shows the keys.'],
- ['conn','Connections','Connection manager: SSH, WSL, Docker. Login by key file, password, the ssh-agent (it signs, nothing is stored) or a code or password prompt (the server asks, you answer, nothing is stored); passwords and passphrases in the OS keychain, jump host, automatic reconnect with visible state.'],
+ ['conn','Connections','Connection manager: SSH, WSL, Docker. The form is Type, Name, Host, User and Login, the last two as segmented choices; Login is a key file, a password, the ssh-agent (it signs, nothing is stored) or a code or password prompt (the server asks, you answer, nothing is stored); passwords and passphrases go to the OS keychain. Port, jump host, startup line, reconnect and wsh are under ADVANCED, shown closed with its summary and open. The button row wraps on a phone.'],
  ['login','Login prompt','The server of a saved connection asks a question to log in (a one-time code, a PAM prompt). The title and the host line are your own saved connection; everything the server wrote sits in the bordered block under the fixed sentence that says where it comes from. A hidden field is a password or a code, a shown field echoes; Enter sends, Esc cancels, and nothing is stored.'],
  ['hostkey','Host key','A saved connection meets a host key for the first time. The title and the host line are your own saved connection; the type and the SHA-256 fingerprint are what the host presents. The focus starts on Cancel, so Enter never trusts a key by accident. For the first second of every question Trust and connect takes no answer and is drawn dashed and dim, so typing or a double click carried over from the question before trusts nothing; Cancel and Escape work at once. The picture shows the dialog after that second. A changed key is never asked about: it is refused, as is a key your own ~/.ssh/known_hosts marks as revoked. A key that file already holds connects without this dialog.'],
  ['hostkey-other','Host key, another type known','The same question for a host that holzWave or your ~/.ssh/known_hosts knows by a key of another type, here ecdsa-sha2-nistp256, while it presents ssh-ed25519. A host can have keys of several types, but a server in the middle can also offer only a type that is not known yet, so the dialog does not say the host was never seen: the mark !, the label Another key known and a bar in the warn colour stand beside the sentence that names the known types. Cancel keeps the focus, Trust and connect still waits its first second, and a yes learns the new key beside the other one. A background use refuses as for any unknown key.'],
