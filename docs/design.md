@@ -109,6 +109,7 @@ default.
 | Shell request card | a floating layer without a backdrop (6.20): the prompt of a `wsh ai` request in full, the piped text by counts and findings, the destination and whether it leaves this computer, `Don't send` and `Send once`; it never takes the keyboard, and only a real press after half a second can send |
 | On-device row | a read-only group row in the providers dialog (6.21): the name `Apple on-device`, a state word, one sentence of advice and, when the model cannot answer, a hairline `Check again`; in the chat picker it is an ordinary row with no host; shown only on a Mac, flat and hairline, no shadow |
 | Sign-in box and web dialogs | the box of the Settings dialog centred on the ground before sign-in (6.28), and the account and people dialogs and the layer `Confirm it is you` (6.29): hairline, 8 px radius, the one shadow, labels above fields, one solid button, errors with `!` and an underline; every button and row is at least `--hw-hit` high; the browser build only |
+| Armed button | a button that ends, removes or forgets something and asks a second time (6.37): the plain label and `Press again to ` and the label in one grid cell, so the button is as wide as the longer one and nothing jumps; armed for 4 seconds, with the danger border, an underline and `data-armed="true"` besides the words; the `×` of a chat row becomes a layer over the row; never rose, no shadow |
 | Key row | the six keys `esc tab ctrl alt ↑ ↓` in one strip above the on-screen keyboard (6.6): 44 px high and wide, hairline keys with a 6 px gap; `ctrl` and `alt` are sticky, told apart by shape (idle, armed with an underline, locked with a filled square and an underline), never by colour alone; not drawn with a hardware keyboard |
 | Selection handles and menu | two 44 px handles drawn as a small rose teardrop on a 2 px stem at both ends of a selection on a touch layout, and a floating layer with `Copy` and `Paste`, and `Open` before them on a link (6.6): 8 px radius, the one shadow rule, 44 px buttons |
 | Local network notice and row | a text-only floating layer on the first start of a Mac (6.24): the reason, `Not now` and `Allow`; and a read-only group row `Local network` in the Settings dialog with the state in words, one sentence of advice and the buttons `Open System Settings`, `Allow` and `Check again`; macOS 15 or later only, flat and hairline, the one shadow is the layer's |
@@ -326,7 +327,7 @@ Each view is a state of the same window. Overlays use the 24 px radius and the s
 | Web: account | ![](design/web-account.png) | the account dialog (6.29) with its six groups and the layer `Confirm it is you` above it |
 | Web: people | ![](design/web-people.png) | the people dialog (6.29): the table of accounts with state marks, the menu of one row and the invitation link shown once |
 | Web: window | ![](design/web-window.png) | the window as the browser shows it (6.30): no window buttons, the marks of the status line, the upload target, the `Download` row menu and the Notifications setting |
-| Server sessions | ![](design/server-sessions.png) | the Connections view with the server row above the saved connections (6.34): signed in, `Sign out` and `New session`, the help line, two sessions with their size, start, attached count, `held` or `free`, `Attach` and `End`; behind it a local pane and a remote pane whose header says `WRITING`; with the Browser platform the row is `This server` |
+| Server sessions | ![](design/server-sessions.png) | the Connections view with the server row above the saved connections (6.34): signed in, `Sign out` and `New session`, the help line, two sessions, each on two lines: its state (`in use` or `free`), title, `Attach` and, set apart, `End`, then in the dim colour the directory, size, start and how many windows are attached; behind it a local pane and a remote pane whose header says `WRITING`; with the Browser platform the row is `This server` |
 | Server pane states | ![](design/server-pane-states.png) | the writer label in a pane header (6.34): `WRITING` with a filled square, `WATCHING` with a hollow one and `FREE` with a dashed one, `Take over` after the last two; the eight states of the pane in ten cells, with `Not sent` shown for a watcher, for a pane whose write right was gone when its connection came back and for a first attach whose early keys did not fit in the 4 KiB it keeps (`Attaching… · Not sent`); the server row in its states |
 | Device sign-in | ![](design/device-authorize.png) | the step in the app and the page `Authorize device` (6.35), with the states of the second screen (waiting, approved, denied, expired, too many, unreachable, a certificate that is not accepted, off on the server, a browser that could not be opened) and the three results of the page |
 | Device lists | ![](design/device-lists.png) | the Devices group of the Account dialog, the list of devices of an administrator with the column `Owner`, and the group `Device access` with its two switches, one of them turned off by the configuration (6.35) |
@@ -2984,7 +2985,7 @@ A holzWave server ([server.md](server.md)) can keep terminal sessions running wi
 | signing in | dotted ring | `signing in…` | none (the step of 6.35 is open) |
 | unreachable | hollow with a dash | `unreachable` | `Sign out` |
 
-`Sign in…` opens the step of 6.35. `Sign out` forgets the sign-in of this device and asks with a second click, like `Turn off` in 6.9 (the words of the second press are `Click again to sign out`); the address stays, so the next `Sign in…` goes straight to the code. Under a signed-in row the sessions are listed, one row each: the title (the program's title, else `Session N`, where N is the place in the list, oldest first), the working directory in mono with `~`, the size (`120×40`), the start (`14:02` today, `Mon 14:02` within a week, the date otherwise), how many are attached (`N attached`, `0 attached` when nobody is), the word `held` when somebody writes and `free` when nobody does, and the buttons `Attach` and `End`. `held` has a filled square before it and `free` a dashed one, the shapes of the writer label. `End` asks with a second click (`Click again to end`). `Attach` on a session that this window already shows moves the keyboard to that pane. A line under the row says in the dim colour what a session is:
+`Sign in…` opens the step of 6.35. `Sign out` forgets the sign-in of this device and asks a second time like every button that ends something (6.37; the words of the second press are `Press again to sign out`); the address stays, so the next `Sign in…` goes straight to the code. Under a signed-in row the sessions are listed, one row each, and a row is two lines. The first line has the state, the title and the buttons: the state is a square and a word, `in use` with a filled square when somebody writes and `free` with a dashed one when nobody does (the shapes of the writer label); then the title (the program's title, else `Session N`, where N is the place in the list, oldest first), cut with an ellipsis; then `Attach`, and, set apart by a gap of 12 px and a hairline, `End`. The second line is dim and sits under the title: the working directory in mono with `~`, the size (`120×40`), the start with the word `since` before it (`since 14:02` today, `since Mon 14:02` within a week, `since 2026-11-03` otherwise) and how many windows are attached, joined by ` · `: `~/holzWave · 120×40 · since 14:02 · 1 window attached`. The attached count is `no window attached`, `1 window attached` or `N windows attached`. **The number counts attachments**, which is what the server knows: one window that shows a session in two panes counts two. A row is at least `3.5 rem` high (`max(3.5rem, --hw-hit)`, 44 px under a coarse pointer), and the buttons sit in the middle of both lines. `End` asks a second time (6.37, `Press again to end`) and is never rose. `Attach` on a session that this window already shows moves the keyboard to that pane. A line under the row says in the dim colour what a session is:
 
 | Line | When |
 |---|---|
@@ -3024,7 +3025,7 @@ A remote pane whose server's certificate is refused ends with the sentence `The 
 
 **The grid rule.** A terminal program lays out for one size, so a session has one size: the size of the **writer's tile**. A watcher draws the same grid from the top-left corner, clipped by its tile when the tile is smaller and over empty ground when it is larger; it never resizes the session by resizing its own tile. The context slot says the size while it differs from the tile. When someone takes over, the new writer's size is sent once and becomes the size of the session.
 
-**Phone and tablet.** The Connections view is a full-screen sheet on a phone, which opens from the row `Connections…` of the phone's sheet (6.6), and the rows are at least 44 px high: the server row, every session row and every button. A session row on a phone says the title and `free` or `held` and wraps the rest (directory, size, start, attached count) on the lines under it. The writer label takes the empty place of the top strip (6.6) and `Take over` follows it at 44 px; the name of the pane is cut first, nothing else moves. While the count of waiting AI calls is in the strip too, the label shows only its shape (6.6). On the tablet the header is 44 px (6.6) and holds both.
+**Phone and tablet.** The Connections view is a full-screen sheet on a phone, which opens from the row `Connections…` of the phone's sheet (6.6), and the rows are at least 44 px high: the server row, every session row and every button. A session row on a phone says the state (`free` or `in use`) and the title on its first line and wraps the rest (directory, size, start, attached count) on the lines under it. The writer label takes the empty place of the top strip (6.6) and `Take over` follows it at 44 px; the name of the pane is cut first, nothing else moves. While the count of waiting AI calls is in the strip too, the label shows only its shape (6.6). On the tablet the header is 44 px (6.6) and holds both.
 
 ![Server sessions](design/server-sessions.png)
 
@@ -3041,9 +3042,9 @@ A remote pane whose server's certificate is refused ends with the sentence `The 
 | `Detach session` | the title and the accessible name of the × of a remote pane |
 | `signed in`, `not signed in`, `signing in…`, `unreachable` | the state word of the server row |
 | `Server` | the legend of the group |
-| `Sign in…`, `Sign out`, `Click again to sign out`, `New session` | the buttons of the server row |
-| `Attach`, `End`, `Click again to end` | the buttons of a session row |
-| `free`, `held`, `N attached`, `Session N` | a session row |
+| `Sign in…`, `Sign out`, `Press again to sign out`, `New session` | the buttons of the server row |
+| `Attach`, `End`, `Press again to end` | the buttons of a session row |
+| `in use`, `free`, `since T`, `no window attached`, `1 window attached`, `N windows attached`, `Session N` | a session row |
 | `Remote sessions are off on this server.` | the row, while the server has them off |
 | `Locked: unlock to connect` | the row on Android while the secrets are locked |
 | `This server` | the row in the browser build (6.30) |
@@ -3057,7 +3058,7 @@ A remote pane whose server's certificate is refused ends with the sentence `The 
 - What a pane that writes types while it attaches again or reconnects is kept in the app's memory (at most 64 KiB, at most 30 seconds, wiped when it is dropped) and sent once when the same right is back. Kept keys are lost when the app itself closes, when more than 64 KiB or more than 30 seconds pass, when another person took the right or the pane comes back watching or free, and the header then says `Not sent`; typed bytes can be passwords, so nothing kept is written to a file or a log.
 - **Nothing here was run on a real phone, on a real desktop against a real server over a real network, behind a real reverse proxy, with two real people, or across a real server restart.** The pictures are drawings of the design, not screenshots.
 
-**Accessibility.** The label and the states are words and shapes, so colour is never the only cue. Hairlines use `--hw-line` and dim text `--hw-ink-2` under `contrast-high`. Under `forced-colors` the squares are drawn in system colours (the filled one as `CanvasText`, the others as borders, the dashed one with its dashes) and the dot shapes keep their borders. Nothing moves, so `motion-reduce` has nothing to remove. Every size is in `rem`; `Take over`, `Attach`, `End` and the buttons of the row are at least 28 px high on the desktop and 44 px on a phone.
+**Accessibility.** The label and the states are words and shapes, so colour is never the only cue. Hairlines use `--hw-line` and dim text `--hw-ink-2` under `contrast-high`. Under `forced-colors` the squares are drawn in system colours (the filled one as `CanvasText`, the others as borders, the dashed one with its dashes) and the dot shapes keep their borders. Nothing moves, so `motion-reduce` has nothing to remove. The buttons of a session row are named for their session: `Attach <title>`, `End <title>` and, armed, `Press again to end <title>` (6.37). Every size is in `rem`; `Take over`, `Attach`, `End` and the buttons of the row are at least 28 px high on the desktop and 44 px on a phone.
 
 **Not drawn.** A palette entry for sessions, sharing a session with another person, a second server, a menu on the header or the label, a session on both sync targets, renaming a session, a button in the header that ends it, and a key for `Take over`.
 
@@ -3236,3 +3237,47 @@ not a picture. Every size is in `rem`, and each button is at least 28 px high (4
 ![Host key, another type known](design/host-key-other.png)
 
 **Not drawn.** A `remember for all hosts` choice, a way to accept a changed key and a countdown.
+
+### 6.37 Asking twice and saying why
+
+Two rules for the words of a dialog: a button that ends or removes something asks a second time in one way everywhere, and a failure is said in a sentence a person can act on. This part is the first rule, **asking twice**.
+
+**The pattern.** A button that ends, removes, signs out of or forgets something does not act on the first press. The first press **arms** it and changes nothing else; a second press on the same button acts. The armed button says `Press again to ` followed by its plain label in lower case: `Delete` becomes `Press again to delete`, `Sign out everywhere` becomes `Press again to sign out everywhere`. Three plain labels are a bare word or an icon and have their own phrase (the table below): the `×` of a chat row, `Close` of a dialog that holds unsaved changes, and `Allow once` of an integration card on production (6.26, which has had these words from the start). No button asks with `Click again`, `Delete?` or `Discard changes?`. Closing a pane, a tab or a workspace keeps its question dialog; the pattern is for the buttons of a row or a dialog, where a second press is the whole question.
+
+**How long.** A button stays armed for **4 seconds** (`ARM_MS = 4000`, one constant for every place), then its plain label comes back by itself and nothing has happened.
+
+**What takes it back.** The timer, a press or the focus moving to anything else in the button's scope (the dialog, or the sidebar column for a chat row), `Escape`, and a redraw that removes the button. `Escape` takes back an armed button first and does not close the dialog; the next `Escape` closes it as before. At most one button is armed in a dialog: arming another takes the first one back.
+
+**Nothing jumps.** The button holds both labels in one grid cell (`display: inline-grid`): the plain label and the armed words. The longer one decides the width, the one that is not shown is `visibility: hidden` and `aria-hidden="true"`, so the button is as wide as `max(plain, armed)` from its first paint, and arming or disarming moves nothing, at every UI scale (the width is in `rem`). Where several buttons share a row, the longest of them decides the room the row reserves. The character counts of the table are the test.
+
+**Colour is never alone.** An armed button changes its words, its border becomes `--hw-danger`, its text is underlined, and it carries `data-armed="true"` (`false` at rest). Under forced colours the armed button has `outline: 2px solid Mark`. Rose is never used for it (rule 4 of section 6): a confirm that destroys something is danger, not action.
+
+**What a screen reader hears.** The armed words are the button's `aria-label` while it is armed, with the thing named where the plain label does not name it (`End cargo build`, then `Press again to end cargo build`), and the dialog's visually hidden live region (polite) says the armed words once when the button arms. Without that, a button whose text changes is not reliably spoken again.
+
+**While the action runs.** After the second press the button is disabled with `aria-busy="true"` and keeps its armed words until the answer comes, so a third press does nothing and the person sees what is being done. The colour and the underline stay.
+
+**When it fails.** The button comes back at once with its plain label and enabled, and the status line of the dialog (the one that already says a failure, with the mark `!` and an underline in the warn colour, `role="status"`) shows the reason sentence that the reason table of this section gives for that failure. The person can press again. Nothing is shown in the button.
+
+**A chat row.** The `×` of a row of the chat list (6.18) is 28 px square and cannot hold 21 characters without moving its row. Armed, it becomes a **layer over the row**: it starts 2.5 rem from the row's left edge and covers the rest of the row to its right, top and bottom edges, on the ground of the column (`--hw-ground-2`), with the danger border and the underline, and says `Press again to delete`. The title and the line with the model and the age are hidden under it for those 4 seconds and nothing else in the column moves; taking it back (the timer, a press elsewhere, `Escape`) draws the row again. The accessible name of the button is `Delete chat <title>` and, armed, `Press again to delete chat <title>`; `<title>` is the stored title cut to 40 characters with `…`, as text. Its `title` attribute is the plain name.
+
+**The places.** Thirteen buttons ask twice. The count is the number of characters of the armed words, and the longest of a row's labels is the width the row reserves.
+
+| Place | Plain | Armed | Count |
+|---|---|---|---|
+| Connections form: delete a saved connection (6.8) | `Delete` | `Press again to delete` | 21 |
+| Server row: forget the sign-in (6.34) | `Sign out` | `Press again to sign out` | 23 |
+| Session row: end the session (6.34) | `End` | `Press again to end` | 18 |
+| Account: remove a passkey (6.29) | `Remove` | `Press again to remove` | 21 |
+| Account: sign out of every session (6.29) | `Sign out everywhere` | `Press again to sign out everywhere` | 34 |
+| Devices, in Account and in People: end a device (6.35) | `Revoke` | `Press again to revoke` | 21 |
+| AI providers: remove a provider (6.13) | `Remove provider` | `Press again to remove provider` | 30 |
+| Sync popover: turn sync off (6.9) | `Turn off` | `Press again to turn off` | 23 |
+| History: forget everything (6.10) | `Clear all` | `Press again to clear all` | 24 |
+| Integration profile: delete it (6.27) | `Delete` | `Press again to delete` | 21 |
+| Integration profile dialog: leave with unsaved changes (6.27) | `Close` | `Press again to discard changes` | 30 |
+| Chat list row: delete a chat (6.18) | `×` | `Press again to delete` | 21 |
+| Integration card on production: allow once (6.26) | `Allow once` | `Press again to allow on production` | 34 |
+
+The rule in one line: the armed words are `Press again to ` and the plain label in lower case, except for the three rows whose plain label is a bare word or an icon (`×`, `Close`, `Allow once`). The integration card of 6.26 keeps its own state machine (the half second in which a second press is ignored, the line of an armed card); it speaks the same words and shows the same cues, and the rest of this section is its rule too where 6.26 does not say otherwise.
+
+**Not run.** Nothing in this section was tried with a real screen reader, a real touch screen or a real window of Windows or Linux; the pictures are drawings of the design.

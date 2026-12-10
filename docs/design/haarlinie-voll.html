@@ -159,6 +159,13 @@ p.lead{margin:6px 0 0;color:var(--ink2);max-width:70ch}
 /* Every button of the windows is at least the floor high; the phone rows keep their own half-scale sizes. */
 .m .btn{display:inline-flex;align-items:center;justify-content:center;min-height:var(--hit)}
 .btn.p{background:var(--rose-deep);border-color:var(--rose-deep);color:#fff;font-weight:700}
+/* The armed confirm (docs/design.md 6.37): the plain label and the armed words share one grid cell, so the button is as wide as the longer one
+   whether it is armed or not; the label that is not shown is hidden and not read. Armed: the words, a danger border and an underline (never rose). */
+.btn.ar,.m .btn.ar,.sv-btn.ar{display:inline-grid;justify-items:center;align-items:center}
+.ar>.ar-l{grid-area:1/1;white-space:nowrap}
+.ar>.ar-h{visibility:hidden}
+.ar.arm{border-color:var(--danger);color:var(--danger)}
+.ar.arm>.ar-l{text-decoration:underline}
 .sw{display:flex;gap:3px}.sw i{width:14px;height:14px;border-radius:3px;display:block}
 .kr{display:grid;grid-template-columns:210px 1fr 170px;gap:12px;padding:3px 8px;min-height:var(--hit);align-items:center}
 .kr .kc{display:flex;justify-content:flex-end}.kr .kbd{display:inline-flex;align-items:center;min-height:var(--hit);padding:0 8px}.kr.on{background:var(--wash);box-shadow:inset 2px 0 var(--rose)}.kr .kc{text-align:right}
@@ -793,7 +800,6 @@ td:first-child{color:var(--ink);font-weight:600;white-space:nowrap}
 .sv-take{display:inline-flex;align-items:center;flex:none;height:20px;padding:0 8px;border:1px solid var(--edge);border-radius:3px;color:var(--ink);font:500 10px var(--mono);letter-spacing:.1em;text-transform:uppercase;white-space:nowrap}
 .sv-x{display:inline-block}
 .sv-btn{display:inline-flex;align-items:center;justify-content:center;min-height:28px;padding:0 10px;border:1px solid var(--edge);border-radius:6px;color:var(--ink);font:500 10px var(--mono);letter-spacing:.1em;text-transform:uppercase;white-space:nowrap}
-.sv-btn.arm{border-color:var(--danger);color:var(--danger)}
 .sv-btn.dis{border-style:dashed;color:var(--ink3)}
 .sv-btn.p{background:var(--rose-deep);border-color:var(--rose-deep);color:#fff;font-weight:700}
 .sv-dlg{display:flex;flex-direction:column;overflow:hidden}
@@ -803,10 +809,12 @@ td:first-child{color:var(--ink);font-weight:600;white-space:nowrap}
 .sv-stw{color:var(--ink2);white-space:nowrap}
 .sv-acts{display:flex;gap:6px;margin-left:auto;flex:none}
 .sv-help{margin:2px 0 6px;color:var(--ink3);font:400 10.5px/1.35 var(--mono)}
-.sv-sess{display:grid;grid-template-columns:140px 150px 58px 68px 86px 64px 1fr;align-items:center;gap:0 8px;min-height:36px;padding:0 4px;border-top:1px solid var(--edge)}
-.sv-st{color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.sv-dir{color:var(--ink2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.sv-sz,.sv-at,.sv-att{color:var(--ink3);white-space:nowrap}
+.sv-sess{display:grid;grid-template-columns:64px minmax(0,1fr) auto;grid-template-areas:"wr st acts" ". sub acts";align-items:center;gap:1px 8px;min-height:42px;padding:4px;border-top:1px solid var(--edge)}
+.sv-st{grid-area:st;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sv-sub{grid-area:sub;color:var(--ink3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sv-sess .sv-wr{grid-area:wr}
+.sv-sess .sv-acts{grid-area:acts;margin-left:0;gap:0}
+.sv-sess .sv-end{display:inline-flex;margin-left:12px;padding-left:12px;border-left:1px solid var(--edge)}
 .sv-wr{display:inline-flex;align-items:center;gap:5px;color:var(--ink2);white-space:nowrap}
 .sv-mgr{display:flex;flex:1;min-height:0;border-top:1px solid var(--edge);margin-top:8px}
 .sv-frame{border:1px solid var(--edge);border-radius:6px;background:var(--pane);overflow:hidden}
@@ -983,7 +991,7 @@ td:first-child{color:var(--ink);font-weight:600;white-space:nowrap}
   <div class="phones" id="phones-handover"></div>
 
   <h2>Server sessions on a phone</h2>
-  <p class="lead">The Connections view is the screen: the server row, its sessions and every button are at least 44 px high (22 px at the scale of the mock). A session row says its title and whether it is free or held and wraps the rest. In the pane the writer label and Take over sit in the top strip; the name of the pane is cut first. Left, the phone's sheet: its group Connections, before Files, has the row Connections…, which opens the view and is the one way to it without a hardware keyboard. In the middle, the sessions sheet; right, a pane that watches. A drawing of the design: nothing of it was run on a phone.</p>
+  <p class="lead">The Connections view is the screen: the server row, its sessions and every button are at least 44 px high (22 px at the scale of the mock). A session row says its state (free or in use) and its title and wraps the rest. In the pane the writer label and Take over sit in the top strip; the name of the pane is cut first. Left, the phone's sheet: its group Connections, before Files, has the row Connections…, which opens the view and is the one way to it without a hardware keyboard. In the middle, the sessions sheet; right, a pane that watches. A drawing of the design: nothing of it was run on a phone.</p>
   <div class="phones" id="phones-server"></div>
 
   <h2>A full top strip on a phone</h2>
@@ -1819,10 +1827,15 @@ const svSrv=(st,o={})=>{
   const btns=o.locked?'<span class="dim">Locked: unlock to connect</span>':web?svBtn('New session'):st==='in'?svBtn('Sign out')+(o.off?'':svBtn('New session')):st==='out'?svBtn('Sign in…'):st==='down'?svBtn('Sign out'):'';
   return `<div class="sv-srv" role="row">${svDot(web?'in':st)}<span class="sv-name">${web?'This server':SV_HOST}</span><span class="sv-addr">${web?SV_HOST:'https://'+SV_HOST}</span><span class="sv-stw">${web?'signed in':SV_STATE[st]}</span><span class="sv-acts">${btns}</span></div>`;
 };
-const svSess=(title,dir,size,at,att,held,o={})=>`<div class="sv-sess" role="row"><span class="sv-st">${title}</span><span class="sv-dir">${dir}</span><span class="sv-sz">${size}</span><span class="sv-at">${at}</span><span class="sv-att">${att}</span><span class="sv-wr">${svSq(held?'w':'f')}${held?'held':'free'}</span><span class="sv-acts">${svBtn('Attach')}${svBtn(o.arm?'Click again to end':'End',o.arm?'arm':'')}</span></div>`;
+/* A session row of two lines (docs/design.md 6.34): state, title, Attach and End apart; under the title, dim, the directory, size, start and the number of attachments. */
+const svAtt=n=>n===0?'no window attached':n===1?'1 window attached':n+' windows attached';
+/* The armed confirm of 6.37: `plain` and `words` in one cell; `on` shows the armed one. */
+const arm=(plain,words,on)=>`<span class="ar-l${on?'':' ar-h'}"${on?'':' aria-hidden="true"'}>${words}</span><span class="ar-l${on?' ar-h':''}"${on?' aria-hidden="true"':''}>${plain}</span>`;
+const svArm=(plain,words,on,label)=>`<span class="sv-btn ar${on?' arm':''}" data-target role="button" data-armed="${on}"${on?` aria-label="${label}"`:''}>${arm(plain,words,on)}</span>`;
+const svSess=(title,dir,size,at,att,inUse,o={})=>`<div class="sv-sess" role="row"><span class="sv-wr">${svSq(inUse?'w':'f')}${inUse?'in use':'free'}</span><span class="sv-st">${title}</span><span class="sv-sub">${dir} · ${size} · since ${at} · ${svAtt(att)}</span><span class="sv-acts">${svBtn('Attach')}<span class="sv-end">${svArm('End','Press again to end',!!o.arm,'Press again to end '+title)}</span></span></div>`;
 const SV_HELP='A session keeps running on the server with no window open. It ends when the server restarts or after a day with nobody connected.';
 const SV_OFF='Remote sessions are off on this server.';
-const svList=()=>`${svSess('cargo build','~/holzWave','120×40','14:02','1 attached',1)}${svSess('Session 2','~/holzWave/core','80×24','Mon 09:40','0 attached',0)}`;
+const svList=()=>`${svSess('cargo build','~/holzWave','120×40','14:02',1,1)}${svSess('Session 2','~/holzWave/core','80×24','Mon 09:40',0,0)}`;
 /* The Connections view with the server above the saved connections (6.3, 6.34). The platform switch decides the row: `Browser` shows `This server`. */
 const svConn=()=>{
   const web=$('#root').dataset.os==='web';
@@ -1990,7 +2003,7 @@ const views=[
  ['web-account','Web: account','The account dialog, opened from the palette entry Account\u2026: one group for each thing a person can change (password, authenticator, passkeys, unlock passphrase, recovery code) with its state as a word, and the sessions with this one marked by the word this session and a dot, Sign out and Sign out everywhere. A change asks again in the layer Confirm it is you above the dialog, which shows the account name in mono and offers the password or a passkey.'],
  ['web-people','Web: people','The people dialog, for administrators only: the table of accounts with role, state (active with a dot, disabled with a ring, locked out with ! and an underline) and last sign-in, the menu of one row (Make admin, Disable, Unlock sign-in while locked out, Reset secrets, Delete) and the layer that shows a new invitation link once with Copy link. The dialog shows no secret, terminal, command or layout of anyone.'],
  ['web-window','Web: window','The window as a browser shows it: the bar starts at the left edge, with no window buttons and no drag region. In the status line the marks reconnecting (a dotted ring), session ends in 4 min (a quarter circle) and secrets locked (a lock and the text button Unlock), and the notice Not available in the browser. A file dragged over a pane that takes it (a shell, a chat or a file browser; a preview, the monitor and a tool view take nothing and show no edge) shows a dashed edge and Drop to upload, with the upload folder once the page has seen it (the first drop of a page load shows the label alone); the edge is drawn here on the shell pane, and it is the same on a chat and on a file browser. A dropped file becomes its quoted path typed in a shell, the same path in the message of a chat, and the selected row of a file browser that lists the upload folder (a browser that lists another folder stays as it is and the status line says Uploaded to the folder). The row menu of a file in the file browser has the one entry Download; Settings has the row Notifications, here off, on and blocked by the browser.'],
-  ['server-sessions','Server sessions','The Connections view with the holzWave server above the saved connections (docs/design.md 6.34): its name, its address in mono, the state dot with its word, Sign out and New session; under it the running sessions with the program title, the directory, the size, the start, how many are attached, free or held, Attach and End; the help line under the row. Behind the dialog a local pane and a remote pane whose header says WRITING. With the Browser platform the row is This server, with no sign-in and no sign-out.'],
+  ['server-sessions','Server sessions','The Connections view with the holzWave server above the saved connections (docs/design.md 6.34): its name, its address in mono, the state dot with its word, Sign out and New session; under it the running sessions, each on two lines: free or in use, the program title, Attach and, set apart, End; then, dim, the directory, the size, the start and how many windows are attached; the help line under the row. Behind the dialog a local pane and a remote pane whose header says WRITING. With the Browser platform the row is This server, with no sign-in and no sign-out.'],
  ['server-pane-states','Server pane states','The header of a remote pane (6.34): WRITING with a filled square, WATCHING with a hollow one and FREE with a dashed one, and Take over after the label when the pane does not write. Then the eight states of the pane (Not sent shown for a pane that watches, for a pane whose write right was gone when its connection came back, and for a first attach whose early keys did not fit in the 4 KiB it keeps, where the header says Attaching… · Not sent), each a dot shape and a word in the context slot and, except for Input dropped and Not sent, one dim line on the screen, and the server row in its states: signed in, not signed in, signing in, unreachable, remote sessions off on the server, and the Android row while the secrets are locked.'],
  ['device-authorize','Device sign-in','Signing in to a server from the app (docs/design.md 6.35): step 1 asks for the address of the server (an address that is not https is refused), step 2 shows the code while the browser page opens; and the page Authorize device of the browser with the device, the platform, the address, the time and the code to compare, Deny and Approve. Under them the states of step 2 (waiting, approved, denied, expired, too many, unreachable, a certificate that is not accepted, off on the server, a browser that could not be opened) and the three results of the page. Each state is a dot shape or the mark ! besides its words.'],
  ['device-lists','Device lists','The Devices group of the Account dialog (a revoke that asks a second time, and the empty list), the list of devices of an administrator in the People dialog with the column Owner, and the Device access group with the two switches Sync target and Remote sessions (docs/design.md 6.35): the word ON or OFF is inside the knob, and a switch that the server configuration turned off for good is OFF, dashed, not operable, with its line.'],
@@ -2193,8 +2206,8 @@ $('#phones-handover').innerHTML=
 +phc('Drawn by Android',`<span class="dim">12:41</span><span class="dim" style="margin-left:auto">87 %</span>`,`<div style="padding:8px 6px"><div class="lk-sys"><div class="h"><i></i><span>holzWave · now</span></div><b>holzWave is running</b><div>3 shells, 1 connection</div><span class="a" data-target>Stop all</span></div><div class="cap" style="margin:8px 4px 0;font-size:8px">Channel: Running sessions. No sound, no badge. Shaded and rounded because the system draws it.</div></div>`,'',{raw:1});
 
 /* Server sessions on a phone (docs/design.md 6.34): the Connections view as the screen, and a pane that watches. A phone is drawn at half scale, so 22 px here stand for 44 px. */
-const svPSess=(title,meta,held)=>`<div class="sv-psess"><div class="sv-ptx"><span class="sv-pt">${title}</span><span class="sv-pm">${meta}</span></div><span class="sv-wr">${svSq(held?'w':'f')}${held?'held':'free'}</span><span class="sv-pb" data-target role="button">Attach</span><span class="sv-pb" data-target role="button">End</span></div>`;
-const svPSheet=`<div class="sv-sheet"><div class="grp lbl" style="padding:0 0 2px;font-size:7.5px">Server</div><div class="sv-srv" role="row">${svDot('in')}<span class="sv-name">${SV_HOST}</span><span class="sv-addr">https://${SV_HOST}</span><span class="sv-stw">signed in</span><span class="sv-acts">${svBtn('Sign out')}${svBtn('New session')}</span></div><p class="sv-help">${SV_HELP}</p>${svPSess('cargo build','~/holzWave · 120×40 · 14:02 · 1 attached',1)}${svPSess('Session 2','~/holzWave/core · 80×24 · Mon 09:40 · 0 attached',0)}</div>`;
+const svPSess=(title,meta,inUse)=>`<div class="sv-psess"><div class="sv-ptx"><span class="sv-pt">${title}</span><span class="sv-pm">${meta}</span></div><span class="sv-wr">${svSq(inUse?'w':'f')}${inUse?'in use':'free'}</span><span class="sv-pb" data-target role="button">Attach</span><span class="sv-pb" data-target role="button">End</span></div>`;
+const svPSheet=`<div class="sv-sheet"><div class="grp lbl" style="padding:0 0 2px;font-size:7.5px">Server</div><div class="sv-srv" role="row">${svDot('in')}<span class="sv-name">${SV_HOST}</span><span class="sv-addr">https://${SV_HOST}</span><span class="sv-stw">signed in</span><span class="sv-acts">${svBtn('Sign out')}${svBtn('New session')}</span></div><p class="sv-help">${SV_HELP}</p>${svPSess('cargo build','~/holzWave · 120×40 · since 14:02 · 1 window attached',1)}${svPSess('Session 2','~/holzWave/core · 80×24 · since Mon 09:40 · no window attached',0)}</div>`;
 const svPTop=w=>`<span class="wd">◆</span><span class="sv-pn">cargo build</span>${svChip(w)}${w==='writing'?'':svTake}`;
 $('#phones-server').innerHTML=
  phc('Sheet: Connections… opens the view','<span class="lbl">Workspaces</span>',`<div class="fill" style="padding:10px"><div class="row" style="gap:6px;flex-wrap:wrap"><div class="ws on" style="font-size:10px">◆ main</div><div class="ws" style="font-size:10px">◇ infra</div></div><div class="cap" style="margin-top:12px">Tabs in main</div><div class="it on"><span>1 shell</span></div><div class="it"><span>2 holzkube</span></div>${shConn}<div class="cap" style="margin-top:12px">Files</div>${hoRow('Copy a file into the shell folder')}${hoRow('Copy a file out of the shell folder')}</div>`,`<div class="bn"><span class="on">Sheet</span></div>`,{raw:1})
