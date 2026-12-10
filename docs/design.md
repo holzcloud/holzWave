@@ -284,7 +284,7 @@ Each view is a state of the same window. Overlays use the 24 px radius and the s
 | Login prompt | ![](design/login-prompt.png) | the question of a server that asks for a one-time code or a password prompt (6.22): the title and host of your own saved connection, the fixed sentence that the text comes from the server, its words in a bordered block with one field per question, `Cancel` and `Send` |
 | Host key | ![](design/host-key.png) | the question for a host key seen for the first time (6.36): the title and host of your own saved connection, the fixed sentence, the type and the SHA-256 fingerprint in a bordered block, the `ssh-keygen` line that checks it, `Cancel` focused and `Trust and connect` solid rose |
 | Host key, another type known | ![](design/host-key-other.png) | the same question for a host that holzWave or `~/.ssh/known_hosts` knows by a key of another type (6.36): in place of the fixed sentence, the mark `!` and the label `ANOTHER KEY KNOWN` over the sentence that names the known types, beside a warn bar |
-| Settings | ![](design/settings.png) | themes (built-in and custom), font, UI scale, accessibility as `System / On / Off`; the footer `Reload from file` and `Close settings` |
+| Settings | ![](design/settings.png) | themes (built-in and custom), font, UI scale, accessibility as `System / On / Off`; the footer `Reload from file` and `Close settings`; a problem with the settings files is said by one fixed sentence and nothing of the files' own text (6.37) |
 | Shortcuts | ![](design/shortcuts.png) | the key binding editor, see 6.4 |
 | Previews | ![](design/previews.png) | file browser (local and SFTP) with image, PDF and video panes, see 6.5 |
 | Sync | ![](design/sync.png) | Nextcloud endpoint, last sync, end-to-end encryption, conflicts with their backup |
@@ -482,7 +482,7 @@ context slot. The state is a shape and words, never colour alone:
 
 While a connection is down the pane screen says why on a line of its own, in the warn colour, and what is typed is kept
 (up to 64 KiB) and sent after the connection is back. A failure that retrying cannot cure (a refused login, a changed host
-key) leaves the pane open with the reason; Enter tries again. Every connection has an entry in the palette
+key) leaves the pane open with the reason; Enter tries again. The words on the pane (the header context above and the line in the warn colour on its screen) are written by the host onto the pane and keep their own words; they are not drawn from the reason table of 6.37, which covers the dialogs, rows, popovers and notices of the page. Every connection has an entry in the palette
 (`Connect: Name (ssh)`) and in the connection manager (`Connections…`), which is the Connections view of 6.3. The connection manager also lists the server (6.34), above the saved connections: a server is a source of sessions and not a saved connection, so it has no palette entry, and the pane of one of its sessions says its state in the same context slot, with the words of that section.
 
 The Login choice of an SSH connection has four radio options, in this order: `Key file`, `Password`, `Agent` and `Code or
@@ -575,7 +575,7 @@ popover under it (a floating layer, 24 rem wide), and so do the palette entries 
 
 - **Set up** (no account yet): a short sentence on what is kept and that it is encrypted here, a choice of the target
   (below), four rows (folder address, user, app password, passphrase), a note that the passphrase cannot be recovered, and
-  `Connect`. The secret fields are never filled in again. A refusal is said in the status line of the popover, in words.
+  `Connect`. The secret fields are never filled in again. A refusal is said in the status line of the popover, in the fixed sentences of the reason table (6.37).
 - **The choice of the target.** Above the rows, a radio group named `Transport` with two options, `WebDAV` and `holzWave server`, exactly one
   active (the chosen one has the filled mark, the other the hollow one, as in the login choice of 6.8). The passphrase row stays and is
   shared by both. With `holzWave server` the rows for the folder address, the user and the app password are replaced by `Server address`
@@ -3093,6 +3093,8 @@ The states of the second screen are a dot shape and words; the failures also car
 | certificate | `!` and an underline | `The certificate of the server was not accepted.` |
 | off | `!` and an underline | `Device sign-in is off on this server.` |
 
+Two of these words are rows of the reason table (6.37) and stay word for word as the first sentence of their code: `The server cannot be reached.` (`server_unreachable`) and `The certificate of the server was not accepted.` (`server_certificate`, which has no second sentence). The other words of this table are worded for this step and stay as they are; a failure that has no word here is said with the sentences of 6.37.
+
 **When the browser cannot be opened.** The system's browser is opened by the app at the second screen. When that fails, the line that said `Opening your browser…` says the host's sentence in the style of a failure (the mark `!` and an underline) in place of it: `No app on this device can open this link.` when the device has no browser, `The link could not be opened.` for any other failure (6.31 lists the host's sentences). `Open again` stays, so the person can try again after installing or enabling a browser, and `Cancel` stays. The code and the `Server` row stay visible, so the request can still be approved from another device's browser; the polling goes on.
 
 A failure that the first screen meets (the app could not start the request) is said in place of the refusal line of the field, in the same words (`The server cannot be reached.`, `The certificate of the server was not accepted.`, `Device sign-in is off on this server.`), and the field keeps what was typed. The words of the certificate never say why the certificate was refused (an issuer the system does not know, a revocation, an expiry, another name): the system's verifier decides, and its reasons are not reliable enough to repeat, so the one sentence is all that is said. It is final, because trying again changes nothing. A refusal of the app itself that has no word in this table (for example a keychain that cannot be written) shows the app's own fixed sentence in the style of a failure, never a text that came from the server. While the saved secrets are locked on Android, the buttons that need them (`Continue`, `Open again`, `Start again`) give way to the dim line `Locked: unlock to connect`; `Cancel` stays, and the buttons return by themselves after the unlock. After a failure the second screen offers `Start again` and `Cancel`, and the polling has stopped.
@@ -3326,5 +3328,7 @@ The rule in one line: the armed words are `Press again to ` and the plain label 
 | `system_no_answer` | `The system did not answer.` | `Try again. If it keeps failing, restart holzWave.` | host shell, local network, window frame |
 
 **Sentences that stay outside the table.** A sentence that the page already words for the person, and that does not quote a failure, is not a row: `Enter a whole number.` (Settings), `Use an address that starts with https://.`, `That code did not match. Try again.`, the sentences of 6.28 and 6.29, the AI sentences of 6.13 to 6.21 and the integration sentences of 6.25 to 6.27. The line that a pane shows on a failed connection (6.8) is written by the host onto the pane and keeps its own words; it is not drawn from this table. The words tables of 6.35 stay where they are and are rows of this table: the first sentence of a state of the sign-in is the first sentence of its code.
+
+**Settings never shows the text of a warning about the settings files.** When the settings files report a problem, whatever it is, Settings draws only the pair of the code `files_unreadable`: `The settings files could not be read.` `Check that the settings files exist and can be read, then choose Reload from file.` Nothing of the files' own text is shown: no path, no line, no count of the problems. The core's warnings quote a person's own files, so there is no exception and no list of warnings that may pass. A value that the core refuses is said with `setting_refused`.
 
 **Not run.** Nothing in this section was tried with a real screen reader, a real touch screen or a real window of Windows or Linux; the pictures are drawings of the design.
