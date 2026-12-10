@@ -80,6 +80,9 @@ export const EFFECTS_HINT =
   "Optional effects of the drawing, off by default. Both stay off while reduced motion is in effect, from the system " +
   "or from the Motion setting below.";
 
+/** The rows of the Settings rail, in order (docs/design.md 6.38); only the groups a platform draws get one. */
+const SECTIONS = ["Appearance", "Terminal", "Accessibility", "Window frame", "Host shell", "Local network", "Security", "Notifications"];
+
 const CURSOR_BLINK = [["system", "System"], ["on", "On"], ["off", "Off"]] as const;
 const MOTION = [["system", "System"], ["reduce", "Reduce"], ["full", "Full"]] as const;
 const CONTRAST = [["system", "System"], ["normal", "Normal"], ["high", "High"]] as const;
@@ -118,6 +121,75 @@ async function show(api: SettingsApi): Promise<void> {
     };
     const warnings = el("ul", "set-warnings", box);
     const warningNodes: HTMLLIElement[] = [];
+    // The rail and the panels side by side (docs/design.md 6.38): one tab per group, one group shown.
+    const body = el("div", "set-body", box);
+    const rail = el("div", "set-rail", body);
+    rail.setAttribute("role", "tablist");
+    rail.setAttribute("aria-orientation", "vertical");
+    rail.setAttribute("aria-label", "Settings sections");
+    const panels = el("div", "set-panels", body);
+
+    /** One rail row and the panel it shows. */
+    interface Section {
+      tab: HTMLButtonElement;
+      panel: HTMLDivElement;
+      name: string;
+    }
+    const sections: Section[] = [];
+    let chosen: Section | null = null;
+    let sectionCount = 0;
+    /** The place of a row in the rail: the order of docs/design.md 6.38, the same on every platform. A name that is not listed comes last. */
+    const rankOf = (name: string): number => {
+      const at = SECTIONS.indexOf(name);
+      return at < 0 ? SECTIONS.length : at;
+    };
+    /** Choose a row: its panel shows and every other hides; the roving tab stop follows. `focus` moves the keyboard to the row. */
+    const choose = (section: Section, focus = false): void => {
+      chosen = section;
+      for (const s of sections) {
+        const on = s === section;
+        s.tab.setAttribute("aria-selected", String(on));
+        if (on) s.tab.setAttribute("aria-current", "true");
+        else s.tab.removeAttribute("aria-current");
+        s.tab.tabIndex = on ? 0 : -1;
+        s.panel.hidden = !on;
+      }
+      if (focus) section.tab.focus();
+    };
+    /** Give a group its row and its panel, in its place in the order. The first row that exists is chosen. */
+    const addSection = (name: string, set: HTMLFieldSetElement): Section => {
+      sectionCount += 1;
+      const tab = el("button", "set-tab");
+      tab.type = "button";
+      tab.id = `set-tab-${sectionCount}`;
+      tab.setAttribute("role", "tab");
+      tab.setAttribute("aria-controls", `set-panel-${sectionCount}`);
+      el("span", "set-tab-name", tab).textContent = name;
+      const panel = el("div", "set-panel");
+      panel.id = `set-panel-${sectionCount}`;
+      panel.setAttribute("role", "tabpanel");
+      panel.setAttribute("aria-labelledby", tab.id);
+      panel.append(set);
+      const section: Section = { tab, panel, name };
+      const next = sections.find((s) => rankOf(s.name) > rankOf(name));
+      if (next) {
+        rail.insertBefore(tab, next.tab);
+        panels.insertBefore(panel, next.panel);
+        sections.splice(sections.indexOf(next), 0, section);
+      } else {
+        rail.append(tab);
+        panels.append(panel);
+        sections.push(section);
+      }
+      tab.addEventListener("click", () => choose(section));
+      if (chosen === null) choose(section);
+      else {
+        tab.setAttribute("aria-selected", "false");
+        tab.tabIndex = -1;
+        panel.hidden = true;
+      }
+      return section;
+    };
 
     const controls: Control[] = [];
     const byNode = new Map<Element, Control>();
@@ -160,8 +232,9 @@ async function show(api: SettingsApi): Promise<void> {
     };
 
     const group = (legend: string): HTMLFieldSetElement => {
-      const set = el("fieldset", "set-group", box);
+      const set = el("fieldset", "set-group");
       el("legend", "", set).textContent = legend;
+      addSection(legend, set);
       return set;
     };
     const rowOf = (parent: Element, id: string, text: string): HTMLDivElement => {
@@ -395,11 +468,14 @@ async function show(api: SettingsApi): Promise<void> {
       if (e.target === backdrop) finish();
     });
 
-    /** The controls Tab visits: every field and button, one radio per group (the chosen one). */
+    /** The controls Tab visits: the chosen row of the rail, every field and button of the shown panel and the footer, one radio per group (the chosen one). */
     const tabStops = (): HTMLElement[] => {
       const groups = new Set<string>();
       return Array.from(box.querySelectorAll<HTMLElement>("input, button")).filter((n) => {
         if ((n as HTMLInputElement).disabled) return false;
+        // A group that is not the chosen row is not on the screen; the rail is one stop, on the chosen row.
+        if (n.closest("[hidden]") !== null) return false;
+        if (n.getAttribute("role") === "tab" && n.getAttribute("aria-selected") !== "true") return false;
         if (!(n instanceof HTMLInputElement) || n.type !== "radio") return true;
         if (groups.has(n.name)) return false;
         const chosen = Array.from(box.querySelectorAll<HTMLInputElement>(`input[type="radio"]`)).find(
@@ -432,6 +508,17 @@ async function show(api: SettingsApi): Promise<void> {
       } else if (e.key === "Tab") {
         e.preventDefault();
         trap(e);
+      } else if (
+        e.target instanceof HTMLElement && e.target.getAttribute("role") === "tab" &&
+        !e.altKey && !e.ctrlKey && !e.metaKey && (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Home" || e.key === "End")
+      ) {
+        // The rail: Up and Down choose the next or the previous row (the last goes to the first and back), Home and End the first and the last.
+        e.preventDefault();
+        const at = sections.findIndex((x) => x.tab === e.target);
+        const last = sections.length - 1;
+        const to = e.key === "Home" ? 0 : e.key === "End" ? last : e.key === "ArrowDown" ? (at >= last ? 0 : at + 1) : at <= 0 ? last : at - 1;
+        const section = sections[to];
+        if (section) choose(section, true);
       } else if (e.key === "Enter" && e.target instanceof HTMLInputElement && e.target.type === "number") {
         // Enter commits a typed number; a button or a checkbox keeps its own Enter.
         e.preventDefault();
@@ -443,6 +530,7 @@ async function show(api: SettingsApi): Promise<void> {
       return true;
     });
 
-    controls[0]?.focus();
+    // The dialog opens on its first row.
+    sections[0]?.tab.focus();
   });
 }

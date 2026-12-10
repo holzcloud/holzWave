@@ -17,6 +17,7 @@ export default async function ({ page, url, errors }) {
   await controlsCase(page, url);
   await errorCase(page, url);
   await warningsCase(page, url);
+  await railCase(page, url);
   await keyboardCase(page, url);
   await fontActionCase(page, url);
   await fitCase(page, url);
@@ -111,7 +112,15 @@ const options = (page, name) => choice(page, name).locator("label").allTextConte
 const chosen = (page, name) => choice(page, name).locator("input:checked").inputValue();
 const pick = (page, name, label) => choice(page, name).getByRole("radio", { name: label, exact: true }).click();
 const status = (page) => dialog(page).getByRole("status");
+/** The rail of the dialog (docs/design.md 6.38) and one of its rows; a group's controls are on the screen only while its row is chosen. */
+const rail = (page) => dialog(page).getByRole("tablist", { name: "Settings sections" });
+const row = (page, name) => rail(page).getByRole("tab", { name, exact: true });
+const section = async (page, name) => {
+  await row(page, name).click();
+  await dialog(page).getByRole("tabpanel", { name, exact: true }).waitFor();
+};
 const activeId = (page) => page.evaluate(() => document.activeElement && document.activeElement.id);
+const activeText = (page) => page.evaluate(() => document.activeElement && document.activeElement.textContent);
 const settle = (page) =>
   page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
 
@@ -148,24 +157,28 @@ async function openCase(page, url) {
   assert.ok(inside, "the focus moves into the dialog");
   assert.equal(await dialog(page).getAttribute("aria-modal"), "true");
 
+  assert.equal(await activeText(page), "Appearance", "the dialog opens on its first row");
+
   // Every control has a label of its own and shows what the core said.
   assert.equal(await chosen(page, "Theme"), "aubergine");
   assert.deepEqual(await options(page, "Theme"), ["aubergine", "Schiefer", "Papier"], "the theme list is the core's, in its order");
   assert.equal(await field(page, "Font size").inputValue(), "14");
   assert.equal(await field(page, "UI scale").inputValue(), "100");
+  await section(page, "Terminal");
   assert.equal(await field(page, "Option as Alt").isChecked(), false);
   assert.equal(await chosen(page, "Cursor blink"), "system");
   assert.deepEqual(await options(page, "Cursor blink"), ["System", "On", "Off"]);
-  assert.equal(await chosen(page, "Motion"), "system");
-  assert.deepEqual(await options(page, "Motion"), ["System", "Reduce", "Full"]);
-  assert.equal(await chosen(page, "Contrast"), "system");
-  assert.deepEqual(await options(page, "Contrast"), ["System", "Normal", "High"]);
   assert.equal(await dialog(page).locator("select").count(), 0, "no <select>: WebKit reports an inline style for it");
   assert.equal(await field(page, "Confirm multi-line paste").isChecked(), true);
   assert.equal(await field(page, "Smooth scrolling").isChecked(), false, "the effects are off by default");
   assert.equal(await field(page, "Cursor trail").isChecked(), false, "the effects are off by default");
   assert.match(await dialog(page).locator("[data-hint=effects]").textContent(), /reduced motion/i);
   assert.equal(await field(page, "Scrollback lines").inputValue(), "10000");
+  await section(page, "Accessibility");
+  assert.equal(await chosen(page, "Motion"), "system");
+  assert.deepEqual(await options(page, "Motion"), ["System", "Reduce", "Full"]);
+  assert.equal(await chosen(page, "Contrast"), "system");
+  assert.deepEqual(await options(page, "Contrast"), ["System", "Normal", "High"]);
   assert.equal(await dialog(page).getByRole("button", { name: "Reload from file" }).count(), 1);
   assert.equal(await dialog(page).getByRole("button", { name: "Close settings", exact: true }).count(), 1, "the footer button says what it closes");
   assert.equal(await dialog(page).getByRole("button", { name: "Close", exact: true }).count(), 0, "no button in the dialog is named only Close");
@@ -255,18 +268,21 @@ async function controlsCase(page, url) {
   await field(page, "UI scale").press("Enter");
   assert.deepEqual(await last(3), { key: "ui_scale", value: 150 });
 
+  await section(page, "Terminal");
   await field(page, "Option as Alt").check();
   assert.deepEqual(await last(4), { key: "option_as_alt", value: true });
 
   await pick(page, "Cursor blink", "Off");
   assert.deepEqual(await last(5), { key: "cursor_blink", value: "off" });
 
+  await section(page, "Accessibility");
   await pick(page, "Motion", "Reduce");
   assert.deepEqual(await last(6), { key: "motion", value: "reduce" });
 
   await pick(page, "Contrast", "High");
   assert.deepEqual(await last(7), { key: "contrast", value: "high" });
 
+  await section(page, "Terminal");
   await field(page, "Confirm multi-line paste").uncheck();
   assert.deepEqual(await last(8), { key: "confirm_multiline_paste", value: false });
 
@@ -294,12 +310,13 @@ async function controlsCase(page, url) {
   assert.equal(await pageState(page, "settings.settings.cursor_trail"), true);
 
   // The dialog shows what the core answered.
-  assert.equal(await field(page, "Font size").inputValue(), "18");
-  assert.equal(await field(page, "UI scale").inputValue(), "150");
-  assert.equal(await chosen(page, "Theme"), "Papier");
   assert.equal(await field(page, "Option as Alt").isChecked(), true);
   assert.equal(await field(page, "Confirm multi-line paste").isChecked(), false);
   assert.equal(await field(page, "Copy on select").isChecked(), false);
+  await section(page, "Appearance");
+  assert.equal(await field(page, "Font size").inputValue(), "18");
+  assert.equal(await field(page, "UI scale").inputValue(), "150");
+  assert.equal(await chosen(page, "Theme"), "Papier");
   assert.equal(await pageState(page, "settings.settings.font_size"), 18);
 
   // A number beyond the range is clamped by the core, and the control shows the clamped value.
@@ -357,6 +374,7 @@ async function errorCase(page, url) {
   await page.evaluate(() => {
     window.__core.fail = { key: "contrast", message: "<img src=x onerror=alert(1)>" };
   });
+  await section(page, "Accessibility");
   await pick(page, "Contrast", "High");
   await page.waitForFunction(() => window.__MOCK__.callsOf("set_setting").length >= 3);
   await status(page).filter({ hasText: REFUSED }).waitFor();
@@ -364,6 +382,7 @@ async function errorCase(page, url) {
   assert.equal((await everything()).includes("<img"), false, "and it is not shown as text");
 
   // The next plain line takes the mark and the code off.
+  await section(page, "Appearance");
   await field(page, "Font size").fill("");
   await field(page, "Font size").press("Enter");
   await status(page).filter({ hasText: "Enter a whole number." }).waitFor();
@@ -434,21 +453,61 @@ async function keyboardCase(page, url) {
   await dialog(page).waitFor();
   const keysBefore = (await callsOf(page, "key")).length;
 
-  // Tab walks the controls and wraps inside the dialog; it never reaches the page behind it.
-  const seen = new Set();
-  for (let i = 0; i < 30; i++) {
-    await page.keyboard.press("Tab");
-    const where = await page.evaluate(() => {
+  // Tab walks the chosen row, the controls of its panel and the footer, and wraps inside the dialog; it never reaches the page behind it.
+  // A group of radios is one stop, and the rail is one stop: the rows that are not chosen are not visited.
+  const where = () =>
+    page.evaluate(() => {
       const a = document.activeElement;
-      return a && a.closest('[role="dialog"]') ? a.id || a.textContent : null;
+      return a && a.closest('[role="dialog"]') ? (a.getAttribute("role") === "tab" ? a.textContent : a.id || a.textContent) : null;
     });
-    assert.notEqual(where, null, `Tab ${i + 1} left the dialog`);
-    seen.add(where);
-  }
-  assert.ok(seen.size >= 10, `Tab visited only ${seen.size} controls: ${[...seen].join(", ")}`);
-  assert.ok(![...seen].some((id) => /^set-theme-[12]$/.test(id)), "a radio group is one tab stop");
+  const walk = async (rounds) => {
+    const seen = [];
+    for (let i = 0; i < rounds; i++) {
+      await page.keyboard.press("Tab");
+      const at = await where();
+      assert.notEqual(at, null, `Tab ${i + 1} left the dialog`);
+      seen.push(at);
+    }
+    return seen;
+  };
+  // Appearance: its row (the start), then the radio of Theme, Font size, UI scale and the four buttons of the footer, and round again.
+  assert.equal(await where(), "Appearance");
+  assert.deepEqual(await walk(9), [
+    "set-theme-0", "set-font-size", "set-ui-scale", "Reload from file", "Key bindings", "AI providers", "Close settings", "Appearance", "set-theme-0",
+  ]);
+  assert.deepEqual(await page.evaluate(() => document.activeElement.id), "set-theme-0");
+  await page.keyboard.press("Shift+Tab");
+  assert.equal(await where(), "Appearance", "Shift+Tab goes back to the row");
+  await page.keyboard.press("Shift+Tab");
+  assert.equal(await where(), "Close settings", "and from the row to the last button");
 
-  // The arrow keys move inside a group and choose, one request each.
+  // The rail: Down chooses the next row and shows its panel, with the keyboard on the row; Tab then lands in that panel.
+  await row(page, "Appearance").focus();
+  await page.keyboard.press("ArrowDown");
+  assert.equal(await row(page, "Terminal").getAttribute("aria-selected"), "true");
+  assert.equal(await activeText(page), "Terminal");
+  await dialog(page).getByRole("tabpanel", { name: "Terminal", exact: true }).waitFor();
+  await page.keyboard.press("Tab");
+  assert.equal(await where(), "set-option-as-alt", "Tab goes from the rail into the panel");
+  const terminalStops = await walk(6);
+  assert.ok(!terminalStops.some((id) => /^set-(theme|motion)-/.test(id)), `the other panels are not visited: ${terminalStops.join(", ")}`);
+  // A group of radios is one stop: the three radios of Cursor blink are visited once.
+  assert.ok(!terminalStops.some((id) => /^set-cursor-blink-[12]$/.test(id)), "a radio group is one tab stop");
+
+  // Every row can be visited with the arrow keys; the last goes back to the first, Home and End jump.
+  await row(page, "Terminal").focus();
+  await page.keyboard.press("ArrowDown");
+  assert.equal(await activeText(page), "Accessibility");
+  await page.keyboard.press("ArrowDown");
+  assert.equal(await activeText(page), "Appearance", "after the last row comes the first");
+  await page.keyboard.press("ArrowUp");
+  assert.equal(await activeText(page), "Accessibility", "before the first row comes the last");
+  await page.keyboard.press("Home");
+  assert.equal(await activeText(page), "Appearance");
+  await page.keyboard.press("End");
+  assert.equal(await activeText(page), "Accessibility");
+
+  // The arrow keys move inside a group of radios and choose, one request each.
   await choice(page, "Motion").getByRole("radio", { name: "System", exact: true }).focus();
   await page.keyboard.press("ArrowRight");
   await page.waitForFunction(() => window.__MOCK__.callsOf("set_setting").length >= 1);
@@ -459,6 +518,7 @@ async function keyboardCase(page, url) {
   assert.ok(await page.evaluate(() => !!document.activeElement?.closest('[role="dialog"]')));
 
   // A checkbox works from the keyboard: Space toggles and sends once.
+  await section(page, "Terminal");
   await field(page, "Option as Alt").focus();
   await page.keyboard.press("Space");
   await page.waitForFunction(() => window.__MOCK__.callsOf("set_setting").length >= 2);
@@ -479,6 +539,79 @@ async function keyboardCase(page, url) {
   assert.equal(await activeId(page), "ime");
   await page.keyboard.press("x");
   assert.ok((await callsOf(page, "key")).length > keysBefore, "keys reach the terminal again");
+}
+
+/**
+ * The rail (docs/design.md 6.38): a vertical tablist of the three groups of every platform, one tabpanel shown and labelled by its row,
+ * the chosen row with the wash, the 2 px bar and `aria-current`, the box 44 rem wide with a rail of 12 rem, the same size whichever row is chosen.
+ */
+async function railCase(page, url) {
+  await open(page, url);
+  await page.keyboard.press("Meta+,");
+  await dialog(page).waitFor();
+
+  assert.equal(await rail(page).getAttribute("aria-orientation"), "vertical");
+  assert.deepEqual(await rail(page).getByRole("tab").allTextContents(), ["Appearance", "Terminal", "Accessibility"], "the rows of the core groups, in order");
+  const state = () =>
+    page.evaluate(() => ({
+      selected: [...document.querySelectorAll('.set-rail [role="tab"]')].map((t) => t.getAttribute("aria-selected")),
+      current: [...document.querySelectorAll('.set-rail [role="tab"]')].map((t) => t.hasAttribute("aria-current") && t.getAttribute("aria-current")),
+      tabindex: [...document.querySelectorAll('.set-rail [role="tab"]')].map((t) => t.tabIndex),
+      shown: [...document.querySelectorAll('.set-panels [role="tabpanel"]')].filter((p) => !p.hidden).map((p) => p.getAttribute("aria-labelledby")),
+    }));
+  let now = await state();
+  assert.deepEqual(now.selected, ["true", "false", "false"]);
+  assert.deepEqual(now.current, ["true", false, false], "only the chosen row says aria-current");
+  assert.deepEqual(now.tabindex, [0, -1, -1], "the rail is one tab stop, on the chosen row");
+  assert.equal(now.shown.length, 1, "one panel is shown");
+  assert.equal(await dialog(page).getByRole("tabpanel").getAttribute("aria-labelledby"), now.shown[0], "labelled by its row");
+
+  // The same box whichever row is chosen.
+  const size = () =>
+    dialog(page).evaluate((n) => {
+      const r = n.getBoundingClientRect();
+      return [Math.round(r.width * 100) / 100, Math.round(r.height * 100) / 100];
+    });
+  const rem = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
+  const [w0, h0] = await size();
+  assert.equal(w0, Math.min(44 * rem, (await page.evaluate(() => innerWidth)) - 4 * rem), "44 rem wide");
+  assert.equal(await page.locator(".set-rail").evaluate((n) => n.getBoundingClientRect().width), 12 * rem, "the rail is 12 rem");
+  await row(page, "Accessibility").click();
+  now = await state();
+  assert.deepEqual(now.selected, ["false", "false", "true"]);
+  assert.deepEqual(now.current, [false, false, "true"]);
+  assert.deepEqual(now.tabindex, [-1, -1, 0]);
+  assert.deepEqual(await size(), [w0, h0], "the box does not change its size with the row");
+  await row(page, "Terminal").click();
+  assert.deepEqual(await size(), [w0, h0], "nor with the tallest panel");
+
+  // The look of the chosen row: the wash and an inset 2 px bar (a shape, so not told by colour alone); the rows are as high as the hit floor.
+  const look = (name) =>
+    row(page, name).evaluate((n) => {
+      const c = getComputedStyle(n);
+      return { bg: c.backgroundColor, shadow: c.boxShadow, h: n.getBoundingClientRect().height };
+    });
+  const on = await look("Terminal");
+  const off = await look("Appearance");
+  const hit = await page.evaluate(() => {
+    const probe = document.createElement("div");
+    probe.style.height = "var(--hw-hit)";
+    document.body.append(probe);
+    const h = probe.getBoundingClientRect().height;
+    probe.remove();
+    return h;
+  });
+  assert.notEqual(on.bg, off.bg, "the chosen row has the wash");
+  assert.match(on.shadow, /inset/, "and an inset bar");
+  assert.match(on.shadow, /\b2px\b/, "2 px wide");
+  assert.equal(off.shadow, "none", "the others have none");
+  assert.ok(on.h >= hit && off.h >= hit, `a row is at least ${hit} px high: ${on.h}`);
+
+  // Tab from the rail goes to the panel's first control.
+  await row(page, "Terminal").focus();
+  await page.keyboard.press("Tab");
+  assert.equal(await activeId(page), "set-option-as-alt");
+  await page.keyboard.press("Escape");
 }
 
 /** Cmd+=, Cmd+- and Cmd+0 ask for size plus one, minus one and the default; fast repeats do not lose steps. */
