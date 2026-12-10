@@ -13,6 +13,7 @@ import { state } from "./state.js";
 import { armed, armedWords, el, loadStyles, setText } from "./dom.js";
 import { pushKeyHandler } from "./keystack.js";
 import { INTERACTIVE_HINT } from "./loginpromptstate.js";
+import { reasonOf, showReason } from "./reasons.js";
 import { lockedAnswer } from "./vaultstate.js";
 import { buildServerRow, desktopSource, webSource } from "./sessions-ui.js";
 import type { ServerRowHandle } from "./sessions-ui.js";
@@ -85,6 +86,13 @@ async function show(): Promise<void> {
     title.textContent = "Connections";
     const statusLine = el("p", "set-status", box);
     statusLine.setAttribute("role", "status");
+    /** Say a plain line (empty clears it): the line of a failure, its code and the quiet colour go. `quiet` is the locked line. */
+    const say = (text: string, quiet = false): void => {
+      delete statusLine.dataset["reason"];
+      setText(statusLine, text);
+      if (quiet) statusLine.dataset["quiet"] = "true";
+      else delete statusLine.dataset["quiet"];
+    };
 
     // The server is a source of sessions above the saved connections (docs/design.md 6.34). The desktop shows the server it is
     // signed in to; the browser build shows the server it was loaded from as `This server` (6.30), through the same commands.
@@ -93,11 +101,8 @@ async function show(): Promise<void> {
     const shownIn = (session: number): number | null => paneOfSession(session, (state.view?.panes ?? []).map(([id]) => id));
     const source = backend === "tauri" ? desktopSource(call) : webSource(call, location.host);
     const server: ServerRowHandle = buildServerRow(serverSlot, { ...source, shownIn }, {
-      say: (text, quiet) => {
-        setText(statusLine, text);
-        if (quiet) statusLine.dataset["quiet"] = "true";
-        else delete statusLine.dataset["quiet"];
-      },
+      say,
+      reason: (code) => showReason(statusLine, code),
       opened: (view) => {
         finish();
         showOpened(view);
@@ -350,17 +355,17 @@ async function show(): Promise<void> {
 
     /** Save the form; resolves to the saved connection, or null after showing why not. */
     const doSave = async (): Promise<Connection | null> => {
-      setText(statusLine, "");
-      delete statusLine.dataset["quiet"];
+      say("");
       try {
         const saved = await call<Connection>("connection_save", { profile: read(), secret: secretChange() });
         await refreshConnections();
         const found = connections().find((c) => c.id === saved.id) ?? null;
         if (found) fill(found);
-        setText(statusLine, "Saved.");
+        say("Saved.");
         return found;
       } catch (e) {
-        setText(statusLine, String(e));
+        // A refusal of the host holds a name or a path and is never drawn: the place says that the change was not made.
+        showReason(statusLine, reasonOf(e, "save_failed"));
         return null;
       }
     };
@@ -376,25 +381,24 @@ async function show(): Promise<void> {
         await call("connection_delete", { id: current.id });
         await refreshConnections();
         fill(connections()[0] ?? blankConnection());
-        setText(statusLine, "Deleted.");
+        say("Deleted.");
       },
       {
         armedName: () => `${armedWords("Delete")} ${current.name}`,
         released: renderButtons,
-        onError: (e) => setText(statusLine, String(e)),
+        onError: (e) => showReason(statusLine, reasonOf(e, "save_failed")),
       },
     );
     open.addEventListener("click", () => {
       void (async () => {
         const target = await doSave();
         if (!target) return;
-        delete statusLine.dataset["quiet"];
+        say("");
         const reason = await connect(target.id);
-        if (reason) {
-          setText(statusLine, reason);
-          // The secrets are locked: the quiet line, not the warn colour of a refusal (docs/design.md 6.6).
-          if (reason === lockedAnswer("connect")) statusLine.dataset["quiet"] = "true";
-        } else finish();
+        if (reason === null) finish();
+        // The secrets are locked: the quiet line, not the warn colour of a refusal (docs/design.md 6.6).
+        else if (reason === "secrets_locked") say(lockedAnswer("connect"), true);
+        else showReason(statusLine, reason);
       })();
     });
 

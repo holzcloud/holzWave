@@ -45,6 +45,8 @@ import {
   MAX_SENTENCE,
 } from "./serverstate.js";
 import type { ServerView, SignInView, WaitState } from "./serverstate.js";
+import { REASONS } from "./reasons.js";
+import type { ReasonCode } from "./reasons.js";
 import { openLayer } from "./weblayer.js";
 
 /** The style sheets of the dialog: the web dialogs' box, field and buttons, and the rules of this file. */
@@ -282,7 +284,7 @@ async function run(returnTo?: HTMLElement | null): Promise<ServerView | null> {
         }
         const read = readSignIn(answer);
         if (read === null) {
-          fail({ kind: "sentence", text: "" });
+          fail({ kind: "sentence", code: "unknown" });
           return;
         }
         grant = read;
@@ -310,7 +312,7 @@ async function run(returnTo?: HTMLElement | null): Promise<ServerView | null> {
           return;
         }
         const state: WaitState = refused.kind === "state" ? refused.state : "failed";
-        const text = refused.kind === "sentence" ? refused.text : "";
+        const text = refused.kind === "sentence" ? REASONS[refused.code].what : "";
         if (screen === 1) {
           refusal = waitWords(state, text).word;
           screenOne();
@@ -366,7 +368,7 @@ async function run(returnTo?: HTMLElement | null): Promise<ServerView | null> {
             watchLock();
           } else {
             wait = refused.kind === "state" ? refused.state : "failed";
-            sentence = refused.kind === "sentence" ? refused.text : "";
+            sentence = refused.kind === "sentence" ? REASONS[refused.code].what : "";
           }
           draw();
           return;
@@ -495,8 +497,8 @@ async function run(returnTo?: HTMLElement | null): Promise<ServerView | null> {
 
 // ---- Sign out ---------------------------------------------------------------------------------------------------------------------
 
-/** The result of Sign out: the link afterwards, or the sentence that says why it was refused. */
-export type SignOutResult = { ok: true; view: ServerView } | { ok: false; sentence: string };
+/** The result of Sign out: the link afterwards, or the sentence that says why it was refused (and its reason code when it has one, 6.37). */
+export type SignOutResult = { ok: true; view: ServerView } | { ok: false; sentence: string; code?: ReasonCode };
 
 /** Sign this device out of the server: the token goes, the address stays. The host refuses with a fixed sentence while the secrets are locked. */
 export async function signOut(): Promise<SignOutResult> {
@@ -504,7 +506,9 @@ export async function signOut(): Promise<SignOutResult> {
     return { ok: true, view: readServerView(await call<unknown>("server_sign_out")) };
   } catch (failure) {
     const refused = refusalOf(failure);
-    return { ok: false, sentence: refused.kind === "locked" ? LOCKED_LINE : refused.kind === "state" ? waitWords(refused.state).word : refused.text };
+    if (refused.kind === "locked") return { ok: false, sentence: LOCKED_LINE };
+    if (refused.kind === "state") return { ok: false, sentence: waitWords(refused.state).word };
+    return { ok: false, sentence: REASONS[refused.code].what, code: refused.code };
   }
 }
 

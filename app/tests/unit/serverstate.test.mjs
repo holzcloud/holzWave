@@ -219,12 +219,23 @@ test("http is accepted for a loopback host only", () => {
 test("a refusal of the host that names a state of the record is read as that state", () => {
   assert.deepEqual(refusalOf("The server cannot be reached."), { kind: "state", state: "unreachable" });
   assert.deepEqual(refusalOf("This feature is off on the server."), { kind: "state", state: "off" });
+  assert.deepEqual(refusalOf("Too many devices or requests. Try again later."), { kind: "state", state: "too_many" });
   assert.deepEqual(refusalOf("secrets are locked"), { kind: "locked" });
   assert.deepEqual(refusalOf("Locked: unlock to connect"), { kind: "locked" });
-  assert.deepEqual(refusalOf("The sign-in could not be saved in the keychain."), { kind: "sentence", text: "The sign-in could not be saved in the keychain." });
   assert.deepEqual(refusalOf(new Error("The server cannot be reached.")), { kind: "state", state: "unreachable" });
-  for (const odd of [null, undefined, 3, {}, ""]) assert.deepEqual(refusalOf(odd), { kind: "sentence", text: "The sign-in failed." });
-  assert.equal(refusalOf("x".repeat(900)).text.length, 200);
+});
+
+test("any other refusal carries a reason code and never the host's text (docs/design.md 6.37)", () => {
+  // The sentences of the sessions are codes, not states of the sign-in.
+  assert.deepEqual(refusalOf("The server has as many sessions open as it allows."), { kind: "sentence", code: "server_limit" });
+  assert.deepEqual(refusalOf("The server ended this sign-in. Sign in again."), { kind: "sentence", code: "signed_out" });
+  // What the page does not know is `unknown`, and the sentence is not kept: only the code is in the answer.
+  const keychain = refusalOf("The sign-in could not be saved in the keychain.");
+  assert.deepEqual(keychain, { kind: "sentence", code: "unknown" });
+  assert.deepEqual(Object.keys(keychain).sort(), ["code", "kind"]);
+  for (const odd of [null, undefined, 3, {}, "", "x".repeat(900), "/Users/holz/.ssh/id_ed25519"]) {
+    assert.deepEqual(refusalOf(odd), { kind: "sentence", code: "unknown" }, String(odd).slice(0, 12));
+  }
 });
 
 // ---- the pace ----------------------------------------------------------------------------------------------------------------------

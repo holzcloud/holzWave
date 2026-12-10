@@ -19,6 +19,15 @@ export default async function ({ page, url, errors }) {
   assert.deepEqual(errors, [], "the page reported errors");
 }
 
+/** None of `parts` is in the text or in any attribute of the dialog (a host's own words must not reach the page, docs/design.md 6.37). */
+async function noHostText(page, parts) {
+  const html = await page.locator(".dlg.conns").evaluate((n) => {
+    const attributes = [n, ...n.querySelectorAll("*")].flatMap((e) => Array.from(e.attributes).map((a) => `${a.name}=${a.value}`));
+    return `${attributes.join("\n")}\n${n.textContent}`;
+  });
+  for (const part of parts) assert.ok(!html.includes(part), `the dialog does not show ${part}`);
+}
+
 const TALOS = {
   id: "talos", name: "Talos", kind: "ssh", host: "10.0.4.12", port: 22, user: "holz", auth: "key",
   key_path: "~/.ssh/id_ed25519", jump: null, startup: "", reconnect_attempts: 5, reconnect_delay_secs: 3, shell: "",
@@ -165,10 +174,23 @@ async function dialogCase(page, url) {
   await page.waitForFunction(() => window.__MOCK__.callsOf("connection_save").length === 3);
   assert.deepEqual((await page.evaluate(() => window.__MOCK__.callsOf("connection_save")))[2].secret, { kind: "clear" });
 
-  // A refusal is shown and changes nothing.
-  await page.evaluate(() => window.__MOCK__.on("connection_save", () => { throw "the host has a blank or starts with a dash"; }));
-  await page.getByRole("button", { name: "Save" }).click();
-  await page.waitForFunction(() => document.querySelector(".conns .set-status")?.textContent.includes("starts with a dash"));
+  // A refusal is shown in the two sentences of its reason code (docs/design.md 6.37) and changes nothing. The host's own text holds a
+  // path: none of it is drawn, not as text and not in a title or any other attribute, and the code alone is kept as `data-reason`.
+  await page.evaluate(() => window.__MOCK__.on("connection_save", () => { throw "/Users/holz/.config/holzwave/connections.toml: permission denied (os error 13)"; }));
+  await page.getByRole("button", { name: "Save connection", exact: true }).click();
+  await page.waitForFunction(() => document.querySelector(".conns .set-status")?.dataset.reason === "save_failed");
+  const line = page.locator(".conns .set-status");
+  assert.equal(
+    await line.textContent(),
+    "The change could not be saved. Check that the disk has room and is not read-only, then try again.",
+    "the two sentences of the code",
+  );
+  assert.equal(await line.getAttribute("role"), "status", "said where a screen reader reads it");
+  assert.equal(await line.getAttribute("title"), null, "no title");
+  const cue = await line.evaluate((n) => ({ mark: getComputedStyle(n, "::before").content, underline: getComputedStyle(n).textDecorationLine }));
+  assert.ok(cue.mark.includes("!"), `the mark ! besides the colour (${cue.mark})`);
+  assert.ok(cue.underline.includes("underline"), "and an underline");
+  await noHostText(page, ["Users", "holzwave", ".config", "connections.toml", "permission denied", "os error"]);
 
   // Delete asks twice through the shared armed button (docs/design.md 6.37): the words, the name with the profile, the cue.
   const deleteButton = page.locator(".conns .cx-danger");
@@ -190,11 +212,13 @@ async function dialogCase(page, url) {
   await page.locator("#cx-name").click();
   assert.equal(await shown(deleteButton), "Delete");
 
-  // A failure brings the plain label back, enabled, with the line in the status line; the next two presses work.
-  await page.evaluate(() => window.__MOCK__.on("connection_delete", () => { throw "the store is read only"; }));
+  // A failure brings the plain label back, enabled, with the reason in the status line; the next two presses work.
+  await page.evaluate(() => window.__MOCK__.on("connection_delete", () => { throw "the store at /var/lib/holzwave is read only"; }));
   await deleteButton.click();
   await deleteButton.click();
-  await page.waitForFunction(() => document.querySelector(".conns .set-status")?.textContent.includes("read only"));
+  await page.waitForFunction(() => document.querySelector(".conns .set-status")?.dataset.reason === "save_failed");
+  assert.match(await line.textContent(), /^The change could not be saved\. /, "a refused delete says the same sentence");
+  await noHostText(page, ["/var/lib", "read only", "holzwave"]);
   assert.equal(await shown(deleteButton), "Delete", "a failure shows the plain label");
   assert.equal(await deleteButton.isEnabled(), true, "and the button works again");
   assert.equal((await page.evaluate(() => window.__MOCK__.callsOf("connection_delete"))).length, 1, "the refused press was one command");
@@ -203,14 +227,27 @@ async function dialogCase(page, url) {
   await deleteButton.click();
   await page.waitForFunction(() => window.__MOCK__.callsOf("connection_delete").length === 2);
   await page.waitForFunction(() => document.querySelector(".conns .set-status")?.textContent === "Deleted.");
+  assert.equal(await line.getAttribute("data-reason"), null, "a plain line carries no reason");
+  assert.equal(await line.evaluate((n) => getComputedStyle(n).textDecorationLine), "none", "and no underline");
+
+  // A connect that fails says the sentences of `unknown` (the place cannot tell a refused login from an unreachable host), never the
+  // host's own text, which here names a path and a user.
+  await page.evaluate(() => window.__MOCK__.on("connection_save", ({ profile }) => ({ ...profile, has_secret: true })));
+  await page.evaluate(() => window.__MOCK__.on("connect", () => { throw "pty: ssh: /Users/holz/.ssh/id_ed25519: handshake failed for holz@10.0.4.12"; }));
+  await page.locator(".conns .cx-list button", { hasText: "Talos" }).click();
+  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  await page.waitForFunction(() => document.querySelector(".conns .set-status")?.dataset.reason === "unknown");
+  assert.equal(await line.textContent(), "Something went wrong. Try again. If it happens again, restart holzWave.");
+  assert.equal(await page.locator(".dlg.conns").count(), 1, "the dialog stays open after a refused connect");
+  await noHostText(page, ["Users", "id_ed25519", "handshake", "10.0.4.12", "pty:"]);
 
   // Connect saves, opens and closes the dialog.
   await page.evaluate(() => window.__MOCK__.on("connect", () => window.__MOCK__.view()));
   await page.evaluate(() => window.__MOCK__.on("connection_save", ({ profile }) => ({ ...profile, has_secret: true })));
   await page.locator(".conns .cx-list button", { hasText: "Talos" }).click();
   await page.getByRole("button", { name: "Connect", exact: true }).click();
-  await page.waitForFunction(() => window.__MOCK__.callsOf("connect").length === 1);
-  assert.deepEqual(await page.evaluate(() => window.__MOCK__.callsOf("connect")), [{ id: "talos" }]);
+  await page.waitForFunction(() => window.__MOCK__.callsOf("connect").length === 2);
+  assert.deepEqual(await page.evaluate(() => window.__MOCK__.callsOf("connect")), [{ id: "talos" }, { id: "talos" }], "the refused connect and this one");
   await page.waitForSelector(".dlg.conns", { state: "detached" });
 
   // Escape closes the dialog and the terminal gets its keyboard back.

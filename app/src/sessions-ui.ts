@@ -8,7 +8,9 @@
 // `textContent`.
 import { armed, el, setText } from "./dom.js";
 import { armSignOut, openServerSignIn } from "./serversignin.js";
-import { LOCKED_LINE, MAX_SENTENCE, SIGN_IN_LINK, SIGN_OUT, plain, readServerView } from "./serverstate.js";
+import { reasonOf } from "./reasons.js";
+import type { ReasonCode } from "./reasons.js";
+import { LOCKED_LINE, SIGN_IN_LINK, SIGN_OUT, readServerView } from "./serverstate.js";
 import type { ServerView } from "./serverstate.js";
 import {
   ATTACH,
@@ -56,6 +58,8 @@ export interface ServerSource {
 export interface RowHooks {
   /** Say a sentence in the dialog's status line (empty clears it); `quiet` for the locked line. */
   say(text: string, quiet?: boolean): void;
+  /** Say a refusal in the dialog's status line in the two sentences of its reason code (docs/design.md 6.37). */
+  reason(code: ReasonCode): void;
   /** A session was opened or made: show the view, close the dialog, focus the pane. */
   opened(view: View): void;
 }
@@ -65,11 +69,11 @@ export interface ServerRowHandle {
   dispose(): void;
 }
 
-/** A refusal as the status line shows it: the locked line for a locked store, else the host's sentence, bounded and plain. */
-function refusal(failure: unknown): { text: string; quiet: boolean } {
-  if (isLockedFailure(failure)) return { text: LOCKED_LINE, quiet: true };
-  const text = plain(failure instanceof Error ? failure.message : String(failure), MAX_SENTENCE);
-  return { text, quiet: false };
+/** Say a refusal in the dialog: the locked line for a locked store, else the sentences of the failure's reason code, never its own text. */
+function sayRefusal(hooks: RowHooks, failure: unknown): void {
+  const code = reasonOf(failure);
+  if (code === "secrets_locked") hooks.say(LOCKED_LINE, true);
+  else hooks.reason(code);
 }
 
 /** The source of the desktop: the host's commands. */
@@ -151,8 +155,7 @@ export function buildServerRow(parent: HTMLElement, source: ServerSource, hooks:
     try {
       await work();
     } catch (failure) {
-      const { text, quiet } = refusal(failure);
-      hooks.say(text, quiet);
+      sayRefusal(hooks, failure);
     } finally {
       busy = false;
     }
@@ -204,7 +207,8 @@ export function buildServerRow(parent: HTMLElement, source: ServerSource, hooks:
             sessions = [];
             listFailed = false;
             draw();
-          } else hooks.say(result.sentence);
+          } else if (result.code !== undefined) hooks.reason(result.code);
+          else hooks.say(result.sentence);
         });
       } else if (text === SIGN_IN_LINK) {
         const b = button(acts, text);

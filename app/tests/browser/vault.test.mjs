@@ -273,9 +273,9 @@ async function cancelCase(page, url) {
   assert.equal(await page.locator(".vault-sheet").count(), 1, "the sheet stays");
   assert.equal((await calls(page, "connect")).length, 1, "a cancelled prompt does not repeat the command");
   assert.equal(await page.locator(".vault-sheet button", { hasText: STRINGS.unlock }).isEnabled(), true, "it can be tried again");
-  // Leaving the sheet gives the caller the quiet answer; the command is not repeated.
+  // Leaving the sheet gives the caller the quiet answer, the code `secrets_locked` (the dialog says its quiet line); the command is not repeated.
   await page.locator(".vault-sheet button", { hasText: STRINGS.notNow }).click();
-  assert.deepEqual(await settled(page), { r: STRINGS.answerConnect });
+  assert.deepEqual(await settled(page), { r: "secrets_locked" });
   assert.equal((await calls(page, "connect")).length, 1);
   assert.equal(await page.locator(".vault-sheet").count(), 0);
   assert.equal((await chipFacts(page)).word, "LOCKED", "still locked");
@@ -289,7 +289,7 @@ async function cancelCase(page, url) {
   await page.locator(".vault-sheet button", { hasText: STRINGS.unlock }).click();
   await page.waitForFunction((word) => document.querySelector(".vault-sheet .vault-quiet")?.textContent === word, STRINGS.notUnlocked);
   await page.keyboard.press("Escape");
-  assert.deepEqual(await settled(page), { r: STRINGS.answerConnect });
+  assert.deepEqual(await settled(page), { r: "secrets_locked" });
   assert.equal(await page.locator(".vault-sheet").count(), 0);
   assert.equal((await calls(page, "connect")).length, 2);
 }

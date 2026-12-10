@@ -368,18 +368,40 @@ async function actionsCase(page, url) {
   assert.ok(await page.locator(".dlg.conns").isVisible(), "ending a session keeps the dialog open");
 }
 
+/**
+ * A refused command is said in the two sentences of its reason code (docs/design.md 6.37) and `data-reason` carries the code alone: a
+ * sentence the host is known to say gives its code, anything else, a text with markup or a path among it, gives `unknown`, and none of
+ * the host's own text reaches the page.
+ */
 async function refusalCase(page, url) {
-  const sentence = "The server has no room for another session.";
-  await open(page, url, { fails: { server_session_new: sentence, server_session_open: "<b>" + "x".repeat(400) } });
+  const limit = "The server has as many sessions open as it allows.";
+  const gone = "That session is not on the server any more.";
+  const odd = "<b>" + "x".repeat(400) + " /Users/holz/.ssh/id_ed25519";
+  await open(page, url, { fails: { server_session_new: limit, server_session_open: odd, server_session_end: gone } });
   await openDialog(page);
   await page.waitForSelector(".conns .cx-sess");
+  const line = page.locator(".conns .set-status");
+  const reason = async (code, words) => {
+    await page.waitForFunction((c) => document.querySelector(".conns .set-status")?.dataset.reason === c, code);
+    assert.equal(await line.textContent(), words, `the sentences of ${code}`);
+    assert.equal(await line.getAttribute("title"), null, "no title");
+    const cue = await line.evaluate((n) => ({ mark: getComputedStyle(n, "::before").content, underline: getComputedStyle(n).textDecorationLine }));
+    assert.ok(cue.mark.includes("!") && cue.underline.includes("underline"), `${code}: the mark and the underline besides the colour`);
+  };
   await page.locator(".conns .cx-srv-acts button", { hasText: "New session" }).click();
-  await page.waitForFunction((s) => document.querySelector(".conns .set-status")?.textContent === s, sentence);
+  await reason("server_limit", "The server has reached a limit. End a session or a device you do not need, then try again.");
   assert.ok(await page.locator(".dlg.conns").isVisible(), "a refusal changes nothing");
+
   await page.locator(".conns .cx-sess").first().locator("button", { hasText: "Attach" }).click();
-  await page.waitForFunction(() => document.querySelector(".conns .set-status")?.textContent.startsWith("<b>"));
-  const shown = await status(page);
-  assert.equal(shown.length, 200, "a long refusal is bounded");
+  await reason("unknown", "Something went wrong. Try again. If it happens again, restart holzWave.");
   assert.equal(await page.locator(".conns .set-status b").count(), 0, "a refusal is text");
+  const html = await page.evaluate(() => document.querySelector(".dlg.conns").outerHTML);
+  for (const part of ["<b>", "xxxx", "Users", "id_ed25519"]) assert.equal(html.includes(part), false, `the dialog does not hold ${part}`);
+
+  const end = page.locator('.conns .cx-sess[data-session="4"] [data-key="end-4"]');
+  await end.click();
+  await end.click();
+  await reason("session_gone", "That session is no longer there. Pick another one or make a new session.");
+  assert.equal(await shown(end), "End", "a refused End shows the plain label again");
   await page.keyboard.press("Escape");
 }

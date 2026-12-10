@@ -8,6 +8,8 @@
 // The host never sends a secret: its views have no member for a token or a device code, and these readers copy only the members they
 // name, one by one, so a member a newer host adds (or a canary a test adds) never reaches the page. Every string is bounded and is
 // shown with `textContent` only.
+import { reasonOf, sameFailure } from "./reasons.js";
+import type { ReasonCode } from "./reasons.js";
 import { STRINGS } from "./vaultstate.js";
 
 // ---- the words of the dialog (docs/design.md 6.35, the tables `Screen` and `State`) -----------------------------------------------
@@ -253,29 +255,22 @@ export function readPoll(raw: unknown): SignInPoll {
 
 // ---- the failure of a command ---------------------------------------------------------------------------------------------------
 
-/** The fixed sentences of the host that name a state of the record. */
-const HOST_UNREACHABLE = "The server cannot be reached.";
-/** The sentence of a certificate the system refused, the host's and the record's (design.md 6.35); it names no reason. */
-const HOST_CERTIFICATE = WAIT_WORDS.certificate.word;
-const HOST_OFF = "This feature is off on the server.";
-/** The text of a store of secrets that is locked (the host's and the page's own constant of design.md 6.6). */
-const HOST_LOCKED = "secrets are locked";
-
-/** What a rejected command comes to on the first screen: the state of the record that its sentence names, or the sentence itself. */
+/** What a rejected command comes to on the first screen: the state of the record that its sentence names, or the code of the failure. */
 export type Refusal =
   | { kind: "locked" }
-  | { kind: "state"; state: "unreachable" | "certificate" | "off" }
-  | { kind: "sentence"; text: string };
+  | { kind: "state"; state: "unreachable" | "certificate" | "off" | "too_many" }
+  | { kind: "sentence"; code: ReasonCode };
 
-/** The refusal of a command: the host's fixed sentence is read as a state when it is one of the three that the record words. */
+/** The refusal of a command: the host's fixed sentence is read as a state when it is one of those that the record words, else as its reason code. */
 export function refusalOf(failure: unknown): Refusal {
-  const raw = typeof failure === "string" ? failure : failure instanceof Error ? failure.message : "";
-  const text = plain(raw, MAX_SENTENCE);
-  if (text === HOST_LOCKED || text === STRINGS.answerConnect) return { kind: "locked" };
-  if (text === HOST_UNREACHABLE) return { kind: "state", state: "unreachable" };
-  if (text === HOST_CERTIFICATE) return { kind: "state", state: "certificate" };
-  if (text === HOST_OFF) return { kind: "state", state: "off" };
-  return { kind: "sentence", text: text === "" ? "The sign-in failed." : text };
+  const code = reasonOf(failure);
+  if (code === "secrets_locked") return { kind: "locked" };
+  if (code === "server_certificate") return { kind: "state", state: "certificate" };
+  if (code === "server_off") return { kind: "state", state: "off" };
+  if (code === "server_unreachable") return { kind: "state", state: "unreachable" };
+  // `server_limit` also holds the sentence of the sessions: only the sign-in's own sentence of the record is the state `too many`.
+  if (code === "server_limit" && sameFailure(failure, WAIT_WORDS.too_many.word)) return { kind: "state", state: "too_many" };
+  return { kind: "sentence", code };
 }
 
 // ---- the pace of the polls --------------------------------------------------------------------------------------------------------

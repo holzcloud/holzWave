@@ -103,7 +103,7 @@ async function outsideCase(page, url) {
 }
 
 
-/** A hostile name, address or sentence is shown as bounded text, and no token-shaped text comes out of an unknown member. */
+/** A hostile name, address or sentence is shown as bounded text or not at all, and no token-shaped text comes out of an unknown member. */
 async function hostileCase(page, url) {
   const canary = `hwd_${"A".repeat(43)}`;
   const markup = `<img src=x onerror="window.__PWNED=1">`;
@@ -119,7 +119,7 @@ async function hostileCase(page, url) {
   await dialog(page).getByRole("button", { name: "Continue", exact: true }).click();
   await page.waitForFunction(() => document.querySelector(".ss-refusal")?.textContent !== "");
   const refusal = await page.locator(".ss-refusal").textContent();
-  assert.ok(refusal.length <= 200 + 2, `the host's sentence is bounded (${refusal.length})`);
+  assert.equal(refusal, "Something went wrong.", "a sentence the page does not know is the sentence of `unknown`, never the host's text");
   assert.equal(await page.locator(".server-signin img").count(), 0);
   assert.equal(await page.evaluate(() => window.__PWNED), undefined);
   const html = await page.evaluate(() => document.querySelector(".server-signin").outerHTML);
@@ -137,7 +137,7 @@ async function hostileCase(page, url) {
   await page.locator("#ss-address").fill(GOOD);
   await dialog(page).getByRole("button", { name: "Continue", exact: true }).click();
   await page.waitForFunction(() => document.querySelector(".ss-refusal")?.textContent !== "");
-  assert.equal(await page.locator(".ss-refusal").textContent(), "The sign-in failed.");
+  assert.equal(await page.locator(".ss-refusal").textContent(), "Something went wrong.");
   assert.equal((await callsOf(page, "open_url")).length, 0, "no address of an answer that is not a sign-in is opened");
   await page.keyboard.press("Escape");
   await gone(page);

@@ -63,14 +63,16 @@ async function failureCase(page, url) {
   }
 }
 
-/** A start that the host refuses is said on the first screen, in the record's words or the host's fixed sentence, and the field keeps its text. */
+/** A start that the host refuses is said on the first screen, in the record's words or the first sentence of its reason code (docs/design.md 6.37), never the host's own text, and the field keeps its text. */
 async function startRefusedCase(page, url) {
   const cases = [
     ["The server cannot be reached.", "The server cannot be reached."],
     ["This feature is off on the server.", "Device sign-in is off on this server."],
     ["The certificate of the server was not accepted.", "The certificate of the server was not accepted."],
-    ["The sign-in could not be saved in the keychain.", "The sign-in could not be saved in the keychain."],
-    ["", "The sign-in failed."],
+    ["The server has as many sessions open as it allows.", "The server has reached a limit."],
+    ["The sign-in could not be saved in the keychain.", "Something went wrong."],
+    ["/Users/holz/.config/holzwave/server.json: permission denied", "Something went wrong."],
+    ["", "Something went wrong."],
   ];
   for (const [fails, shown] of cases) {
     await open(page, url, { startFails: fails });

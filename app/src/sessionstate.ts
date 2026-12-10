@@ -6,6 +6,7 @@
 // here, so node tests it on the compiled file. Nothing here carries a secret: the host's rows have none, and the reader copies only
 // the members it names, one by one, so a member a newer host adds never reaches the page.
 import { shortenHome } from "./labels.js";
+import { sameFailure } from "./reasons.js";
 import { NOT_SIGNED_IN, SIGNED_IN, SIGNING_IN, SIGN_IN_LINK, SIGN_OUT, UNREACHABLE, plain } from "./serverstate.js";
 import type { LinkState, ServerView } from "./serverstate.js";
 
@@ -260,8 +261,7 @@ export function webView(remoteOn: boolean): ServerView {
 
 /** Whether a refusal is the host's sentence for remote sessions that are off: only that exact sentence says so. */
 export function isRemoteOff(failure: unknown): boolean {
-  const text = failure instanceof Error ? failure.message : typeof failure === "string" ? failure : "";
-  return text === REMOTE_OFF;
+  return sameFailure(failure, REMOTE_OFF);
 }
 
 /** The name of the server in the row: its host, from the address. Empty without one. */
