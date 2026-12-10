@@ -6,6 +6,7 @@
 // dialogs of the web build are in hit-web.test.mjs and the Connections, key binding and sync dialogs in hit-dialogs.test.mjs. Later surfaces are added to `SURFACES` below.
 import assert from "node:assert/strict";
 import { layout, openContext, ROWS } from "./integrate-context-lib.mjs";
+import { currentBackend } from "./lib.mjs";
 import { CONTROLS, hitPx, measureSurfaces, mockSettings, open } from "./hit-lib.mjs";
 
 export default async function ({ page, url, errors }) {
@@ -88,7 +89,47 @@ const SURFACES = [
       return ".palette";
     },
   },
+  barSurface("bar", "flat"),
+  barSurface("bar, round window buttons", "round"),
 ];
+
+/**
+ * The bar (docs/design.md 6.2): the rows are derived from the token, and every pill, tab, x, plus, chip and window button of it is at least
+ * the token wide and high. The bar is opened with the own frame of the shell (the window buttons are drawn only with its facts), in the
+ * flat style and the round one.
+ */
+function barSurface(name, style) {
+  return {
+    name,
+    kinds: `${CONTROLS}, .ws-item, .tab-item`,
+    async open(page, url, scale) {
+      await page.addInitScript((facts) => (window.__HW_FRAME__ = facts), { os: "linux", style, side: "right", buttons: ["minimize", "maximize", "close"] });
+      await open(page, url, scale);
+      // The window buttons are the shell's: the browser build has none (the facts come from the Tauri shell).
+      if (currentBackend() === "tauri") await page.waitForSelector("#bar .bar-window .wf-btn");
+      await page.waitForSelector("#bar .sidebar-btn");
+      await page.waitForSelector("#bar .ai-btn");
+      return "#bar";
+    },
+    after: barRows,
+  };
+}
+
+/** The rows of the bar follow the token: the title row is the token plus 4 rem/12, the tab row the token plus its hairline. */
+async function barRows(page, h, scale) {
+  const rows = await page.evaluate(() => {
+    const bar = document.getElementById("bar").getBoundingClientRect();
+    const tabs = document.querySelector("#bar .bar-tabs").getBoundingClientRect();
+    const buttons = [...document.querySelectorAll("#bar .bar-window .wf-btn")].map((b) => b.getBoundingClientRect().toJSON());
+    return { title: tabs.top - bar.top, tabs: tabs.height, bar: bar.height, rem: parseFloat(getComputedStyle(document.documentElement).fontSize), buttons };
+  });
+  const near = (a, b, what) => assert.ok(Math.abs(a - b) <= 0.6, `${what}: ${a} is not ${b} at ${scale} %`);
+  near(rows.title, h + (4 * rows.rem) / 12, "the title row");
+  near(rows.tabs, h + 1, "the tab row");
+  near(rows.bar, 2 * h + (4 * rows.rem) / 12 + 2, "the bar");
+  assert.equal(rows.buttons.length, currentBackend() === "tauri" ? 3 : 0, "the three window buttons are drawn by the shell's build only");
+  for (const b of rows.buttons) assert.ok(b.width >= h - 0.5 && b.height >= h - 0.5, `a window button is ${b.width} by ${b.height} at ${scale} %`);
+}
 
 /** The Settings dialog's own buttons: each is at least the token high, and a short `.dlg button` is too. */
 async function settingsProbe(page, h, scale) {

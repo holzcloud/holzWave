@@ -15,6 +15,7 @@ export default async function ({ page, url }) {
   await statusCase(page, url);
   await statusSizeCase(page, url);
   await statusGivesWayCase(page, url);
+  await barSizeCase(page, url);
   await rendererCase(page, url);
   await hostileCase(page, url);
   await tokenCase(page, url);
@@ -634,6 +635,42 @@ async function statusSizeCase(page, url) {
   await barBoxes(page, 12);
 }
 
+/**
+ * The bar is derived from the hit floor: the title row is `--hw-hit` + 4 rem/12 (32 px at 100 %), the tab row `--hw-hit` under its hairline
+ * (29 px), and a pill, tab, x, plus and chip of the bar is at least `--hw-hit` by `--hw-hit`. At 75 % the token holds at 28 px, so the rows
+ * never get shorter than the controls in them (the title row is 31 px: the token plus 3 px); at 200 % they grow with the root.
+ */
+async function barSizeCase(page, url) {
+  await open(page, url);
+  await showView(page, BAR_VIEW);
+  await page.waitForSelector("#bar .sidebar-btn");
+
+  const base = await barBoxes(page, 12);
+  assert.deepEqual([base.hit, base.title, base.tabs, base.bar], [28, 32, 29, 62], "100 %: title row 32 px, tab row 29 px, bar 62 px");
+  assert.equal(base.pill, 30, "the pill's content is 28 px high with its hairline outside");
+  assert.equal(base.pillTop, 1, "and it is centred in the 32 px row");
+  assert.equal(base.tab, 28, "a tab is as high as the token");
+  assert.deepEqual(base.small, [], "100 %: every control of the bar is at least 28 by 28 px");
+
+  const small = await barBoxes(page, 9);
+  assert.deepEqual([small.hit, small.title, small.tabs, small.bar], [28, 31, 29, 61], "75 %: the token holds at 28 px, the title row is the token plus 3 px");
+  assert.deepEqual(small.small, [], "75 %: no control of the bar is under 28 by 28 px");
+
+  const large = await barBoxes(page, 24);
+  assert.deepEqual([large.hit, large.title, large.tabs, large.bar], [56, 64, 57, 122], "200 %: the rows grow with the root");
+  assert.deepEqual(large.small, [], "200 %: no control of the bar is under the token");
+  await barBoxes(page, 12);
+
+  // A hovered chip underlines its word besides the wash (docs/design.md 6.2, the second cue of hover).
+  for (const chip of [".sidebar-btn", ".ai-btn"]) {
+    const at = page.locator(`#bar ${chip}`);
+    assert.doesNotMatch(await at.evaluate((n) => getComputedStyle(n).textDecorationLine), /underline/, `${chip}: not underlined at rest`);
+    await at.hover();
+    assert.match(await at.evaluate((n) => getComputedStyle(n).textDecorationLine), /underline/, `${chip}: the word is underlined under the pointer`);
+  }
+  await page.mouse.move(600, 400);
+}
+
 /** The strip gives way from the right (docs/design.md 6.2): under 40 rem of its own width no renderer, under 30 rem no encoding either. */
 async function statusGivesWayCase(page, url) {
   await open(page, url);
@@ -953,8 +990,9 @@ async function scaleCase(page, url) {
   const big = await scaled(18); // UI scale 150 %
   assert.equal(big.token, "36px");
   assert.equal(big.head, 36, "the header follows the root font size");
-  // The status line is as high as the hit floor (`--hw-hit`, 42 px here).
-  assert.equal(big.bar, 93, "the bar follows it too");
+  // The bar and the status line are derived from the hit floor (`--hw-hit`, 42 px here): the title row is the token plus 4 rem/12 (48 px),
+  // the tab row the token plus its hairline (43 px) and the bar's own hairline below them is 1 px.
+  assert.equal(big.bar, 92, "the bar follows it too");
   assert.equal(big.status, 42, "the status line is as high as the token");
   const rows = Math.floor((big.canvas - 36 - PAD) / ROW_PX);
   assert.deepEqual(big.resizes.map((r) => r.rows), [rows, rows], "the resize payload is the grid below the header");

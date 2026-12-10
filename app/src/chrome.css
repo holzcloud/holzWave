@@ -19,13 +19,17 @@
 
 /* ---- window bar -------------------------------------------------------------------------------------------- */
 
-/* Two rows (docs/design.md section 6.1): the title row (32 px) holds the workspace pills, the free space that drags
-   the window, and the host and clock; the tab row (28 px and its top hairline) holds the numbered tabs. The three
-   levels keep their own shapes: a workspace is a round pill with a diamond, a tab is square, a pane is a tile. */
+/* Two rows (docs/design.md section 6.1), both derived from the hit floor `--hw-hit` (app.css): the title row is the token plus
+   4 rem/12 (32 px at 100 %) and holds the workspace pills, the free space that drags the window, and the host and clock; the
+   tab row is the token under its top hairline (29 px) and holds the numbered tabs. They grow with the token, so no control
+   reaches into the other row and none is under the floor at any UI scale or pointer. The three levels keep their own shapes:
+   a workspace is a round pill with a diamond, a tab is square, a pane is a tile. The title row is also a custom property of
+   the bar: the flat window buttons (windowframe.css) are as high as it. */
 #bar {
   --bar-pad: calc(8rem / 12); /* the side padding of the bar; exact, so the macOS room below adds up to 80 px */
+  --hw-title-row: calc(var(--hw-hit) + 4rem / 12);
   box-sizing: border-box; display: grid; grid-template-columns: auto 1fr auto;
-  grid-template-rows: calc(32rem / 12) calc(29rem / 12); flex: none; height: calc(62rem / 12);
+  grid-template-rows: var(--hw-title-row) calc(var(--hw-hit) + 1px); flex: none; height: calc(2 * var(--hw-hit) + 4rem / 12 + 2px);
   padding: 0 var(--bar-pad); background: var(--hw-ground-2); border-bottom: 1px solid var(--hw-line);
   user-select: none; -webkit-user-select: none; cursor: default;
 }
@@ -53,14 +57,22 @@
 
 #bar button {
   -webkit-appearance: none; appearance: none; box-sizing: border-box; display: block; flex: none;
-  min-width: calc(28rem / 12); max-width: 18rem; margin: 0; padding: 0 .833rem; border: 0; border-radius: 0;
-  background: none; color: var(--hw-dim); line-height: calc(28rem / 12); white-space: nowrap;
+  min-width: var(--hw-hit); max-width: 18rem; margin: 0; padding: 0 .833rem; border: 0; border-radius: 0;
+  background: none; color: var(--hw-dim); line-height: var(--hw-hit); white-space: nowrap;
   overflow: hidden; text-overflow: ellipsis; text-align: center; cursor: pointer;
 }
 #bar button.plus { padding: 0 .667rem; }
-/* Tabs give way to the host label by shortening their titles; the pills and plus buttons keep their size. */
-#bar .tab { flex: 0 1 auto; min-width: 3rem; }
+/* Tabs give way to the host label by shortening their titles; the pills and plus buttons keep their size. A tab's name is never
+   narrower than the token, which is wider than 3 rem below a UI scale of about 85 %. */
+#bar .tab { flex: 0 1 auto; min-width: max(3rem, var(--hw-hit)); }
 #bar button:hover { background: var(--hw-rose-wash); color: var(--hw-ink); }
+/* The three chips of the title bar (sync, AI, sidebar; each sheet of theirs draws the same chip in the phone strip) are as high as the
+   token with their word centred, and the word is underlined under the pointer besides the wash: the second cue of hover. The space
+   between them is the one their own sheets give (.667 rem before the AI and sidebar chips, after the sync chip), written here
+   because the rule `#bar button` above beats a class. */
+#bar .bar-info > button { display: inline-flex; align-items: center; min-height: var(--hw-hit); margin-left: .667rem; padding: 0 .5rem; }
+#bar .bar-info > .sync-btn { margin: 0 .667rem 0 0; }
+#bar .bar-info > button:hover { text-decoration: underline; }
 #bar button:focus-visible { outline: 2px solid var(--hw-ink); outline-offset: -2px; }
 /* The shown tab: a wash, ink text and an underline in rose. The underline is also the cue that does not depend on
    the colour. */
@@ -73,16 +85,15 @@
    of the shown one covers both. The × is always visible, dim like the rest of the idle bar, and drawn by the
    stylesheet: the buttons that hold names keep no stray character in their text. */
 .bar-item { display: flex; align-items: stretch; flex: none; min-width: 0; }
-.bar-item.tab-item { flex: 0 1 auto; min-width: 4.9rem; overflow: hidden; }
+.bar-item.tab-item { flex: 0 1 auto; min-width: max(5.9rem, calc(2 * var(--hw-hit))); overflow: hidden; }
 #bar .bar-item:hover, #bar .bar-item.active { background: var(--hw-rose-wash); }
 #bar .bar-item > :not(.close) { padding-right: .25rem; }
-#bar button.close { min-width: 0; padding: 0 .5rem 0 .25rem; color: var(--hw-dim); }
+#bar button.close { min-width: var(--hw-hit); padding: 0; color: var(--hw-dim); }
 #bar button.close::before { content: "\00d7"; }
 #bar button.close:hover { color: var(--hw-ink); }
-/* A tab's × sits clear of its name: .4 rem after the name and .5 rem before the ×, about .9 rem between the last letter
-   and the glyph (the pills keep the tighter .5 rem). The minimum widths below carry the extra .4 rem. */
+/* The × of a tab or a pill is a square of the token with the glyph centred, so it is a target of its own. A tab's × sits clear of its
+   name: .4 rem after the name, and the square carries the rest. The minimum widths below carry the extra rem of the square. */
 #bar .tab-item > :not(.close):not(.attn) { padding-right: .4rem; }
-#bar .tab-item > button.close { padding-left: .5rem; }
 
 /* Attention marks (docs/design.md section 6.23): between the name and the ×, one bold glyph of the bundled mono face
    per kind that is present, side by side in the fixed order. Written with `span.attn` so they beat the padding rule
@@ -93,29 +104,28 @@
    text colour. */
 #bar .bar-item > span.attn {
   display: flex; flex: none; align-items: center; gap: .167rem; padding: 0 .25rem;
-  font-weight: 700; line-height: calc(28rem / 12); white-space: nowrap; cursor: pointer;
+  font-weight: 700; line-height: var(--hw-hit); white-space: nowrap; cursor: pointer;
 }
 #bar .bar-item > span.attn:empty { display: none; }
-/* A tab gives way to the host label by shortening its name, down to the 4.5 rem of its minimum; with marks the minimum
-   grows by their width (a glyph is .6 rem, the gap .167 rem, the padding .25 rem on each side), so the marks and the × are
-   never clipped. All four kinds take 3.4 rem. */
-.bar-item.tab-item[data-marks="1"] { min-width: 6.1rem; }
-.bar-item.tab-item[data-marks="2"] { min-width: 6.9rem; }
-.bar-item.tab-item[data-marks="3"] { min-width: 7.7rem; }
-.bar-item.tab-item[data-marks="4"] { min-width: 8.4rem; }
-#bar .ws-item > span.attn { line-height: calc(20rem / 12); }
+/* A tab gives way to the host label by shortening its name, down to the 5.9 rem of its minimum (the name, the × and a rem of
+   air; two tokens below a UI scale of about 85 %); with marks the minimum grows by their width (a glyph is .6 rem, the gap
+   .167 rem, the padding .25 rem on each side), so the marks and the × are never clipped. All four kinds take 3.4 rem. */
+.bar-item.tab-item[data-marks="1"] { min-width: max(7.1rem, calc(2 * var(--hw-hit) + 1.2rem)); }
+.bar-item.tab-item[data-marks="2"] { min-width: max(7.9rem, calc(2 * var(--hw-hit) + 1.9rem)); }
+.bar-item.tab-item[data-marks="3"] { min-width: max(8.7rem, calc(2 * var(--hw-hit) + 2.6rem)); }
+.bar-item.tab-item[data-marks="4"] { min-width: max(9.4rem, calc(2 * var(--hw-hit) + 3.5rem)); }
 #bar span.attn > .mk[data-kind="ask"] { color: var(--hw-info); }
 #bar span.attn > .mk[data-kind="bell"] { color: var(--hw-warn); }
 #bar span.attn > .mk[data-kind="failed"] { color: var(--hw-danger); }
 #bar span.attn > .mk[data-kind="done"] { color: var(--hw-ok); }
 
-/* The workspace pill: round, hairline, 22 px high. The diamond is drawn, so it is the same on every platform: filled
+/* The workspace pill: round, hairline; its content is as high as the token and its 1 px border lies outside it (30 px in the
+   32 px title row), so the buttons inside are at the floor. The diamond is drawn, so it is the same on every platform: filled
    on the shown workspace, hollow on the others. The shown pill is also a solid fill, so it reads without colour. */
 #bar .bar-item.ws-item {
-  align-self: center; height: calc(22rem / 12); margin: 0 .167rem; overflow: hidden;
+  align-self: center; height: var(--hw-hit); margin: 0 .167rem; overflow: hidden;
   border: 1px solid var(--hw-line); border-radius: 999px;
 }
-#bar .ws-item button { line-height: calc(20rem / 12); }
 #bar .ws-item .ws-chip { padding: 0 .25rem 0 .75rem; font-weight: 700; }
 #bar button.ws-chip.active { background: none; text-decoration: none; color: var(--hw-on-accent); }
 #bar .bar-item.ws-item.active { background: var(--hw-rose-deep); border-color: var(--hw-rose-deep); color: var(--hw-on-accent); }
