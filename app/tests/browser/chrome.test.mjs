@@ -15,6 +15,7 @@ export default async function ({ page, url }) {
   await statusCase(page, url);
   await statusSizeCase(page, url);
   await statusGivesWayCase(page, url);
+  await narrowSyncCase(page, url);
   await barSizeCase(page, url);
   await rendererCase(page, url);
   await hostileCase(page, url);
@@ -710,6 +711,83 @@ async function statusGivesWayCase(page, url) {
   await page.evaluate(() => (document.documentElement.style.fontSize = "24px"));
   now = await shown();
   assert.deepEqual([now.renderer, now.encoding], [false, true], `at 200 % the strip of ${now.width} px is under 40 rem`);
+  await page.setViewportSize({ width: 1280, height: 800 });
+}
+
+/** What the core says when a sync run fails: text that may quote a path or a host, and must never reach an attribute of the bar. */
+const RAW_ERROR = "the passphrase is wrong for /Users/someone/secret-folder on cloud.example.org";
+
+/** Everything a narrow-bar case reads of one chip of the title bar: what is drawn, how big, and what a screen reader hears. */
+const chipOf = (page, selector) =>
+  page.evaluate((sel) => {
+    const chip = document.querySelector(`#bar ${sel}`);
+    const r = chip.getBoundingClientRect();
+    const word = chip.querySelector(".chip-word");
+    const glyph = chip.querySelector(".chip-glyph");
+    return {
+      width: r.width, height: r.height,
+      text: chip.textContent,
+      word: word ? getComputedStyle(word).display : null,
+      glyph: glyph ? glyph.textContent : null,
+      mark: glyph ? getComputedStyle(glyph, "::after").content : null,
+      label: chip.getAttribute("aria-label"), title: chip.getAttribute("title"),
+      deco: getComputedStyle(chip).textDecorationLine,
+      // `--hw-hit` is `max(28px, 28rem / 12)` under a fine pointer (app.css).
+      hit: Math.max(28, (28 * parseFloat(getComputedStyle(document.documentElement).fontSize)) / 12),
+      bar: getComputedStyle(document.getElementById("bar")).containerType,
+    };
+  }, selector);
+
+/**
+ * The narrow-window rule of the title bar (docs/design.md 6.2): the bar is a size container and under 60 rem of its own width the
+ * sync chip shows only its glyph, with the state's mark and its underline on an error, at the size of the token, and its words stay
+ * as its name and its title. The core's own error text is never an attribute. The rule counts rem, so a larger UI scale gives way
+ * at a wider window.
+ */
+async function narrowSyncCase(page, url) {
+  // The stub plays a core whose last run failed with a text that quotes a path and a host (the poll asks again every five seconds).
+  await page.addInitScript((raw) => window.__MOCK__.on("sync_status", () => ({
+    configured: true, transport: "webdav", endpoint: "https://cloud.example.org/dav", user: "holz", state: "error",
+    last: 1760000000, files: 3, conflicts: 0, error: raw, restart: false, removed: 0,
+  })), RAW_ERROR);
+  await open(page, url);
+  await showView(page, BAR_VIEW);
+  await page.waitForSelector("#bar .sync-btn .chip-word");
+  const scale = (px) => page.evaluate((size) => (document.documentElement.style.fontSize = `${size}px`), px);
+
+  await page.setViewportSize({ width: 1000, height: 640 });
+  let chip = await chipOf(page, ".sync-btn");
+  assert.equal(chip.bar, "inline-size", "the bar is a size container");
+  assert.notEqual(chip.word, "none", "wide: the word is drawn");
+  assert.equal(chip.text, "\u2601 sync error", "wide: the chip reads as it always did");
+  assert.match(chip.mark, /^(none|normal)$/, "wide: the cloud has no mark of its own, the word says the state");
+
+  await page.setViewportSize({ width: 600, height: 640 });
+  chip = await chipOf(page, ".sync-btn");
+  assert.equal(chip.word, "none", "600 px at 100 % (50 rem): the word is not drawn");
+  assert.equal(chip.mark, '"!"', "the cloud takes the mark of an error");
+  assert.match(chip.deco, /underline/, "and the underline stays the second cue of an error");
+  assert.ok(chip.width >= chip.hit - 0.5 && chip.height >= chip.hit - 0.5, `the chip keeps the token (${chip.width} by ${chip.height}, token ${chip.hit})`);
+  assert.equal(chip.label, "Sync: error", "its words are its name");
+  assert.equal(chip.title, "Sync: error", "and its title");
+  assert.ok(!chip.title.includes("secret-folder") && !chip.label.includes("secret-folder"), "the core's error text is never an attribute of the bar");
+
+  // 60 rem is the edge: 12 px per rem at 100 %, and a container query counts the content box of the bar, which is 16 px (the bar's side
+  // padding) narrower than the window.
+  await page.setViewportSize({ width: 737, height: 640 });
+  assert.notEqual((await chipOf(page, ".sync-btn")).word, "none", "just over 60 rem: the words are back");
+  await page.setViewportSize({ width: 735, height: 640 });
+  assert.equal((await chipOf(page, ".sync-btn")).word, "none", "just under 60 rem: glyph only");
+
+  // The rule counts rem: 900 px is 75 rem at 100 % and 37.5 rem at 200 %.
+  await page.setViewportSize({ width: 900, height: 640 });
+  assert.notEqual((await chipOf(page, ".sync-btn")).word, "none", "900 px at 100 %: the word");
+  await scale(24);
+  chip = await chipOf(page, ".sync-btn");
+  assert.equal(chip.word, "none", "900 px at 200 %: glyph only, the rule follows the scale");
+  assert.ok(chip.width >= 56 - 0.5 && chip.height >= 56 - 0.5, `at 200 % the chip is at least the token, 56 px (${chip.width} by ${chip.height})`);
+  assert.equal(chip.title, "Sync: error");
+  await scale(12);
   await page.setViewportSize({ width: 1280, height: 800 });
 }
 

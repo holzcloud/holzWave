@@ -90,6 +90,52 @@ export function syncLabel(s: SyncStatus): string {
   }
 }
 
+/**
+ * The mark the cloud takes for the state in the glyph-only form of the button (docs/design.md 6.2, 6.9): nothing for synced, `…` while a
+ * run goes, `!` for an error and for a sync that waits for a new sign-in (they draw alike; the name tells them apart), `‖` paused, `–` off.
+ */
+function syncMark(s: SyncStatus): string {
+  switch (s.state) {
+    case "off":
+      return "–";
+    case "syncing":
+      return "…";
+    case "paused":
+      return "‖";
+    case "error":
+    case "signed_out":
+      return "!";
+    default:
+      return "";
+  }
+}
+
+/** The glyph-only form of the button: the cloud and the mark of the state, `☁`, `☁…`, `☁!`, `☁‖` or `☁–` (the cloud is always the first character). */
+export function syncGlyph(s: SyncStatus): string {
+  return `☁${syncMark(s)}`;
+}
+
+/**
+ * The state in one word, for the name and the title of the button (`Sync: synced`). A fixed word and never the core's own text: that text
+ * may quote a path or a host, and the popover is where it is shown.
+ */
+export function syncWord(s: SyncStatus): string {
+  switch (s.state) {
+    case "off":
+      return "off";
+    case "syncing":
+      return "syncing";
+    case "paused":
+      return "paused";
+    case "error":
+      return "error";
+    case "signed_out":
+      return "signed out";
+    default:
+      return "synced";
+  }
+}
+
 /** `14:31` of a time in seconds, in the local zone. */
 export function clock(seconds: number): string {
   const d = new Date(seconds * 1000);

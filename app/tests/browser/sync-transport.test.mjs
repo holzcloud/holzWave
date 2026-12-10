@@ -289,6 +289,9 @@ async function connectedCase(page, url) {
   await open(page, url, { sync: { ...SERVER_ON, state: "signed_out" }, view: { state: "signed_out", url: GOOD } });
   assert.equal(await page.locator(".sync-btn").textContent(), "☁ sync error");
   assert.equal(await page.locator(".sync-btn").getAttribute("data-state"), "signed_out");
+  // The glyph form of the bar says it in words: the chip's name tells a sign-in from a failed run, though both draw `☁!`.
+  assert.equal(await page.locator(".sync-btn").getAttribute("title"), "Sync: signed out");
+  assert.equal(await page.locator(".sync-btn").getAttribute("aria-label"), "Sync: signed out");
   await openPopover(page);
   assert.equal(await page.locator(".sync .sy-chip").textContent(), "not signed in");
   assert.equal(await page.locator(".sync .sy-sub").first().textContent(), `${HOST} · not signed in`);

@@ -76,6 +76,21 @@ export function setText(node: Node, text: string): void {
   if (node.textContent !== text) node.textContent = text;
 }
 
+/**
+ * Give a title-bar chip its two parts (docs/design.md 6.2): the glyph and the words, in spans of their own, so that a bar narrower than
+ * 60 rem can draw the glyph alone (chrome.css). The words keep their leading space, so the chip's text reads as it always did
+ * (`✦ AI`). `name` is what a screen reader hears and what the pointer shows, because the words may not be drawn.
+ */
+export function chipParts(chip: HTMLElement, glyph: string, words: string, name: string): { glyph: HTMLElement; word: HTMLElement } {
+  const g = el("span", "chip-glyph", chip);
+  g.textContent = glyph;
+  const w = el("span", "chip-word", chip);
+  w.textContent = words;
+  setAttr(chip, "aria-label", name);
+  setAttr(chip, "title", name);
+  return { glyph: g, word: w };
+}
+
 /** Set an attribute, or remove it for `null`, only when that changes it. */
 export function setAttr(node: Element, name: string, value: string | null): void {
   if (value === null) {

@@ -45,6 +45,7 @@ async function open(page, url, first) {
 async function setupCase(page, url) {
   await open(page, url, OFF);
   assert.equal(await page.locator(".sync-btn").textContent(), "☁ sync off", "the state is a word");
+  await nameIs(page, "Sync: off");
   const titles = await page.evaluate(() => window.__registry.listActions().map((a) => a.title));
   assert.ok(titles.includes("Sync…") && titles.includes("Sync now"));
 
@@ -82,6 +83,7 @@ async function setupCase(page, url) {
   await page.keyboard.press("Enter");
   await page.waitForFunction(() => document.querySelector(".sync .sy-chip")?.textContent === "connected");
   assert.equal(await page.locator(".sync-btn").textContent(), "☁ synced");
+  await nameIs(page, "Sync: synced");
   const sent = await page.evaluate(() => window.__MOCK__.callsOf("sync_save").at(-1));
   assert.deepEqual(sent, { endpoint: "https://cloud.example.org/dav", user: "holz", password: "app-password", passphrase: "a long passphrase" });
   await page.keyboard.press("Escape");
@@ -91,6 +93,7 @@ async function setupCase(page, url) {
 async function runCase(page, url) {
   await open(page, url, ON);
   assert.equal(await page.locator(".sync-btn").textContent(), "☁ synced");
+  await nameIs(page, "Sync: synced");
   await page.locator(".sync-btn").click();
   await page.waitForSelector(".dlg.sync");
   const rows = await page.locator(".sync .sy-row").evaluateAll((n) => n.map((r) => r.textContent));
@@ -122,6 +125,10 @@ async function runCase(page, url) {
   await page.getByRole("button", { name: "Sync now" }).click();
   await page.waitForFunction(() => document.querySelector(".sync .set-status")?.textContent.includes("passphrase is wrong"));
   assert.equal(await page.locator(".sync-btn").textContent(), "☁ sync error");
+  // The core's words are in the popover; the button's title and name say the state and never quote them (they may name a path or a host).
+  await nameIs(page, "Sync: error");
+  assert.equal(await page.locator(".sync-btn").evaluate((n) => n.textContent + n.title + n.getAttribute("aria-label")).then((t) => t.includes("passphrase is wrong")), false, "no core text on the button");
+  assert.match(await page.locator(".sync-btn").evaluate((n) => getComputedStyle(n).textDecorationLine), /underline/, "an error keeps its underline");
 
   await page.evaluate(() => { window.__NOW_FAILS = null; window.__SYNC = { ...window.__SYNC, state: "idle", error: null }; });
   await page.getByRole("button", { name: "Sync now" }).click();
@@ -136,4 +143,11 @@ async function runCase(page, url) {
   await page.waitForFunction(() => window.__MOCK__.callsOf("sync_off").length === 1);
   await page.waitForFunction(() => document.querySelector(".sync .sy-chip")?.textContent === "not set up");
   assert.equal(await page.locator(".sync-btn").textContent(), "☁ sync off");
+}
+
+/** The button's title and its accessible name are `Sync: <word>` (docs/design.md 6.2, 6.9): the state in words, never the core's text. */
+async function nameIs(page, words) {
+  await page.waitForFunction((w) => { const b = document.querySelector(".sync-btn"); return b.title === w && b.getAttribute("aria-label") === w; }, words);
+  const now = await page.locator(".sync-btn").evaluate((n) => [n.title, n.getAttribute("aria-label")]);
+  assert.deepEqual(now, [words, words], "title and name of the sync button");
 }

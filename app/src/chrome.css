@@ -32,6 +32,7 @@
   grid-template-rows: var(--hw-title-row) calc(var(--hw-hit) + 1px); flex: none; height: calc(2 * var(--hw-hit) + 4rem / 12 + 2px);
   padding: 0 var(--bar-pad); background: var(--hw-ground-2); border-bottom: 1px solid var(--hw-line);
   user-select: none; -webkit-user-select: none; cursor: default;
+  container-type: inline-size;
 }
 /* The overlay title bar exists only on macOS (`titleBarStyle` is a macOS-only option): it puts the traffic lights
    over the page's top left corner, so the pills start after them. The room is 80 px from the window edge: the bar's
@@ -70,9 +71,29 @@
    token with their word centred, and the word is underlined under the pointer besides the wash: the second cue of hover. The space
    between them is the one their own sheets give (.667 rem before the AI and sidebar chips, after the sync chip), written here
    because the rule `#bar button` above beats a class. */
-#bar .bar-info > button { display: inline-flex; align-items: center; min-height: var(--hw-hit); margin-left: .667rem; padding: 0 .5rem; }
+#bar .bar-info > button {
+  display: inline-flex; align-items: center; justify-content: center; min-height: var(--hw-hit); margin-left: .667rem;
+  padding: 0 calc(.5rem - 1px); border: 1px solid transparent;
+}
 #bar .bar-info > .sync-btn { margin: 0 .667rem 0 0; }
 #bar .bar-info > button:hover { text-decoration: underline; }
+/* The state of the sync chip (docs/design.md 6.9): a colour and, on an error and a sync that waits for a new sign-in, the underline that is
+   the cue besides the colour (and the only one in the glyph-only form, where the word is not drawn). They are written here because
+   sync.css loads with the popover, after the first press, and `#bar button` beats its class rules. */
+#bar .bar-info > .sync-btn[data-state="idle"] { color: var(--hw-ok); }
+#bar .bar-info > .sync-btn[data-state="syncing"] { color: var(--hw-info); }
+#bar .bar-info > .sync-btn[data-state="error"], #bar .bar-info > .sync-btn[data-state="signed_out"] { color: var(--hw-danger); text-decoration: underline; }
+/* A chip is a glyph and its words in two spans (`chipParts` in dom.ts). The words keep the space in front of them, which a flex item
+   would drop, and so does the count of waiting calls after `✦ AI`. */
+#bar .chip-word, #bar .ai-count { white-space: pre; }
+/* The narrow bar (docs/design.md 6.2): the bar is a size container, and under 60 rem of its own width the right group is glyph-only. The
+   host name, the clock and the words of the chips are not drawn; each chip keeps its box (the token, from `#bar button` and the chip rule)
+   and its words as `aria-label` and `title`. The sync chip's cloud takes the mark of the state (`☁… ☁! ☁‖ ☁–`), which sync.ts writes
+   as `data-mark`. The unit is `rem`, which in a container query is the root size and so follows the UI scale; 60 rem is 720 px at 100 %. */
+@container (max-width: 60rem) {
+  #bar .chip-word, #bar .bar-info .host, #bar .bar-info .clock { display: none; }
+  #bar .sync-btn .chip-glyph::after { content: attr(data-mark); }
+}
 #bar button:focus-visible { outline: 2px solid var(--hw-ink); outline-offset: -2px; }
 /* The shown tab: a wash, ink text and an underline in rose. The underline is also the cue that does not depend on
    the colour. */

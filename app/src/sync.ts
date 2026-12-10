@@ -7,19 +7,20 @@
 // `textContent`. While the popover is open it takes the keys (the key handler stack).
 import { registerAction } from "./actions.js";
 import { backend, call } from "./bridge.js";
-import { el, loadStyles, setText } from "./dom.js";
+import { chipParts, el, loadStyles, setAttr, setText } from "./dom.js";
 import { pushKeyHandler } from "./keystack.js";
 import { NOT_SIGNED_IN, SIGNED_OUT, SIGN_IN_LINK, readServerView } from "./serverstate.js";
 import type { ServerView } from "./serverstate.js";
 import {
   CHANGE_SENTENCE, NO_ADDRESS, OFF, SERVER_ADDRESS, TRANSPORT, clock, conflictText, describeTarget, endpointText, lastText, readSync, removedText,
-  syncLabel, targetTitle,
+  syncGlyph, syncLabel, syncWord, targetTitle,
 } from "./syncstate.js";
 import { STRINGS, syncLine } from "./vaultstate.js";
 import type { SyncStatus, Transport } from "./syncstate.js";
 
 let status: SyncStatus = OFF;
 let button: HTMLButtonElement | null = null;
+let parts: { glyph: HTMLElement; word: HTMLElement } | null = null;
 let opened: Promise<void> | null = null;
 let onChange: () => void = () => {};
 
@@ -54,9 +55,19 @@ interface Ctx {
 
 function draw(): void {
   if (!button) return;
-  setText(button, syncLabel(status));
+  // The word form is `☁` and its words (the label starts with the cloud, and its words keep the leading space); the glyph form of a
+  // narrow bar draws the cloud and the mark of the state instead of the words (chrome.css reads `data-mark`). The name and the title are
+  // the state in words, never the core's text: that may quote a path or a host, and the popover is where it is shown.
+  if (parts) {
+    const glyph = syncGlyph(status);
+    setText(parts.glyph, glyph.slice(0, 1));
+    setText(parts.word, syncLabel(status).slice(1));
+    parts.glyph.dataset["mark"] = glyph.slice(1);
+  }
   button.dataset.state = status.state;
-  button.title = status.error ?? (status.configured ? `Last sync ${lastText(status)}` : "Set up encrypted sync");
+  const name = `Sync: ${syncWord(status)}`;
+  setAttr(button, "aria-label", name);
+  setAttr(button, "title", name);
   onChange();
 }
 
@@ -473,6 +484,7 @@ export async function initSync(changed: () => void): Promise<void> {
   if (info) {
     button = el("button", "sync-btn label");
     button.type = "button";
+    parts = chipParts(button, "", "", "");
     button.addEventListener("click", () => void openSync());
     info.prepend(button);
   }

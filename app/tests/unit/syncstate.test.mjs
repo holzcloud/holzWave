@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   CHANGE_SENTENCE, NO_ADDRESS, OFF, SERVER_ADDRESS, SYNC_OFF_ON_SERVER, TRANSPORT, conflictText, describeTarget, endpointText, lastText,
-  readSync, removedText, syncLabel, targetTitle,
+  readSync, removedText, syncGlyph, syncLabel, syncWord, targetTitle,
 } from "../../dist/syncstate.js";
 import { SIGNED_OUT } from "../../dist/serverstate.js";
 
@@ -34,6 +34,34 @@ test("every state has its own word", () => {
   const labels = ["off", "idle", "syncing", "error"].map((state) => syncLabel({ ...OFF, state }));
   assert.equal(new Set(labels).size, 4);
   assert.ok(labels.every((l) => l.startsWith("☁ ")));
+});
+
+// ---- the glyph form of the title bar button (docs/design.md 6.2 and 6.9) ---------------------------------------------------------
+
+test("the glyph of the button is the cloud and one mark for the state", () => {
+  const glyph = (state) => syncGlyph({ ...OFF, state });
+  assert.deepEqual(
+    ["idle", "syncing", "error", "signed_out", "paused", "off"].map(glyph),
+    ["\u2601", "\u2601\u2026", "\u2601!", "\u2601!", "\u2601\u2016", "\u2601\u2013"],
+    "synced, syncing, error and signed out (the same glyph), paused, off",
+  );
+  for (const state of ["idle", "syncing", "error", "signed_out", "paused", "off"]) {
+    const s = { ...OFF, state };
+    assert.ok(syncGlyph(s).startsWith("\u2601"), `${state}: the glyph starts with the cloud`);
+    assert.ok(syncLabel(s).startsWith("\u2601 "), `${state}: the word form starts with the same cloud and a space`);
+  }
+  assert.equal(syncGlyph({ ...OFF, state: "idle" }), "\u2601", "synced has no mark");
+});
+
+test("the state has a word for the name of the button, and it is not the core's text", () => {
+  const word = (state, extra = {}) => syncWord({ ...OFF, state, ...extra });
+  assert.deepEqual(
+    ["idle", "syncing", "error", "signed_out", "paused", "off"].map((state) => word(state)),
+    ["synced", "syncing", "error", "signed out", "paused", "off"],
+  );
+  // A state the core sent the words of an error for says the same word, never the text.
+  assert.equal(word("error", { error: "the passphrase is wrong for /Users/someone/secret" }), "error");
+  assert.equal(new Set(["idle", "syncing", "error", "signed_out", "paused", "off"].map((state) => word(state))).size, 6, "six states, six words");
 });
 
 test("the texts of the popover", () => {
