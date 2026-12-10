@@ -58,7 +58,7 @@
 /* The buttons: `Don't send` at the left, `Send once` solid at the right. */
 .ask-actions { display: flex; justify-content: space-between; gap: .5rem; margin: 0; }
 .dlg.ask button { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
-                  min-height: max(28px, calc(28rem / 12)); padding: 0 .833rem; border: 1px solid var(--hw-line);
+                  min-height: var(--hw-hit); padding: 0 .833rem; border: 1px solid var(--hw-line);
                   border-radius: .333rem; background: none; color: var(--hw-ink); cursor: pointer;
                   font-family: "JetBrains Mono", ui-monospace, monospace; font-size: calc(11rem / 12); letter-spacing: .1em;
                   text-transform: uppercase; }
@@ -75,11 +75,11 @@
 
 /* ---- narrow screens: 640 px and narrower ------------------------------------------------------------------------------ */
 
-/* The card is a bottom sheet over the full width; every target is at least 44 px and the text is at least 16 px. */
+/* The card is a bottom sheet over the full width; every target is at least `--hw-hit` (44 px on a touch screen) and the text is at least 16 px. */
 @media (max-width: 640px) {
   .dlg.ask { top: auto; right: 0; bottom: 0; left: 0; width: auto; max-height: 70vh; border-radius: .5rem .5rem 0 0; }
   .ask-lead, .ask-title, .ask-text, .ask-counts, .ask-route, .ask-host, .ask-place { font-size: 1.334rem; }
-  .dlg.ask button { min-height: max(44px, calc(44rem / 12)); min-width: max(44px, calc(44rem / 12)); }
+  .dlg.ask button { min-width: var(--hw-hit); }
   .ask-actions { gap: .667rem; }
 }
 

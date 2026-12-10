@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { PROFILE, VIEW3, boot, chatBlock, openContext, sendText } from "./ai-lib.mjs";
 import { chatBesidePane1, settled, status, attachKinds } from "./aiconsent-lib.mjs";
+import { touchScreen } from "./lib.mjs";
 
 export default async function ({ engine, page, url, errors }) {
   page.setDefaultTimeout(5000);
@@ -141,6 +142,7 @@ async function narrowCase(page, url) {
 
   // A phone: every target is at least 44 px, the card is at most 60 % of the window and scrolls, the composer stays in view.
   await openSized(page, url, { width: 390, height: 780 }, { context });
+  await touchScreen(page);
   await everyMode(page, (mode, t) => {
     for (const [name, list] of [["ctx", t.ctx], ["buttons", t.buttons], ["kinds", t.kinds], ["items", t.items]]) {
       for (const h of list) assert.ok(h >= 44 - 0.5, `${mode}: ${name} is ${h} px high at 390 px`);

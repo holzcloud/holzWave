@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { PROFILE, VIEW_CHAT_ONLY, boot, calls, chatBlock, choosePreset, fillField, openAi, openDialog, sendText } from "./ai-lib.mjs";
+import { touchScreen } from "./lib.mjs";
 
 export default async function ({ page, url, errors }) {
   page.setDefaultTimeout(5000);
@@ -890,6 +891,7 @@ const targets = (page) =>
 
 async function narrowCase(page, url) {
   await openSized(page, url, { width: 390, height: 780 });
+  await touchScreen(page);
   const phone = await targets(page);
   for (const [name, list] of Object.entries(phone)) {
     if (name === "textFont") continue;

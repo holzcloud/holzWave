@@ -42,7 +42,7 @@
 .chat-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; box-sizing: border-box;
             min-height: calc(36rem / 12); padding: .333rem .833rem; border-bottom: 1px solid var(--hw-line); color: var(--hw-ink-2); }
 .chat-bar .chat-chip { display: inline-flex; align-items: center; box-sizing: border-box; max-width: 100%;
-                       min-height: max(28px, calc(28rem / 12)); padding: 0 .667rem; border: 1px solid var(--hw-line);
+                       min-height: var(--hw-hit); padding: 0 .667rem; border: 1px solid var(--hw-line);
                        border-radius: 62.5rem; background: none; color: var(--hw-ink); font-size: 1rem; letter-spacing: normal;
                        text-transform: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-bar button.chat-chip { cursor: pointer; }
@@ -55,7 +55,7 @@
 .chat-usage { margin-left: auto; color: var(--hw-dim); font-size: calc(11rem / 12); }
 /* The way to the providers dialog: a pill like the chip, last in the bar. */
 .chat-bar .chat-setup { display: inline-flex; align-items: center; box-sizing: border-box; max-width: 100%;
-                        min-height: max(28px, calc(28rem / 12)); padding: 0 .667rem; border: 1px solid var(--hw-line);
+                        min-height: var(--hw-hit); padding: 0 .667rem; border: 1px solid var(--hw-line);
                         border-radius: 62.5rem; background: none; color: var(--hw-ink); cursor: pointer; font-size: 1rem;
                         letter-spacing: normal; text-transform: none; white-space: nowrap; }
 .chat-bar .chat-setup:hover { background: var(--hw-rose-wash); color: var(--hw-ink); }
@@ -64,7 +64,7 @@
 /* The picker: a radio group under the bar. The chosen row has the wash and a 2 px bar, and `●` against `○`. */
 .chat-picker { flex: none; max-height: 60%; overflow-y: auto; border-bottom: 1px solid var(--hw-line); background: var(--hw-ground-2); }
 .chat-picker .chat-choice { display: flex; align-items: center; gap: .667rem; box-sizing: border-box; width: 100%;
-                            min-height: max(28px, calc(28rem / 12)); padding: 0 .833rem; border: 0; border-left: 2px solid transparent;
+                            min-height: var(--hw-hit); padding: 0 .833rem; border: 0; border-left: 2px solid transparent;
                             border-radius: 0; background: none; color: var(--hw-ink); cursor: pointer; font-size: 1rem;
                             letter-spacing: normal; text-align: left; text-transform: none; white-space: nowrap; }
 .chat-picker .chat-choice:hover { background: var(--hw-rose-wash); color: var(--hw-ink); }
@@ -122,7 +122,7 @@
 /* The composer: the field, then the count, the keys and the button. */
 .chat-composer { flex: none; display: flex; flex-direction: column; gap: .333rem; box-sizing: border-box; padding: .5rem .833rem;
                  border-top: 1px solid var(--hw-line); }
-.chat-input { box-sizing: border-box; width: 100%; min-height: max(28px, calc(28rem / 12)); max-height: calc(8 * 1.4 * 1.083rem + .5rem + 2px);
+.chat-input { box-sizing: border-box; width: 100%; min-height: var(--hw-hit); max-height: calc(8 * 1.4 * 1.083rem + .5rem + 2px);
               resize: none; overflow-y: auto; padding: .25rem .5rem; font-family: "Manrope", system-ui, sans-serif; font-size: 1.083rem;
               line-height: 1.4; color: var(--hw-ink); background: var(--hw-ground); border: 1px solid var(--hw-line); border-radius: .333rem; }
 .chat-input:focus-visible { outline: 2px solid var(--hw-rose); outline-offset: 0; }
@@ -131,7 +131,7 @@
 .chat-count[data-over="true"] { color: var(--hw-warn); text-decoration: underline; }
 .chat-hint { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-composer .chat-send { display: inline-flex; align-items: center; justify-content: center; flex: none; box-sizing: border-box;
-                            min-height: max(28px, calc(28rem / 12)); padding: 0 .833rem; border: 1px solid var(--hw-rose-deep);
+                            min-height: var(--hw-hit); padding: 0 .833rem; border: 1px solid var(--hw-rose-deep);
                             border-radius: .333rem; background: var(--hw-rose-deep); color: var(--hw-on-accent); cursor: pointer;
                             font-size: calc(11rem / 12); letter-spacing: .1em; text-transform: uppercase; }
 .chat-composer .chat-send:hover { background: var(--hw-rose-deep); color: var(--hw-on-accent); }
@@ -149,14 +149,11 @@
 
 /* ---- narrow screens: 640 px and narrower --------------------------------------------------------------------------- */
 
-/* The pane is the screen: every target is at least 44 px, the composer text at least 16 px (a smaller one makes a phone
+/* The pane is the screen: every target reads `--hw-hit` (44 px on a touch screen), the composer text is at least 16 px (a smaller one makes a phone
    zoom into the field), and the picker is a sheet from the bottom edge with a 24 px radius on top (2 rem at the base
    size). The sheet is the one floating layer of the chat and the only element of it with a shadow. */
 /* The breakpoint is the sidebar's own. */ @media (max-width: 640px) {
-  .chat-bar .chat-chip, .chat-bar .chat-setup, .chat-picker .chat-choice, .chat-composer .chat-send, .chat-input {
-    min-height: max(44px, calc(44rem / 12));
-  }
-  .chat-composer .chat-send { min-width: max(44px, calc(44rem / 12)); }
+  .chat-composer .chat-send { min-width: var(--hw-hit); }
   .chat-input { font-size: max(16px, 1.083rem); }
   .chat-picker { position: fixed; left: 0; right: 0; bottom: 0; z-index: 8; box-sizing: border-box; max-height: 60vh; overflow-y: auto;
                  background: var(--hw-pane); border: 0; border-top: 1px solid var(--hw-line); border-radius: 2rem 2rem 0 0;

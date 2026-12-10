@@ -24,7 +24,7 @@
 
 /* Controls the person types into. */
 .ai-settings input[type="text"], .ai-settings input[type="password"] { box-sizing: border-box; width: 100%; min-width: 0; margin: 0;
-                                  min-height: max(28px, calc(28rem / 12)); padding: .25rem .5rem; font: inherit; color: var(--hw-ink);
+                                  min-height: var(--hw-hit); padding: .25rem .5rem; font: inherit; color: var(--hw-ink);
                                   background: var(--hw-ground); border: 1px solid var(--hw-line); border-radius: .333rem; }
 .ai-settings input[type="text"]:focus-visible, .ai-settings input[type="password"]:focus-visible { outline: 2px solid var(--hw-rose);
                                   outline-offset: 0; }
@@ -32,14 +32,14 @@
                                   accent-color: var(--hw-rose); }
 .ai-settings input[type="radio"]:focus-visible, .ai-settings input[type="checkbox"]:focus-visible { outline: 2px solid var(--hw-ink);
                                   outline-offset: 2px; }
-.ai-settings button { display: inline-flex; align-items: center; justify-content: center; min-height: max(28px, calc(28rem / 12));
+.ai-settings button { display: inline-flex; align-items: center; justify-content: center; min-height: var(--hw-hit);
                       font-size: calc(11rem / 12); }
 .ai-settings button:disabled { opacity: .5; cursor: default; }
 
 /* The list: one row per provider, the chosen one with the wash and a 2 px bar on its left. */
 .ai-settings .aiset-rows { margin: 0 0 .5rem; }
 .ai-settings .aiset-rows:empty { display: none; }
-.ai-settings .aiset-row { display: flex; align-items: center; gap: .667rem; box-sizing: border-box; min-height: max(28px, calc(28rem / 12));
+.ai-settings .aiset-row { display: flex; align-items: center; gap: .667rem; box-sizing: border-box; min-height: var(--hw-hit);
                           padding: 0 .5rem; border-left: 2px solid transparent; cursor: pointer; }
 .ai-settings .aiset-row:hover, .ai-settings .aiset-row[data-chosen="true"] { background: var(--hw-rose-wash); }
 .ai-settings .aiset-row[data-chosen="true"] { border-left-color: var(--hw-rose); }
@@ -57,13 +57,13 @@
                             margin: 0 0 .5rem; }
 .ai-settings .aiset-field > label { color: var(--hw-ink-2); }
 .ai-settings .aiset-field > .aiset-hint { grid-column: 2; margin: .167rem 0 0; }
-.ai-settings .aiset-check { grid-template-columns: 1rem minmax(0, 1fr); min-height: max(28px, calc(28rem / 12)); }
+.ai-settings .aiset-check { grid-template-columns: 1rem minmax(0, 1fr); min-height: var(--hw-hit); }
 .ai-settings .aiset-check > label { color: var(--hw-ink); display: flex; align-items: center; cursor: pointer;
-                                    min-height: max(28px, calc(28rem / 12)); }
+                                    min-height: var(--hw-hit); }
 .ai-settings .aiset-choice { min-width: 0; margin: 0 0 .5rem; padding: 0; border: 0; }
 .ai-settings .aiset-choice > legend { padding: 0; color: var(--hw-ink-2); }
 .ai-settings .aiset-options { display: flex; flex-wrap: wrap; gap: 0 1rem; }
-.ai-settings .aiset-option { display: flex; align-items: center; gap: .5rem; min-height: max(28px, calc(28rem / 12)); cursor: pointer; }
+.ai-settings .aiset-option { display: flex; align-items: center; gap: .5rem; min-height: var(--hw-hit); cursor: pointer; }
 .ai-settings .aiset-form-actions { display: flex; justify-content: flex-end; gap: .667rem; margin-top: .667rem; }
 .ai-settings button.aiset-save { color: var(--hw-on-accent); background: var(--hw-rose-deep); border-color: var(--hw-rose-deep); }
 .ai-settings button.aiset-save:hover { color: var(--hw-on-accent); background: var(--hw-rose-deep); }
@@ -112,7 +112,7 @@
    and, while the model cannot answer, a hairline button. The state is words first (the reason), then the tone, the underline and
    the mark "!" for a state that needs attention. Nothing here moves. */
 .ai-settings .aiset-dev-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0 .667rem; box-sizing: border-box;
-                              min-height: max(28px, calc(28rem / 12)); }
+                              min-height: var(--hw-hit); }
 .ai-settings .aiset-dev-row:focus-visible { outline: 2px solid var(--hw-ink); outline-offset: 2px; }
 .ai-settings .aiset-dev-name { flex: none; color: var(--hw-ink); }
 .ai-settings .aiset-dev-meta { min-width: 0; color: var(--hw-dim); }
@@ -125,27 +125,24 @@
 
 /* ---- narrow screens: 640 px and narrower ------------------------------------------------------------------------------ */
 
-/* The dialog is the screen: the whole window, no radius and no shadow. The fields stack, every target is at least 44 px high
-   and the text of a field at least 16 px (a smaller one makes a phone zoom into the field). Outside this block the same
-   targets keep their 28 px minimum. */
+/* The dialog is the screen: the whole window, no radius and no shadow. The fields stack and the text of a field is at least 16 px
+   (a smaller one makes a phone zoom into the field). Every target reads `--hw-hit` in its own rule above: 44 px on a touch screen
+   and in the phone and tablet layouts, 28 px in a narrow window with a mouse. */
 @media (max-width: 640px) {
   .dlg.ai-settings { width: 100vw; height: 100vh; height: 100dvh; max-height: 100vh; max-height: 100dvh; border: 0; border-radius: 0;
                      box-shadow: none; }
-  .ai-settings .aiset-row, .ai-settings .aiset-option, .ai-settings .aiset-check, .ai-settings button,
-  .ai-settings input[type="text"], .ai-settings input[type="password"] { min-height: max(44px, calc(44rem / 12)); }
   .ai-settings input[type="text"], .ai-settings input[type="password"] { font-size: max(16px, 1rem); }
   .ai-settings input[type="radio"], .ai-settings input[type="checkbox"] { width: 1.25rem; height: 1.25rem; }
   .ai-settings .aiset-field { grid-template-columns: minmax(0, 1fr); row-gap: .167rem; }
   .ai-settings .aiset-field > .aiset-hint, .ai-settings .aiset-error { grid-column: 1; }
   .ai-settings .aiset-check { grid-template-columns: 1.25rem minmax(0, 1fr); align-items: center; }
-  .ai-settings .aiset-check > label { min-height: max(44px, calc(44rem / 12)); }
   .ai-settings .aiset-check > .aiset-hint { grid-column: 2; }
   .ai-settings .aiset-row { flex-wrap: wrap; row-gap: 0; padding-top: .333rem; padding-bottom: .333rem; }
   .ai-settings .aiset-host { margin-left: 0; }
   .ai-settings .aiset-keyrow { flex-wrap: wrap; }
   .ai-settings .aiset-form-actions { flex-wrap: wrap; }
   /* The model of this Mac: the name, the meta, the reason, the advice and the button each on a line of their own. */
-  .ai-settings .aiset-dev-row { flex-direction: column; align-items: flex-start; min-height: max(44px, calc(44rem / 12)); padding: .333rem 0; }
+  .ai-settings .aiset-dev-row { flex-direction: column; align-items: flex-start; padding: .333rem 0; }
   .ai-settings .aiset-dev-state { margin-left: 0; text-align: left; }
   .ai-settings .aiset-dev-advice { flex: none; }
 }

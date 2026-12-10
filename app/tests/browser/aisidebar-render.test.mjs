@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { OTHER_PROFILE, PROFILE, SAVED_A, SAVED_B, TOOL_PATH, TOOL_TEXT, boot, openSide, pickChat, saveChats, scriptTool, sendSide, tickClock } from "./ai-lib.mjs";
+import { touchScreen } from "./lib.mjs";
 
 export default async function ({ page, url, errors }) {
   page.setDefaultTimeout(5000);
@@ -30,6 +31,7 @@ async function columnOnA(page, url, extra = {}) {
 async function narrowCase(page, url) {
   await columnOnA(page, url);
   await page.setViewportSize({ width: 390, height: 780 });
+  await touchScreen(page);
   await openSide(page);
   await pickChat(page, "chat-saved-a");
   await page.waitForFunction(() => document.querySelectorAll("#sidebar .chat-msg").length === 2);

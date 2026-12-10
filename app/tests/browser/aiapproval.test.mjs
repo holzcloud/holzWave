@@ -5,6 +5,7 @@
 // itself and sends ids only, and a mock that plays the core is held to the recorded tool run and to the command table.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { touchScreen } from "./lib.mjs";
 import {
   OTHER_PROFILE, PROFILE, TOOL_PATH, TOOL_TEXT, VIEW3, VIEW_P1, boot, calls, chatBlock, decisionCalls, openAi, openCard, openContext, reloadKeeping,
   scriptTool, sendText, tickClock,
@@ -725,6 +726,7 @@ async function narrowCase(page, url) {
   // A phone: every target of the card and of the rows is at least 44 px, the strip is at most 60 % of the window and scrolls,
   // the payload box scrolls inside, and the composer stays on the screen.
   await openSized(page, url, { width: 390, height: 780 });
+  await touchScreen(page);
   await scriptTool(page, { calls: [tall("call_1"), tall("call_2")], answer: "Done." });
   await sendText(page, "read both");
   await page.waitForSelector('section[data-call="call_2"]');

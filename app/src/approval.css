@@ -93,7 +93,7 @@ section.chat-approval[data-effect="exec"] .approval-payload { max-height: none; 
 /* The buttons: hairline, mono, uppercase; the one that allows is solid. */
 .approval-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin: .333rem 0; }
 .chat-approval button { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
-                        min-height: max(28px, calc(28rem / 12)); padding: 0 .833rem; border: 1px solid var(--hw-line);
+                        min-height: var(--hw-hit); padding: 0 .833rem; border: 1px solid var(--hw-line);
                         border-radius: .333rem; background: none; color: var(--hw-ink); cursor: pointer;
                         font-family: "JetBrains Mono", ui-monospace, monospace; font-size: calc(11rem / 12); letter-spacing: .1em;
                         text-transform: uppercase; }
@@ -124,7 +124,7 @@ section.chat-approval[data-effect="exec"] .approval-payload { max-height: none; 
 .chat-tool[data-state="error"] .tool-mark, .chat-tool[data-state="error"] .tool-state { color: var(--hw-danger); }
 .chat-tool[data-state="error"] .tool-state { text-decoration: underline; }
 .chat-tool[data-state="waiting"] .tool-state { color: var(--hw-warn); }
-.chat-tool .tool-toggle, .chat-tool .tool-undo { display: inline-flex; align-items: center; box-sizing: border-box; min-height: max(28px, calc(28rem / 12));
+.chat-tool .tool-toggle, .chat-tool .tool-undo { display: inline-flex; align-items: center; box-sizing: border-box; min-height: var(--hw-hit);
                           padding: 0 .667rem; border: 1px solid var(--hw-line); border-radius: .333rem; background: none; color: var(--hw-ink);
                           cursor: pointer; font-family: "JetBrains Mono", ui-monospace, monospace; font-size: calc(11rem / 12); letter-spacing: normal;
                           text-transform: none; }
@@ -144,10 +144,10 @@ section.chat-approval[data-effect="exec"] .approval-payload { max-height: none; 
 
 /* ---- narrow screens: 640 px and narrower ------------------------------------------------------------------------- */
 
-/* The card is part of the screen: every target is at least 44 px, and the payload box scrolls inside the card. The strip that
+/* The card is part of the screen: every target reads `--hw-hit` (44 px on a touch screen), and the payload box scrolls inside the card. The strip that
    holds the cards keeps the bound of the consent sheet (at most 60 % of the height, scrolling), which is the strip's own rule. */
 @media (max-width: 640px) {
-  .chat-approval button, .chat-tool .tool-toggle, .chat-tool .tool-undo { min-height: max(44px, calc(44rem / 12)); min-width: max(44px, calc(44rem / 12)); }
+  .chat-approval button, .chat-tool .tool-toggle, .chat-tool .tool-undo { min-width: var(--hw-hit); }
   .approval-actions { gap: .667rem; }
 }
 

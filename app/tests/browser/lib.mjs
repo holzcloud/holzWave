@@ -176,3 +176,11 @@ export async function waitForListeners(page, name, n, timeoutMs = 5000) {
   }
   throw new Error(`the page holds ${seen} listeners for "${name}", expected ${n}`);
 }
+
+/**
+ * A touch screen without the screen: sets on the root the one value a coarse pointer gives the hit token (docs/design.md section 6,
+ * "Size tokens for touch"), so a case at 390 px that asserts the 44 px targets of a phone reads the same token a phone reads. A
+ * narrow window with a mouse keeps 28 px, and a case may assert that before it calls this.
+ */
+export const touchScreen = (page) =>
+  page.evaluate(() => document.documentElement.style.setProperty("--hw-hit", "max(44px, calc(44rem / 12))"));

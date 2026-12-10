@@ -15,14 +15,14 @@
 
 /* The head: the name of the form at the left, the way back at the right, a hairline below. */
 .sb-ai .ai-side-head { flex: none; align-items: center; margin: 0; padding: .333rem .833rem; border-bottom: 1px solid var(--hw-line); }
-.sb-ai .ai-side-back { box-sizing: border-box; min-height: max(28px, calc(28rem / 12)); padding: 0 .333rem; border: 0; background: none;
+.sb-ai .ai-side-back { box-sizing: border-box; min-height: var(--hw-hit); padding: 0 .333rem; border: 0; background: none;
                        color: var(--hw-dim); cursor: pointer; font: inherit; letter-spacing: inherit; text-transform: inherit; }
 .sb-ai .ai-side-back:hover { color: var(--hw-ink); }
 
 /* The chat bar row: the title button fills it, `New chat` follows. */
 .sb-ai .ai-side-bar { flex: none; display: flex; align-items: center; gap: .5rem; padding: .5rem .833rem; border-bottom: 1px solid var(--hw-line); }
 .sb-ai .ai-side-title { flex: 1 1 0; min-width: 0; box-sizing: border-box; display: flex; align-items: center; gap: .5rem;
-                        min-height: max(28px, calc(28rem / 12)); padding: 0 .667rem; border: 1px solid var(--hw-line);
+                        min-height: var(--hw-hit); padding: 0 .667rem; border: 1px solid var(--hw-line);
                         border-radius: .333rem; background: none; color: var(--hw-ink); cursor: pointer;
                         font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 1rem; letter-spacing: normal; text-align: left;
                         text-transform: none; }
@@ -31,7 +31,7 @@
 .ai-side-caret { flex: none; color: var(--hw-dim); }
 
 /* `New chat`: a hairline button after the title button. */
-.sb-ai .ai-side-new { flex: none; box-sizing: border-box; min-height: max(28px, calc(28rem / 12)); padding: 0 .667rem; border: 1px solid var(--hw-line);
+.sb-ai .ai-side-new { flex: none; box-sizing: border-box; min-height: var(--hw-hit); padding: 0 .667rem; border: 1px solid var(--hw-line);
                       border-radius: .333rem; background: none; color: var(--hw-ink); cursor: pointer; font-family: "JetBrains Mono", ui-monospace, monospace;
                       font-size: 1rem; letter-spacing: normal; text-transform: none; white-space: nowrap; }
 .sb-ai .ai-side-new:hover { background: var(--hw-rose-wash); }
@@ -51,11 +51,11 @@
 .ai-side-row { display: flex; align-items: stretch; border-left: 2px solid transparent; }
 .ai-side-row[data-current="true"] { background: var(--hw-rose-wash); border-left-color: var(--hw-rose); }
 .sb-ai .ai-side-pick { flex: 1 1 auto; min-width: 0; box-sizing: border-box; display: grid; grid-template-columns: 1rem minmax(0, 1fr);
-                       column-gap: .5rem; align-items: center; min-height: max(28px, calc(28rem / 12)); padding: .333rem .5rem;
+                       column-gap: .5rem; align-items: center; min-height: var(--hw-hit); padding: .333rem .5rem;
                        border: 0; background: none; color: var(--hw-ink); cursor: pointer; font: inherit; text-align: left; }
 .sb-ai .ai-side-pick:hover { background: var(--hw-rose-wash); }
 /* The delete button: the first press arms it and it says `Delete?` (the word is the cue, the danger colour and the underline back it). */
-.sb-ai .ai-side-del { flex: none; align-self: center; box-sizing: border-box; min-height: max(28px, calc(28rem / 12)); min-width: max(28px, calc(28rem / 12)); margin-right: .5rem;
+.sb-ai .ai-side-del { flex: none; align-self: center; box-sizing: border-box; min-height: var(--hw-hit); min-width: var(--hw-hit); margin-right: .5rem;
                       padding: 0 .5rem;
                       border: 1px solid var(--hw-line); border-radius: .333rem; background: none; color: var(--hw-dim); cursor: pointer;
                       font-family: "JetBrains Mono", ui-monospace, monospace; font-size: calc(11rem / 12); letter-spacing: normal; text-transform: none; }
@@ -84,12 +84,10 @@
 /* ---- narrow screens: 640 px and narrower -------------------------------------------------------------------------------- */
 
 /* The column is the screen, as the sidebar is: the form's own width rule is more specific than the column's, so it needs its own
-   narrow rule. Every control of the head and the list is at least 44 px high (the delete button also 44 px wide); the composer
-   text and the sheet of the provider picker are the chat's own narrow rules, which reach into the column. */
+   narrow rule. Every control of the head and the list reads `--hw-hit` in its own rule above (the delete button too, wide and high);
+   the composer text and the sheet of the provider picker are the chat's own narrow rules, which reach into the column. */
 @media (max-width: 640px) {
   #sidebar[data-form="chat"] { width: 100%; }
-  .sb-ai .ai-side-back, .sb-ai .ai-side-title, .sb-ai .ai-side-new, .sb-ai .ai-side-pick, .sb-ai .ai-side-del { min-height: max(44px, calc(44rem / 12)); }
-  .sb-ai .ai-side-del { min-width: max(44px, calc(44rem / 12)); }
 }
 
 /* ---- forced colours: system colours outline the chat on screen and the focused controls ------------------------------------- */
