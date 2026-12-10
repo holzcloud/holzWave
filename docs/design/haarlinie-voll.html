@@ -121,12 +121,19 @@ p.lead{margin:6px 0 0;color:var(--ink2);max-width:70ch}
 .body{display:flex;flex:1;min-height:0}
 .area{display:grid;grid-template-columns:1.25fr 1fr;grid-template-rows:1.25fr 1fr;flex:1;min-width:0;background:var(--edge);gap:1px}
 .pane{background:var(--pane);display:flex;flex-direction:column;position:relative;min-height:0}
-.ph{height:24px;padding:0 10px;gap:8px;border-bottom:1px solid var(--edge);flex:none;display:flex;align-items:center}
+.ph{height:var(--hit);padding:0 0 0 10px;gap:8px;border-bottom:1px solid var(--edge);flex:none;display:flex;align-items:center}
 .pane.f .ph{box-shadow:inset 0 1px var(--rose)}
 .dot{width:7px;height:7px;border-radius:50%;background:var(--ok);flex:none}
 .dot.wa{background:var(--warn)}.dot.in{background:var(--info)}.dot.er{background:var(--danger)}
 .ph .ctx{margin-left:auto;color:var(--ink3);white-space:nowrap}
-.ph .act{color:var(--ink3);letter-spacing:.2em;opacity:.7}
+.ph-b{align-self:flex-start;flex:none;width:var(--hit);height:var(--hit);display:flex;align-items:center;justify-content:center;color:var(--ink3)}
+.ph-b.on{background:var(--wash);color:var(--ink)}
+/* The pane menu (docs/design.md section 5, Pane menu): a floating layer under the header's `⋯`, right-aligned with it. */
+.pn-menu{position:absolute;z-index:7;right:var(--hit);top:var(--hit);width:192px;padding:4px 0;border-radius:8px}
+.pn-menu .it{min-height:var(--hit);align-items:center;padding:0 12px}
+.pn-menu .it .ch{color:var(--ink3);font-size:10px}
+.pn-menu .it.off{color:var(--ink3)}
+.pn-menu .pn-rule{height:1px;background:var(--edge);margin:4px 0}
 .chip{border:1px solid var(--edge);border-radius:999px;padding:0 8px;font-size:10px;color:var(--ink2);white-space:nowrap}
 .chip.k{color:var(--cyan);border-color:rgba(127,209,199,.4)}.chip.w{color:var(--warn);border-color:rgba(232,193,92,.4)}
 .term{padding:8px 10px;flex:1;min-height:0}
@@ -572,7 +579,7 @@ p.lead{margin:6px 0 0;color:var(--ink2);max-width:70ch}
 .mo-grid{display:grid;grid-template-columns:repeat(2,336px);gap:10px 28px;justify-content:center;align-content:start;align-items:start;padding:10px 12px;flex:1;background:var(--ground)}
 .mo-cell .cap{margin:6px 0 0}
 .mo-frame{box-sizing:border-box;width:336px;border:1px solid var(--edge);border-radius:8px;background:var(--pane);overflow:hidden}
-.mo-frame .ph{height:24px}
+.mo-frame .ph{height:var(--hit)}
 /* The integration block (docs/design.md 6.25). `kint` is a Kubernetes pods block beside its shell; `kintstates` is the ground only: reading, the tool not found
    (the places looked in, a path field, two buttons), an error that keeps the last rows dimmed, and a list that was cut. The classes and the words are those of
    app/src/integrate.css. Status is a word, a mark ! and an underline besides its colour; rose is the focus line of the pane and the chosen row (a wash and a 2 px bar), as rule 4 of docs/design.md section 6 says. */
@@ -601,7 +608,7 @@ p.lead{margin:6px 0 0;color:var(--ink2);max-width:70ch}
 .ig-status{flex:none;min-height:24px;padding:3px 10px;border-top:1px solid var(--edge);color:var(--ink3);font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ig-status.warn{color:var(--warn);text-decoration:underline;white-space:normal;overflow-wrap:anywhere}.ig-status.warn::before{content:"! ";font-weight:700}
 .ig-frame{box-sizing:border-box;width:336px;border:1px solid var(--edge);border-radius:8px;background:var(--pane);overflow:hidden;display:flex;flex-direction:column}
-.ig-frame .ph{height:24px}.ig-frame .ig-table td{max-width:96px}
+.ig-frame .ph{height:var(--hit)}.ig-frame .ig-table td{max-width:96px}
 .ig-frame .ph .ctx{flex:1;overflow:hidden;text-overflow:ellipsis;direction:rtl;text-align:right}.ig-frame .ph .ctx>span{direction:ltr;unicode-bidi:isolate}
 /* The Context section of the sidebar, the status line segments and the chip of a pane (docs/design.md 6.11). The classes and the words are those of
    app/src/sidebar.css and chrome.css. Production, not found and signed out are a word, an underline and the mark ! besides their colour; rose is the
@@ -708,7 +715,7 @@ p.lead{margin:6px 0 0;color:var(--ink2);max-width:70ch}
 .tb-row .tab{min-width:44px}.tb-row .tab .tb-x{width:44px;height:44px;display:flex;align-items:center;justify-content:center;margin:0 -12px 0 4px;opacity:.7}
 .tb-area{display:flex;flex:1;min-width:0;background:var(--edge);gap:1px;position:relative}.tb-area .pane{flex:1}
 .tb-area .ph{height:44px;padding:0 0 0 10px}
-.tb-act{display:flex;gap:0;letter-spacing:0;margin-left:0}.tb-act span{width:44px;height:44px;display:flex;align-items:center;justify-content:center}
+.tb-area .ph-b{width:44px;height:44px}
 .tb-hit{position:absolute;top:0;bottom:0;left:calc(50% - 12px);width:24px;background:repeating-linear-gradient(135deg,rgba(246,239,230,.12) 0 2px,transparent 2px 6px);pointer-events:none;z-index:3}
 .tb-acc{padding:4px 8px;gap:6px}
 .tb-acc span{flex:none;width:72px;height:44px;display:flex;align-items:center;justify-content:center;font-size:12px;padding:0}
@@ -801,7 +808,6 @@ td:first-child{color:var(--ink);font-weight:600;white-space:nowrap}
 .sv-sq{display:inline-block;flex:none;width:7px;height:7px;box-sizing:border-box;border:1px solid currentColor}
 .sv-sq.w{background:currentColor}.sv-sq.f{border-style:dashed}
 .sv-take{display:inline-flex;align-items:center;flex:none;height:20px;padding:0 8px;border:1px solid var(--edge);border-radius:3px;color:var(--ink);font:500 10px var(--mono);letter-spacing:.1em;text-transform:uppercase;white-space:nowrap}
-.sv-x{display:inline-block}
 .sv-btn{display:inline-flex;align-items:center;justify-content:center;min-height:28px;padding:0 10px;border:1px solid var(--edge);border-radius:6px;color:var(--ink);font:500 10px var(--mono);letter-spacing:.1em;text-transform:uppercase;white-space:nowrap}
 .sv-btn.dis{border-style:dashed;color:var(--ink3)}
 .sv-btn.p{background:var(--rose-deep);border-color:var(--rose-deep);color:#fff;font-weight:700}
@@ -1029,7 +1035,15 @@ const fwNames={min:'Minimize',max:'Maximize',rest:'Restore',x:'Close'};
 const fwBtn=(kind,state='')=>`<span class="fw-b${state?' '+state:''}" role="img" aria-label="${fwNames[kind]}" title="${fwNames[kind]}"><i class="fw-g ${kind}"></i></span>`;
 const fwGroup=(style,kinds=['min','max','x'],states={},extra='')=>`<div class="fw ${style}${extra}">${kinds.map(k=>fwBtn(k,states[k]||'')).join('')}</div>`;
 const wcRight=()=>{const os=$('#root').dataset.os;return os==='win'?`<div class="wc win rwc">${fwGroup('flat')}</div>`:os==='lin'?`<div class="wc lin rwc">${fwGroup('round')}</div>`:''};
-const P=(dot,ico,t,ctx,body,o={})=>`<div class="pane ${o.f?'f':''}" style="${o.s||''}"><div class="ph"><i class="dot ${dot}"></i><span class="dim">${ico}</span><b class="lbl">${t}</b>${o.chip||''}<span class="ctx">${ctx}</span><span class="act">${o.act||'⊞ ⤢ ✕'}</span></div>${body}</div>`;
+/* The pane menu (docs/design.md section 5, Pane menu). The chords are those of the running platform (the core's table, `chord()` below); a blank where the action has none.
+   The view draws a workspace of one tab, so both `Move to ... tab` entries are dim (and `aria-disabled`); the highlighted entry is the chosen state of rule 4 (wash and a 2 px bar). */
+const paneMenu=(os)=>{
+  const it=(w,k,o={})=>`<div class="it ${o.on?'on':''} ${o.off?'off':''} ${o.c||''}" role="menuitem"${o.off?' aria-disabled="true"':''}><span>${w}</span><span class="ch">${k}</span></div>`;
+  return `<div class="float pn-menu" role="menu" aria-label="Pane actions">${it('Split right',chord(os,['⌘D','Ctrl+Shift+D']),{on:1})}${it('Split down',chord(os,['⇧⌘D','Ctrl+Shift+O']))}<div class="pn-rule" role="separator"></div>${it('Rename…','')}${it('Move to next tab','',{off:1})}${it('Move to previous tab','',{off:1})}${it('Move to new window','',{c:'deskonly'})}<div class="pn-rule" role="separator"></div>${it('Close pane',chord(os,['⌘W','Ctrl+Shift+W','Alt+Shift+W']))}</div>`;
+};
+/* The two controls that end a pane header (docs/design.md 6.1): `⋯` opens the pane menu, `×` closes the pane (it detaches a pane that shows a server session, 6.34). */
+const phB=(g,name,o={})=>`<span class="ph-b ${o.open?'on':''}" role="button"${o.t?' data-target':''} title="${name}" aria-label="${name}"${o.menu?` aria-haspopup="menu" aria-expanded="${o.open?'true':'false'}"`:''}>${g}</span>`;
+const P=(dot,ico,t,ctx,body,o={})=>`<div class="pane ${o.f?'f':''}" style="${o.s||''}"><div class="ph"><i class="dot ${dot}"></i><span class="dim">${ico}</span><b class="lbl">${t}</b>${o.chip||''}<span class="ctx">${ctx}</span>${phB('⋯','Pane actions',{menu:1,open:o.menu})}${o.x||phB('×','Close pane')}</div>${o.menu||''}${body}</div>`;
 
 const shell=(mode)=>{
   let t=`<span class="ro">❯</span> cargo test -p holzwave-core
@@ -1072,7 +1086,7 @@ NET  <span class="in">↓ 1.2 MB/s</span>  <span class="up">↑ 84 KB/s</span>
 /* Attention marks (docs/design.md 6.23): the kinds a tab or a pill shows, side by side, in the fixed order ask, bell, failed, done. `m` maps a tab index to its kinds. */
 const MK={ask:'?',bell:'▲',fail:'!',done:'✓'};
 const mks=(kinds)=>kinds&&kinds.length?`<span class="attn">${kinds.map(k=>`<span class="mk ${k}">${MK[k]}</span>`).join('')}</span>`:'';
-const tabs=(on,m={})=>['1 shell','2 holzkube','3 notes.md','4 layout.rs','5 sysmon',...(on===5?['6 pods']:[])].map((t,i)=>`<div class="tab ${i==on?'on':''}">${t}${i==1?' <span class="cy">⌁</span>':''}${mks(m[i])}<span class="x">×</span></div>`).join('')+'<div class="tab dim" style="border:0">＋</div>';
+const tabs=(on,m={},one)=>['1 shell','2 holzkube','3 notes.md','4 layout.rs','5 sysmon',...(on===5?['6 pods']:[])].slice(0,one?1:undefined).map((t,i)=>`<div class="tab ${i==on?'on':''}">${t}${i==1?' <span class="cy">⌁</span>':''}${mks(m[i])}<span class="x">×</span></div>`).join('')+'<div class="tab dim" style="border:0">＋</div>';
 /* The Context section as built (docs/design.md 6.11). `cxRow(mark, label, values, o)`: the first line has the mark, the name, the words and the buttons; the second the
    selection as buttons separated by dots, and below them the open list, the path field, the reason of an unusable tool or the note of a shell. */
 const cxRow=(mark,label,vals,o={})=>`<div class="cx-row${o.stale?' stale':''}"><div class="cx-head"><span class="cx-mark">${mark}</span><span class="cx-label">${label}</span><span class="cx-words">${(o.words||[]).map(([k,t])=>`<span class="cx-word ${k}">${t}</span>`).join('')}</span></div>${o.plain?`<div class="cx-sel">${vals.join(' · ')}</div>`:`<div class="cx-sel">${vals.map((v,i)=>`${i?'<span class="cx-sep"> · </span>':''}<span class="cx-value${i?' cx-small':''}${o.open===i?' on':''}">${v}</span>`).join('')}</div>`}${(o.acts||[]).length?`<div class="cx-acts">${o.acts.map(([t,on])=>`<span class="cx-act${on?' on':''}">${t}</span>`).join('')}</div>`:''}${o.after||''}</div>`;
@@ -1143,9 +1157,9 @@ function base(v){
     <div class="ws on">◆ main <span class="n">5</span><span class="x">×</span></div><div class="ws">◇ infra <span class="n">3</span>${v==='attn'?mks(['fail','done']):''}<span class="x">×</span></div><div class="ws">◇ docs <span class="n">1</span>${v==='attn'?mks(['done']):''}<span class="x">×</span></div><div class="ws plus">＋</div>
     <span class="fill"></span>
     <div class="tbtn ${v==='sync'||v==='sync-transport'?'on':''}"><span class="ok">☁</span><span class="w"> synced</span></div><span class="tb-info">talos-1 · 14:31</span><div class="tbtn ${v==='kiexplain'||v==='kidescribe'||v==='ki'||v==='kichats'||v==='kisidecards'||v==='kipane'||v==='kistates'||v==='kiset'||v==='kiask'||v==='kioffer'||v==='kiapprove'||v==='kiapprovestates'||v==='kiwrite'||v==='kiwritestates'||v==='kicommand'||v==='kicommandstates'||v==='kidevice'?'on':''}"><span>✦</span><span class="w"> AI</span>${v==='kiapprove'||v==='kiapprovestates'||v==='kiwrite'||v==='kicommand'||v==='kisidecards'?' <span class="ax-n">· 1</span>':''}</div><div class="tbtn${v==='narrow'?'':' on'}"><span>▥</span><span class="w"> Sidebar</span></div>${wcRight()}</div>
-  <div class="tabrow row">${v==='attn'?tabs(0,{1:['ask','bell','fail','done'],2:['bell'],3:['fail'],4:['done']}):tabs(v==='blocks'?1:v==='kimon'||v==='kimonstates'?4:v==='kint'||v==='kintstates'||v==='kintconfirm'||v==='kintconfirmstates'?5:0)}<span class="fill"></span></div>
+  <div class="tabrow row">${v==='attn'?tabs(0,{1:['ask','bell','fail','done'],2:['bell'],3:['fail'],4:['done']}):v==='pane-menu'?tabs(0,{},1):tabs(v==='blocks'?1:v==='kimon'||v==='kimonstates'?4:v==='kint'||v==='kintstates'||v==='kintconfirm'||v==='kintconfirmstates'?5:0)}<span class="fill"></span></div>
   <div class="body">${v==='server-sessions'?svArea():v==='web-window'?wbArea():v==='preview'?previewArea():v==='kimon'?monitorArea():v==='kimonstates'?moStates():v==='kint'?igArea():v==='kintstates'?igStates():v==='kintconfirm'?icArea():v==='kintconfirmstates'?icStates():v==='kintctx'?cxArea():v==='kiwsh'?awArea():v==='kiwshstates'?awStates():v==='kidevicestates'?adStates():v==='lanstates'?lnStates():v==='host-shell-states'?hsStates():v==='kiexplain'||v==='kidescribe'||v==='kipane'||v==='kistates'||v==='kiset'||v==='kiask'||v==='kioffer'||v==='kiapprove'||v==='kiapprovestates'||v==='kiwrite'||v==='kiwritestates'||v==='kicommand'||v==='kicommandstates'||v==='kidevice'?chatArea(v):`<div class="area">
-    ${P('','❯','shell','pane 1 · ~/holzWave',shell(v==='search'?'search':v==='copy'?'copy':''),{f:1,s:'grid-row:1/2',chip:phChip('⎈ talos-prod')})}
+    ${P('','❯','shell','pane 1 · ~/holzWave',shell(v==='search'?'search':v==='copy'?'copy':''),{f:1,s:'grid-row:1/2',chip:phChip('⎈ talos-prod'),menu:v==='pane-menu'?paneMenu($('#root').dataset.os):''})}
     ${P('wa','⌁','holzkube','ssh · talos-2',ssh(1))}
     ${P('in','✎','layout.rs','sftp · talos-1',editor)}
     <div style="display:grid;grid-template-rows:1fr 1fr;gap:1px;background:var(--edge);min-height:0">
@@ -1816,7 +1830,7 @@ const svSq=k=>`<i class="sv-sq ${k}" aria-hidden="true"></i>`;
 const SV_W={writing:['WRITING','w'],watching:['WATCHING','h'],free:['FREE','f']};
 const svChip=s=>`<span class="sv-chip" data-writer="${s}" role="status">${svSq(SV_W[s][1])}${SV_W[s][0]}</span>`;
 const svTake='<span class="sv-take" data-target role="button">Take over</span>';
-const svX='<span class="sv-x" role="button" title="Detach session" aria-label="Detach session">✕</span>';
+const svX='<span class="ph-b sv-x" role="button" title="Detach session" aria-label="Detach session">×</span>';
 const svBtn=(t,o='')=>`<span class="sv-btn ${o}" data-target role="button"${o.includes('dis')?' aria-disabled="true"':''}>${t}</span>`;
 const svDot=s=>`<i class="sv-dot" data-s="${s}"></i>`;
 const svTerm=`<div class="term pre"><span class="ro">❯</span> cargo build --release
@@ -1825,7 +1839,7 @@ const svTerm=`<div class="term pre"><span class="ro">❯</span> cargo build --re
 <span class="ok">    Finished</span> release in 2m 14s
 <span class="ro">❯</span> <span class="cur"></span></div>`;
 /* A pane of a server session. `w` is the writer word, `ctx` the context slot, `dot` the class of the dot; the cross is the detach button. */
-const svPane=(w,o={})=>P(o.dot||'','⌁',o.title||'Session 1',o.ctx||`${SV_HOST} · 120×40`,o.body||svTerm,{f:o.f,chip:(w?svChip(w):'')+(w&&w!=='writing'?svTake:''),act:'⊞ ⤢ '+svX});
+const svPane=(w,o={})=>P(o.dot||'','⌁',o.title||'Session 1',o.ctx||`${SV_HOST} · 120×40`,o.body||svTerm,{f:o.f,chip:(w?svChip(w):'')+(w&&w!=='writing'?svTake:''),x:svX});
 const svArea=()=>`<div class="area" style="grid-template-columns:1fr 1fr;grid-template-rows:1fr">${P('','❯','shell','pane 1 · ~/holzWave',shell(''))}${svPane('writing',{f:1})}</div>`;
 /* The server row. `st` is in, out, wait or down; `web` draws the row of the browser build (`This server`, no sign-in, no sign-out). */
 const SV_STATE={in:'signed in',out:'not signed in',wait:'signing in…',down:'unreachable'};
@@ -1953,6 +1967,7 @@ const views=[
  ['narrow','Narrow window','The daily window at 560 px with the right group of the title bar glyph-only (docs/design.md 6.2): the host name and the clock are not drawn, the chips shrink to \u2601 \u2726 \u25a5 and keep their 28 px floor, and their words stay as the accessible name and the title. The sidebar is hidden, the panes drop their context, which is cut first, and the status line drops its renderer segment (docs/design.md 6.2). The app does this when the bar is under 60 rem wide, which is 720 px at 100 % and more as the UI scale grows, so this 560 px window shows it at a UI scale from about 76 % up; the picture keeps the sizes of 100 %.'],
  ['palette','Palette ⌘K','Every action by name: layout, connect, switch, themes. The way to reach anything without its own button. With the Browser platform the tear-off entry is gone and Toggle full screen is listed, without a chord.'],
  ['history','History','Fuzzy search over every command typed in the shells (fed by wsh): matched letters in rose, directory and age beside them, Enter puts the command on the prompt without running it.'],
+ ['pane-menu','Pane menu','The pane header ends with \u22ef and \u00d7. \u22ef opens the worded pane menu under it, right-aligned (docs/design.md section 5): Split right (highlighted: the rose wash and its 2 px bar), Split down, Rename\u2026, Move to next tab and Move to previous tab (dim: the workspace has one tab), Move to new window (not drawn in the browser), Close pane; the chords are the platform\u2019s. The header keeps the context chip, as in 6.1.'],
  ['blocks','New block','The plus or ⌘T opens the block picker: shell, SSH, WSL, Docker, preview, editor, Kubernetes, Talos, Azure, GAM7, monitor, history. Roadmap phases are shown.'],
  ['search','Search','Scrollback search in the pane: hits marked, current hit in yellow, with case, regex and whole-word switches.'],
  ['copy','Copy mode','Keyboard selection as in tmux. Hint letters (a, s, d) grab hashes, paths and links. The status line shows the keys.'],
@@ -2173,7 +2188,7 @@ $('#phones-select').innerHTML=
 
 /* The tablet (docs/design.md 6.6): the desktop window with 44 px controls, no window buttons, a divider with a 24 px touch area (the hatched band is for this page only) and the key row at the bottom. */
 const tbTabs=()=>['1 shell','2 holzkube','3 notes.md','4 layout.rs','5 sysmon'].map((t,i)=>`<div class="tab ${i===0?'on':''}" data-target>${t}${i===1?' <span class="cy">⌁</span>':''}${i===0?'<span class="x tb-x" data-target>×</span>':''}</div>`).join('')+'<div class="tab dim" data-target style="border:0;justify-content:center">＋</div>';
-const tbPane=(dot,ico,t,ctx,body,o={})=>`<div class="pane ${o.f?'f':''}"><div class="ph"><i class="dot ${dot}"></i><span class="dim">${ico}</span><b class="lbl">${t}</b><span class="ctx">${ctx}</span><span class="act tb-act"><span data-target>⊞</span><span data-target>⤢</span><span data-target>✕</span></span></div>${body}</div>`;
+const tbPane=(dot,ico,t,ctx,body,o={})=>`<div class="pane ${o.f?'f':''}"><div class="ph"><i class="dot ${dot}"></i><span class="dim">${ico}</span><b class="lbl">${t}</b><span class="ctx">${ctx}</span>${phB('⋯','Pane actions',{menu:1,t:1})}${phB('×','Close pane',{t:1})}</div>${body}</div>`;
 const tbT=(inner,w)=>`<span class="tb-t" data-target${w?` style="width:${w}px"`:''}>${inner}</span>`;
 const tbViews={tablet:()=>`<div class="titlebar row tb-bar">${tbT('<span class="ws on">◆ main <span class="n">5</span></span>')}${tbT('<span class="ws">◇ infra <span class="n">3</span></span>')}${tbT('<span class="ws">◇ docs <span class="n">1</span></span>')}${tbT('<span class="ws plus">＋</span>')}<span class="fill"></span>${tbT('<span class="tbtn"><span class="ok">☁</span> synced</span>')}${tbT('<span class="tbtn">✦ AI</span>')}${tbT('<span class="tbtn">▥ Sidebar</span>')}</div>
   <div class="tabrow tb-row row">${tbTabs()}<span class="fill"></span></div>
@@ -2263,7 +2278,7 @@ $('#phones-link').innerHTML=
 /* Feature list */
 const B='<span class="ph-tag built">built</span>',pl=n=>`<span class="ph-tag">Phase ${n}</span>`;
 const rows=[
-['Workspaces, tabs, panes','Pills on top, tab row, tiles with dividers',B],['Pane header','State dot, type icon, title, context, ⊞ ⤢ ✕',B],['Command palette','⌘K, grouped, with shortcuts',B],['Attention marks','Tab row and title-bar pills: ? ▲ ! ✓ for a pane out of view',B],
+['Workspaces, tabs, panes','Pills on top, tab row, tiles with dividers',B],['Pane header','State dot, type icon, title, context, ⋯ ×',B],['Command palette','⌘K, grouped, with shortcuts',B],['Attention marks','Tab row and title-bar pills: ? ▲ ! ✓ for a pane out of view',B],
 ['Scrollback, selection, copy','In the terminal, copy mode',B],['Scrollback search','Bar inside the pane',B],['Links, hints, copy mode','Hint letters, status line',B],
 ['Themes, font, UI scale','Settings › Appearance',B],['Accessibility','Settings › Accessibility',B],['Key binding editor','Shortcuts view: capture, conflicts, per platform',B],
 ['Save and restore layout','Automatic, palette',B],['Drag panes, tear-off','Drag view',pl('2.1')],

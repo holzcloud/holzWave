@@ -91,7 +91,8 @@ default.
 |---|---|
 | Window bar | two rows: the title row (`--hw-hit` + 4 px, 32 px at 100 %) and the tab row (`--hw-hit`, 28 px at 100 %); traffic lights (macOS), or the three window buttons the system uses on Windows and Linux (6.33; with the setting `System` the system's own title bar sits above the bar instead, section 7), workspace chips, tabs, the host name and the clock right-aligned in mono |
 | Workspace chip / tab | `--hw-hit` high (a pill's content is `--hw-hit` high inside its 1 px hairline) with a × that is a square of `--hw-hit`; text only and, while a pane they hold needs you, one mark per kind (6.23); selected = rose wash and rose text, with an underline for non-colour cue |
-| Pane header | state dot, title, context (path, host) in mono, right-aligned |
+| Pane header | `--hw-hit` high (28 px at 100 %): state dot, type icon, title, the context chip and the context (path, host) in mono, right-aligned, and at the end the two controls `⋯` (the pane menu) and `×` (close the pane), each a square of `--hw-hit` with no border of its own and a wash on hover or focus (6.1 says what else the header holds) |
+| Pane menu | a floating layer that opens under the `⋯` of the pane header, right-aligned with it, and flips up when it does not fit below: 16 rem wide, up to 20 rem for its longest entry and chord; rows `--hw-hit` high with the entry at the left and its chord at the right in mono (the chord of the running platform from the core's table, blank where the action has none); 8 px radius, a 1 px hairline, the one shadow of the floating layers, a hairline between the groups; the highlighted row has the rose wash and a 2 px bar at its left (the chosen state of rule 4, the bar is its second cue); a row that cannot be used is dim and `aria-disabled`. Entries, in this order: `Split right`, `Split down`; `Rename…` (starts the name editor over the title, as a double click does), `Move to next tab`, `Move to previous tab` (both dim while the workspace has one tab), `Move to new window` (not drawn in the browser build and on Android, where the palette does not list the action either, section 7); `Close pane` (it asks the question the `×` asks, 6.1). On a pane that shows a session of a server `Detach session` takes the place of `Close pane` and, like the `×` of that pane, asks nothing (6.34). There is no `Swap with next pane` entry. The button is named `Pane actions` (`aria-haspopup="menu"`, `aria-expanded`), the layer is `role="menu"` and its rows `role="menuitem"`, as the people menu of 6.29 is: `Enter` or `Space` on the button opens it with the first row highlighted, `Up`, `Down`, `Home` and `End` move, `Enter` chooses, `Escape` closes it and returns the keyboard to the button, and a press outside closes it |
 | Focus | 1 px rose ring plus a header cue; only shown when more than one pane exists |
 | Divider | 1 px hairline, 8 px hit area, rose on hover, `col-resize` / `row-resize` |
 | Selection | rose at 35 % over the cell background, keeps glyph contrast |
@@ -159,7 +160,7 @@ parts kept.
 ![Phone](design/7-phone.png)
 
 The interactive source of every image in this section is [design/haarlinie-voll.html](design/haarlinie-voll.html): one
-page with a view picker (daily, narrow window, palette, new block, search, copy mode, connections, settings, shortcuts, previews, sync,
+page with a view picker (daily, narrow window, palette, new block, pane menu, search, copy mode, connections, settings, shortcuts, previews, sync,
 AI chat, AI chat states, AI sidebar, attention marks, drag) and a platform switch. The PNGs are rendered from it.
 
 **Rules**
@@ -219,7 +220,7 @@ holzWave has three nested levels, and each one has its own shape and place so th
 |---|---|---|---|
 | **Workspace** | round pill with a diamond (`◆` active, `◇` others), tab count as a small number; the active one is a solid `--hw-rose-deep` fill with `--hw-on-accent` text; its content is `--hw-hit` high inside its 1 px hairline (30 px in the 32 px row) and it ends with a × that is a square of `--hw-hit` | title bar, left to right | its own tabs and layout |
 | **Tab** | square, numbered (`1 shell`), `--hw-hit` high, underline and rose wash when shown, a × at its end that is always drawn (not only on hover) and is a square of `--hw-hit` | its own row under the title bar | one split tree of panes |
-| **Pane** | tile with a 24 px header: state dot, type icon, title, context chip, context right-aligned, `⊞ ⤢ ✕` | the area under the tab row | one block: shell, SSH, server session, preview, editor, monitor |
+| **Pane** | tile with a header `--hw-hit` high (28 px at 100 %): state dot, type icon, title, context right-aligned. The header holds the title, the pane's own state (the writer label and `Take over` on a remote pane, the context chip) and the two controls `⋯` and `×`. | the area under the tab row | one block: shell, SSH, server session, preview, editor, monitor |
 
 Anything that is not one of these three is **chrome around them**: the right title-bar group (sync, host name and clock, AI, sidebar),
 the sidebar and the status line.
@@ -277,6 +278,7 @@ Each view is a state of the same window. Overlays use the 24 px radius and the s
 | Daily | ![](design/6-desktop.png) | local shell with the chip of a Kubernetes context (6.11), SSH pane that is reconnecting (`⟳ 2/5`), SFTP editor, Markdown preview, system monitor, sidebar |
 | Narrow window | ![](design/narrow-window.png) | the daily window at 560 px with the sidebar hidden and the right group of the title bar glyph-only (`☁ ✦ ▥`): no host name and no clock, every chip still `--hw-hit` high and wide, the pane headers without their context and the status line without its renderer segment (6.2) |
 | Palette (`Cmd+K`) | ![](design/palette.png) | fuzzy list in groups (actions, connect, switch) with the chords on the right |
+| Pane menu | ![](design/pane-menu.png) | the daily window with the pane menu of the `⋯` open on pane 1 (section 5, Pane menu): the header ends with `⋯` and `×` and keeps the context chip; the menu lists `Split right` (highlighted: rose wash and a 2 px bar), `Split down`, `Rename…`, `Move to next tab` and `Move to previous tab` (dim: the workspace has one tab), `Move to new window` and `Close pane`, with the chords of the platform at the right |
 | New block | ![](design/new-block.png) | block picker with roadmap phases: shell, SSH, WSL, Docker, previews, editor, Kubernetes, Talos, Azure, GAM7, monitor, history; Kubernetes, Talos, Azure and GAM7 are not opened from it yet: they open from the command palette and from the sidebar's Context section (6.25 says why) |
 | Search | ![](design/search.png) | scrollback search bar in the pane, hits marked, the current hit solid |
 | Copy mode | ![](design/copy-mode.png) | keyboard selection, hint letters on hashes and paths, a solid status line with the keys |
@@ -425,7 +427,7 @@ A chat pane on a phone is the screen, with a sheet from the bottom edge for the 
 
 ![Opening a link on a phone: a long press on an address with Open, Copy and Paste, the question when the text names another place, with 44 px buttons, and a link that could not be opened](design/phone-link.png)
 
-**Tablet.** The window is the desktop window of 6.1 to 6.3: the two-row bar with workspace pills and numbered tabs, tiled panes, dividers and the sidebar, with these differences. Every control of the bar and of a pane header is at least 44 px high and wide (`--hw-hit` is 44 px in this layout, and `--tab-target` is another name for it), and the close mark of a tab shows on the shown tab as its own 44 px target, because there is no pointer to hover with. A divider keeps its 1 px line and has a touch area 24 px wide. The key row sits at the bottom of the window, directly above the status line, when there is no hardware keyboard. The palette and the sheets are as on the desktop. There is no tear-off (`Move pane to new window` and `Move tab to new window` are absent, and a pane cannot be dragged out of the window) because the minimum Android version offers no second window, and the bar has no window buttons and no drag region, since the system owns the window.
+**Tablet.** The window is the desktop window of 6.1 to 6.3: the two-row bar with workspace pills and numbered tabs, tiled panes, dividers and the sidebar, with these differences. Every control of the bar and of a pane header is at least 44 px high and wide (the `⋯` that opens the pane menu and the `×` of a header are each a 44 px square, and the rows of the menu are 44 px high; `--hw-hit` is 44 px in this layout, and `--tab-target` is another name for it), and the close mark of a tab shows on the shown tab as its own 44 px target, because there is no pointer to hover with. A divider keeps its 1 px line and has a touch area 24 px wide. The key row sits at the bottom of the window, directly above the status line, when there is no hardware keyboard. The palette and the sheets are as on the desktop. There is no tear-off (`Move pane to new window` and `Move tab to new window` are absent, and a pane cannot be dragged out of the window) because the minimum Android version offers no second window, and the bar has no window buttons and no drag region, since the system owns the window.
 
 ![The tablet layout: 44 px bar, two panes with a divider, the key row above the status line at the bottom](design/tablet.png)
 
@@ -684,7 +686,7 @@ are shown with the case the core sent, in mono, and only the word `PRODUCTION` i
 The **pane header** of a terminal that holzWave gave a context (a shell opened from a row) has a chip between the title and the
 context: `⎈ prod-eu`, mono, hairline, round like the other chips, with `production` after it (warn, underlined, `!`) when the
 core says so. Its `title` says `Set by holzWave for this pane`. A pane the core did not list has no chip, and a pane whose
-header already names its context (an integration block, 6.25) shows it there and has no second one.
+header already names its context (an integration block, 6.25) shows it there and has no second one. The chip stays in the header, before `⋯` and `×` (6.1), because it is a fact of that pane that its menu cannot hold.
 
 ![Context section](design/integration-context.png)
 
@@ -2979,7 +2981,7 @@ A holzWave server ([server.md](server.md)) can keep terminal sessions running wi
 1. The server is one row of the Connections view, above the saved connections, in the manner of a saved connection. Its running sessions are listed under it. `Attach` shows one in a pane; `New session` makes one and shows it.
 2. A remote pane keeps the pane header of 6.1 and adds the writer label between the title and the context slot. The three levels stay apart: the label is a small square chip, never a round pill.
 3. A session has **one writer at a time**. Every other pane that shows the session watches: what it types is dropped. The write right is free when its holder has been silent for 30 seconds; it never moves by itself, so everyone sees `FREE` until someone presses `Take over`. A pane that detaches gives the right up at once. A pane whose connection is lost keeps the right for what is left of its 30 seconds: when its app comes back in that time, the pane writes again without `Take over`; meanwhile the others see `WATCHING`, and anyone may press `Take over`.
-4. The × of a remote pane **detaches**; it never ends the session. Its title and accessible name are `Detach session`, it asks for nothing, because the session keeps running, and the session stays in the list. Ending a session is the button `End` of the list.
+4. The × of a remote pane **detaches**; it never ends the session. The pane menu of a remote pane (section 5) ends with `Detach session` in place of `Close pane` and does the same. Its title and accessible name are `Detach session`, it asks for nothing, because the session keeps running, and the session stays in the list. Ending a session is the button `End` of the list.
 5. The session is drawn by the person's own client from the bytes the server sends. Scroll position, selection and search belong to the pane, so they are never shared between two panes that show the same session.
 
 **The connection source.** The row and its sessions sit in a group under the `.label` legend `Server`, above the list of saved connections. The row has the name of the server (its host), the address in mono, a state dot with a word, and the buttons. The dot is a shape and the word is the cue; the state is read again when the view opens.
@@ -3066,7 +3068,7 @@ A remote pane whose server's certificate is refused ends with the sentence `The 
 
 **Accessibility.** The label and the states are words and shapes, so colour is never the only cue. Hairlines use `--hw-line` and dim text `--hw-ink-2` under `contrast-high`. Under `forced-colors` the squares are drawn in system colours (the filled one as `CanvasText`, the others as borders, the dashed one with its dashes) and the dot shapes keep their borders. Nothing moves, so `motion-reduce` has nothing to remove. The buttons of a session row are named for their session: `Attach <title>`, `End <title>` and, armed, `Press again to end <title>` (6.37). Every size is in `rem`; `Take over`, `Attach`, `End` and the buttons of the row are at least 28 px high on the desktop and 44 px on a phone.
 
-**Not drawn.** A palette entry for sessions, sharing a session with another person, a second server, a menu on the header or the label, a session on both sync targets, renaming a session, a button in the header that ends it, and a key for `Take over`.
+**Not drawn.** A palette entry for sessions, sharing a session with another person, a second server, a menu on the writer label (the header's own menu is the pane menu of section 5), a session on both sync targets, renaming a session, a button in the header that ends it, and a key for `Take over`.
 
 ### 6.35 Devices and signing in to a server
 
