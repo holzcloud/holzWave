@@ -338,14 +338,17 @@ export interface Group {
 /**
  * The group `Devices`: `person` is the list of the signed-in person, `admin` the list of everybody with the column `Owner`. Each row has
  * `Revoke`, which asks with a second press. The list is read from the server after every change: the page never edits its own copy.
+ * The administrator's list is a group of its own under the table of people. The person's list is the second part of the group `Sessions and
+ * devices` of the Account dialog (docs/design.md 6.29 and 6.35): no group and no legend of its own, a part named for a reader of the screen.
  */
 export function buildDevicesGroup(parent: Element, kind: "person" | "admin", host: GroupHost): Group {
   const admin = kind === "admin";
-  const group = el("fieldset", "set-group dev-group", parent);
+  const group = admin ? el("fieldset", "set-group dev-group", parent) : el("div", "dev-group dev-part", parent);
   group.setAttribute("role", "group");
   group.dataset.group = "devices";
   group.dataset.kind = kind;
-  el("legend", "label", group).textContent = DEVICES_LEGEND;
+  if (admin) el("legend", "label", group).textContent = DEVICES_LEGEND;
+  else group.setAttribute("aria-label", DEVICES_LEGEND);
   const list = el("div", "dev-list", group);
   let drawn = new AbortController();
   let working = false;

@@ -75,8 +75,17 @@ export async function openAccount(): Promise<void> {
   const status = el("p", "set-status", box);
   status.setAttribute("role", "status");
   const groups = el("div", "acc-groups", box);
-  // The Devices group follows the groups of the account (docs/design.md 6.35); it reads its own list and is not drawn again with them.
-  const devicesArea = el("div", "acc-devices", box);
+  // The group `Sessions and devices` comes last. It is drawn once the account was read: the sessions are drawn again with every other
+  // row, the devices are a part that reads its own list (docs/design.md 6.29 and 6.35) and is not drawn again with them.
+  const sessionsGroup = el("fieldset", "set-group acc-section", box);
+  sessionsGroup.setAttribute("role", "group");
+  sessionsGroup.hidden = true;
+  el("legend", "label", sessionsGroup).textContent = SECTION_LEGENDS.sessions;
+  const sessionsPart = el("div", "acc-row-group", sessionsGroup);
+  sessionsPart.dataset.group = "sessions";
+  sessionsPart.setAttribute("role", "group");
+  sessionsPart.setAttribute("aria-label", "Sessions");
+  const devicesArea = el("div", "acc-devices", sessionsGroup);
   const actions = el("div", "dlg-actions", box);
   const close = el("button", "", actions);
   close.type = "button";
@@ -122,7 +131,7 @@ export async function openAccount(): Promise<void> {
 
   /** The main button of a group, to put the focus back on it after a change. */
   const focusGroup = (id: string): void => {
-    groups.querySelector<HTMLElement>(`[data-group="${id}"] .acc-main`)?.focus();
+    box.querySelector<HTMLElement>(`[data-group="${id}"] .acc-main`)?.focus();
   };
 
   // ---- the parts every form is made of ------------------------------------------------------------------------------------
@@ -138,7 +147,7 @@ export async function openAccount(): Promise<void> {
   /** Open the form of a group in the place of its row. Only one form is open at a time. */
   function openForm(id: string, saveLabel: string, submit: () => Promise<void>): Form {
     current?.close(false);
-    const fs = groups.querySelector<HTMLElement>(`[data-group="${id}"]`)!;
+    const fs = box.querySelector<HTMLElement>(`[data-group="${id}"]`)!;
     const row = fs.querySelector<HTMLElement>(".acc-row")!;
     row.hidden = true;
     say("");
@@ -253,6 +262,7 @@ export async function openAccount(): Promise<void> {
     };
     for (const g of groupStates(me)) drawGroup(me, g, sectionOf(g.section));
     drawSessions(me);
+    sessionsGroup.hidden = false;
   }
 
   /** One row of a group. It keeps the id of the group it was, which the focus after a change and the tests use to find it. */
@@ -482,10 +492,8 @@ export async function openAccount(): Promise<void> {
   // ---- sessions -----------------------------------------------------------------------------------------------------------
 
   function drawSessions(account: Me): void {
-    const fs = el("fieldset", "set-group acc-group", groups);
-    fs.setAttribute("role", "group");
-    fs.dataset.group = "sessions";
-    el("legend", "label", fs).textContent = "Sessions";
+    const fs = sessionsPart;
+    fs.textContent = "";
     const list = el("ul", "acc-list", fs);
     const now = Date.now();
     for (const row of sessionRows(account)) {

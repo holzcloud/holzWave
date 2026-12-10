@@ -88,18 +88,21 @@ export default async function ({ page, url, errors }) {
     const server = await openAccountDialog(page, url, state, [gone(7), gone(8), gone(9)]);
     const group = page.locator('.account [data-group="devices"]');
     assert.equal(await group.count(), 1);
-    assert.equal(await group.evaluate((g) => g.tagName), "FIELDSET");
+    // The person's list is the second part of the group `Sessions and devices` (docs/design.md 6.29), not a group with a legend of its own.
+    assert.equal(await group.evaluate((g) => g.tagName), "DIV");
     assert.equal(await group.getAttribute("role"), "group");
-    assert.equal(await group.locator("legend").textContent(), "Devices");
-    // It follows the group Sessions, after the others.
+    assert.equal(await group.getAttribute("aria-label"), "Devices", "a part that a reader of the screen can name");
+    assert.equal(await group.locator("legend").count(), 0);
+    assert.equal(await group.evaluate((g) => g.closest("fieldset")?.querySelector(":scope > legend")?.textContent), "Sessions and devices");
+    // It follows the sessions, after them in the same group.
     assert.equal(
       await page.evaluate(() => {
         const s = document.querySelector('.account [data-group="sessions"]');
         const d = document.querySelector('.account [data-group="devices"]');
-        return Boolean(s && d && s.compareDocumentPosition(d) & Node.DOCUMENT_POSITION_FOLLOWING);
+        return Boolean(s && d && s.compareDocumentPosition(d) & Node.DOCUMENT_POSITION_FOLLOWING && s.closest("fieldset") === d.closest("fieldset"));
       }),
       true,
-      "the group comes after Sessions",
+      "the list comes after the sessions, in the same group",
     );
     assert.deepEqual(await itemsOf(page), ["Holz MacBook | macOS · just now | Revoke", "Pixel 8 | Android · 3 h ago | Revoke", "Old tablet | Other · never | Revoke"]);
     assert.equal(server.count("GET", "/api/me/devices"), 1, "the list is read once when the dialog opens");

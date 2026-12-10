@@ -14,7 +14,9 @@
 /* A row of a group: the former groups, one under the other with a hairline between them (6.29). */
 .dlg.account .acc-row-group { min-width: 0; }
 .dlg.account .acc-row-group + .acc-row-group { border-top: 1px solid var(--hw-line); }
-.dlg.account .acc-group { margin: 0 0 .833rem; }
+/* The devices are the second part of `Sessions and devices`, after a hairline; the part has no margin of a group of its own. */
+.dlg.account .acc-devices { border-top: 1px solid var(--hw-line); }
+.dlg.account .dev-part { margin: 0; }
 .dlg.account .acc-row { display: flex; align-items: center; gap: .667rem; min-height: var(--hw-hit); }
 .dlg.account .acc-name { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .dlg.account .acc-state { flex: none; color: var(--hw-dim); }
@@ -58,7 +60,7 @@
 .dlg.account :is(.lg-chk input, .acc-main, .acc-danger, .acc-save):focus-visible { outline: 2px solid var(--hw-rose); outline-offset: 2px; }
 
 @media (forced-colors: active) {
-  .dlg.account .lg-secret, .dlg.account .lg-in, .dlg.account .acc-group { border-color: CanvasText; }
+  .dlg.account .lg-secret, .dlg.account .lg-in, X
   .dlg.account .acc-save { outline: 1px solid ButtonText; }
   .dlg.account .acc-danger[data-armed="true"] { outline: 2px solid Mark; }
   .dlg.account :is(button, input):focus-visible { outline-color: Highlight; }

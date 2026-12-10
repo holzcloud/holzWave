@@ -2527,7 +2527,7 @@ the status line (6.30). The Settings dialog gets no row for them and the title b
 `role="group"` under a `.label` legend in the manner of 6.21: `Sign-in`, `Saved passwords` and `Sessions and devices`; then `Close account`.
 What the dialog changes is the same as before, and only its order is new: each of the former groups of the dialog is a row of one of the three, and keeps
 its own `data-group` id (`password`, `totp`, `passkeys`, `passphrase`, `recovery`, `sessions`, `devices`), which the keyboard focus after a change and the tests use to find it.
-A row is the name, the state as a word at the right, and the button of the change. A row is drawn only when it applies (`Password` and `Authenticator app`
+A row is the name, the state as a word at the right, and the button of the change; the button is described by the name and the state of its row (`Change, Password set`), as the legend of its former group did. The sessions and the devices are two parts of their group, each a `role="group"` with an accessible name (`Sessions`, `Devices`) and no legend of its own. A row is drawn only when it applies (`Password` and `Authenticator app`
 only for an account that has a password, the others always) and a group only when it has a row; a person with no password sees `Passkeys` alone under `Sign-in`.
 
 | Group | Row (`data-group`) | State word | Buttons |

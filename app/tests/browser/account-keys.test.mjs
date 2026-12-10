@@ -150,6 +150,11 @@ export default async function ({ page, url, errors }) {
       },
       stepUpRoute,
     ]);
+    // The passphrase and the recovery code are the two rows of the group `Saved passwords`.
+    assert.deepEqual(
+      await page.evaluate(() => Array.from(document.querySelectorAll(".account .acc-section")).filter((s) => s.querySelector(":scope > legend").textContent === "Saved passwords").flatMap((s) => Array.from(s.querySelectorAll("[data-group]")).map((g) => g.dataset.group))),
+      ["passphrase", "recovery"],
+    );
     await page.getByRole("button", { name: "Set" }).click();
     assert.equal(await page.getByLabel("New passphrase").getAttribute("autocomplete"), "new-password");
     assert.equal(await focusedName(page), "New passphrase");

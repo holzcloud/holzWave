@@ -21,13 +21,16 @@ await runTest("account", {}, async ({ harness, open }) => {
   await runEntry(page, "Account…");
   const dialog = page.getByRole("dialog", { name: "Account", exact: true });
   await dialog.waitFor();
-  await poll(async () => ((await dialog.locator(".acc-group").count()) > 0 ? true : undefined), "the dialog shows the groups of the account");
+  await poll(async () => ((await dialog.locator(".acc-section").count()) > 0 ? true : undefined), "the dialog shows the groups of the account");
 
-  const legends = (await dialog.locator(".acc-group legend").allTextContents()).map((t) => t.trim());
-  for (const legend of ["Password", "Authenticator", "Passkeys", "Sessions"]) check(legends.includes(legend), `the group ${legend} is shown (${legends.join(", ")})`);
+  const legends = (await dialog.locator(".acc-section > legend").allTextContents()).map((t) => t.trim());
+  for (const legend of ["Sign-in", "Saved passwords", "Sessions and devices"]) check(legends.includes(legend), `the group ${legend} is shown (${legends.join(", ")})`);
   const group = (id) => dialog.locator(`[data-group="${id}"]`);
   equal((await group("password").locator(".acc-state").innerText()).trim(), "set", "the password is set");
   equal((await group("totp").locator(".acc-state").innerText()).trim(), "set", "the authenticator is set");
+  // Each row is in its group: the sign-in rows, the saved passwords, and the sessions with the devices after them.
+  const inGroup = async (legend, id) => (await dialog.locator("fieldset.acc-section", { has: page.locator(`legend:text-is("${legend}")`) }).locator(`[data-group="${id}"]`).count()) === 1;
+  for (const [legend, id] of [["Sign-in", "password"], ["Sign-in", "totp"], ["Saved passwords", "passphrase"], ["Saved passwords", "recovery"], ["Sessions and devices", "sessions"], ["Sessions and devices", "devices"]]) check(await inGroup(legend, id), `the row ${id} is in the group ${legend}`);
   equal((await group("sessions").locator(".acc-this").innerText()).trim(), "this session", "this session is marked");
   equal((await dialog.locator(".set-status").innerText()).trim(), "", "the dialog says nothing about an account it could not read");
 

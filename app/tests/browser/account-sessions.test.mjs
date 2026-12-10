@@ -39,6 +39,15 @@ export default async function ({ page, url, errors }) {
       "Chrome on Linux | 198.51.100.24 | · 3 h ago | Sign out",
       "Safari on iOS | 192.0.2.9 | · 7 h ago | Sign out",
     ]);
+    // The sessions and `Sign out everywhere` are the first part of the group `Sessions and devices`.
+    assert.deepEqual(
+      await page.evaluate(() => {
+        const section = document.querySelector('.account [data-group="sessions"]').closest("fieldset");
+        const part = section.querySelector('[data-group="sessions"]');
+        return [section.querySelector(":scope > legend").textContent, part.querySelectorAll(".acc-item").length, Array.from(part.querySelectorAll("button")).some((b) => b.textContent.includes("Sign out everywhere"))];
+      }),
+      ["Sessions and devices", 3, true],
+    );
     assert.equal(await page.locator('.account [data-group="sessions"] .acc-this').count(), 1, "`this session` only on the current row");
     assert.equal(await page.locator('.account [data-group="sessions"] .acc-item:first-child button').count(), 0, "no Sign out on this session");
     assert.equal(await page.locator(".account .acc-addr").first().textContent(), "203.0.113.7");

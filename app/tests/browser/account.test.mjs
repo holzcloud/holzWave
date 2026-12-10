@@ -25,33 +25,33 @@ export default async function ({ page, url, errors }) {
     const titles = await actionTitles(page);
     assert.ok(titles.includes("Account…"), "the palette lists Account…");
     assert.ok(titles.includes("Sign out"), "the palette lists Sign out");
-    assert.deepEqual(await legends(page), ["Sign-in", "Saved passwords"]);
+    assert.deepEqual(await legends(page), ["Sign-in", "Saved passwords", "Sessions and devices"]);
     assert.deepEqual(await rowOf(page, "password"), { name: "Password", state: "set", button: "Change" });
     assert.deepEqual(await rowOf(page, "totp"), { name: "Authenticator app", state: "set", button: "Replace" });
     assert.deepEqual(await rowOf(page, "passkeys"), { name: "2 passkeys", state: "saved", button: "Add passkey" });
     assert.deepEqual(await rowOf(page, "passphrase"), { name: "Passphrase", state: "not set", button: "Set" });
     assert.deepEqual(await rowOf(page, "recovery"), { name: "Recovery code", state: "saved", button: "Make a new code" });
-    assert.equal(await page.locator('.account fieldset.acc-section[role="group"]').count(), 2, "the two groups are fieldsets with role group");
+    assert.equal(await page.locator('.account fieldset.acc-section[role="group"]').count(), 3, "the three groups are fieldsets with role group");
     // The former groups are rows of the three, in this order, and each keeps its id (docs/design.md 6.29).
     assert.deepEqual(
       await page.evaluate(() =>
         Array.from(document.querySelectorAll(".account .acc-section")).map((s) => [s.querySelector(":scope > legend").className, ...Array.from(s.querySelectorAll("[data-group]")).map((g) => g.dataset.group)].join(" ")),
       ),
-      ["label password totp passkeys", "label passphrase recovery"],
+      ["label password totp passkeys", "label passphrase recovery", "label sessions devices"],
     );
     assert.deepEqual(
-      await page.evaluate(() => Array.from(document.querySelectorAll(".account .acc-row-group")).map((g) => `${g.dataset.group}:${g.tagName}:${g.getAttribute("role")}`)),
-      ["password:DIV:null", "totp:DIV:null", "passkeys:DIV:null", "passphrase:DIV:null", "recovery:DIV:null"],
+      await page.evaluate(() => Array.from(document.querySelectorAll(".account [data-group]")).map((g) => `${g.dataset.group}:${g.tagName}:${g.getAttribute("role")}`)),
+      ["password:DIV:null", "totp:DIV:null", "passkeys:DIV:null", "passphrase:DIV:null", "recovery:DIV:null", "sessions:DIV:group", "devices:DIV:group"],
       "a row keeps its id",
     );
     // The row names itself to a reader of the screen: its button is described by the name and the state of the row.
     assert.deepEqual(
       await page.evaluate(() =>
-        Array.from(document.querySelectorAll(".account .acc-row-group .acc-main")).map((b) => `${b.textContent}: ${b.getAttribute("aria-describedby").split(" ").map((id) => document.getElementById(id).textContent).join(" ")}`),
+        Array.from(document.querySelectorAll(".account :is([data-group=password], [data-group=totp], [data-group=passkeys], [data-group=passphrase], [data-group=recovery]) > .acc-row > .acc-main")).map((b) => `${b.textContent}: ${b.getAttribute("aria-describedby").split(" ").map((id) => document.getElementById(id).textContent).join(" ")}`),
       ),
       ["Change: Password set", "Replace: Authenticator app set", "Add passkey: 2 passkeys saved", "Set: Passphrase not set", "Make a new code: Recovery code saved"],
     );
-    assert.equal(await page.evaluate(() => document.querySelectorAll(".account .acc-section fieldset").length), 0, "no group inside a group");
+    assert.equal(await page.evaluate(() => document.querySelectorAll(".account fieldset fieldset").length), 0, "no group inside a group");
     // A row is at least one touch target high, and a hairline separates the rows of a group.
     assert.deepEqual(
       await page.evaluate(() => {
@@ -60,13 +60,29 @@ export default async function ({ page, url, errors }) {
         probe.style.cssText = "position:absolute;visibility:hidden;height:var(--hw-hit)";
         const hit = probe.getBoundingClientRect().height;
         probe.remove();
-        const rows = Array.from(document.querySelectorAll(".account .acc-row-group > .acc-row"));
+        const rows = Array.from(document.querySelectorAll(".account :is([data-group=password], [data-group=totp], [data-group=passkeys], [data-group=passphrase], [data-group=recovery]) > .acc-row"));
         const second = document.querySelector('.account [data-group="totp"]');
         return { rows: rows.length, tall: hit >= 28 && rows.every((r) => r.getBoundingClientRect().height >= hit - 0.5), hairline: getComputedStyle(second).borderTopWidth, first: getComputedStyle(document.querySelector('.account [data-group="password"]')).borderTopWidth };
       }),
       { rows: 5, tall: true, hairline: "1px", first: "0px" },
     );
     assert.equal(await page.evaluate(() => document.querySelector(".account .acc-section > legend").classList.contains("label")), true);
+    // The third group holds the sessions, `Sign out everywhere` and then, after a hairline, the devices: no group of their own, no legend.
+    assert.deepEqual(
+      await page.evaluate(() => {
+        const part = document.querySelector('.account [data-group="devices"]');
+        const section = part.closest(".acc-section");
+        const everywhere = Array.from(section.querySelectorAll("button")).find((b) => b.textContent.includes("Sign out everywhere"));
+        return {
+          same: section.contains(document.querySelector('.account [data-group="sessions"]')),
+          after: Boolean(everywhere.compareDocumentPosition(part) & Node.DOCUMENT_POSITION_FOLLOWING),
+          hairline: getComputedStyle(part.parentElement).borderTopWidth,
+          legends: part.querySelectorAll("legend").length,
+          fieldset: part.tagName === "FIELDSET",
+        };
+      }),
+      { same: true, after: true, hairline: "1px", legends: 0, fieldset: false },
+    );
     assert.equal(await page.evaluate(() => Math.round(document.querySelector(".dlg.account").getBoundingClientRect().width / parseFloat(getComputedStyle(document.documentElement).fontSize))), 40, "the dialog stays 40 rem wide");
     assert.equal(await page.locator('.account [data-group="password"] .acc-state').getAttribute("data-tone"), "ok");
     assert.equal(await page.locator('.account [data-group="passphrase"] .acc-state').getAttribute("data-tone"), "dim");
@@ -105,10 +121,10 @@ export default async function ({ page, url, errors }) {
   {
     const state = { me: fixture({ password: false, totp: false, passkeys: [], oidc: { id: "corp", name: "Company SSO" }, secrets: { state: "unlocked", passphrase: true, recovery: false } }) };
     const server = await openAccountDialog(page, url, state);
-    assert.deepEqual(await legends(page), ["Sign-in", "Saved passwords"]);
+    assert.deepEqual(await legends(page), ["Sign-in", "Saved passwords", "Sessions and devices"]);
     assert.deepEqual(
       await page.evaluate(() => Array.from(document.querySelectorAll(".account .acc-section")).map((s) => Array.from(s.querySelectorAll(".acc-row-group")).map((g) => g.dataset.group).join(" "))),
-      ["passkeys", "passphrase recovery"],
+      ["passkeys", "passphrase recovery", "sessions"],
       "a person with no password sees Passkeys alone under Sign-in",
     );
     assert.deepEqual(await rowOf(page, "passkeys"), { name: "No passkeys", state: "none", button: "Add passkey" });
