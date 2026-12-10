@@ -11,7 +11,7 @@
 .dlg.account [hidden] { display: none !important; }
 .dlg.account .set-status { min-height: 1.4em; color: var(--hw-ink-2); }
 .dlg.account .acc-group { margin: 0 0 .833rem; }
-.dlg.account .acc-row { display: flex; align-items: center; gap: .667rem; min-height: 2rem; }
+.dlg.account .acc-row { display: flex; align-items: center; gap: .667rem; min-height: var(--hw-hit); }
 .dlg.account .acc-name { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .dlg.account .acc-state { flex: none; color: var(--hw-dim); }
 .dlg.account .acc-state[data-tone="ok"] { color: var(--hw-ok); }
@@ -21,14 +21,14 @@
 .dlg.account .acc-this { color: var(--hw-ink-2); }
 .dlg.account .acc-dot { flex: none; color: var(--hw-ink-2); }
 .dlg.account .acc-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
-.dlg.account .acc-item { display: flex; align-items: center; gap: .667rem; min-height: 2rem; }
+.dlg.account .acc-item { display: flex; align-items: center; gap: .667rem; min-height: var(--hw-hit); }
 .dlg.account .acc-end { justify-content: flex-end; }
 .dlg.account .acc-form { display: flex; flex-direction: column; min-width: 0; padding: .25rem 0; }
 .dlg.account .acc-note { margin: 0 0 .5rem; color: var(--hw-ink-2); overflow-wrap: anywhere; }
 .dlg.account .acc-buttons { display: flex; gap: .5rem; margin-top: .25rem; }
 .dlg.account .acc-save { color: var(--hw-on-accent); background: var(--hw-rose-deep); border-color: var(--hw-rose-deep); }
 .dlg.account .acc-save:hover { color: var(--hw-on-accent); background: var(--hw-rose-deep); }
-.dlg.account button { min-height: 1.75rem; }
+.dlg.account button { min-height: var(--hw-hit); }
 .dlg.account button:disabled { color: var(--hw-dim); cursor: default; background: none; }
 .dlg.account .acc-danger[data-armed="true"] { color: var(--hw-danger); border-color: var(--hw-danger); }
 .dlg.account .acc-secret { min-width: 0; }
@@ -43,10 +43,10 @@
                           color: var(--hw-ink); background: var(--hw-ground); border: 1px solid var(--hw-line); border-radius: .333rem;
                           overflow-wrap: anywhere; user-select: all; }
 .dlg.account .lg-code { letter-spacing: .05em; }
-.dlg.account .lg-in { box-sizing: border-box; display: flex; align-items: center; flex: 1 1 auto; min-width: 0; min-height: 2rem; padding: 0 .667rem;
+.dlg.account .lg-in { box-sizing: border-box; display: flex; align-items: center; flex: 1 1 auto; min-width: 0; min-height: var(--hw-hit); padding: 0 .667rem;
                       color: var(--hw-ink); background: var(--hw-ground); border: 1px solid var(--hw-line); border-radius: .333rem; }
 .dlg.account .lg-tx { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dlg.account .lg-chk { display: flex; align-items: center; gap: .667rem; min-height: 2rem; cursor: pointer; color: var(--hw-ink); }
+.dlg.account .lg-chk { display: flex; align-items: center; gap: .667rem; min-height: var(--hw-hit); cursor: pointer; color: var(--hw-ink); }
 .dlg.account .lg-chk input { width: 1rem; height: 1rem; margin: 0; accent-color: var(--hw-rose); }
 .dlg.account .lg-full { width: 100%; justify-content: center; }
 .dlg.account .lg-note { min-height: 1.4em; margin: .133rem 0 0; color: var(--hw-ink-2); }

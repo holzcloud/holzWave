@@ -27,7 +27,7 @@
 .palette-backdrop.open .palette { transform: none; }
 
 .palette-input {
-  -webkit-appearance: none; appearance: none; box-sizing: border-box; flex: none; width: 100%; margin: 0;
+  -webkit-appearance: none; appearance: none; box-sizing: border-box; flex: none; width: 100%; min-height: var(--hw-hit); margin: 0;
   padding: .75rem 1rem; font: inherit; color: var(--hw-ink); background: transparent; border: 0;
   border-bottom: 1px solid var(--hw-line); border-radius: 0;
 }
@@ -41,7 +41,7 @@
 .palette-list[hidden] { display: none; }
 
 .palette-row {
-  box-sizing: border-box; display: flex; align-items: center; gap: .75rem; min-height: calc(28rem / 12);
+  box-sizing: border-box; display: flex; align-items: center; gap: .75rem; min-height: var(--hw-hit);
   padding: .333rem 1rem .333rem calc(1rem - var(--hw-focus-w) - 2px); cursor: pointer; user-select: none;
   -webkit-user-select: none; border-left: calc(var(--hw-focus-w) + 2px) solid transparent;
 }

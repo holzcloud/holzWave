@@ -30,10 +30,10 @@
 .sync .sy-warn { color: var(--hw-warn); }
 .sync .sy-group { margin: .667rem 0 .167rem; color: var(--hw-dim); }
 .sync .sy-restart { margin: .667rem 0 0; color: var(--hw-warn); }
-.sync .set-row { display: flex; align-items: center; gap: .667rem; min-height: 2rem; }
+.sync .set-row { display: flex; align-items: center; gap: .667rem; min-height: var(--hw-hit); }
 .sync .set-row label { flex: 0 0 8rem; color: var(--hw-ink-2); }
 .sync input[type="text"], .sync input[type="password"] { box-sizing: border-box; flex: 1 1 auto; min-width: 0; margin: 0;
-  padding: .25rem .5rem; font: inherit; color: var(--hw-ink); background: var(--hw-ground); border: 1px solid var(--hw-line);
+  min-height: var(--hw-hit); padding: .25rem .5rem; font: inherit; color: var(--hw-ink); background: var(--hw-ground); border: 1px solid var(--hw-line);
   border-radius: .333rem; }
 .sync input:focus-visible { outline: 2px solid var(--hw-ink); outline-offset: 2px; }
 .sync .sy-connect-row { display: flex; justify-content: flex-end; margin-top: .5rem; }
@@ -56,7 +56,7 @@
 .sync .sy-change { margin-top: 0; }
 /* The server variant: the address as a read-only box, and the state line under it. */
 .sync .sy-row-address { align-items: center; }
-.sync .sy-address { box-sizing: border-box; flex: 1 1 auto; min-width: 0; min-height: 2rem; padding: .25rem .5rem; color: var(--hw-ink);
+.sync .sy-address { box-sizing: border-box; flex: 1 1 auto; min-width: 0; min-height: var(--hw-hit); padding: .25rem .5rem; color: var(--hw-ink);
                     background: var(--hw-ground); border: 1px solid var(--hw-line); border-radius: .333rem; overflow-wrap: anywhere; }
 .sync .set-row .sy-label { flex: 0 0 8rem; }
 .sync .sy-target { display: flex; flex-wrap: wrap; align-items: center; gap: 0 .5rem; min-height: var(--hw-hit); margin: .25rem 0 .5rem; color: var(--hw-ink); overflow-wrap: anywhere; }
