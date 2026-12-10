@@ -121,6 +121,23 @@ function step(items: HTMLButtonElement[], key: string): void {
   to?.focus({ preventScroll: true });
 }
 
+/**
+ * Put the layer inside the window: under the button and right-aligned with it, flipped above it when it does not fit below and does
+ * fit above, and clamped at the left and right edges. A window too short for both sides gets the roomier one and the layer scrolls.
+ */
+function place(node: HTMLElement, button: HTMLElement): void {
+  const box = button.getBoundingClientRect();
+  const view = document.documentElement;
+  const room = { below: view.clientHeight - box.bottom, above: box.top };
+  const size = node.getBoundingClientRect();
+  const below = size.height <= room.below || (size.height > room.above && room.below >= room.above);
+  const space = below ? room.below : room.above;
+  const height = Math.min(size.height, Math.max(0, space));
+  if (height < size.height) node.style.maxHeight = `${height}px`;
+  node.style.top = `${below ? box.bottom : box.top - height}px`;
+  node.style.left = `${Math.max(0, Math.min(box.right - size.width, view.clientWidth - size.width))}px`;
+}
+
 /** Open the menu of `pane` under `button`, or close it when it is already open there. */
 export function openPaneMenu(button: HTMLButtonElement, pane: number): void {
   if (current?.button === button) {
@@ -163,10 +180,7 @@ export function openPaneMenu(button: HTMLButtonElement, pane: number): void {
       step(items, e.key);
     }
   });
-  const box = button.getBoundingClientRect();
-  const width = node.getBoundingClientRect().width;
-  node.style.top = `${box.bottom}px`;
-  node.style.left = `${Math.max(0, box.right - width)}px`;
+  place(node, button);
   current = open;
   button.setAttribute("aria-expanded", "true");
   document.addEventListener("pointerdown", onPressOutside, true);

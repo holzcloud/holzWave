@@ -140,6 +140,17 @@ async function targetsCase(page, url) {
   const bar = await page.evaluate(() => ({ bar: document.getElementById("bar").getBoundingClientRect().toJSON(), stage: document.getElementById("stage").getBoundingClientRect().toJSON() }));
   assert.ok(bar.bar.height >= 90, `the bar is two rows of 44 px (${bar.bar.height})`);
   assert.ok(Math.abs(bar.bar.bottom - bar.stage.top) <= 1, "the stage starts under the bar");
+
+  // The rows of the pane menu are 44 px high on the tablet too, and the layer keeps its 16 to 20 rem.
+  await page.locator("#overlay .panehead .ph-more").first().click();
+  await page.locator(".pane-menu").waitFor();
+  const rows = await page.evaluate(() => [...document.querySelectorAll(".pane-menu [role=menuitem]")].map((n) => n.getBoundingClientRect().height));
+  assert.ok(rows.length >= 6, `the pane menu has its rows (${rows.length})`);
+  for (const h of rows) assert.ok(h >= 44 - 0.01, `a pane menu row is ${h} high, not 44`);
+  const layer = await page.evaluate(() => ({ w: document.querySelector(".pane-menu").getBoundingClientRect().width, rem: parseFloat(getComputedStyle(document.documentElement).fontSize) }));
+  assert.ok(layer.w >= 16 * layer.rem - 0.5 && layer.w <= 20 * layer.rem + 0.5, `the pane menu is ${layer.w} wide (${layer.rem} px a rem)`);
+  await page.keyboard.press("Escape");
+  await page.locator(".pane-menu").waitFor({ state: "detached" });
 }
 
 /** One drag of a divider: the line and its touch area, then the touch and the mouse gesture. */

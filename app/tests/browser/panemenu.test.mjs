@@ -6,7 +6,7 @@
 // the button close it. The stub plays the core: `focus_pane` answers a view whose focus is the pane asked for.
 import assert from "node:assert/strict";
 import { callsOf, currentBackend, emit } from "./lib.mjs";
-import { mockSettings } from "./hit-lib.mjs";
+import { hitPx, mockSettings } from "./hit-lib.mjs";
 
 export const backends = ["tauri", "ws"];
 
@@ -69,6 +69,7 @@ export default async function ({ page, url, errors }) {
   await remoteCase(page, url);
   await keysCase(page, url);
   await actionsCase(page, url);
+  await placementCase(page, url);
   assert.deepEqual(errors, [], "the page reported errors");
 }
 
@@ -279,3 +280,71 @@ async function actionsCase(page, url) {
   }
 }
 
+/** The rect of the menu, the button and the window, in CSS px. */
+const geometry = (page, pane) =>
+  page.evaluate((p) => {
+    const m = document.querySelector(".pane-menu").getBoundingClientRect();
+    const b = document.querySelector(`.panehead[data-pane="${p}"] .ph-more`).getBoundingClientRect();
+    const root = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    return { top: m.top, bottom: m.bottom, left: m.left, right: m.right, width: m.width, height: m.height, btn: { top: b.top, bottom: b.bottom, right: b.right }, vw: document.documentElement.clientWidth, vh: document.documentElement.clientHeight, root };
+  }, pane);
+
+/** Under `⋯`, right-aligned, 16 to 20 rem wide; above `⋯` near the bottom edge; inside the window at 200 % and in a window with no room on either side. */
+async function placementCase(page, url) {
+  // Room below: the menu hangs under the button, its right edge on the button's.
+  await open(page, url, { tabs: 2, size: { width: 1280, height: 800 } });
+  await more(page, 2).click();
+  await menu(page).waitFor();
+  let g = await geometry(page, 2);
+  assert.ok(Math.abs(g.top - g.btn.bottom) <= 0.5, `the menu is under ⋯ (${g.top} vs ${g.btn.bottom})`);
+  assert.ok(Math.abs(g.right - g.btn.right) <= 0.5, `and right-aligned with it (${g.right} vs ${g.btn.right})`);
+  assert.ok(g.width >= 16 * g.root - 0.5 && g.width <= 20 * g.root + 0.5, `the width ${g.width} is 16 to 20 rem (${g.root} px a rem)`);
+  await page.keyboard.press("Escape");
+
+  // Near the bottom edge: the lower of two stacked panes has its header in the middle of a short window; the menu does not fit below it.
+  await open(page, url, { tabs: 2, stacked: true, size: { width: 1280, height: 460 } });
+  await more(page, 2).click();
+  await menu(page).waitFor();
+  g = await geometry(page, 2);
+  assert.ok(g.vh - g.btn.bottom < g.height, `the case needs a menu that does not fit below ⋯ (${g.vh - g.btn.bottom} px of room, ${g.height} px of menu)`);
+  assert.ok(g.btn.top >= g.height, `and one that fits above (${g.btn.top} px of room)`);
+  assert.ok(Math.abs(g.bottom - g.btn.top) <= 0.5, `the menu opens above ⋯ (bottom ${g.bottom}, button top ${g.btn.top})`);
+  assert.ok(g.top >= 0 && g.bottom <= g.vh, "inside the window");
+  // The first pane's header is near the top: its menu still opens below.
+  await page.keyboard.press("Escape");
+  await more(page, 1).click();
+  await menu(page).waitFor();
+  g = await geometry(page, 1);
+  assert.ok(Math.abs(g.top - g.btn.bottom) <= 0.5, "a pane near the top keeps its menu below ⋯");
+  await page.keyboard.press("Escape");
+
+  // A window with room on neither side: the roomier side is used and the menu scrolls inside the window.
+  await open(page, url, { tabs: 2, stacked: true, size: { width: 1280, height: 200 } });
+  await more(page, 2).click();
+  await menu(page).waitFor();
+  g = await geometry(page, 2);
+  assert.ok(g.top >= -0.5 && g.bottom <= g.vh + 0.5, `a short window keeps the menu inside it (${g.top} to ${g.bottom} of ${g.vh})`);
+  assert.equal(await menu(page).evaluate((m) => m.scrollHeight > m.clientHeight), true, "and the menu scrolls");
+
+  // A pane at the left edge: the menu is clamped to the window and keeps its width bounds.
+  await open(page, url, { tabs: 2, scale: 200, size: { width: 1280, height: 800 } });
+  await more(page, 1).click();
+  await menu(page).waitFor();
+  g = await geometry(page, 1);
+  assert.ok(g.left >= -0.5 && g.right <= g.vw + 0.5 && g.top >= -0.5 && g.bottom <= g.vh + 0.5, `at UI scale 200 % the menu stays inside the window (${JSON.stringify(g)})`);
+  assert.ok(g.width >= 16 * g.root - 0.5 && g.width <= 20 * g.root + 0.5, `at 200 % the width ${g.width} is 16 to 20 rem (${g.root} px a rem)`);
+  assert.ok((await hitPx(page)) <= await page.locator(".pane-menu .pm-item").first().evaluate((n) => n.getBoundingClientRect().height) + 0.5, "a row is at least the token high");
+  await page.keyboard.press("Escape");
+
+  // The longest entry decides the width: one long label grows the menu past 16 rem and not past 20.
+  await open(page, url, { tabs: 2 });
+  await more(page, 1).click();
+  await menu(page).waitFor();
+  await page.evaluate(() => {
+    const label = document.querySelector(".pane-menu .pm-label");
+    label.textContent = "A very long name for an entry of the pane menu that cannot fit";
+  });
+  g = await geometry(page, 1);
+  assert.ok(g.width <= 20 * g.root + 0.5, `a long entry stops at 20 rem (${g.width})`);
+  assert.ok(g.width >= 16 * g.root - 0.5);
+}

@@ -73,12 +73,28 @@ async function paneHeaderCase(page, url) {
         }
         assert.deepEqual(await boxesBelow(p, ".panehead", h, CONTROLS), [], `a control of the strip is under ${h} px: ${where}`);
         if (!coarse && scale === 100) await hoverCue(p);
+        await menuRows(p, h, where);
         assert.deepEqual(errors, [], `the page reported errors: ${where}`);
       } finally {
         await p.close().catch(() => {});
       }
     }
   }
+}
+
+/** The rows of the pane menu are at least the token high (44 px with a finger) and as wide as the layer, whatever the UI scale. */
+async function menuRows(page, h, where) {
+  await page.locator('.panehead[data-pane="1"] .ph-more').click();
+  await page.locator(".pane-menu").waitFor();
+  const rows = await page.evaluate(() => [...document.querySelectorAll(".pane-menu [role=menuitem]")].map((n) => ({ w: n.getBoundingClientRect().width, h: n.getBoundingClientRect().height, menu: n.parentElement.getBoundingClientRect().width })));
+  assert.ok(rows.length >= 6, `the menu has its rows: ${where}`);
+  for (const r of rows) {
+    assert.ok(r.h >= h - 0.5, `a menu row is ${r.h} high, under ${h} px: ${where}`);
+    assert.ok(r.w >= h - 0.5 && r.w >= r.menu - 2 - 0.5, `a menu row is ${r.w} wide in a layer ${r.menu} wide: ${where}`);
+  }
+  assert.deepEqual(await boxesBelow(page, ".pane-menu", h, CONTROLS), [], `a row of the pane menu is under ${h} px: ${where}`);
+  await page.keyboard.press("Escape");
+  await page.locator(".pane-menu").waitFor({ state: "detached" });
 }
 
 /** A hovered `⋯` or `×` has the wash and a 1 px hairline in `--hw-ink-3`; at rest it has neither. */
