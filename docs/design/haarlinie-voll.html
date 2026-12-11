@@ -643,7 +643,7 @@ p.lead{margin:6px 0 0;color:var(--ink2);max-width:70ch}
 .mo-grid{display:grid;grid-template-columns:repeat(2,336px);gap:10px 28px;justify-content:center;align-content:start;align-items:start;padding:10px 12px;flex:1;background:var(--ground)}
 .mo-cell .cap{margin:6px 0 0}
 .mo-frame{box-sizing:border-box;width:336px;border:1px solid var(--edge);border-radius:8px;background:var(--pane);overflow:hidden}
-.mo-frame .ph{height:var(--hit)}
+.mo-frame .ph{height:var(--hit);padding-right:10px}
 /* The integration block (docs/design.md 6.25). `kint` is a Kubernetes pods block beside its shell; `kintstates` is the ground only: reading, the tool not found
    (the places looked in, a path field, two buttons), an error that keeps the last rows dimmed, and a list that was cut. The classes and the words are those of
    app/src/integrate.css. Status is a word, a mark ! and an underline besides its colour; rose is the focus line of the pane and the chosen row (a wash and a 2 px bar), as rule 4 of docs/design.md section 6 says. */
@@ -672,7 +672,7 @@ p.lead{margin:6px 0 0;color:var(--ink2);max-width:70ch}
 .ig-status{flex:none;min-height:24px;padding:3px 10px;border-top:1px solid var(--edge);color:var(--ink3);font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ig-status.warn{color:var(--warn);text-decoration:underline;white-space:normal;overflow-wrap:anywhere}.ig-status.warn::before{content:"! ";font-weight:700}
 .ig-frame{box-sizing:border-box;width:336px;border:1px solid var(--edge);border-radius:8px;background:var(--pane);overflow:hidden;display:flex;flex-direction:column}
-.ig-frame .ph{height:var(--hit)}.ig-frame .ig-table td{max-width:96px}
+.ig-frame .ph{height:var(--hit);padding-right:10px}.ig-frame .ig-table td{max-width:96px}
 .ig-frame .ph .ctx{flex:1;overflow:hidden;text-overflow:ellipsis;direction:rtl;text-align:right}.ig-frame .ph .ctx>span{direction:ltr;unicode-bidi:isolate}
 /* The Context section of the sidebar, the status line segments and the chip of a pane (docs/design.md 6.11). The classes and the words are those of
    app/src/sidebar.css and chrome.css. Production, not found and signed out are a word, an underline and the mark ! besides their colour; rose is the
