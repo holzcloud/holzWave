@@ -4604,3 +4604,21 @@ fn the_gate_script_lists_its_gates_and_rejects_what_it_does_not_know() {
         assert!(String::from_utf8_lossy(&out.stderr).contains("usage:"), "{bad:?} prints the usage");
     }
 }
+
+#[test]
+fn every_start_of_a_child_with_pipes_goes_through_the_spawn_gate() {
+    // A child that is being started holds a copy of every open file until its program is loaded; the gate keeps another run's
+    // pipes from being created in that time. The two runners that give a child pipes, and the helper that kills a group, take it.
+    let exec = read("core/src/exec.rs");
+    assert!(exec.contains("pub(crate) fn spawn_gate()"), "the gate is defined once, in exec.rs");
+    assert_eq!(
+        exec.matches("let _gate = spawn_gate();\n").count(),
+        2,
+        "the command runner and the helper that kills a group start their child under the gate"
+    );
+    let run = read("core/src/integrate/run.rs");
+    assert!(
+        run.contains("let spawned = {\n                let _gate = spawn_gate();\n                command.spawn()\n            };"),
+        "the integration runner starts its child under the gate"
+    );
+}
