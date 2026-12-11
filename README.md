@@ -331,8 +331,8 @@ section says what is still untested.
   [sponsoring Wave](https://github.com/sponsors/wavetermdev).
 - [Ghostty](https://github.com/ghostty-org/ghostty) for `libghostty-vt`, and
   [libghostty-rs](https://github.com/Uzaaft/libghostty-rs) for the Rust bindings.
-- [Plus Jakarta Sans](https://fonts.google.com/specimen/Plus+Jakarta+Sans), [Manrope](https://fonts.google.com/specimen/Manrope)
-  and [JetBrains Mono](https://www.jetbrains.com/lp/mono/) (SIL Open Font License 1.1).
+- [Manrope](https://fonts.google.com/specimen/Manrope) and [JetBrains Mono](https://www.jetbrains.com/lp/mono/)
+  (SIL Open Font License 1.1).
 
 Part of the [holzcloud](https://holzcloud.ch) family: [holzBar](https://github.com/holzcloud/holzBar) ·
 [holzkube-manager](https://github.com/holzcloud/holzkube-manager) ·

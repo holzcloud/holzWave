@@ -6,9 +6,9 @@
 //
 //   node assets/brand/render-banner.cjs
 //
-// The PNG uses Plus Jakarta Sans (SIL Open Font License 1.1). Pass a CSS file with
-// @font-face rules (fonts embedded as data URLs) as the first argument, or install
-// the font locally.
+// The text is Manrope (SIL Open Font License 1.1, app/src/fonts/Manrope-Variable-latin.woff2, the
+// text face of the holzcloud family) and the screen is docs/design/6-desktop.png. Both are read from
+// the repository and embedded as data URLs, so the render needs no installed font and no network.
 const fs = require('fs');
 const path = require('path');
 // `playwright`, else the playwright-core of app/node_modules (the one the app's tests pin).
@@ -20,8 +20,13 @@ try {
 }
 
 const dir = __dirname;
-const svg = fs.readFileSync(path.join(dir, 'banner.svg'), 'utf8');
-const fontCSS = process.argv[2] ? fs.readFileSync(process.argv[2], 'utf8') : '';
+const root = path.join(dir, '..', '..');
+const dataUrl = (file, type) => `data:${type};base64,${fs.readFileSync(path.join(root, file)).toString('base64')}`;
+const screenHref = '../../docs/design/6-desktop.png';
+const svgText = fs.readFileSync(path.join(dir, 'banner.svg'), 'utf8');
+if (!svgText.includes(`href="${screenHref}"`)) throw new Error('banner.svg does not point at ' + screenHref);
+const svg = svgText.replace(`href="${screenHref}"`, `href="${dataUrl('docs/design/6-desktop.png', 'image/png')}"`);
+const fontCSS = `@font-face { font-family: 'Manrope'; font-weight: 200 800; src: url(${dataUrl('app/src/fonts/Manrope-Variable-latin.woff2', 'font/woff2')}) format('woff2'); }`;
 
 const html = `<!doctype html><html><head><style>${fontCSS}
 html, body { margin: 0; width: 3200px; height: 800px; overflow: hidden; background: #14091A; }
