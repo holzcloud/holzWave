@@ -20,7 +20,8 @@
 # shell through `env:` only. The image is built and pushed with the docker command of the runner, because the actions
 # of Docker are not owned by GitHub.
 #
-# This workflow was written without being run on GitHub: the dry run shows which job does not work.
+# It ran on GitHub five times on 2026-12-09, all started by hand: three runs failed and were fixed, and the last two (a dry run and a
+# run with release=true) succeeded in every job. What no run showed is any installation or start of a package it built.
 name: release
 
 on:
@@ -581,7 +582,7 @@ jobs:
             echo
             echo "A draft was created for the commit $GITHUB_SHA. Nothing is published."
             echo
-            echo "The server image is ghcr.io/holzcloud/holzwave-server:$VERSION at $IMAGE_DIGEST. Its package stays private until the owner makes it public."
+            echo "The server image is ghcr.io/holzcloud/holzwave-server:$VERSION at $IMAGE_DIGEST. The package of this name is public; a package with a new name would start private and need one change of its visibility. Check an anonymous pull with: docker pull ghcr.io/holzcloud/holzwave-server:$VERSION"
             echo
             echo "Next, by hand: read the draft, check that no tag exists yet (\`git ls-remote --tags origin\`), install and try the packages,"
             echo "replace the DRAFT line of the notes with what was really run, then publish the draft in the web interface."
