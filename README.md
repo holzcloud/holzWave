@@ -24,9 +24,12 @@ Nextcloud or your own holzWave server, and an AI chat that sees your terminal on
 > **Beta preview.** holzWave is at `0.0.1-beta4`: a preview build. The Windows installer and the macOS app are unsigned (no Authenticode, no
 > Developer ID, no notarisation). The Linux packages can carry a minisign signature, but none of the releases made so far carries one
 > ([what is signed and what is not](docs/signing.md)).
-> The author has run earlier versions on macOS (Apple Silicon) and Windows, and had not tried `0.0.1-beta4` in the built app on any
-> system when this was written. Its packages are built by a workflow on GitHub-hosted runners that had not been run then, and the
-> Windows installer is built there with MSVC for the first time. None of the Linux packages was started on a Linux desktop or on ARM hardware by the author (earlier alphas and betas
+> The author has run earlier versions on macOS (Apple Silicon) and Windows. Of `0.0.1-beta4` the author checked only the macOS disk
+> image before it was published (its checksum, its attestation, the ad hoc signature of the app inside it and its version) and has
+> installed and started no package of it. The packages were built on 2026-12-09 by a workflow on GitHub-hosted runners: of its five
+> runs that day three failed and were fixed, the last two succeeded, and the attestations of a Windows, a macOS and a Linux file name
+> the last run and its commit. The Windows installer is built there with MSVC, the first MSVC build, and nobody has run it.
+> None of the Linux packages was started on a Linux desktop or on ARM hardware by the author (earlier alphas and betas
 > were run on Linux). The window in the images below is the
 > design for the release; the table [What works today](#what-works-today) says what is built and what is tested.
 > The own window bar of Windows and Linux has never been seen on a real Windows or Linux window.
@@ -79,8 +82,9 @@ the preview. How to install each file and check it is in the [installation guide
 
 The web build runs holzWave in a browser from one container: people sign in, and each person's terminals run as a user of their
 own on the server. From `0.0.1-beta4` on, each release names the image `ghcr.io/holzcloud/holzwave-server:<version>` (linux/amd64
-and linux/arm64, with an attestation); the author has not pulled it from the registry, and its package is private until the
-owner makes it public after the release. You can also build it from this repository. Run it with Docker Compose or with the
+and linux/arm64, with an attestation); its package is public (an anonymous read of the manifest answered 200 on 2026-12-11), and
+the author pulled the linux/arm64 variant once on a Mac and started it (2026-12-11, an empty Docker configuration, a throwaway
+certificate; the linux/amd64 variant was not started). You can also build it from this repository. Run it with Docker Compose or with the
 Helm chart in `packaging/helm/holzwave`. The steps, the three TLS modes, single sign-on, backup and the sentences the server
 prints when it refuses to start are in the [Server guide](docs/server.md). Built and tested against a test identity provider, virtual authenticators, the container tests and a Pebble certificate authority on the author's machines; not yet run against a real cluster, a real identity provider, hardware authenticators or real networks. A restart ends every pane and every remote session. The server can also be the target of the apps' sync and
 keep terminal sessions for them; both are off until an administrator turns them on.
@@ -190,8 +194,8 @@ Built and tested by the author on macOS and Windows, and on Linux up to `0.0.1-b
 | SSH (reconnect, jump host, keychain), WSL and Docker panes, connection manager | built, tested against a test server, not yet against real hosts |
 | File browser, previews (Markdown, text, image, video, audio, PDF) and code editor, local and over SFTP | built, tested against a test server, not yet against real hosts |
 | Encrypted Nextcloud/WebDAV sync (XChaCha20-Poly1305, Argon2id) | built, tested against a test server, not yet against a real Nextcloud |
-| The same encrypted sync through your own holzWave server, one target at a time; apps that sign in to the server as a device through your browser, and the lists to revoke a device | built, off on every server until an administrator turns it on, tested against the real server in one process on the author's Mac; never run on a real phone or a real desktop against a real server over a real network, with a real passkey or single sign-on approving a device, with two real people, or on Android ([Server guide](docs/server.md), [sync](docs/sync.md)) |
-| **Remote sessions:** shells that your holzWave server keeps running, shown in a pane of the desktop app, the Android app or the browser window, with one writer at a time and `Take over` | built, off on every server until an administrator turns it on, tested against the real server in one process and in real browsers against the real server on the author's Mac; never run on a real phone or a real desktop against a real server over a real network, with a real passkey or single sign-on approving a device, behind a real reverse proxy for the device socket, with two real people, on Android (the hand-back from the system browser, the secret vault, Doze and the end of a background app), or across a server restart under a real workload. The one exception was a test run on the author's Mac, all in local containers, that put the server behind Caddy with Keycloak single sign-on and restarted it; the faults it found are fixed, and that run was not repeated after the fixes. A server restart ends every remote session, and so does the server's idle limit (a day by default) with nobody connected; the 64 panes and 8 sockets of a person are shared with the browser window, and in the browser all tabs share a session's pane and its right to write ([Server guide](docs/server.md#remote-sessions)) |
+| The same encrypted sync through your own holzWave server, one target at a time; apps that sign in to the server as a device through your browser, and the lists to revoke a device | built, off on every server until an administrator turns it on, tested against the real server in one process on the author's Mac; the sign-in of a device and its list were also run through a stand-in, not a public proxy or CA, on one computer (9 December 2026, [Server guide](docs/server.md#tls-three-modes)), which does not replace the rest: never run on a real phone or a real desktop against a real server over a real network, with a real passkey or single sign-on approving a device, with two real people, or on Android ([Server guide](docs/server.md), [sync](docs/sync.md)) |
+| **Remote sessions:** shells that your holzWave server keeps running, shown in a pane of the desktop app, the Android app or the browser window, with one writer at a time and `Take over` | built, off on every server until an administrator turns it on, tested against the real server in one process and in real browsers against the real server on the author's Mac; never run on a real phone or a real desktop against a real server over a real network, with a real passkey or single sign-on approving a device, behind a real reverse proxy for the device socket, with two real people, on Android (the hand-back from the system browser, the secret vault, Doze and the end of a background app), or across a server restart under a real workload. What was run is a stand-in, not a public proxy or CA, on one computer on 9 December 2026: Caddy 2 in front of the server image, a certificate authority made for the run, and a Linux build of the app's core as the desktop. Through it a frozen proxy, a stopped server and a restart under load were run, and the pane said what the guide says (the cut was noticed after about 20 seconds, a line typed in a 90-second cut was marked `Not sent`, both desktops and a browser tab ended within 3 seconds of a restart, the next session had a higher number). That run stands in for none of the rows above. A server restart ends every remote session, and so does the server's idle limit (a day by default) with nobody connected; the 64 panes and 8 sockets of a person are shared with the browser window, and in the browser all tabs share a session's pane and its right to write ([Server guide](docs/server.md#remote-sessions)) |
 | `wsh` CLI (`view`, `edit`, `setmeta title`, `ai`, the history hooks) over a private local socket | built; the macOS, Windows and Linux packages made by the release scripts carry it beside the app (not the Flatpak) |
 | `wsh` on a Linux host over SSH (`view`, `edit`, `setmeta title` and `ping`; never the AI or the history) | built, tested against a test server and a real OpenSSH on loopback, not yet on a real Linux host. It needs three things: tick `Use wsh on this host` for the saved connection, choose `Install wsh on this host` in its pane (it uploads the bundled build to `~/.holzwave/bin`), and a server that allows Unix socket forwarding |
 | Sidebar with hosts, history search and widgets (described by a JSON Schema), a `^R` binding for the history | built, tested against test servers |
@@ -265,7 +269,7 @@ What has not been run:
 - The AI chat waits for real provider accounts, and the on-device model for other Macs.
 - The native integrations were not run against real clusters and accounts, or on Windows and Linux hardware.
 - The web build was not yet run against a real cluster, a real identity provider, hardware authenticators or real networks.
-- The server sync and the remote sessions were never run on a real phone or desktop over a real network.
+- The server sync and the remote sessions were never run on a real phone or desktop over a real network; only a stand-in, not a public proxy or CA, on one computer carried the device socket and three network cases (9 December 2026).
 - Pictures and hyperlinks in the terminal were not tried with a real program that sends pictures or links, and no release
   has been signed yet (Windows and macOS stay unsigned).
 
@@ -324,8 +328,8 @@ not under the GPL: see [the brand licence](LICENSES/LicenseRef-holzcloud-Brand.t
 ships: the Rust crates, the Ghostty engine and the Zig code compiled into it, SQLite, the page's libraries and fonts and
 the Android libraries. Every package carries it next to LICENSE (how and where: [docs/building.md](docs/building.md),
 Third-party licences). The release workflow of `0.0.1-beta4` checks this in every deb, rpm, AppImage and installer, and the
-app inside the DMG, before it makes a draft; it had not run when this was written, so no built package was seen to carry them. The
-section says what is still untested.
+app inside the DMG, before it makes a draft. That job succeeded in the run of 2026-12-09 that made the `0.0.1-beta4` packages, so the
+check passed on them; no record exists that a person opened a package and read the two files. The section says what is still untested.
 
 - [Wave Terminal](https://github.com/wavetermdev/waveterm) for the idea and the interaction model. Please consider
   [sponsoring Wave](https://github.com/sponsors/wavetermdev).
