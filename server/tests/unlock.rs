@@ -802,6 +802,8 @@ async fn reset_racing_an_unlock_ends_with_no_store_and_no_half_store() {
     let admin = std::sync::Arc::new(admin);
     let one = std::sync::Arc::new(one);
     let bob = std::sync::Arc::new(bob);
+    // The code that the next round races with: the first is the one of the invitation, then each round makes a new one.
+    let mut code = bob.recovery.clone();
     for round in 0..4 {
         env.lock_at_the_worker(&bob).await;
         let reset = {
@@ -809,8 +811,8 @@ async fn reset_racing_an_unlock_ends_with_no_store_and_no_half_store() {
             tokio::spawn(async move { env.reset_secrets(&admin, &bob).await.status })
         };
         let unlock = {
-            let (env, one, bob) = (env.clone(), one.clone(), bob.clone());
-            tokio::spawn(async move { env.unlock_recovery(&one, &bob.recovery).await.status })
+            let (env, one, code) = (env.clone(), one.clone(), code.clone());
+            tokio::spawn(async move { env.unlock_recovery(&one, &code).await.status })
         };
         assert_eq!(reset.await.expect("reset"), 204, "round {round}");
         let unlocked = unlock.await.expect("unlock");
@@ -826,7 +828,7 @@ async fn reset_racing_an_unlock_ends_with_no_store_and_no_half_store() {
         // The recovery row went with the reset; make the next round's code by replacing it.
         let fresh = env.api(&one, "POST", "/api/me/recovery", Some(&json!({}))).await;
         assert_eq!(fresh.status, 200, "{}", fresh.text());
-        break;
+        code = fresh.json()["recovery_code"].as_str().expect("a code").to_owned();
     }
 }
 
