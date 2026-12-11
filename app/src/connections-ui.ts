@@ -212,6 +212,8 @@ async function show(): Promise<void> {
 
     /** The connection the form shows; `blank` for one that is not saved. */
     let current: Connection = blankConnection();
+    /** Takes the question of the Delete button back; `fill()` calls it when another profile comes into the form. */
+    let dropDelete: () => void = () => {};
 
     const kindValue = (): Connection["kind"] => (kind.radios.find((r) => r.checked)?.value ?? "ssh") as Connection["kind"];
     const authValue = (): Connection["auth"] => {
@@ -302,6 +304,9 @@ async function show(): Promise<void> {
 
     // `keepAdvanced`: the same connection shown again after a save keeps `ADVANCED` as the person left it; any other fill closes it.
     const fill = (c: Connection, keepAdvanced = false): void => {
+      // Delete asks about the profile that was shown when it was armed; another profile in the form takes the question back, so that the
+      // second press never deletes a profile that the person has not been asked about.
+      if (c.id !== current.id) dropDelete();
       current = c;
       if (!keepAdvanced) advOpen = false;
       for (const r of kind.radios) r.checked = r.value === c.kind;
@@ -431,7 +436,7 @@ async function show(): Promise<void> {
     };
 
     save.addEventListener("click", () => void doSave());
-    armed(
+    dropDelete = armed(
       del,
       "Delete",
       armedWords("Delete"),

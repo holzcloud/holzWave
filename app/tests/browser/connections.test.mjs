@@ -13,6 +13,7 @@ export default async function ({ engine, page, url, errors }) {
   await wslCase(page, url);
   await stateCase(page, url);
   await dialogCase(page, url);
+  await deleteSwitchCase(page, url);
   await wshCase(page, url);
   await agentCase(page, url);
   await interactiveCase(page, url);
@@ -637,6 +638,44 @@ async function dialogCase(page, url) {
   // Escape closes the dialog and the terminal gets its keyboard back.
   await page.evaluate(() => window.__registry.runAction("connections.open"));
   await page.waitForSelector(".dlg.conns");
+  await page.keyboard.press("Escape");
+  await page.waitForSelector(".dlg.conns", { state: "detached" });
+}
+
+/**
+ * Delete asks about the profile that was shown when it was armed. A save that lands late fills the form with another profile; the
+ * question is taken back then, and the second press cannot delete a profile that the person has not been asked about.
+ */
+async function deleteSwitchCase(page, url) {
+  await open(page, url);
+  await page.evaluate(() => {
+    const hold = new Promise((go) => (window.__LATE = go));
+    window.__MOCK__.on("connection_save", async ({ profile }) => {
+      await hold;
+      return { ...profile, has_secret: true };
+    });
+  });
+  await page.evaluate(() => window.__registry.runAction("connections.open"));
+  await page.waitForSelector(".dlg.conns");
+  const deleteButton = page.locator(".conns .cx-danger");
+  // Save `Web` (the answer is held), then show `Talos` and arm Delete for it.
+  await page.locator(".conns .cx-list button", { hasText: "Web" }).click();
+  await page.getByRole("button", { name: "Save connection", exact: true }).click();
+  await page.waitForFunction(() => window.__MOCK__.callsOf("connection_save").length === 1);
+  await page.locator(".conns .cx-list button", { hasText: "Talos" }).click();
+  assert.equal(await page.locator("#cx-name").inputValue(), "Talos");
+  await deleteButton.click();
+  assert.equal(await deleteButton.getAttribute("aria-label"), "Press again to delete Talos");
+  // The save lands: the form shows `Web` again, and Delete no longer asks about Talos.
+  await page.evaluate(() => window.__LATE());
+  await page.waitForFunction(() => document.querySelector("#cx-name").value === "Web");
+  assert.equal(await deleteButton.getAttribute("data-armed"), "false", "another profile in the form takes the question back");
+  assert.equal(await shown(deleteButton), "Delete");
+  assert.equal(await deleteButton.getAttribute("aria-label"), null);
+  await deleteButton.click();
+  assert.equal(await deleteButton.getAttribute("aria-label"), "Press again to delete Web", "the next question names the profile now shown");
+  assert.equal((await page.evaluate(() => window.__MOCK__.callsOf("connection_delete"))).length, 0, "nothing was deleted");
+  await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await page.waitForSelector(".dlg.conns", { state: "detached" });
 }
