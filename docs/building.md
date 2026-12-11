@@ -125,7 +125,7 @@ other licence fails the gate and the generator. A new licence is a decision that
 | Flatpak | `/app/share/licenses/ch.holzcloud.holzwave/` (the folder Flathub documents) |
 | Server image | `/usr/share/doc/holzwave/` (`scripts/web-container-test.sh` checks both files in the running image) |
 
-What is not checked: no package was built in this change, so none of the placements above was seen in a built package. The release workflow of `0.0.1-beta4` checks the two files in every deb, rpm, AppImage and installer (`scripts/check-package-notices.sh`) and in the app inside the DMG, and the two images; it had not been run when this was written.
+What is not checked: this section was written before any package was built, so the placements above are what the checks of the release workflow looked for, not what a person saw in an installed package. The release workflow of `0.0.1-beta4` checks the two files in every deb, rpm, AppImage and installer (`scripts/check-package-notices.sh`) and in the app inside the DMG, and the two images. That job (`Notices of every package`) succeeded in the run of 2026-12-09 that made the `0.0.1-beta4` packages, so the check passed on those eight packages and the app inside the DMG; the job conclusion is the evidence, and no record exists that a person opened a package and read the two files.
 The Android placement comes from Tauri's documentation (resources are stored as assets in the APK) and has not been
 checked on a built APK. The Flatpak and the Linux bundles were not built. The Rust standard library crates addr2line,
 adler2, compiler_builtins, miniz_oxide and object are named in the notices without a text, because the toolchain's own
@@ -240,14 +240,16 @@ exist. The owner does the steps by hand, in this order:
    `holzWave_<version>_SHA256SUMS.txt` and `holzWave_<version>_attestation.jsonl`. Check: the notes (the checksums block matches the list);
    `gh attestation verify <file> --repo holzcloud/holzWave` on a package of each system; the same for the image,
    `gh attestation verify oci://ghcr.io/holzcloud/holzwave-server:<version> --repo holzcloud/holzWave` (the workflow does not check
-   the image attestation, because that needs a registry login in a job that must not hold the right to write packages; while the
-   package is private it needs `docker login ghcr.io` with a token that may read packages); and `git ls-remote --tags origin`
+   the image attestation, because that needs a registry login in a job that must not hold the right to write packages; a package
+   that is still private needs `docker login ghcr.io` with a token that may read packages); and `git ls-remote --tags origin`
    shows **no** tag `v<version>`. A tag at this point means that a draft does create one, which the workflow assumes it does not
-   (that was not run when this was written): stop there and read what GitHub did before anything is published.
+   (no record of what the draft of 2026-12-09 did about the tag was kept before it was published): stop there and read what
+   GitHub did before anything is published.
 6. **Try what can be tried** and replace the `DRAFT:` line of the notes, in the draft's editor in the web interface, with what was
    really installed and run on which system. Nothing that was not run is claimed.
 7. **Publish the draft by hand.** This creates the tag `v<version>` at the commit of the run and locks the files.
-8. **The container package.** The first push makes a private package. After publishing: github.com/orgs/holzcloud/packages/container/holzwave-server/settings,
+8. **The container package.** The first push of a new package name makes a private package (the package of
+   `ghcr.io/holzcloud/holzwave-server` is public, read on 2026-12-11). After publishing: github.com/orgs/holzcloud/packages/container/holzwave-server/settings,
    Change visibility, Public; and under Manage Actions access the repository `holzcloud/holzWave` keeps the Write role. If the draft
    is discarded instead, delete the pushed tags `<version>`, `<version>-amd64` and `<version>-arm64` of the package by hand.
 9. **The cask pull request.** The macos job made the casks for the DMG it built, and the run kept them for 7 days as the artifact `cask`:
@@ -264,9 +266,16 @@ exist. The owner does the steps by hand, in this order:
    date of the release entry in `packaging/flatpak/ch.holzcloud.holzwave.metainfo.xml` if the release was published on another day.
 10. **A mistake after publication means a new version.** The tag and the files are locked.
 
-**What no run has proven yet.** The workflow was written without being run on GitHub. These are untested until the first run: the
-Windows build with MSVC, on the runner image `windows-2025`, which is a Visual Studio 2026 image that Zig's MSVC detection was
-never tried with; `rustup toolchain uninstall stable` on a runner; the deb, rpm, AppImage and installer branches of
-`scripts/check-package-notices.sh` on a real package; mounting the DMG and the bundle check on it; the image push with the run's
-token and the link of the package to the repository; the attestation of the image; and that a draft makes no tag. The two image
-builds are the arm64 one on `ubuntu-24.04-arm` and the amd64 one on `ubuntu-24.04`, and nothing was pulled from the registry.
+**What the first runs proved and what they did not.** `release.yml` ran five times on 2026-12-09, all started by hand (read
+with `gh run list`, 2026-12-11). The first stopped in the preflight job (no `cargo-about` on the runner); the second and the
+third stopped in the Windows job (downloaded files in the work tree, then a loop variable of `release-windows.ps1` that
+overwrote the `Arch` parameter); each was fixed by a commit. The fourth, a dry run, built and checked everything (the three jobs
+that need `release=true` were skipped, as designed), and the fifth, with `release=true`, succeeded in every job: preflight, the static Linux `wsh` builds, the Linux x86_64 and aarch64 packages, the macOS package, the Windows
+x64 package (MSVC, on `windows-2025`), the two image builds (amd64 on `ubuntu-24.04`, arm64 on `ubuntu-24.04-arm`), the notices
+of every package, the image push, the checksums and attestations, and the draft. So a runner built every package,
+the notice check passed on each, the image was pushed and the attestations exist: `gh attestation verify` of a `.dmg`, an
+`.exe`, a `.deb` and the image named the fifth run and its commit. Not proven, because no person did it: an installation or a
+start of the Windows installer, of any Linux package or of the macOS app from the release (before publication only the checksum,
+the attestation, the ad hoc signature and the version of the macOS disk image were read); and the check of the image
+attestation inside the workflow, which does not exist (the owner runs it by hand).
+The image was later pulled from the registry once (2026-12-11, an empty Docker configuration) and started on a Mac.

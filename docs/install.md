@@ -102,9 +102,11 @@ no `latest` tag.
 docker pull ghcr.io/holzcloud/holzwave-server:<version>
 ```
 
-The package is private when the release workflow first pushes it, and public only after the owner changes its visibility once the
-release is published. If the pull is refused, that has not happened yet. Then build the image yourself: `docker build -f
-packaging/docker/Dockerfile -t holzwave-server .` in a checkout of this repository.
+The package of `0.0.1-beta4` is public: an anonymous read of its manifest answered 200 on 2026-12-11, and it is a list of two
+platforms, linux/amd64 and linux/arm64. A package with a new name starts private, and the maintainer changes its visibility once.
+If a pull is refused (`denied` or `unauthorized`) for a tag of a later release, that has not happened yet: build the image
+yourself, `docker build -f packaging/docker/Dockerfile -t holzwave-server .` in a checkout of this repository, and tell the
+maintainer.
 
 To run it, use the Compose file or the Helm chart of this repository with the image:
 
@@ -114,7 +116,7 @@ helm install holzwave packaging/helm/holzwave -n holzwave ... --set image.reposi
 ```
 
 The full steps (the key, the certificate, the three TLS modes, single sign-on, the first administrator, backup) are in the
-[Server guide](server.md). The author has not pulled the image from the registry. The web build was tested against a test
+[Server guide](server.md). The author pulled the image of `0.0.1-beta4` once on a Mac, with an empty Docker configuration, and started it (the linux/arm64 variant, with a throwaway certificate; it answered and its health check passed); the linux/amd64 variant, a cluster and a sign-in were not tried. The web build was tested against a test
 identity provider, virtual authenticators, the container tests and a Pebble certificate authority, and has not been run against
 a real cluster, a real identity provider, hardware authenticators or real networks. A restart ends every pane and every remote
 session. The sign-in limits were not run behind a real proxy; the figures in the guide are calculated, not measured. An app and

@@ -78,9 +78,13 @@ gh attestation verify oci://ghcr.io/holzcloud/holzwave-server:<version> --repo h
 
 The attestation says which workflow run, on which commit, built the image. It does not say that the code is safe, and it does
 not say that everything the build downloaded was clean. The image was built and tested on a Docker host from this Dockerfile
-(`sh scripts/web-container-test.sh image`); the author has not pulled it from the registry, and has not run it on a cluster.
-The package may be private until the owner of the project makes it public after the release is published; if the pull is
-refused, that has not happened yet.
+(`sh scripts/web-container-test.sh image`). The author pulled the linux/arm64 variant of `0.0.1-beta4` from the registry once
+(2026-12-11, on a Mac, with an empty Docker configuration), made a key with it and started the server with a throwaway
+certificate: it listened, its health check passed and it answered over HTTP/2. The linux/amd64 variant was not started, and
+nothing was run on a cluster, with a real identity provider, with a real certificate or on a real network. The package of
+`0.0.1-beta4` is public (an anonymous read of its manifest answered 200 on 2026-12-11). A package with a new name starts
+private and the maintainer changes its visibility once; if a pull is refused (`denied` or `unauthorized`), that has not
+happened yet for that tag, and you build the image yourself (below).
 
 Building the image yourself stays supported and is the way to run a change of your own:
 
