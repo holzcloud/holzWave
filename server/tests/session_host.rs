@@ -1113,7 +1113,9 @@ fn a_program_that_ends_ends_its_session_and_the_attachments_hear_it_with_the_cod
     attach(&host, 1, &rec, id, None).expect("attach");
     attach(&host, 2, &other, id, None).expect("attach");
     until("both hear the end", || rec.exits() == vec![Some(3)] && other.exits() == vec![Some(3)]);
-    assert!(rec.live_text().contains("hi"), "the output came before the end");
+    // The program prints at once, so `hi` reaches the attachment in its snapshot when the attach came after the output (a test
+    // thread held up for a few milliseconds is enough) and as live bytes when the attach came first: both count.
+    assert!(String::from_utf8_lossy(&rec.bytes()).contains("hi"), "the output came before the end");
     // It stays listed while someone is attached, but cannot be attached again.
     assert_eq!(host.list().len(), 1);
     assert_eq!(attach(&host, 3, &Rec::new(), id, None), Err(SesError::NotFound));
