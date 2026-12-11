@@ -42,7 +42,7 @@ Pick one source and stay with it.
 
 Google's developer verification binds a package name and a signing key to a developer account.
 
-- A full distribution account costs $25 once. That is not paid. A limited account is free, needs no ID and covers up to 20
+- A full distribution account costs $25 once. That is not paid. A limited account is free, needs no ID and covers up to 50
   devices (<https://developer.android.com/developer-verification/guides/faq>, updated 2026-07-15, read 2026-11-05).
 - Enforcement began on 2026-09-30 only for participating stores in Brazil, Indonesia, Singapore and Thailand. It is planned
   to be global in 2027 (<https://developer.android.com/developer-verification>, read 2026-11-05).
