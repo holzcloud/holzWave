@@ -73,7 +73,8 @@ talks over on Windows was compiled and never run there, and the own window bar h
 ## Linux
 
 The packages need glibc 2.39 or newer and WebKitGTK 4.1 (Ubuntu 24.04 or newer, Debian 13 or newer, Fedora 40 or newer and the
-like). An older distribution cannot install them and has to build from source ([building.md](building.md)). Use the files of your
+like). On an older distribution the program does not start, because it needs glibc 2.39, and you have to build from source
+([building.md](building.md)). Use the files of your
 architecture: `uname -m` prints `x86_64` or `aarch64`.
 
 ```sh
