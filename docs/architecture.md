@@ -943,10 +943,15 @@ All of it runs locally; GitHub builds only on request.
   with real pixel readback for the renderers, and fails a test on any page error or CSP violation. The renderer
   benchmark is built apart from the bundle (`npm run bench:build`).
 - **Policy:** `core/tests/project_policy.rs` makes the negative requirements executable.
-- **Performance budget:** parse ≥ 250 MiB/s, one frame ≤ 2 ms on a 160x50 grid, keystroke to screen p99 ≤ 5 ms.
-  The first measurement showed 289 MiB/s, 0.6 to 1.1 ms and 291 µs. The budget tests of the app are `#[ignore]` release tests
-  (`cargo test --release -p holzwave-core --offline --test budget -- --ignored --nocapture`). Measured on an Apple
-  M1 Max, macOS, `release` profile (thin LTO), on 2026-10-11:
+- **Performance budget:** one frame ≤ 2 ms on a 160x50 grid and keystroke to screen p99 ≤ 5 ms are tests; a parse rate of at
+  least 250 MiB/s was the aim of the first stage and is not a test. The first measurement (early in the project, before the
+  tests below existed) showed 289 MiB/s of parsing, 0.6 to 1.1 ms for a frame and 291 µs for a key. The 289 MiB/s came from an
+  input that was not kept, no test in the repository reproduces it, and it is not the figure the guard below records: that
+  one, `core.parse_mib_s`, is about 61 MiB/s on a different and much denser input. The two frame and key budgets are
+  `#[ignore]` release tests (`cargo test --release -p holzwave-core --offline --test budget -- --ignored --nocapture`;
+  `core/tests/budget.rs` has no parse test). Measured on an Apple
+  M1 Max, macOS, `release` profile (thin LTO), on 2026-10-11 (the run of 2026-12-11 on the same Mac passed both limits with
+  an average of 0.90 ms and a p99 of 4.89 ms, nearer the limits than in October, on a machine that may not have been idle):
 
   | Budget | Limit | Measured |
   |---|---|---|
@@ -954,14 +959,18 @@ All of it runs locally; GitHub builds only on request.
   | key to frame through the pane actor with `cat`, 200 samples, at the sink | p99 ≤ 5 ms | p50 0.15 ms, p99 0.86 ms, max 1.03 ms |
 
   Both are measured without the webview: the event path and the WebGL draw come on top, and are read from the status
-  line (draw time and fps) during the owner's own use. The parse rate was not
-  measured again on the desktop build. These two ceilings are coarse limits from that earlier stage; they stay as they are, and the guard below is
+  line (draw time and fps) during the owner's own use. The parse rate of the 250 MiB/s aim was not
+  measured again, on any input, in a test. These two ceilings are coarse limits from that earlier stage; they stay as they are, and the guard below is
   what judges a change.
 - **Baseline and guard.** The numbers of the machine are recorded in `perf/baseline-<os>-<arch>.json`, and
   `sh scripts/perf-check.sh [core|server|web|container|all]` measures again in release mode and compares each metric with that
   file. It prints `PERF OK`, or `PERF WORSE` and exits 1 when a metric is clearly worse, and exits 2 when it cannot judge (no
   baseline, a measurement that failed, a metric the file lacks). It sets no fixed target: the judge is the number recorded on the
-  same machine. Four groups are measured. *Core* (`core/tests/perf.rs`): parse and pane throughput, update plus encode of a
+  same machine. Four groups are measured. *Core* (`core/tests/perf.rs`): parse and pane throughput (`core.parse_mib_s` feeds the
+  engine alone, with no pty, 64 MiB of a seeded corpus in slices of 64 KiB with a frame update after each, on a 160x50 grid: lines
+  of 20 to 150 printable characters with a colour or attribute change every 12 characters on average, which is far denser than
+  ordinary output, so its figure is not comparable with the 289 MiB/s above; `core.pane_output_mib_s` is a shell printing 128 MiB
+  through the whole pane to a sink that drops the frames), update plus encode of a
   160x50 frame, key to frame (median and 99th percentile at the pane's sink) and pane start, and the memory of a pane empty, with
   a full scrollback and with pictures up to the default cap (`core.memory_pane_images_mib`: four engines fed twice the default
   64 MiB in distinct 1 MiB pictures, the growth of the resident set beyond an empty pane, per pane). *Server*
