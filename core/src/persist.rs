@@ -214,10 +214,10 @@ fn write_atomic_with(path: &Path, bytes: &[u8], private: bool) -> io::Result<()>
     match &result {
         Ok(()) => {
             // Best effort: make the rename itself durable. Not every platform can open a directory.
-            if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
-                if let Ok(dir) = File::open(dir) {
-                    let _ = dir.sync_all();
-                }
+            if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty())
+                && let Ok(dir) = File::open(dir)
+            {
+                let _ = dir.sync_all();
             }
         }
         Err(_) => {
@@ -313,7 +313,7 @@ type Job = Box<dyn FnMut() + Send>;
 
 /// A job that panics is logged and does not take the saver down with it.
 fn run(job: &mut Job) {
-    if catch_unwind(AssertUnwindSafe(|| job())).is_err() {
+    if catch_unwind(AssertUnwindSafe(job)).is_err() {
         eprintln!("holzwave: a save job panicked");
     }
 }

@@ -2917,7 +2917,7 @@ mod tests {
         assert_eq!(read_identity(&public).unwrap().key_data(), key.public_key().key_data());
         // A private key, a file of nonsense, a short file, a folder and a missing file are all not a public key.
         let private = dir.join("id");
-        std::fs::write(&private, key.to_openssh(russh::keys::ssh_key::LineEnding::LF).unwrap().to_string()).unwrap();
+        std::fs::write(&private, key.to_openssh(russh::keys::ssh_key::LineEnding::LF).unwrap()).unwrap();
         assert!(read_identity(&private).is_none());
         std::fs::write(dir.join("junk"), "hello world, this is not a key").unwrap();
         std::fs::write(dir.join("short"), "ssh").unwrap();

@@ -633,14 +633,14 @@ fn nothing_under_packaging_holds_a_signing_key_or_fetches_from_anywhere_but_the_
         for marker in ["BEGIN PGP", "PRIVATE KEY", "gpg-key", "gpg-sign", "gpg_key"] {
             assert!(!text.contains(marker), "{} mentions {marker}", file.display());
         }
-        for url in unlisted_fetches(&file, &text) {
-            panic!(
-                "{} names {url}: only the Zig archive (and its index, in a comment), the pinned rustup-init of the server image \
-                 (with its version pin and sha256 check in the same file), the project's page and the pinned sources of a JSON \
-                 file below packaging/flatpak/generated/ are allowed",
-                file.display()
-            );
-        }
+        let unlisted = unlisted_fetches(&file, &text);
+        assert!(
+            unlisted.is_empty(),
+            "{} names {unlisted:?}: only the Zig archive (and its index, in a comment), the pinned rustup-init of the server image \
+             (with its version pin and sha256 check in the same file), the project's page and the pinned sources of a JSON \
+             file below packaging/flatpak/generated/ are allowed",
+            file.display()
+        );
     }
 }
 
