@@ -4584,6 +4584,9 @@ fn the_gate_script_refuses_a_dirty_tree_and_counts_only_full_clean_runs() {
     assert!(script.contains("HEAD moved during the run"), "HEAD is read again at the end");
     assert!(script.contains("the tree changed during the run"), "the tree is read again at the end");
     assert!(script.contains("[ \"$result\" = ok ] || exit 1"), "a failed gate is exit status 1");
+    // The machine is sampled while the gates run, so a failure that came with a foreign process can be told from one that did not.
+    assert!(script.contains("sample_load >> \"$out/load.log\""), "the load of the machine is kept next to the logs");
+    assert!(script.contains("busy_samples \"$gate_start\""), "a failed gate's section shows the busiest samples of its minutes");
 }
 
 #[cfg(unix)]

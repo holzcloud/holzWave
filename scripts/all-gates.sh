@@ -21,6 +21,9 @@
 # load average when the gate started, and one count line (for cargo the sum of the passed, failed and ignored figures of every
 # `test result:` line; for the node gates the totals the runner prints; for perf the PERF OK or PERF WORSE lines). A gate
 # whose exit status is 0 but which printed no count line counts as failed: a gate that ran nothing proves nothing.
+# While the gates run, load.log in the same directory gets one line every 20 seconds (time, 1-minute load average, the three
+# busiest processes); a failed gate's section of the table shows the busiest samples of its minutes, so a failure that came
+# with a foreign process can be told from one that did not.
 #
 # A series member: a run of all four gates on a clean tree appends one line to target/all-gates/series.log:
 #   <UTC date> <ok or failed> <short commit> <seconds>s gates=4
@@ -166,6 +169,21 @@ failure_lines() {
     fi
 }
 
+# One line every 20 seconds: time, 1-minute load average and the three busiest processes (by CPU), to tell a failure that
+# came with a foreign process from one that did not. ps only reads; it adds no measurable load of its own.
+sample_load() {
+    while :; do
+        busiest=$(ps -Ao pcpu=,comm= -r | head -n 3 | awk '{ cpu = $1; $1 = ""; printf "%s%% %s; ", cpu, substr($0, 2, 80) }')
+        printf '%s %s %s %s\n' "$(date +%s)" "$(date -u +%H:%M:%S)" "$(uptime | sed 's/.*load averages*: *//' | tr -d ',' | awk '{ print $1 }')" "$busiest"
+        sleep 20
+    done
+}
+
+# The busiest samples of load.log between two epoch seconds (from the start of the gate to its end).
+busy_samples() {
+    awk -v from="$1" -v to="$2" '$1 >= from - 20 && $1 <= to + 20' "$out/load.log" | sort -k3,3 -rn | head -n 6 | cut -d' ' -f2-
+}
+
 # ---- run -------------------------------------------------------------------------------------------------------------------
 
 run_list="$GATES"
@@ -177,6 +195,10 @@ details="$out/details.tmp"
 : > "$details"
 failed_gates=""
 run_start=$(date +%s)
+sample_load >> "$out/load.log" 2>/dev/null &
+sampler=$!
+trap 'kill "$sampler" 2>/dev/null || true' EXIT
+trap 'exit 1' HUP INT TERM
 
 for gate in $run_list; do
     log="$out/$gate.log"
@@ -202,6 +224,8 @@ for gate in $run_list; do
         {
             echo "-- $gate failed (exit status $code), log $log"
             failure_lines "$gate" "$log"
+            echo "busiest samples while it ran (time, 1-minute load, busiest processes):"
+            busy_samples "$gate_start" "$(date +%s)"
         } >> "$details"
     fi
     printf '%-8s %-7s %-8s %-5s %s\n' "$gate" "$status" "$seconds" "$load" "$count" >> "$table"
