@@ -69,7 +69,7 @@ Every [release](https://github.com/holzcloud/holzWave/releases) carries the pack
 - **Check a Linux package:** a release that carries `.minisig` files can be checked with
   `minisign -Vm <file> -p holzwave.pub` and `sha256sum -c SHA256SUMS --ignore-missing`, or with `sh scripts/verify-release.sh <directory>`;
   the steps and the public key are in [docs/signing.md](docs/signing.md). No release has been signed with the real key yet, and nobody has
-  checked a signature on a real distribution; the scripts were tested with stand-ins and once with a throwaway key in a container.
+  checked a signature on a real distribution; the scripts were tested with stand-ins and with a throwaway key in a container.
 
 From `0.0.1-beta4` on, the release workflow (`.github/workflows/release.yml`, started by hand) builds the Windows installer on a
 GitHub-hosted Windows runner with MSVC, the Linux packages on Ubuntu 24.04 runners (amd64 and arm64, in the repository's build
@@ -214,9 +214,10 @@ Android has no package and no channel yet. It will not be registered with Google
 
 holzWave is built with the help of an AI coding assistant: Claude, made by Anthropic, working inside a planning and review
 workflow under the direction of the owner. The code (Rust, TypeScript and the shell and PowerShell scripts), the tests, the
-documentation and the packaging files were written with that help. The numbers come from the repository's own history: on
-2026-11-06 it held 1,053 commits since 2026-10-10, and 1,051 of them carry a `Co-Authored-By: Claude` trailer. The two that
-do not are a merge commit and a work-in-progress commit. The commits are made under the owner's own identity.
+documentation and the packaging files were written with that help. The numbers come from the repository's own history, which
+begins on 2026-12-06 (earlier work is not in it): on 2026-12-11, at commit `7ff641c`, it held 155 commits, and 140 of them carry a
+`Co-Authored-By: Claude` trailer. The 15 that do not are the commits that GitHub makes when a pull request is merged, those of
+Dependabot and a few small build and CI commits. The commits are made under the owner's own identity, except those of Dependabot.
 
 The owner reads the results, runs the tests, tries the app on the machines named above and decides what ships. AI-written
 work can hold mistakes that the tests do not find, which is why every page here says what was not run.
@@ -245,7 +246,7 @@ More in [docs/building.md](docs/building.md).
 ## Status
 
 Versions go `0.0.1-alpha3`, `0.0.1-beta1`, `0.0.1-beta2`, `0.0.1-beta3`, `0.0.1-beta4` (now), `0.0.1`. `0.0.1-beta2` added the native
-integrations, the web build and libghostty on Ghostty 1.4 (Zig 0.17) with a fix for the scrollback limit. `0.0.1-beta3`
+integrations, the web build and libghostty on a newer Ghostty commit (its `build.zig.zon` says `1.3.2-dev`; Zig 0.17) with a fix for the scrollback limit. `0.0.1-beta3`
 adds the Android app (run on emulators only), the server as a sync target with remote sessions, pictures and hyperlinks
 in the terminal, and the app's own window frame. `0.0.1-beta4` fixes defects found before the release candidate (SSH host
 keys, frame pacing, paste, sync after an account change, the `wsh` pipe on Windows), adds next and previous tab, puts the licence
