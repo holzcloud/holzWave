@@ -148,6 +148,17 @@ async function closeCase(page, url) {
   assert.equal(await shown(close), "Close");
   assert.equal(await page.locator(".ip-status").textContent(), "unsaved");
 
+  // A press on the backdrop asks the same question, without any click of the page's own. The field that was typed in commits on its blur
+  // (a `change` takes the question back as any edit does), so the focus leaves it first.
+  await page.locator(".ip-box .set-title").click();
+  await page.locator(".dlg-backdrop").click({ position: { x: 4, y: 4 } });
+  await page.waitForFunction(() => document.querySelector(".aiset-close")?.getAttribute("data-armed") === "true");
+  assert.equal(await page.locator(".dlg.ip-box").count(), 1);
+  assert.equal(await page.locator(".ip-status").textContent(), "Unsaved changes. Close again to discard them.");
+  await page.locator("#ip-name").press("End");
+  await page.keyboard.type("y");
+  await page.waitForFunction(() => document.querySelector(".aiset-close")?.getAttribute("data-armed") === "false");
+
   // The button asks the same way, and the second press closes without saving anything.
   await close.click();
   assert.equal(await shown(close), "Press again to discard changes");

@@ -152,6 +152,11 @@ export interface ArmedOptions {
   released?: () => void;
   /** Told when the button becomes armed (`true`) or goes back (`false`), for a place that says the question on a line of its own. */
   changed?: (armed: boolean) => void;
+  /**
+   * Handed once, when the button is made, a function that arms it as a first press does (and does nothing while it is armed or at work), for
+   * a place whose other ways to leave (Escape, a press on the backdrop) ask the same question without a click that a script could also make.
+   */
+  exposeArm?: (arm: () => void) => void;
 }
 
 /** The live region of a scope (one for all its armed buttons) and how many drawings use it. */
@@ -304,6 +309,9 @@ export function armed(
       if (options.onError === undefined) throw failure.error;
       options.onError(failure.error);
     })();
+  });
+  options.exposeArm?.(() => {
+    if (!busy && !on) arm();
   });
   return disarm;
 }

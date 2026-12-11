@@ -233,6 +233,8 @@ async function show(): Promise<void> {
     const life = new AbortController();
     /** The two buttons' ways to take the question back, set where they are made armed. */
     let dropClose: () => void = () => {};
+    /** Arms `Close` as a press would; set where the button is made armed. */
+    let armClose: () => void = () => {};
     let dropDelete: () => void = () => {};
     let readNo = 0;
 
@@ -828,8 +830,8 @@ async function show(): Promise<void> {
         finish();
         return;
       }
-      // The press of the button itself: it arms the shared button, which says the question on its face and on the line.
-      closeButton.click();
+      // It arms the shared button as its first press does: the question is on the button's face and on the line.
+      armClose();
     };
     // A press on `Close` with nothing to ask (no changes, or a save is running) closes at once, before the shared button sees it.
     closeButton.addEventListener("click", (e) => {
@@ -849,7 +851,12 @@ async function show(): Promise<void> {
       },
       { capture: true, signal: life.signal },
     );
-    dropClose = armed(closeButton, CLOSE_TEXT, CLOSE_ARMED, box, life.signal, async () => finish(), { changed: closeChanged });
+    dropClose = armed(closeButton, CLOSE_TEXT, CLOSE_ARMED, box, life.signal, async () => finish(), {
+      changed: closeChanged,
+      exposeArm: (arm) => {
+        armClose = arm;
+      },
+    });
     backdrop.addEventListener("pointerdown", (e) => {
       if (e.target === backdrop) requestClose();
     });
