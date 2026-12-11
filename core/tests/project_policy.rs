@@ -4530,3 +4530,74 @@ fn no_tracked_text_carries_a_planning_id() {
     }
     assert!(found.is_empty(), "ids of the private planning documents in the public tree:\n{}", found.join("\n"));
 }
+
+// ---- the gate script ---------------------------------------------------------------------------------------------------
+
+/// The text of one shell function of `scripts/all-gates.sh`, from its `name() {` line to the closing brace at the margin.
+fn gate_function<'a>(script: &'a str, name: &str) -> &'a str {
+    let head = format!("\n{name}() {{\n");
+    let start = script.find(&head).unwrap_or_else(|| panic!("scripts/all-gates.sh has no function {name}")) + head.len();
+    let length = script[start..].find("\n}\n").unwrap_or_else(|| panic!("the function {name} is not closed"));
+    &script[start..start + length]
+}
+
+#[test]
+fn the_gate_script_runs_the_four_gates_in_the_fixed_order() {
+    let script = read("scripts/all-gates.sh");
+    assert!(script.starts_with("#!/bin/sh\n"), "the script is POSIX sh");
+    assert!(script.contains("\nGATES=\"cargo unit browser perf\"\n"), "the gate list and its order");
+    assert!(script.contains("\nfor gate in $run_list; do\n"), "the gates run one after the other, in the list's order");
+    // The functions are defined in the order of the list, and each holds exactly its command.
+    let order: Vec<usize> =
+        ["gate_cargo", "gate_unit", "gate_browser", "gate_perf"].iter().map(|f| script.find(&format!("\n{f}() {{\n")).unwrap()).collect();
+    assert!(order.windows(2).all(|w| w[0] < w[1]), "the gate functions follow the order of the list: {order:?}");
+    let cargo = gate_function(&script, "gate_cargo");
+    let workspace = cargo.find("    cargo test --workspace --locked --offline --no-fail-fast || first=$?\n").expect("the workspace run");
+    let server = cargo
+        .find("    cargo test --locked --offline --no-fail-fast -p holzwave-server --features in-process-workers || second=$?\n")
+        .expect("the server run with its feature: without it 27 of the 29 server test files run no test");
+    assert!(workspace < server, "the workspace run comes first");
+    assert!(cargo.contains(". scripts/env.sh"), "cargo runs with the pinned toolchain");
+    assert_eq!(gate_function(&script, "gate_unit"), "    cd app\n    npm test");
+    assert_eq!(gate_function(&script, "gate_browser"), "    cd app\n    npm run test:browser");
+    assert_eq!(gate_function(&script, "gate_perf"), "    sh scripts/perf-check.sh all");
+    // A gate whose command exited 0 but printed no count line is a failed gate, and a failing gate does not stop the others.
+    assert!(script.contains("exit status 0 but no count line"), "a gate that ran nothing does not pass");
+    assert!(script.contains("( \"gate_$gate\" ) > \"$log\" 2>&1 || code=$?"), "a failed gate is recorded and the next one runs");
+}
+
+#[test]
+fn the_gate_script_refuses_a_dirty_tree_and_counts_only_full_clean_runs() {
+    let script = read("scripts/all-gates.sh");
+    for flag in ["--list)", "--only)", "--allow-dirty)"] {
+        assert!(script.contains(&format!("        {flag}")), "the flag {flag}");
+    }
+    let refusal = script.find("if [ \"$allow_dirty\" = no ] && [ -n \"$(git status --porcelain)\" ]; then\n").expect("the dirty-tree refusal");
+    let refusal_tail = &script[refusal..];
+    assert!(refusal_tail[..refusal_tail.find("\nfi\n").unwrap()].contains("    exit 2"), "a dirty tree ends with status 2");
+    assert!(refusal < script.find("\nstamp=$(date").unwrap(), "the refusal comes before anything is written");
+    // Exactly one place writes the series log, and only for a full run on a clean tree.
+    assert_eq!(script.matches(">> \"$root/target/all-gates/series.log\"").count(), 1, "one writer of the series log");
+    let guard = "if [ -z \"$only\" ] && [ \"$allow_dirty\" = no ]; then\n    printf '%s %s %s %ss gates=4\\n'";
+    assert!(script.contains(guard), "the series line is written only without --only and without --allow-dirty, in the form that ends gates=4");
+    // The commit that ran is the commit of the line: HEAD and the tree are checked again after the gates.
+    assert!(script.contains("HEAD moved during the run"), "HEAD is read again at the end");
+    assert!(script.contains("the tree changed during the run"), "the tree is read again at the end");
+    assert!(script.contains("[ \"$result\" = ok ] || exit 1"), "a failed gate is exit status 1");
+}
+
+#[cfg(unix)]
+#[test]
+fn the_gate_script_lists_its_gates_and_rejects_what_it_does_not_know() {
+    let run = |args: &[&str]| {
+        std::process::Command::new("/bin/sh").arg(root().join("scripts/all-gates.sh")).args(args).output().expect("sh runs")
+    };
+    let listed = run(&["--list"]);
+    assert_eq!(listed.status.code(), Some(0));
+    assert_eq!(String::from_utf8_lossy(&listed.stdout), "cargo\nunit\nbrowser\nperf\n");
+    for bad in [&["--bogus"][..], &["--only"], &["--only", "nothing"]] {
+        let out = run(bad);
+        assert_eq!(out.status.code(), Some(2), "{bad:?} is a usage error");
+        assert!(String::from_utf8_lossy(&out.stderr).contains("usage:"), "{bad:?} prints the usage");
+    }
+}

@@ -30,6 +30,12 @@ cargo test --workspace
 cargo test --release -p holzwave-core --offline --test budget -- --ignored --nocapture
 ```
 
+`sh scripts/all-gates.sh` runs the four gates in one command, one after the other: `cargo test --workspace` (and the server tests that
+need `in-process-workers`), `npm test`, `npm run test:browser` and `sh scripts/perf-check.sh all`. It refuses a tree with uncommitted changes,
+keeps one log per gate and a table under `target/all-gates`, and exits non-zero when a gate failed. A release tree is checked by three
+full runs in a row on one commit; each full run appends a line to `target/all-gates/series.log`, and a run of one gate (`--only`) never does.
+It takes an hour or more and wants a quiet machine.
+
 Check the dependencies before a release:
 
 ```sh
