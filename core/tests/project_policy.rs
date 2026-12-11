@@ -3333,6 +3333,8 @@ fn plan_label_phases() -> Vec<(String, String)> {
         (String::from("1") + "5", String::from("1") + "5-" + "defects" + "-before-the-release-candidate"),
         (String::from("1") + "6", String::from("1") + "6-" + "server" + "-sessions-and-sign-in-polish"),
         (String::from("2") + "0", String::from("2") + "0-" + "calmer" + "-ui"),
+        (String::from("1") + "7", String::from("1") + "7-" + "planning" + "-and-document-alignment"),
+        (String::from("1") + "8", String::from("1") + "8-" + "release" + "-engineering"),
     ]
 }
 
@@ -3382,7 +3384,7 @@ fn no_public_file_carries_a_plan_label() {
 #[test]
 fn the_plan_label_scan_sees_ids_threat_ids_phase_names_and_spike_names_and_skips_dates_and_longer_numbers() {
     // Every sample is built from pieces, so that this file holds no label itself. Each row runs for every phase.
-    assert_eq!(plan_label_phases().len(), 10, "the phases whose labels stay out of the public tree");
+    assert_eq!(plan_label_phases().len(), 12, "the phases whose labels stay out of the public tree");
     let second_name = String::from("native") + "-integrationen";
     let last_name = String::from("eigener") + "-fensterrahmen";
     let server_name = String::from("server") + "-sync-and-remote-sessions";
@@ -3422,7 +3424,7 @@ fn the_plan_label_scan_sees_ids_threat_ids_phase_names_and_spike_names_and_skips
         assert_eq!(hit(&format!("the folder {directory}/")), [directory.clone()], "the phase directory ({phase})");
         assert_eq!(plan_label_hits(&format!("one\ntwo {id}\nthree")), [(2, id)], "the line number is one-based ({phase})");
     }
-    // The shapes of the first phase and the spike labels are unchanged: only these ten phases, nothing in between.
+    // The shapes of the first phase and the spike labels are unchanged: only these twelve phases, nothing in between.
     let other = String::from("0") + "9";
     assert!(plan_label_hits(&format!("{other}-12 and T-{other}-1 and {other}-extras")).is_empty(), "a phase that is no label");
     let hit = |text: &str| plan_label_hits(text).into_iter().map(|(_, label)| label).collect::<Vec<_>>();
@@ -3450,7 +3452,26 @@ fn the_plan_label_scan_sees_ids_threat_ids_phase_names_and_spike_names_and_skips
         String::from("1") + "6",
         String::from("2") + "0"
     );
-    assert_eq!(hit(&nine).len(), 10, "all ten phases on one line");
+    assert_eq!(hit(&nine).len(), 10, "ten phases on one line");
+}
+
+#[test]
+fn the_plan_label_scan_knows_the_alignment_and_release_phases() {
+    // Built from pieces, so that this file holds no label. The two newest phases are in the guard.
+    let hit = |text: &str| plan_label_hits(text).into_iter().map(|(_, label)| label).collect::<Vec<_>>();
+    for (phase, name) in [
+        (String::from("1") + "7", String::from("planning") + "-and-document-alignment"),
+        (String::from("1") + "8", String::from("release") + "-engineering"),
+    ] {
+        let id = format!("{phase}-01");
+        assert_eq!(hit(&format!("see ({id})")), [id.clone()], "a plan id ({phase})");
+        let threat = format!("T-{phase}-01");
+        assert_eq!(hit(&format!("a bound ({threat})")), [format!("T-{phase}-0")], "a threat id ({phase})");
+        let directory = format!("{phase}-{name}");
+        assert_eq!(hit(&format!("the folder {directory}/")), [directory.clone()], "the phase directory ({phase})");
+        assert!(hit(&format!("released on 2026-{phase}-17")).is_empty() && hit("released on 2026-12-17").is_empty(), "a date ({phase})");
+        assert!(hit(&format!("{phase}-123")).is_empty(), "a longer number ({phase})");
+    }
 }
 
 // ---- the planning and the local tooling stay private -----------------------------------------------------
