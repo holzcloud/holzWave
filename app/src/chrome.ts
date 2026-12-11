@@ -414,6 +414,7 @@ export async function initChrome(): Promise<void> {
       lastApply(await call<View>("focus_pane", { pane }));
     },
     close: closePaneAfterAsking,
+    input: focusInput,
   });
   tick();
   setInterval(tick, CLOCK_MS);

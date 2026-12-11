@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // The pane menu (docs/design.md section 5, row `Pane menu`): every header ends with `⋯` (named `Pane actions`, a menu button) before `×`;
 // pressing it opens the menu of that pane; choosing `Split right` there splits that pane and not the focused one (the pane is focused
-// first, through the core); the menu closes and the keyboard goes back to the button. Escape, a press outside, Tab and a second press on
+// first, through the core); the menu closes and the keyboard goes to the terminal (the name editor of `Rename…` keeps it; a refused
+// choice and Escape return it to the button). Escape, a press outside, Tab and a second press on
 // the button close it. The stub plays the core: `focus_pane` answers a view whose focus is the pane asked for.
 import assert from "node:assert/strict";
 import { callsOf, currentBackend, emit } from "./lib.mjs";
@@ -58,6 +59,8 @@ async function open(page, url, { focus = 1, tabs = 1, remote = null, stacked = f
 const more = (page, pane) => page.locator(`.panehead[data-pane="${pane}"] .ph-more`);
 const menu = (page) => page.locator(".pane-menu");
 const rowsOf = (page) => menu(page).evaluate((m) => [...m.children].map((c) => (c.getAttribute("role") === "separator" ? "---" : c.querySelector(".pm-label").textContent)));
+/** The terminal input has the keyboard. */
+const inTerminal = (page) => page.evaluate(() => document.activeElement === document.getElementById("ime"));
 const activeIs = (page, pane) => page.evaluate((p) => document.activeElement === document.querySelector(`.panehead[data-pane="${p}"] .ph-more`), pane);
 
 export default async function ({ page, url, errors }) {
@@ -90,7 +93,7 @@ async function buttonCase(page, url) {
   }
 }
 
-/** The menu of pane 2 opened while pane 1 has the focus: `Split right` splits pane 2, the menu closes, the button has the keyboard. */
+/** The menu of pane 2 opened while pane 1 has the focus: `Split right` splits pane 2, the menu closes, the terminal has the keyboard. */
 async function splitCase(page, url) {
   await open(page, url, { focus: 1 });
   await more(page, 2).click();
@@ -110,7 +113,8 @@ async function splitCase(page, url) {
   assert.deepEqual(order, ["focus_pane", "split"]);
   assert.equal(await menu(page).count(), 0, "the menu closed");
   assert.equal(await more(page, 2).getAttribute("aria-expanded"), "false");
-  assert.equal(await activeIs(page, 2), true, "the keyboard is back on the button");
+  assert.equal(await inTerminal(page), true, "the keyboard is in the terminal, not on the button");
+  assert.equal(await activeIs(page, 2), false);
 
   // On the pane that already has the focus nothing is asked of the core first.
   await page.evaluate(() => window.__MOCK__.calls.splice(0));
@@ -240,7 +244,7 @@ async function keysCase(page, url) {
   await menu(page).waitFor({ state: "detached" });
   await page.waitForFunction(() => window.__MOCK__.callsOf("split").length === 1);
   assert.deepEqual(await callsOf(page, "split"), [{ column: true }], "Enter on Split down splits down");
-  assert.equal(await activeIs(page, 1), true, "the keyboard is back on ⋯");
+  assert.equal(await inTerminal(page), true, "the keyboard is in the terminal after a row chosen with Enter");
 
   // With two tabs no row is dim: the arrows visit the move rows too.
   await open(page, url, { tabs: 2 });
@@ -260,6 +264,7 @@ async function actionsCase(page, url) {
   await menu(page).getByRole("menuitem", { name: /^Rename…/ }).click();
   await page.locator("input.rename-input").waitFor();
   assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("rename-input")), true, "the name editor has the keyboard, not the button");
+  assert.equal(await inTerminal(page), false, "and not the terminal");
   assert.deepEqual(await callsOf(page, "focus_pane"), [{ pane: 2 }], "the pane of the menu is focused before it is renamed");
   const over = await page.evaluate(() => {
     const input = document.querySelector("input.rename-input").getBoundingClientRect();
@@ -280,12 +285,13 @@ async function actionsCase(page, url) {
     // The tab the pane goes to has the focus pane 11; the pane moved is the one of the menu, not the focused one.
     assert.deepEqual(await callsOf(page, "move_pane"), [{ pane: 2, target: 11, edge: "right" }], `${label} moves pane 2 into the other tab (${count})`);
     assert.equal(await menu(page).count(), 0);
+    await page.waitForFunction(() => document.activeElement === document.getElementById("ime"));
   }
 }
 
 /**
  * The order of a choice. The menu closes at once and the keyboard stays where it is while the core answers `focus_pane`; the action runs
- * after the answer, and only then does the keyboard go back to the button (an action that takes it, the name editor, keeps it). So an
+ * after the answer, and only then does the keyboard go to the terminal (an action that takes it, the name editor, keeps it). So an
  * action never starts from a focus that is about to be replaced, and a refused focus runs nothing.
  */
 async function orderCase(page, url) {
@@ -303,13 +309,15 @@ async function orderCase(page, url) {
   await menu(page).getByRole("menuitem", { name: /^Split right/ }).click();
   await menu(page).waitFor({ state: "detached" });
   assert.equal(await activeIs(page, 2), false, "while the core answers the keyboard is not put on the button");
+  assert.equal(await inTerminal(page), false, "nor in the terminal");
   assert.deepEqual(await callsOf(page, "split"), [], "and the action has not run");
   await page.evaluate(() => window.__GO());
   await page.waitForFunction(() => window.__MOCK__.callsOf("split").length === 1);
-  await page.waitForFunction(() => document.activeElement === document.querySelector('.panehead[data-pane="2"] .ph-more'));
+  await page.waitForFunction(() => document.activeElement === document.getElementById("ime"));
+  assert.equal(await activeIs(page, 2), false, "the keyboard went to the terminal, not to the button");
   assert.deepEqual(await callsOf(page, "split"), [{ column: false }]);
 
-  // A refusal of the core: nothing runs and the keyboard still comes back to the button.
+  // A refusal of the core: nothing runs and the keyboard comes back to the button, not the terminal.
   await page.evaluate(() => {
     window.__MOCK__.calls.splice(0);
     window.__MOCK__.setView({ ...window.__MOCK__.view(), focus: 1 });

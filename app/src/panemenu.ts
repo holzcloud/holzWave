@@ -4,7 +4,8 @@
 // registry. It hangs under the button, right-aligned with it, and shows the pane's actions with the chord of the platform at the right.
 // A row focuses the pane the button belongs to and then runs its action, because the actions of a pane act on the focused one, so
 // the choice never lands on the pane that happened to be focused. The layer closes on a choice, on Escape, on a press outside, on
-// Tab, when the window changes size and when its pane leaves; the keyboard returns to the button. Everything is `textContent`.
+// Tab, when the window changes size and when its pane leaves. A choice gives the keyboard to the terminal (the name editor of `Rename…`
+// keeps it); Escape, Tab and the button itself return it to the button. Everything is `textContent`.
 import { listActions, isAvailable, runAction } from "./actions.js";
 import { el } from "./dom.js";
 import { paneConns } from "./connstate.js";
@@ -19,9 +20,11 @@ export interface PaneMenuHandlers {
   focus: (pane: number) => Promise<void>;
   /** Close or detach `pane` after the question the `×` asks. */
   close: (pane: number) => void;
+  /** Give the keyboard to the terminal input. */
+  input: () => void;
 }
 
-let handlers: PaneMenuHandlers = { focus: () => Promise.resolve(), close: () => {} };
+let handlers: PaneMenuHandlers = { focus: () => Promise.resolve(), close: () => {}, input: () => {} };
 
 /** Hand over the functions the menu's rows need. */
 export function setPaneMenuHandlers(next: PaneMenuHandlers): void {
@@ -88,9 +91,12 @@ function choose(open: Open, row: MenuRow): void {
   const id = row.id;
   if (id === null) return;
   closePaneMenu(false);
-  const back = (): void => {
+  const free = (): boolean => {
     const now = document.activeElement;
-    if (open.button.isConnected && (now === null || now === document.body)) open.button.focus({ preventScroll: true });
+    return now === null || now === document.body;
+  };
+  const back = (): void => {
+    if (open.button.isConnected && free()) open.button.focus({ preventScroll: true });
   };
   void (async () => {
     if (state.view?.focus !== pane) {
@@ -104,7 +110,7 @@ function choose(open: Open, row: MenuRow): void {
     // The pane may be gone by the time the core has answered; the action would then act on another one.
     if (state.view?.focus !== pane) return back();
     runAction(id);
-    back();
+    if (free()) handlers.input();
   })();
 }
 
