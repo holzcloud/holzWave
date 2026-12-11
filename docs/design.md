@@ -83,6 +83,9 @@ default.
 - 4 px grid; steps 4, 8, 12, 16, 24.
 - Radius: 8 (controls), 16 (panes in card styles), 24 (overlays), 999 (pills).
 - Hairlines are 1 px `--hw-edge`. Shadows only on floating layers (menus, palettes), never between panes.
+- The shadow of a floating layer is one token, `--hw-shadow-float` (`0 1rem 3.333rem rgb(0 0 0 / .5)`: 12 px down and 40 px of blur at
+  100 %, in rem so the UI scale moves it). A sheet for a floating layer reads the token and writes no shadow of its own; the pane menu
+  does so first, and the older layers (dialogs, hand-over, notices) move to it when their sheets are next touched.
 - Pane padding 6 px around the grid (as built); the grid never sits flush against a pane edge.
 
 ## 5. Components

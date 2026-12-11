@@ -69,6 +69,8 @@ export default async function ({ page, url, errors }) {
   await remoteCase(page, url);
   await keysCase(page, url);
   await actionsCase(page, url);
+  await orderCase(page, url);
+  await tabCase(page, url);
   await placementCase(page, url);
   assert.deepEqual(errors, [], "the page reported errors");
 }
@@ -257,6 +259,7 @@ async function actionsCase(page, url) {
   await more(page, 2).click();
   await menu(page).getByRole("menuitem", { name: /^Rename…/ }).click();
   await page.locator("input.rename-input").waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("rename-input")), true, "the name editor has the keyboard, not the button");
   assert.deepEqual(await callsOf(page, "focus_pane"), [{ pane: 2 }], "the pane of the menu is focused before it is renamed");
   const over = await page.evaluate(() => {
     const input = document.querySelector("input.rename-input").getBoundingClientRect();
@@ -278,6 +281,66 @@ async function actionsCase(page, url) {
     assert.deepEqual(await callsOf(page, "move_pane"), [{ pane: 2, target: 11, edge: "right" }], `${label} moves pane 2 into the other tab (${count})`);
     assert.equal(await menu(page).count(), 0);
   }
+}
+
+/**
+ * The order of a choice. The menu closes at once and the keyboard stays where it is while the core answers `focus_pane`; the action runs
+ * after the answer, and only then does the keyboard go back to the button (an action that takes it, the name editor, keeps it). So an
+ * action never starts from a focus that is about to be replaced, and a refused focus runs nothing.
+ */
+async function orderCase(page, url) {
+  await open(page, url, { focus: 1 });
+  await page.evaluate(() => {
+    const hold = new Promise((go) => (window.__GO = go));
+    window.__MOCK__.on("focus_pane", async (a) => {
+      await hold;
+      const next = { ...window.__MOCK__.view(), focus: a.pane };
+      window.__MOCK__.setView(next);
+      return next;
+    });
+  });
+  await more(page, 2).click();
+  await menu(page).getByRole("menuitem", { name: /^Split right/ }).click();
+  await menu(page).waitFor({ state: "detached" });
+  assert.equal(await activeIs(page, 2), false, "while the core answers the keyboard is not put on the button");
+  assert.deepEqual(await callsOf(page, "split"), [], "and the action has not run");
+  await page.evaluate(() => window.__GO());
+  await page.waitForFunction(() => window.__MOCK__.callsOf("split").length === 1);
+  await page.waitForFunction(() => document.activeElement === document.querySelector('.panehead[data-pane="2"] .ph-more'));
+  assert.deepEqual(await callsOf(page, "split"), [{ column: false }]);
+
+  // A refusal of the core: nothing runs and the keyboard still comes back to the button.
+  await page.evaluate(() => {
+    window.__MOCK__.calls.splice(0);
+    window.__MOCK__.setView({ ...window.__MOCK__.view(), focus: 1 });
+    window.__MOCK__.on("focus_pane", () => {
+      throw "refused";
+    });
+  });
+  await emit(page, "layout", view(1));
+  await more(page, 2).click();
+  await menu(page).getByRole("menuitem", { name: /^Split down/ }).click();
+  await page.waitForFunction(() => document.activeElement === document.querySelector('.panehead[data-pane="2"] .ph-more'));
+  assert.deepEqual(await callsOf(page, "split"), [], "a refused focus runs no action");
+}
+
+/** The active tab changes while the menu is open: the pane of the menu is not on screen any more, so the layer goes. */
+async function tabCase(page, url) {
+  await open(page, url, { focus: 1, tabs: 2 });
+  await more(page, 2).click();
+  await menu(page).waitFor();
+  await emit(page, "layout", {
+    ...view(11, 2),
+    tabs: [
+      { title: "tab 1", active: false, focus: 1, panes: 2 },
+      { title: "tab 2", active: true, focus: 11, panes: 1 },
+    ],
+    panes: [[11, { x: 0, y: 0, w: 1, h: 1 }]],
+    dividers: [],
+  });
+  await menu(page).waitFor({ state: "detached" });
+  assert.equal(await page.locator(".pane-menu").count(), 0, "the menu of a pane of the other tab is closed");
+  await page.waitForFunction(() => document.querySelectorAll(".panehead").length === 1);
 }
 
 /** The rect of the menu, the button and the window, in CSS px. */

@@ -55,6 +55,9 @@
   --hw-warn: #e8c15c;
   --hw-danger: #ec8272;
   --hw-info: #8fb8d8;
+  /* The one shadow of the floating layers (docs/design.md section 4): the layer's own sheet reads this and never writes a shadow of its
+     own. In rem, so the UI scale moves it with the layer (12 px down and 40 px of blur at 100 %). */
+  --hw-shadow-float: 0 1rem 3.333rem rgb(0 0 0 / .5);
   /* The height of a pane's header strip in CSS px; scene.ts sets it from the root font size on every fit. Until it has, the strip is
      as high as the hit floor, which is what the scene derives for it at 100 %. */
   --hw-header: var(--hw-hit);

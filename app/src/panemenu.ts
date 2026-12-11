@@ -71,28 +71,40 @@ function onResize(): void {
   closePaneMenu(false);
 }
 
-/** A row was chosen: close the menu, focus its pane and run the action, or hand the pane to the question of the `×`. */
+/**
+ * A row was chosen. The `×` question takes the keyboard back to the button first, as it always did (the question puts its own focus on
+ * top). Any other row closes the layer without moving the keyboard, focuses its pane through the core, runs its action, and only then
+ * returns the keyboard to the button, and only when the action did not take it (the name editor of `Rename…` does): the button does not
+ * hold the keyboard during the core's answer, so the action never starts from a focus that is about to be replaced.
+ */
 function choose(open: Open, row: MenuRow): void {
   if (row.disabled) return;
-  closePaneMenu(true);
   const pane = open.pane;
   if (row.closes) {
+    closePaneMenu(true);
     handlers.close(pane);
     return;
   }
   const id = row.id;
   if (id === null) return;
+  closePaneMenu(false);
+  const back = (): void => {
+    const now = document.activeElement;
+    if (open.button.isConnected && (now === null || now === document.body)) open.button.focus({ preventScroll: true });
+  };
   void (async () => {
     if (state.view?.focus !== pane) {
       try {
         await handlers.focus(pane);
       } catch {
+        back();
         return; // the core refused: the action would act on the wrong pane
       }
     }
     // The pane may be gone by the time the core has answered; the action would then act on another one.
-    if (state.view?.focus !== pane) return;
+    if (state.view?.focus !== pane) return back();
     runAction(id);
+    back();
   })();
 }
 
