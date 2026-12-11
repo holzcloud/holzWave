@@ -182,7 +182,7 @@ the design rules are in [docs/design.md](docs/design.md).
 
 ## What works today
 
-Built and tested by the author on macOS and Windows, and on Linux up to `0.0.1-beta1` (the `0.0.1-beta2` Linux packages were not started):
+Built and tested by the author on macOS and Windows, and on Linux up to `0.0.1-beta1` (the Linux packages of `0.0.1-beta4` were not started):
 
 | Feature | Status |
 |---|---|
@@ -305,6 +305,25 @@ system when this was written.
   password has about 2.6 % per day to guess a one-time code from many addresses. The figures are calculated, not measured
   ([docs/server.md](docs/server.md#sessions-and-limits)). The new sign-in limits were not run behind a real proxy.
 - Android shares this code and was not built with it.
+
+Changed since `0.0.1-beta4` (in no release yet), and not run for real: nothing below was tried in the built app on Windows or
+Linux, on a real touch screen or with a screen reader.
+
+- The window is calmer. One size, `--hw-hit` (28 px, 44 px under a coarse pointer), is the height of the bars and rows that are
+  hit; every button that ends or removes something asks twice the same way (`Press again to delete`, back after 4 seconds);
+  failures are said in fixed sentences and never in a host's own words; the pane header ends with `⋯` (a menu of the pane's
+  actions with their keys) and `×`; the Connections form shows its daily fields first and folds the rest under `ADVANCED`;
+  Settings is a rail of sections and one panel; the account dialog has three groups; the title bar shows glyphs instead of
+  words in a window narrower than 60 rem. This was tested in WebKit and Chromium with emulated touch and narrow windows, by
+  unit tests and by source guards, and the pictures above were rendered again from the design page; the 60 rem threshold (the
+  plan said 40 rem) and the pictures have not been accepted by the owner. The phone changes of this work (Android Back, the
+  Connections list first on a phone, the key row) are not built and belong to the Android block after `0.0.1`.
+- A server pane keeps what is typed while it attaches (4 KiB, 30 seconds, in memory) and sends it once; signing in to a server
+  again from the same desktop installation replaces its earlier device after the new sign-in was kept; the server refuses to start
+  when a sign-in provider has no `allowed_domains` and no `allowed_groups` ([docs/server.md](docs/server.md)); in the server image
+  each person's shell has a user name (`u<id>`). The re-sign-in was run through the stand-in only (not a public proxy or CA); the
+  macOS keychain and the macOS certificate check, Windows and Android did not run it.
+- A file dropped on a pane in the browser build is not typed while a dialog is open.
 
 ## Documentation
 

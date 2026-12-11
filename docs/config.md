@@ -83,8 +83,8 @@ Rules that hold for every file:
   as `<name>.bad` before the next save can overwrite them. Keep a `.bad` copy if you want it: the next one replaces it.
 - **Hand edits are welcome.** An unknown key is ignored, so a file written by a newer version still loads. Edit while
   the app runs: when its window gains focus the page calls `reload_settings`, which looks at `settings.json` and
-  `themes/` (sizes and modification times only) and applies what changed. A half-saved edit that cannot be parsed leaves the settings in force and shows a
-  warning in the settings dialog.
+  `themes/` (sizes and modification times only) and applies what changed. A half-saved edit that cannot be parsed leaves the settings in force, and the settings dialog says in one fixed sentence
+  that the settings files could not be read (it never shows what a file says; `Reload from file` tries again).
 
 ## `settings.json`
 
@@ -173,15 +173,15 @@ also in `%SystemRoot%\System32`, with `.exe` added when the name has no extensio
 its full path. Anything else is unusable: a program that is not found, a directory, a file without the permission to
 run, and a relative path such as `./sh` or `~/bin/fish` (it is never looked up, and `~` is not expanded). Then the
 platform default above starts instead, the pane's first line says so (`holzWave: the shell setting "..." was not
-found; ... is used instead`), and the settings dialog lists the same sentence among its warnings for as long as the
-value stays unusable. Nothing is rewritten in `settings.json`: put a working program there, or delete the key. The
+found; ... is used instead`), and the settings dialog says, in its one fixed sentence about the settings files, that they could not be read for as long as
+the value stays unusable (it does not quote the setting). Nothing is rewritten in `settings.json`: put a working program there, or delete the key. The
 settings dialog has no row for it; edit the file.
 
 `link_schemes` lists the kinds of link that a click may act on, and the program that opens it checks the list at every
 click, whatever the page asked for; a change in the file is in force from the next click after the app has read it (above). A link whose scheme is not in
 the list is refused, and with an empty list no link does anything. Entries are lower-cased; a duplicate, an entry that is
 not a scheme name, and any of `javascript`, `data`, `vbscript`, `blob` and `about` are dropped when the file is read, each
-kind of drop with one warning in the settings dialog, so none of these can be turned on from the file or by hand. A
+kind of drop with one warning of the core (the settings dialog shows no warning's text, only its one fixed sentence that the settings files could not be read), so none of these can be turned on from the file or by hand. A
 link may be written in any letter case. Every scheme that you add is handed to the operating system's handler for that
 scheme, with the link text as written and as the only argument, so add a scheme only when you trust the program that
 handles it. Before that the program refuses, for every link, any control, blank or invisible character (a direction mark
@@ -359,7 +359,7 @@ pasteboard in process, bounded at 16 MiB; elsewhere the shell answers an error a
 clipboard), because the app's web view on macOS has no `navigator.clipboard`. A macOS version that asks before an app
 reads the pasteboard may ask the first time that fallback runs; the web view's own `paste` event, which is the usual
 route, never asks. Several lines still ask first, and a program that asked for bracketed paste gets it. In a text field
-of the page (search, a name, the palette) none of these shortcuts is the page's: copy and paste are the field's own.
+of the page (search, a name, the palette) none of these shortcuts is the page's: copy and paste are the field's own. While a dialog, a question, the palette or the phone's sheet is open, a paste does not reach the terminal behind it (a text field of that layer still takes it). This was tested in WebKit and Chromium and never in the built app.
 
 **Images.** The terminal never writes an image. When the clipboard holds an image and no text, `Cmd+V` makes the core send
 an empty bracketed paste (the start and the end of a bracketed paste with nothing between) to a program that asked for
@@ -527,6 +527,8 @@ pane, and `tab.move_to_new_window` the shown tab, a window beside this one (both
 keeps its shell, its scrollback and its name; a pane or tab that is alone in its window cannot be torn off, and moving
 the last pane out of a window closes that window. A tear-off that is refused (a lone pane or tab, no window to be had)
 leaves everything where it is and says why in the status line for a few seconds.
+
+A pane header also has `⋯` (named Pane actions) before its ×. It opens a menu of the pane's actions with their keys: split right and down, rename, move to the next or the previous tab (dim when the workspace has one tab), move to a new window, and close (a pane of a server session says detach instead). The arrow keys, `Home` and `End` move in it, `Enter` chooses and `Escape` closes it. The browser build does not list the move to a new window. It was tested in WebKit and Chromium and never in the built app on Windows or Linux.
 
 Every tab, workspace chip and pane header has a × at its right end, always visible, that closes it after a question: the
 name of what closes, how many shells end with it, and, when it is everything in the window, that the window closes (or

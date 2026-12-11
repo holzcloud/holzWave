@@ -707,7 +707,9 @@ A reverse proxy in front of the server may compress the page files; the WebSocke
 - A program's clipboard escape sequence does nothing in the browser, as on the desktop. Download works for images, video, audio
   and PDF files, and a refused download says why (secrets locked, file not found, not allowed to read it, another kind of file).
   Upload takes a file dropped on a shell pane, on a chat pane (the path goes into the message) and on a file browser (the
-  file is selected when the list shows the upload folder). The refusal for a saved SSH or SFTP connection was not tried over a
+  file is selected when the list shows the upload folder). While a dialog, a question or the palette is open, the path of a
+  file dropped on a shell pane is not typed into the terminal behind it: the file stays stored and the line says `Not typed
+  into the terminal: a dialog was open.` (tested in WebKit and Chromium against the real server). The refusal for a saved SSH or SFTP connection was not tried over a
   real SSH login.
 - The dependency lock of the project holds two generations of the `rsa` crate: one comes with the SSH client and one with the OpenID
   Connect library.

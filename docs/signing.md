@@ -7,7 +7,7 @@
 > [!IMPORTANT]
 > **Status.** The signing scripts exist and were tested with stand-ins, and once with a real minisign and a throwaway
 > key in a container. **No release has been signed yet**: the real key does not exist, so
-> `packaging/minisign/holzwave.pub` is not in the repository, and every release made so far (including `0.0.1-beta2`)
+> `packaging/minisign/holzwave.pub` is not in the repository, and every release made so far (`0.0.1-beta4` is the only one in this repository)
 > has no signature file. The page says what a signed Linux release will carry, how to check it, and what is not signed at
 > all. The list of what has not been tried is at the end ([Untested](#untested)).
 

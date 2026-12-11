@@ -170,6 +170,12 @@ thread and is driven over a channel (section 5). This shapes the whole concurren
   Replies to a program's own queries wait at most 256 KiB for the writer; past that whole replies are dropped, what
   the user typed or pasted never is. Only replies count towards that limit, so a program that asks something while a
   large paste drains into it still gets its answer.
+- **A paste that waits.** A caller waits at most two seconds for the engine thread. A paste that got no answer in that time
+  stays queued, ahead of anything typed after it, and the status line says `The pane is busy. The text is pasted when it is
+  free.`; a command put on the prompt from the history list, the sidebar or the chat's Insert at prompt takes the same place in
+  the queue. If the engine thread later finds that the text is written only with the person's yes (text that could run commands),
+  nobody is left to ask: it is not written and a line in the pane says so. This was tested with scripted panes, not with a real
+  busy program.
 - Frames are paced: at most one per 8 ms per pane, and none while nothing changed. The pace counts frames sent, not
   attempts, so a key that changes nothing does not delay the echo of the next one.
 - **Closing is explicit and ends in one place.** A pane ends by `close` (or by dropping the last handle), by the shell
