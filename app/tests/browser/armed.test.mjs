@@ -32,6 +32,8 @@ export default async function ({ page, url, errors }) {
   await names(page);
   await widths(page);
   await busyAndFailure(page);
+  await focusAfterWork(page);
+  await deadDrawing(page);
   await redraw(page);
   await forcedColours(page);
   await reducedMotion(page);
@@ -342,6 +344,101 @@ async function busyAndFailure(page) {
   assert.equal(await page.evaluate(() => window.__A__.calls.length), before + 1);
   await page.evaluate(() => window.__A__.pending.shift().resolve());
   await page.waitForFunction(() => !document.getElementById("a").disabled);
+}
+
+/**
+ * The keyboard after the work. A disabled button loses it in some engines and `focus()` on it does nothing, so a caller that puts the
+ * focus back on the button after a failure or a cancel (the revoke button of the devices dialog) would lose it. The helper gives the focus back
+ * once the button is enabled again, but only when the button held it and nothing took it meanwhile.
+ */
+async function focusAfterWork(page) {
+  const focused = () => page.evaluate(() => document.activeElement?.id ?? "");
+  const press = async (id) => {
+    await page.evaluate((i) => document.getElementById(i).focus(), id);
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Enter");
+    await page.waitForFunction((i) => document.getElementById(i).disabled, id);
+  };
+  // Settled: the engine dropped the focus from the disabled button (made so in every engine here); the helper gives it back.
+  for (const how of ["resolve", "reject"]) {
+    await press("a");
+    await page.evaluate(() => document.activeElement?.blur());
+    assert.equal(await focused(), "", "the focus is gone while the button is disabled");
+    await page.evaluate((h) => window.__A__.pending.shift()[h](new Error("no")), how);
+    await page.waitForFunction(() => !document.getElementById("a").disabled);
+    assert.equal(await focused(), "a", `the button has the keyboard again after ${how}`);
+    await page.evaluate(() => window.__A__.errors.splice(0));
+  }
+  // The work itself moved the focus elsewhere (a field, the next row): that stays.
+  await press("a");
+  await page.evaluate(() => document.getElementById("field").focus());
+  await page.evaluate(() => window.__A__.pending.shift().resolve());
+  await page.waitForFunction(() => !document.getElementById("a").disabled);
+  assert.equal(await focused(), "field", "a focus that the work set is not taken back");
+  // A button that did not hold the focus (a press that did not focus it) does not take it.
+  await page.evaluate(() => document.getElementById("field").focus());
+  await page.evaluate(() => {
+    const a = document.getElementById("a");
+    a.click();
+    a.click();
+  });
+  await page.waitForFunction(() => document.getElementById("a").disabled);
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.evaluate(() => window.__A__.pending.shift().resolve());
+  await page.waitForFunction(() => !document.getElementById("a").disabled);
+  assert.equal(await focused(), "", "a button that never had the focus does not grab it");
+}
+
+/**
+ * A drawing that is gone (its signal aborted): a press on a button that is left over arms nothing, starts no timer and no Escape handler
+ * (Escape is not swallowed); and the answer of work that was running when the drawing went is not told to the place (`released` and
+ * `onError` stay silent, a failure is swallowed), while the button itself is free again.
+ */
+async function deadDrawing(page) {
+  await page.evaluate(() => {
+    const A = window.__A__;
+    A.released = 0;
+    A.seen = 0;
+    A.ctl3 = new AbortController();
+    const panel3 = A.dom.el("div", "", document.body);
+    panel3.id = "scratch3";
+    panel3.setAttribute("role", "dialog");
+    Object.assign(panel3.style, { position: "fixed", left: "40px", top: "300px", zIndex: "9999", background: "#1d0f26", padding: "12px" });
+    A.make("d", "End", A.dom.armedWords("End"), { released: () => A.released++ }, panel3, A.ctl3.signal);
+    A.make("e", "End", A.dom.armedWords("End"), { released: () => A.released++ }, panel3, A.ctl3.signal);
+    // Sees an Escape that nothing swallowed: a capture handler of the window would stop it before the document, and the recorder keeps it from the dialog below.
+    A.recorder = (e) => {
+      if (e.key === "Escape") {
+        A.seen++;
+        e.stopPropagation();
+      }
+    };
+    document.addEventListener("keydown", A.recorder, true);
+  });
+  const d = page.locator("#scratch3 #d");
+  const e = page.locator("#scratch3 #e");
+  // Work is running when the drawing goes; then it fails.
+  await e.click();
+  await e.click();
+  await page.waitForFunction(() => document.getElementById("e").disabled);
+  await page.evaluate(() => window.__A__.errors.splice(0));
+  await page.evaluate(() => window.__A__.ctl3.abort());
+  await page.evaluate(() => window.__A__.pending.shift().reject(new Error("late")));
+  await page.waitForFunction(() => !document.getElementById("e").disabled);
+  assert.equal(await e.getAttribute("aria-busy"), null, "the button is free again");
+  assert.deepEqual(await page.evaluate(() => window.__A__.errors), [], "the failure of a dead drawing is not told to the place");
+  assert.equal(await page.evaluate(() => window.__A__.released), 0, "and `released` does not run for it");
+  // A press on a button of the dead drawing arms nothing.
+  await d.click();
+  assert.equal(await armedOf(d), "false", "a dead drawing is not armed");
+  await page.clock.runFor(100);
+  await page.keyboard.press("Escape");
+  assert.equal(await page.evaluate(() => window.__A__.seen), 1, "Escape reaches the page: no handler of the dead drawing swallows it");
+  assert.equal(await page.evaluate(() => window.__A__.closed), 0, "(the recorder kept it from the dialog)");
+  await page.evaluate(() => {
+    document.removeEventListener("keydown", window.__A__.recorder, true);
+    document.getElementById("scratch3").remove();
+  });
 }
 
 /** A redraw (the signal of the drawing aborts): the button is plain, its timer is gone and its live region is removed with the last user. */

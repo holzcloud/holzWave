@@ -194,7 +194,9 @@ function liveRegion(scope: HTMLElement, signal: AbortSignal): HTMLElement {
  * carries `data-armed="true"`, says its words in `aria-label` and once in a polite live region of the scope, and goes back after
  * `ARM_MS`, when the focus or a press goes anywhere else in `scope`, on Escape (before the dialog's own Escape) and when `signal`
  * aborts (the redraw). Arming one button takes another of the same scope back. After the second press the button is disabled with
- * `aria-busy` and keeps its armed words until `act` settles; a failure brings the plain label back and goes to `options.onError`.
+ * `aria-busy` and keeps its armed words until `act` settles; a failure brings the plain label back and goes to `options.onError`. A button
+ * that held the keyboard gets it back when it is enabled again, unless the work put it elsewhere. A drawing whose `signal` has aborted
+ * arms nothing, and the answer of work that outlived it is not told to the place (no `released`, no `onError`).
  * Going away is read from the `focusin` and `pointerdown` of the scope, not from `blur`, because a button that a press did not focus (as
  * in WebKit on a Mac) never blurs.
  */
@@ -245,6 +247,8 @@ export function armed(
     options.changed?.(false);
   };
   const arm = (): void => {
+    // A drawing that is gone arms nothing: its abort has run already, so no timer and no Escape handler may start for it.
+    if (signal.aborted) return;
     armedIn.get(scope)?.();
     armedIn.set(scope, disarm);
     on = true;
@@ -291,6 +295,9 @@ export function armed(
     }
     stop();
     busy = true;
+    // A disabled button loses the keyboard in some engines (and `focus()` on it does nothing), so the focus is noted here and given back
+    // below, once the button is enabled: an `act` that calls `button.focus()` after a failure or a cancel means exactly that.
+    const held = document.activeElement === button;
     button.disabled = true;
     setAttr(button, "aria-busy", "true");
     void (async () => {
@@ -303,8 +310,15 @@ export function armed(
       busy = false;
       button.disabled = false;
       setAttr(button, "aria-busy", null);
+      // The drawing went away while the work ran (a redraw, a closed dialog): the button is free again and nothing else is touched, not
+      // the place's `released`, not its `onError` (the failure of a dead drawing is not drawn), not the focus.
+      if (signal.aborted) return;
       options.released?.();
       disarm();
+      if (held && button.isConnected && !button.disabled) {
+        const now = document.activeElement;
+        if (now === null || now === document.body || now === button) button.focus({ preventScroll: true });
+      }
       if (failure === null) return;
       if (options.onError === undefined) throw failure.error;
       options.onError(failure.error);
