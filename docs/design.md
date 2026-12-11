@@ -2688,8 +2688,9 @@ The status line says what happens in words: `Uploading <name>` for the file on i
 `Not uploaded: too large.`, `Not uploaded: name not allowed.`, `Not uploaded: try again.` (too many requests, or the server is busy),
 `Not uploaded: secrets are locked.`, `Not uploaded: sign in again.` and `Not uploaded: upload failed.` for any other answer, an answer that is not an
 upload and a connection that failed. After a run with more than one outcome the sentences follow each other (`Uploaded 2 files. Not uploaded: too large.`),
-and the sentences `Only 16 files at a time.` and `Folders are not uploaded.` end the run when they apply; a folder is never sent. When the session has ended
-nothing is sent.
+and the sentences `Only 16 files at a time.` and `Folders are not uploaded.` end the run when they apply; a folder is never sent. When a dialog, a question
+or the palette is on screen when a stored file's path would be typed into a shell, the path is not typed (as a paste is not) and the run ends with
+`Not typed into the terminal: a dialog was open.`; the file stays stored. When the session has ended nothing is sent.
 
 **Download.** A file that the core grants (it grants images, video, audio and PDF files) can be taken out by an explicit act only: the entry
 `Download` of the row menu of a file in the file browser (6.5), and the palette entry `Download`, which acts on the selected file of the
