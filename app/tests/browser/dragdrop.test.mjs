@@ -137,6 +137,7 @@ export default async function ({ page, url }) {
   await forgetCase(page, url);
   await incomingCase(page, url);
   await hoverCase(page, url);
+  await hiddenTabCase(page, url);
   await noticeCase(page, url); // last: it installs a fake clock that stays on the page
 }
 
@@ -481,6 +482,57 @@ async function forgetCase(page, url) {
   await emit(page, "layout", viewOf([1], 6)); // e.g. the pane went to another tab of this window
   await emit(page, "layout", viewOf([1, 2], 7));
   assert.equal(await starts(2), 0, "a pane the shell kept is not forgotten (the calls were cleared above: no new start)");
+}
+
+/**
+ * A hidden tab dragged to another window takes all of its panes: the page forgets each of them once a layout no longer
+ * holds it, and forgets none while the tab is still in this window.
+ */
+async function hiddenTabCase(page, url) {
+  await open(page, url);
+  // The core lists the panes of every tab and workspace: tab "one" holds 1 and 2, tab "two" holds 3 and 5.
+  const tabs = (shown) => [
+    { title: "one", active: shown === 0, focus: 1, pane_ids: [1, 2] },
+    { title: "two", active: shown === 1, focus: 3, pane_ids: [3, 5] },
+  ];
+  const holding = (ids) => [{ name: "alpha", active: true, pane_ids: ids }];
+  const one = (rev) => viewOf([1, 2], rev, { tabs: tabs(0), workspaces: holding([1, 2, 3, 5]) });
+  const two = (rev) => viewOf([3, 5], rev, { tabs: tabs(1), workspaces: holding([1, 2, 3, 5]) });
+  const without = (rev) => viewOf([1, 2], rev, { tabs: tabs(0).slice(0, 1), workspaces: holding([1, 2]) });
+  const calls = async (cmd) => {
+    const all = await sent(page, cmd);
+    return [3, 5].map((pane) => all.filter((a) => a.pane === pane).length);
+  };
+  const width = await page.evaluate(() => window.innerWidth);
+  const dragTabTwoOut = async () => {
+    const b = await page.locator("#bar .tab").nth(1).boundingBox();
+    await drag(page, { x: b.x + b.width / 2, y: b.y + b.height / 2 }, { x: width + 50, y: 200 });
+    assert.deepEqual(await sent(page, "release_outside"), [{ pane: 3, kind: "tab" }]);
+  };
+
+  // Tab "two" is shown once, so the page has a size on record for 3 and 5, and is hidden again.
+  await emit(page, "layout", one(1));
+  await emit(page, "layout", two(2));
+  await emit(page, "layout", one(3));
+  assert.deepEqual(await calls("start_pane"), [1, 1]);
+
+  // Torn off: the layout without the tab arrives. When it comes back both panes are a first appearance.
+  await page.evaluate(() => window.__MOCK__.on("release_outside", () => ({ outcome: "torn_off", label: "window-2" })));
+  await dragTabTwoOut();
+  await emit(page, "layout", without(4));
+  await emit(page, "layout", two(5));
+  assert.deepEqual(await calls("start_pane"), [2, 2], "every pane of the tab is started again, not the focused one alone");
+  await page.waitForFunction(() => window.__MOCK__.callsOf("request_full").filter((a) => a.pane === 5).length >= 2);
+  assert.deepEqual(await calls("request_full"), [2, 2], "and asked for a full frame");
+
+  // Handed to another window that has not answered: the tab is still here, so nothing is forgotten.
+  await emit(page, "layout", one(6));
+  await reset(page, one(6));
+  await page.evaluate(() => window.__MOCK__.on("release_outside", () => ({ outcome: "handed", to: "window-2" })));
+  await dragTabTwoOut();
+  await emit(page, "layout", { ...one(7), pane_names: [[1, "renamed"]] });
+  await emit(page, "layout", two(8));
+  assert.deepEqual(await calls("start_pane"), [0, 0], "a pane that is still in the window keeps its record");
 }
 
 /** A drop that comes from another window is answered with the zone under the pointer; nothing under it, no answer. */

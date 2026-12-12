@@ -5,7 +5,7 @@
 // The canvas element can be replaced once, while the renderer is chosen (see `initScene`), so nobody keeps a
 // reference to it from before: modules that listen on it ask `canvas()` after `initScene` has run.
 import { blinkSetting, cursorTrailOn, effectiveBlink, motionReduced, onPreferenceChange, smoothScrollOn } from "./a11y.js";
-import { attention } from "./attentionstate.js";
+import { attention, idsOf } from "./attentionstate.js";
 import { backend, call, listen } from "./bridge.js";
 import { Canvas2DRenderer } from "./canvas2d.js";
 import { renderBar } from "./chrome.js";
@@ -222,7 +222,10 @@ export function applyView(v: View): void {
   state.view = v;
   const shown = new Set(v.panes.map(([id]) => id));
   for (const id of shown) state.away.delete(id); // a pane that comes back is a first appearance (syncSizes)
-  for (const id of leaving.take(shown, performance.now())) leave(id);
+  // Every pane of this window, in a shown tab or not. A view without `pane_ids` lists only the shown ones.
+  const held = new Set(shown);
+  for (const w of v.workspaces) for (const id of idsOf(w.pane_ids)) held.add(id);
+  for (const id of leaving.take(held, performance.now())) leave(id);
   // A pane that is shown again was left waiting: acknowledging the last frame applied for it releases its newest screen.
   for (const id of shown) {
     const seq = unacked.get(id);
@@ -231,7 +234,7 @@ export function applyView(v: View): void {
     acknowledge(id, seq);
   }
   // The attention marks follow what is in view: showing a pane clears its marks, and a pane no tab holds loses them.
-  attention.follow(shown, v.workspaces.flatMap((w) => (Array.isArray(w.pane_ids) ? w.pane_ids : [])));
+  attention.follow(shown, held);
   renderBar(v, applyView);
   renderPhone();
   renderStatus();
@@ -255,7 +258,7 @@ export function applyView(v: View): void {
  * - the mirrors in `state.frames`: the full frame that answers replaces each one, so the last screen is shown until then;
  * - the titles and directories: the worker tells them again when the window attaches, and a new one replaces each;
  * - `state.away`: a pane leaves it when a view shows it, and its size was dropped when it moved;
- * - the panes marked as leaving: a mark only lets go of a pane a view no longer shows, and it lapses by itself;
+ * - the panes marked as leaving: a mark only lets go of a pane a view no longer holds, and it lapses by itself;
  * - the motion effects and the selection cache: both follow the next frame of a pane, and a full frame ends a slide;
  * - the attention marks: they follow the panes each view shows.
  */
@@ -273,7 +276,8 @@ const leaving = new Leaving();
 
 /**
  * This page lets go of these panes (released outside the window, torn off): they are forgotten when the layout that
- * shows them gone arrives. Their ids come from the gesture, because a layout lists only the shown tab's panes.
+ * no longer holds them arrives. Their ids come from the gesture, because a layout cannot tell a pane that left from one
+ * that ended.
  */
 export function markLeaving(panes: Iterable<number>): void {
   leaving.mark(panes, performance.now());

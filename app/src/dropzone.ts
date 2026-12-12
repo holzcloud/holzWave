@@ -136,18 +136,28 @@ export function attachFor(
   }
 }
 
+/** The most pane ids read from one tab of a view. */
+const MAX_TAB_PANES = 1024;
+
 /**
  * The pane the shell is told about and the panes this page lets go of when `source` is released outside the window: a
- * pane is itself; a tab is named by the pane that has its focus, and its panes are known only when it is the shown tab
- * (the layout lists no others), so for another tab only that pane. Null for a tab that is not in the layout.
+ * pane is itself; a tab is named by the pane that has its focus and takes all of its panes, shown or not (the layout
+ * lists the panes of every tab). A layout without that list says only what it shows: the shown tab's panes, or the
+ * focus pane of another tab. Null for a tab that is not in the layout.
  */
 export function leavingPanes(
   source: { kind: "pane"; pane: number } | { kind: "tab"; index: number },
-  view: { tabs: readonly { active: boolean; focus: number }[]; panes: readonly (readonly [number, unknown])[] },
+  view: {
+    tabs: readonly { active: boolean; focus: number; pane_ids?: unknown }[];
+    panes: readonly (readonly [number, unknown])[];
+  },
 ): { kind: "pane" | "tab"; pane: number; ids: number[] } | null {
   if (source.kind === "pane") return { kind: "pane", pane: source.pane, ids: [source.pane] };
   const tab = view.tabs[source.index];
   if (!tab) return null;
+  const listed = tab.pane_ids;
+  if (Array.isArray(listed) && listed.length > 0 && listed.every((id): id is number => Number.isSafeInteger(id)))
+    return { kind: "tab", pane: tab.focus, ids: listed.slice(0, MAX_TAB_PANES) };
   return { kind: "tab", pane: tab.focus, ids: tab.active ? view.panes.map(([id]) => id) : [tab.focus] };
 }
 
@@ -156,9 +166,9 @@ export const LEAVE_MS = 6000;
 
 /**
  * The panes this page has let go of by a gesture (released outside, torn off) and whose departure it has not seen in a
- * layout yet. The layout lists only the panes of the shown tab, so "not in the layout" cannot tell a pane that left the
- * window from one in another tab: the page names the pane itself, when it lets go of it, and forgets it when a layout
- * confirms it is gone. A mark that nothing confirmed (the other window never answered) lapses.
+ * layout yet. A layout cannot tell a pane that left the window from one that ended, so the page names the pane itself
+ * when it lets go of it. The layout lists every pane of the window, so the mark is confirmed, and the pane forgotten,
+ * when no workspace holds it any more. A mark that nothing confirmed (the other window never answered) lapses.
  */
 export class Leaving {
   private marks = new Map<number, number>();
@@ -174,15 +184,15 @@ export class Leaving {
   }
 
   /**
-   * The marked panes that a layout showing `shown` does not have: they have left and are no longer marked. A marked pane
-   * that is shown stays marked until its mark lapses, because the other window may still answer; one whose mark lapsed
-   * is dropped.
+   * The marked panes that a window holding `held` does not have: they have left and are no longer marked. A marked pane
+   * that is still held stays marked until its mark lapses, because the other window may still answer; one whose mark
+   * lapsed is dropped.
    */
-  take(shown: ReadonlySet<number>, now: number): number[] {
+  take(held: ReadonlySet<number>, now: number): number[] {
     const gone: number[] = [];
     for (const [id, at] of this.marks) {
       if (now - at > LEAVE_MS) this.marks.delete(id);
-      else if (!shown.has(id)) {
+      else if (!held.has(id)) {
         this.marks.delete(id);
         gone.push(id);
       }

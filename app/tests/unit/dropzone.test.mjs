@@ -132,8 +132,21 @@ const VIEW = {
 test("the panes a gesture lets go of: the pane; the shown tab's panes; one pane of another tab", () => {
   assert.deepEqual(leavingPanes({ kind: "pane", pane: 2 }, VIEW), { kind: "pane", pane: 2, ids: [2] });
   assert.deepEqual(leavingPanes({ kind: "tab", index: 1 }, VIEW), { kind: "tab", pane: 2, ids: [1, 2] });
-  assert.deepEqual(leavingPanes({ kind: "tab", index: 0 }, VIEW), { kind: "tab", pane: 3, ids: [3] }, "the layout lists no panes of a tab that is not shown");
+  assert.deepEqual(leavingPanes({ kind: "tab", index: 0 }, VIEW), { kind: "tab", pane: 3, ids: [3] }, "that is the answer without the ids");
   assert.equal(leavingPanes({ kind: "tab", index: 5 }, VIEW), null);
+});
+
+test("a dragged tab lets go of every one of its panes, shown or not", () => {
+  const view = {
+    tabs: [{ active: false, focus: 3, pane_ids: [3, 5] }, { active: true, focus: 2, pane_ids: [1, 2] }],
+    panes: [[1, {}], [2, {}]],
+  };
+  assert.deepEqual(leavingPanes({ kind: "tab", index: 0 }, view), { kind: "tab", pane: 3, ids: [3, 5] });
+  assert.deepEqual(leavingPanes({ kind: "tab", index: 1 }, view), { kind: "tab", pane: 2, ids: [1, 2] });
+  for (const pane_ids of [[3, "5"], [3, 5.5], [], "35", null]) {
+    const odd = { tabs: [{ active: false, focus: 3, pane_ids }], panes: [[1, {}]] };
+    assert.deepEqual(leavingPanes({ kind: "tab", index: 0 }, odd)?.ids, [3], `not a list of pane ids: ${JSON.stringify(pane_ids)}`);
+  }
 });
 
 test("a pane that was let go of is forgotten when a layout without it arrives, and not before", () => {
