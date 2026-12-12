@@ -131,7 +131,7 @@ other licence fails the gate and the generator. A new licence is a decision that
 | Flatpak | `/app/share/licenses/ch.holzcloud.holzwave/` (the folder Flathub documents) |
 | Server image | `/usr/share/doc/holzwave/` (`scripts/web-container-test.sh` checks both files in the running image) |
 
-What is not checked: this section was written before any package was built, so the placements above are what the checks of the release workflow looked for, not what a person saw in an installed package. The release workflow of `0.0.1-beta4` checks the two files in every deb, rpm, AppImage and installer (`scripts/check-package-notices.sh`) and in the app inside the DMG, and the two images. That job (`Notices of every package`) succeeded in the run of 2026-12-09 that made the `0.0.1-beta4` packages, so the check passed on those eight packages and the app inside the DMG; the job conclusion is the evidence, and no record exists that a person opened a package and read the two files.
+What is not checked: this section was written before any package was built, so the placements above are what the checks of the release workflow looked for, not what a person saw in an installed package. The release workflow checks the two files in every deb, rpm, AppImage and installer (`scripts/check-package-notices.sh`) and in the app inside the DMG, and the two images. That job (`Notices of every package`) succeeded in the run of 2026-12-09 that made the `0.0.1-beta4` packages, so the check passed on those eight packages and the app inside the DMG; the job conclusion is the evidence, and no record exists that a person opened a package and read the two files.
 The Android placement comes from Tauri's documentation (resources are stored as assets in the APK) and has not been
 checked on a built APK. The Flatpak and the Linux bundles were not built. The Rust standard library crates addr2line,
 adler2, compiler_builtins, miniz_oxide and object are named in the notices without a text, because the toolchain's own
@@ -154,7 +154,8 @@ DMG and the release text of the version (`packaging/release/<version>.md`; a ver
 casks into `Casks/` of this repository (`holzwave@preview` for every release, `holzwave` for releases without a hyphen); commit and
 push them afterwards. The repository is its own Homebrew tap, like holzBar. `.\scripts\release-windows.ps1 -Version <version> -Upload` on
 Windows builds the NSIS installer and attaches it to the same release. Both scripts refuse a dirty tree or a `main` that differs from
-`origin/main`. `.github/workflows/linux-packages.yml` still exists and builds only the Linux x86_64 packages, by hand.
+`origin/main`. `.github/workflows/linux-packages.yml` stays a manual fallback that builds only the Linux x86_64 packages, by hand;
+it is not part of the release run.
 
 **`wsh` in the packages.** Every release script builds `wsh` for its target and hands the Tauri bundler the overlay
 `app/src-tauri/tauri.wsh.conf.json` with `--config`: `bundle.externalBin` names the sidecar `binaries/wsh`, and the two static
@@ -184,7 +185,7 @@ comparison sets aside and nothing else. `sh scripts/test-bundle-check-macos.sh` 
 without writing to it: with the built sidecar it passes, with a copy whose code has one changed byte it fails.
 The macOS bundle, the GNU-ABI installer and the arm64 deb, rpm and AppImage of the container script were built and inspected on a Mac
 with these checks; `scripts/release-windows.ps1` (the MSVC installer) and the amd64 Linux build were not run since `wsh` was added to
-them. The installed packages have been run by the author on Windows and Linux.
+them. The installed packages of earlier versions have been run by the author on Windows and Linux.
 
 **The signature on macOS.** The bundler signs the app ad hoc (`bundle.macOS.signingIdentity` `"-"`, `hardenedRuntime` false) and
 takes the identifier `ch.holzcloud.holzwave` from the bundle. It names the sidecar after its file, so `sh scripts/sign-macos.sh
@@ -210,8 +211,8 @@ and what is untested, is in [signing.md](signing.md).
 
 Both leave the files and their `.sha256` files in `target/release-cross/`, need a clean working tree (not necessarily
 `main`) and Docker. The Windows installer is a GNU-ABI build (`brew install mingw-w64` once), not the MSVC build of a
-Windows host; the Linux packages come from an emulated amd64 container (Ubuntu 24.04). The author has installed and run both
-on Windows and on Linux by hand; the limits are in
+Windows host; the Linux packages come from an emulated amd64 container (Ubuntu 24.04). The author has installed and run both,
+from earlier versions, on Windows and on Linux by hand; the limits are in
 [build-windows.md](build-windows.md) and [build-linux.md](build-linux.md).
 
 ### The release run

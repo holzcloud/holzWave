@@ -72,13 +72,14 @@ linux/arm64, with a build provenance attestation. The tag is the version of the 
 chart refuses one.
 
 ```sh
-docker pull ghcr.io/holzcloud/holzwave-server:<version>
-gh attestation verify oci://ghcr.io/holzcloud/holzwave-server:<version> --repo holzcloud/holzWave
+docker pull ghcr.io/holzcloud/holzwave-server:0.0.1
+gh attestation verify oci://ghcr.io/holzcloud/holzwave-server:0.0.1 --repo holzcloud/holzWave
 ```
 
 The attestation says which workflow run, on which commit, built the image. It does not say that the code is safe, and it does
 not say that everything the build downloaded was clean. The image was built and tested on a Docker host from this Dockerfile
-(`sh scripts/web-container-test.sh image`). The author pulled the linux/arm64 variant of `0.0.1-beta4` from the registry once
+(`sh scripts/web-container-test.sh image`). The image of `0.0.1` was not pulled or started by the author unless the release
+notes of that release say so. The author pulled the linux/arm64 variant of `0.0.1-beta4` from the registry once
 (2026-12-11, on a Mac, with an empty Docker configuration), made a key with it and started the server with a throwaway
 certificate: it listened, its health check passed and it answered over HTTP/2. The linux/amd64 variant was not started, and
 nothing was run on a cluster, with a real identity provider, with a real certificate or on a real network. The package of
@@ -126,7 +127,7 @@ and adds exactly four (CHOWN, KILL, SETGID, SETUID), keeps the data in a named v
 2. `cp server.files.example.json server.json`, and set `public_url` in it to your address.
 3. Make a folder `tls` with your certificate chain as `tls.crt` and the private key as `tls.key`, both owned by user 10001
    (`chown 10001:10001 tls/tls.crt tls/tls.key`), the key with mode 0600. The folder is read-only inside the container.
-4. `docker compose build`, or, with the published image, nothing to build: `export HOLZWAVE_IMAGE=ghcr.io/holzcloud/holzwave-server:<version>`
+4. `docker compose build`, or, with the published image, nothing to build: `export HOLZWAVE_IMAGE=ghcr.io/holzcloud/holzwave-server:0.0.1`
    and `docker compose pull`.
 5. `docker compose --profile setup run --rm keygen` makes the key in its own volume. Copy it out and keep it, as above.
 6. `docker compose up -d --wait` starts the server and waits for its health check (add `--no-build` with the published image,
