@@ -59,6 +59,11 @@
   -->
   <!-- Every release so far is a pre-release, so each one is marked as a development release. -->
   <releases>
+    <release version="0.0.1" date="2026-12-12" type="development">
+      <description>
+        <p>Pre-release. It fixes defects found since the fourth beta, keeps what is typed while a pane attaches to a server session, replaces the earlier device when you sign in to a server again, and makes the server refuse a sign-in provider with no allowed list. The author had not started its Linux packages on a desktop when this entry was written; the release notes list what was not tested.</p>
+      </description>
+    </release>
     <release version="0.0.1-beta4" date="2026-12-09" type="development">
       <description>
         <p>Preview release. It fixes defects found before the release candidate (SSH host keys, frame pacing, paste, sync target changes, the wsh pipe on Windows) and adds next and previous tab and the license notices in every package. The author had not started its packages when this entry was written.</p>

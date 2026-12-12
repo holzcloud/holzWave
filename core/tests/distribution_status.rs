@@ -244,6 +244,22 @@ fn status_box(text: &str) -> String {
     text.lines().skip_while(|l| !l.starts_with('>')).take_while(|l| l.starts_with('>')).collect::<Vec<_>>().join("\n")
 }
 
+/// Whether `text` holds `version` as a whole token, so that `0.0.1` is not found inside `0.0.1-beta4`, `0.0.12` or `10.0.1`.
+fn names_version(text: &str, version: &str) -> bool {
+    let is_part = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '.';
+    text.match_indices(version).any(|(at, _)| {
+        let before = text[..at].chars().next_back();
+        let after = text[at + version.len()..].chars().next();
+        // A full stop that ends a sentence after the version is not part of it.
+        let after_part = match after {
+            Some('.') => text[at + version.len() + 1..].chars().next().is_some_and(|c| c.is_ascii_alphanumeric()),
+            Some(c) => is_part(c),
+            None => false,
+        };
+        !before.is_some_and(is_part) && !after_part
+    })
+}
+
 fn docs_has(file: &str) -> bool {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("docs").join(file).exists()
 }
@@ -381,7 +397,10 @@ fn the_readme_and_the_signing_page_say_the_same_about_signed_releases() {
         "the status box of docs/signing.md and the README disagree on whether any release has been signed"
     );
     // Whichever way it is, the box names the version it speaks about.
-    assert!(flat(&signing).contains("0.0.1-beta"), "the status box does not name the release it speaks about");
+    let version = env!("CARGO_PKG_VERSION");
+    assert!(names_version("see `0.0.1`, which", "0.0.1") && names_version("0.0.1", "0.0.1") && names_version("(0.0.1)", "0.0.1"));
+    assert!(!names_version("the latest is 0.0.1-beta4.", "0.0.1") && !names_version("version 10.0.1", "0.0.1") && !names_version("0.0.12", "0.0.1"));
+    assert!(names_version(&flat(&signing), version), "the status box does not name the version of this tree, {version}");
 }
 
 /// What a text about the server sync and the remote sessions has to name as never run, in lower case, with the restart limit.

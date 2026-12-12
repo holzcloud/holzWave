@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Check that every file of the tree that states the current version states the given one. It reads only.
 #
-#   sh scripts/release-preflight.sh 0.0.1-beta4
+#   sh scripts/release-preflight.sh 0.0.1
 #
 # The version sources: Cargo.toml, the workspace crates in Cargo.lock, app/package.json, app/package-lock.json,
 # tauri.conf.json, the Android versionCode (derived by scripts/android-version-code.sh), the release list of the AppStream
@@ -24,7 +24,7 @@ refuse() {
     exit 2
 }
 
-[ "$#" -eq 1 ] || refuse "usage: sh scripts/release-preflight.sh <version>, for example 0.0.1-beta4"
+[ "$#" -eq 1 ] || refuse "usage: sh scripts/release-preflight.sh <version>, for example 0.0.1"
 version=$1
 # The character test comes first: grep looks at one line at a time, so it alone would let a second line through.
 case "$version" in

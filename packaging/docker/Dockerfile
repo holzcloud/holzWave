@@ -102,7 +102,7 @@ RUN --mount=type=cache,id=holzwave-cargo-registry,target=/opt/cargo/registry,sha
 # ---- the runtime ------------------------------------------------------------------------------------------------
 FROM debian:trixie-20261123-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS runtime
 ARG EXTRA_PACKAGES=""
-ARG VERSION=0.0.1-beta4
+ARG VERSION=0.0.1
 ARG REVISION=unknown
 ARG DEBIAN_FRONTEND=noninteractive
 

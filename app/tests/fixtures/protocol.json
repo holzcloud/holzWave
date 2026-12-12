@@ -1251,7 +1251,7 @@
     "control_socket": true,
     "hostname": "holz-mac.local",
     "os": "macos",
-    "version": "0.0.1-beta4"
+    "version": "0.0.1"
   },
   "commands": {
     "ai_ask_answer": [

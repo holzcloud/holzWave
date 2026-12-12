@@ -7,7 +7,7 @@ body:
     attributes:
       label: Version
       description: Shown in the About dialog, or the name of the release you installed.
-      placeholder: 0.0.1-beta4
+      placeholder: 0.0.1
     validations:
       required: true
   - type: dropdown
