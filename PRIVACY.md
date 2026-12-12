@@ -4,14 +4,14 @@
 -->
 # holzWave privacy statement
 
-Last updated: 2026-11-06
+Last updated: 2026-12-12
 
 This statement says what holzWave does with your data, and it says only what the repository already shows or tests. Where a
 claim is a test, the sentence says so. Where it is best effort, the sentence says that too. The long form, with the file
 names, is the Privacy section of [docs/config.md](docs/config.md#privacy).
 
-holzWave is a beta: every `0.0.x` version is a preview, and the latest, `0.0.1-beta4`, is the one this statement describes. Nothing in this statement has been looked at by a store, and
-no store has accepted it.
+Every `0.0.x` version of holzWave is a pre-release, and the latest, `0.0.1`, is the one this statement describes. Nothing in
+this statement has been looked at by a store, and no store has accepted it.
 
 ## Who publishes holzWave
 
@@ -23,7 +23,11 @@ holzWave is published by **holzcloud.ch**. The source code is at <https://github
 - It has no telemetry, no crash report and no usage counter.
 - It has no update check. It does not ask any server whether a newer version exists, and no build shows a notice that one
   does. You update through the channel you installed it from.
-- Opening the app, a chat, the providers dialog or a pane makes no request.
+- Opening the app, a chat, the providers dialog or a pane makes no request as long as you have saved no connection, set up
+  no sync and signed in to no server. After that, a pane that runs a saved SSH connection connects when it starts, also when
+  the app restores it; a sync you set up runs shortly after the app starts and then every five minutes; and a server you
+  signed in to is asked when you open the Connections view or the sync popover with that server as the target, and by a pane
+  that shows one of its sessions.
 
 That is a test and not only a promise: `core/tests/project_policy.rs` fails when a dependency that could phone home appears,
 when first-party code names a network API or an absolute address, when the page policy allows a remote origin, or when an
@@ -36,13 +40,18 @@ for the AI chat client, which opens no connection when it is built.
 holzWave opens a network connection only when you ask for one:
 
 1. **An SSH connection you start.** It goes to the host you named, with the login you chose.
-2. **The sync you set up.** It goes to the Nextcloud or WebDAV folder you named. What is sent is encrypted on your computer
-   first (XChaCha20-Poly1305, with a key made by Argon2id from your passphrase), so the server holds encrypted blobs. The
-   names of the synced files, such as the name of a theme or a widget, are not hidden from that server.
+2. **The sync you set up.** It goes to the Nextcloud or WebDAV folder you named, or to the holzWave server you signed in to.
+   What is sent is encrypted on your computer first (XChaCha20-Poly1305, with a key made by Argon2id from your passphrase), so
+   the server holds encrypted blobs. The names of the synced files, such as the name of a theme or a widget, are not hidden
+   from that server.
 3. **A link you click.** holzWave hands an `http`, `https` or `mailto` link to your system's own opener (`open`, `xdg-open`
    or `explorer`) and does not fetch it itself. A link whose text names another place asks first.
 4. **A provider you set up.** If you set up an AI provider, the message you send goes to the address of that provider.
    Nothing goes to a provider that you did not set up.
+5. **A holzWave server you sign in to, for sync and remote sessions.** It goes to the address you named. Signing in as a
+   device sends the platform and a name for the device: the name of your computer on Windows and Linux, and only
+   `holzWave on macOS` on a Mac. It also sends a value derived, for that server, from a random number in
+   `server_install.json`, so that the server can replace the earlier sign-in of this installation.
 
 A name lookup for a provider that is given by a host name happens only when you press a control that needs its destination.
 

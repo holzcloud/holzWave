@@ -17,6 +17,7 @@ const README: &str = include_str!("../../README.md");
 const SIGNING: &str = include_str!("../../docs/signing.md");
 const BUILDING: &str = include_str!("../../docs/building.md");
 const RELEASE_WORKFLOW: &str = include_str!("../../.github/workflows/release.yml");
+const PRIVACY: &str = include_str!("../../PRIVACY.md");
 
 /// The only words a channel's status may be.
 const STATUS_WORDS: [&str; 6] = ["not built", "not submitted", "in review", "available", "on hold", "refused"];
@@ -403,6 +404,15 @@ fn the_readme_and_the_signing_page_say_the_same_about_signed_releases() {
     assert!(names_version("see `0.0.1`, which", "0.0.1") && names_version("0.0.1", "0.0.1") && names_version("(0.0.1)", "0.0.1"));
     assert!(!names_version("the latest is 0.0.1-beta4.", "0.0.1") && !names_version("version 10.0.1", "0.0.1") && !names_version("0.0.12", "0.0.1"));
     assert!(names_version(&flat(&signing), version), "the status box does not name the version of this tree, {version}");
+}
+
+/// The privacy statement ships at the release tag, which cannot be moved afterwards: the sentence that says which release it
+/// describes has to name the version of this tree.
+#[test]
+fn the_privacy_statement_names_the_version_of_this_tree() {
+    let version = env!("CARGO_PKG_VERSION");
+    let described = passage(PRIVACY, "this statement describes").expect("PRIVACY.md no longer says which release it describes");
+    assert!(names_version(&described, version), "PRIVACY.md does not name the version of this tree, {version}: {described}");
 }
 
 /// What a text about the server sync and the remote sessions has to name as never run, in lower case, with the restart limit.
