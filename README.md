@@ -8,7 +8,7 @@
 
 <br>
 
-[![Status](https://img.shields.io/badge/status-0.0.1--beta4%20in%20development-FF8FB8?style=for-the-badge)](#status)
+[![Status](https://img.shields.io/badge/status-0.0.1%20pre--release-FF8FB8?style=for-the-badge)](#status)
 [![License](https://img.shields.io/github/license/holzcloud/holzwave?style=for-the-badge&color=4B5563)](LICENSE)
 [![Rust](https://img.shields.io/badge/core-Rust-8D3F63?style=for-the-badge&logo=rust&logoColor=white)](docs/architecture.md)
 
@@ -21,21 +21,25 @@ Nextcloud or your own holzWave server, and an AI chat that sees your terminal on
 **completely offline**, on the device, with no account and no key. Website: [holzcloud.ch/holzwave](https://holzcloud.ch/holzwave).
 
 > [!WARNING]
-> **Beta preview.** holzWave is at `0.0.1-beta4`: a preview build. The Windows installer and the macOS app are unsigned (no Authenticode, no
-> Developer ID, no notarisation). The Linux packages can carry a minisign signature, but none of the releases made so far carries one
-> ([what is signed and what is not](docs/signing.md)).
-> The author has run earlier versions on macOS (Apple Silicon) and Windows. Of `0.0.1-beta4` the author checked only the macOS disk
-> image before it was published (its checksum, its attestation, the ad hoc signature of the app inside it and its version) and has
-> installed and started no package of it. The packages were built on 2026-12-09 by a workflow on GitHub-hosted runners: of its five
-> runs that day three failed and were fixed, the last two succeeded, and the attestations of a Windows, a macOS and a Linux file name
-> the last run and its commit. The Windows installer is built there with MSVC, the first MSVC build, and nobody has run it.
-> None of the Linux packages was started on a Linux desktop or on ARM hardware by the author (earlier alphas and betas
-> were run on Linux). The window in the images below is the
+> **Pre-release.** holzWave is at `0.0.1`, and like every `0.0.x` release it is a pre-release. It is unsigned: nothing in
+> it is signed with a key of the author, the Windows installer has no Authenticode signature, the macOS app is signed ad hoc
+> and not notarised, and the Linux packages carry no minisign signature. The only statement behind a file is its build
+> provenance attestation, which names the workflow run and the commit and is not a signature of the author.
+> No release has been signed yet ([what is signed and what is not](docs/signing.md)).
+>
+> The author has run earlier versions on macOS (Apple Silicon) and Windows. The four gates (the Rust tests with the server
+> tests, the page's unit tests, the browser tests in WebKit and Chromium, and the performance guard) passed
+> three times in a row on one commit before the version bump, and once more on the release commit. That was done on one
+> Apple silicon Mac that was not idle, with no test quarantined. It says nothing about another machine, another operating
+> system or the Linux container. The packages are built by the release workflow on GitHub-hosted runners, and what the author
+> opened of them is in the release notes of that release. The Windows installer is built there with MSVC, and nobody has run
+> it. No Linux package of `0.0.1` was started on a Linux desktop or on ARM hardware by the author unless those release notes
+> say so (earlier alphas and betas were run on Linux). The window in the images below is the
 > design for the release; the table [What works today](#what-works-today) says what is built and what is tested.
 > The own window bar of Windows and Linux has never been seen on a real Windows or Linux window.
 >
-> **Where to get it.** Three ways, from `0.0.1-beta4` on: the downloads on the releases page, the Homebrew tap and, for the
-> server, the container image on ghcr.io, all below and in the [installation guide](docs/install.md).
+> **Where to get it.** Three ways: the downloads on the releases page, the Homebrew tap with its stable and its preview
+> cask and, for the server, the container image on ghcr.io, all below and in the [installation guide](docs/install.md).
 > Every other channel (Flathub, the Microsoft Store, Obtainium, F-Droid) is not available: the state of each, with one
 > word, is on the [distribution page](docs/distribution.md), together with the builds that were never run (Linux desktops,
 > Linux aarch64, Windows ARM64, the Flatpak and the Microsoft Store package on any machine, Android).
@@ -44,47 +48,64 @@ Nextcloud or your own holzWave server, and an AI chat that sees your terminal on
 
 Two Homebrew channels from the casks in this repository:
 
+- **Stable** (`holzwave`): the newest plain release. It follows plain versions only, and `0.0.1` is the first version for
+  which it is written.
 - **Preview** (`holzwave@preview`): the newest alpha, beta or plain release.
-- **Stable** (`holzwave`): the newest plain release, from `0.0.1` on. There is none yet.
+
+Both casks tell you that `0.0.1` is a pre-release, as every `0.0.x` release is. Install one of the two (they cannot be
+installed side by side):
 
 ```sh
 brew tap holzcloud/holzwave https://github.com/holzcloud/holzWave
+
+# stable
+brew trust --cask holzcloud/holzwave/holzwave
+brew install --cask holzcloud/holzwave/holzwave
+
+# or preview
 brew trust --cask holzcloud/holzwave/holzwave@preview
 brew install --cask holzcloud/holzwave/holzwave@preview
 ```
 
-`brew trust` is needed once per cask. Or take the DMG from the [releases](https://github.com/holzcloud/holzWave/releases)
-(right-click, Open, once). The cask removes the quarantine attribute so the unsigned app opens. Update with
-`brew upgrade --cask holzcloud/holzwave/holzwave@preview`. The cask of a version is added by a pull request after the release
-is published; until then it still names the previous version. All steps, and what was not tried, are in the
-[installation guide](docs/install.md).
+`brew trust` is needed once per cask. Or take `holzWave_0.0.1_aarch64.dmg` from the
+[releases](https://github.com/holzcloud/holzWave/releases) (right-click, Open, once). The cask removes the quarantine
+attribute so the unsigned app opens. Update with `brew upgrade --cask holzcloud/holzwave/holzwave` (stable) or
+`brew upgrade --cask holzcloud/holzwave/holzwave@preview` (preview). The casks of a version are added by a pull request after
+the release is published; until it is merged, the preview cask still names the previous version and the stable cask is not
+there. All steps, and what was not tried, are in the [installation guide](docs/install.md).
 
 ## Install (Windows and Linux)
 
-Every [release](https://github.com/holzcloud/holzWave/releases) carries the packages, each with a `.sha256` file:
+The [release](https://github.com/holzcloud/holzWave/releases) `0.0.1`, a pre-release, carries the packages, each with a
+`.sha256` file:
 
-- **Windows (x64):** `holzWave_<version>_x64-setup.exe`, per user, unsigned (SmartScreen: More info, Run anyway).
-- **Linux (x86_64 and aarch64):** `.deb`, `.rpm` and `.AppImage` for each; they need glibc 2.39 or newer and WebKitGTK 4.1
-  (Ubuntu 24.04+, Debian 13+, Fedora 40+).
-- **Check a Linux package:** a release that carries `.minisig` files can be checked with
+- **Windows (x64):** `holzWave_0.0.1_x64-setup.exe`, per user, unsigned (SmartScreen: More info, Run anyway).
+- **Linux (x86_64 and aarch64):** `holzWave_0.0.1_amd64.deb`, `holzWave_0.0.1_x86_64.rpm` and `holzWave_0.0.1_x86_64.AppImage`;
+  on aarch64 `holzWave_0.0.1_arm64.deb`, `holzWave_0.0.1_aarch64.rpm` and `holzWave_0.0.1_aarch64.AppImage`. They need glibc
+  2.39 or newer and WebKitGTK 4.1 (Ubuntu 24.04+, Debian 13+, Fedora 40+).
+- **Check a Linux package:** `0.0.1` carries no `.minisig` file. A release that carries them can be checked with
   `minisign -Vm <file> -p holzwave.pub` and `sha256sum -c SHA256SUMS --ignore-missing`, or with `sh scripts/verify-release.sh <directory>`;
-  the steps and the public key are in [docs/signing.md](docs/signing.md). No release has been signed with the real key yet, and nobody has
+  the steps are in [docs/signing.md](docs/signing.md). No release has been signed with the real key yet, and nobody has
   checked a signature on a real distribution; the scripts were tested with stand-ins and with a throwaway key in a container.
 
-From `0.0.1-beta4` on, the release workflow (`.github/workflows/release.yml`, started by hand) builds the Windows installer on a
-GitHub-hosted Windows runner with MSVC, the Linux packages on Ubuntu 24.04 runners (amd64 and arm64, in the repository's build
-container), the macOS DMG on a macOS runner and the server image, and attaches a build provenance attestation to each file. Earlier
-Windows installers were GNU-ABI cross builds made on a Mac, which the author ran; the MSVC installer was never run by the author. The
-Linux packages were not started on a Linux desktop, and the arm64 ones never on ARM hardware. Reports of what breaks are the point of
-the preview. How to install each file and check it is in the [installation guide](docs/install.md).
+The release workflow (`.github/workflows/release.yml`, started by hand) builds the Windows installer on a GitHub-hosted
+Windows runner with MSVC, the Linux packages on Ubuntu 24.04 runners (amd64 and arm64, in the repository's build container),
+the macOS DMG on a macOS runner and the server image, and attaches a build provenance attestation to each file.
+`.github/workflows/linux-packages.yml` stays a manual fallback for the x86_64 Linux packages and is not part of the release
+run. Earlier Windows installers were GNU-ABI cross builds made on a Mac, which the author ran; the MSVC installer was never run
+by the author. No Linux package of `0.0.1` was started on a Linux desktop by the author unless the release notes say so, and
+the arm64 ones were never run on ARM hardware. Reports of what breaks are the point of a pre-release. How to install each file
+and check it is in the [installation guide](docs/install.md).
 
 ## Install (server, Docker or Kubernetes)
 
 The web build runs holzWave in a browser from one container: people sign in, and each person's terminals run as a user of their
-own on the server. From `0.0.1-beta4` on, each release names the image `ghcr.io/holzcloud/holzwave-server:<version>` (linux/amd64
-and linux/arm64, with an attestation); its package is public (an anonymous read of the manifest answered 200 on 2026-12-11), and
-the author pulled the linux/arm64 variant once on a Mac and started it (2026-12-11, an empty Docker configuration, a throwaway
-certificate; the linux/amd64 variant was not started). You can also build it from this repository. Run it with Docker Compose or with the
+own on the server. The release `0.0.1`, a pre-release, names the image `ghcr.io/holzcloud/holzwave-server:0.0.1` (linux/amd64
+and linux/arm64, with an attestation). The image package is public (an anonymous read of the manifest of `0.0.1-beta4` answered
+200 on 2026-12-11). The server image of `0.0.1` was not pulled or started by the author unless the release notes of that release
+say so; the author pulled the linux/arm64 variant of `0.0.1-beta4` once on a Mac and started it (2026-12-11, an empty Docker
+configuration, a throwaway certificate), and the linux/amd64 variant was not started. You can also build it from this
+repository. Run it with Docker Compose or with the
 Helm chart in `packaging/helm/holzwave`. The steps, the three TLS modes, single sign-on, backup and the sentences the server
 prints when it refuses to start are in the [Server guide](docs/server.md). Built and tested against a test identity provider, virtual authenticators, the container tests and a Pebble certificate authority on the author's machines; not yet run against a real cluster, a real identity provider, hardware authenticators or real networks. A restart ends every pane and every remote session. The server can also be the target of the apps' sync and
 keep terminal sessions for them; both are off until an administrator turns them on.
