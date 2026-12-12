@@ -29,7 +29,8 @@
 //     on(cmd, fn)      script a command: fn(args) result is returned as is; on(cmd, null) removes it
 //     setView(view)    replace the default layout; set_ratio then only changes the matching divider's ratio. The default
 //                      layout and a view of a test list `pane_ids` on every tab and workspace as the core does (without
-//                      it the bar marks nothing, design 6.23)
+//                      it the bar marks nothing, design 6.23). The default layout also has the core's room data, far below the
+//                      limits (`room: true`, `full: false`, `deep: []`); a view without it refuses no drop
 //     view()           a copy of the layout the layout commands currently return
 //     reset()          clear calls and handlers and go back to the default layout (listeners are kept); the chat below
 //                      and the local network hook are reset too
@@ -305,13 +306,15 @@
   };
 
   const defaultView = () => ({
-    workspaces: [{ name: "main", active: true, panes: 2, pane_ids: [1, 2] }],
-    tabs: [{ title: "shell", active: true, focus: 2, panes: 2, pane_ids: [1, 2] }],
+    workspaces: [{ name: "main", active: true, panes: 2, pane_ids: [1, 2], room: true }],
+    tabs: [{ title: "shell", active: true, focus: 2, panes: 2, pane_ids: [1, 2], room: true }],
     focus: 2,
     panes: [[1, { x: 0, y: 0, w: ratio, h: 1 }], [2, { x: ratio, y: 0, w: 1 - ratio, h: 1 }]],
     dividers: [{ split: 10, axis: "Row", area: { x: 0, y: 0, w: 1, h: 1 }, ratio }],
     pane_names: [],
     windows: 1,
+    full: false,
+    deep: [],
   });
   const view = () => structuredClone(custom ?? defaultView());
 

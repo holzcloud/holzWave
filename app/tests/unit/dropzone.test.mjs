@@ -12,11 +12,14 @@ import {
   TEAR_MARGIN,
   attachFor,
   beyondSlop,
+  chipTakes,
   dropZone,
   leavingPanes,
   neighbour,
   outlineOf,
   outsideBeyond,
+  sideTakes,
+  tabTakes,
 } from "../../dist/dropzone.js";
 import { leavePane } from "../../dist/frames.js";
 
@@ -190,4 +193,61 @@ test("the live outline is renewed often enough that the other window never gives
   assert.ok(HOVER_POLL_MS >= 30 && HOVER_POLL_MS <= 120, "fast enough to follow the pointer, slow enough for the shell");
   assert.ok(HOVER_TTL_MS >= 4 * HOVER_POLL_MS, "a few late polls do not make the outline flicker");
   assert.ok(HOVER_TTL_MS <= 3000, "an outline nobody renews goes soon");
+});
+
+// The core's room data at the pane and depth limits: pane 2 takes no pane beside it, pane 4 takes panes 1 and 6 only.
+const LIMITS = {
+  tabs: [{ focus: 7, room: true }, { focus: 8, room: false }, { focus: 9 }],
+  workspaces: [{ room: true }, { room: false }, {}],
+  full: false,
+  deep: [[2, []], [4, [1, 6]]],
+};
+
+test("a tab or chip takes a pane unless the core says it has no room", () => {
+  assert.deepEqual([0, 1, 2, 3].map((i) => tabTakes(LIMITS, i)), [true, false, true, true]);
+  assert.deepEqual([0, 1, 2, 3].map((i) => chipTakes(LIMITS, i)), [true, false, true, true]);
+  for (const room of [0, "false", null, undefined]) {
+    assert.equal(tabTakes({ tabs: [{ room }] }, 0), true, `only false refuses a tab: ${room}`);
+    assert.equal(chipTakes({ workspaces: [{ room }] }, 0), true, `only false refuses a chip: ${room}`);
+  }
+});
+
+test("a side of a deep pane takes only what its list holds; a full tab takes nothing from another window", () => {
+  assert.equal(sideTakes(LIMITS, 2, 1), false, "pane 2 takes no pane of its tab");
+  assert.equal(sideTakes(LIMITS, 4, 1), true, "pane 4 takes pane 1");
+  assert.equal(sideTakes(LIMITS, 4, 3), false, "but not pane 3");
+  assert.equal(sideTakes(LIMITS, 3, 1), true, "a pane that is not deep takes any");
+  assert.equal(sideTakes(LIMITS, 2, null), false, "from another window: a deep pane refuses");
+  assert.equal(sideTakes(LIMITS, 4, null), false, "whatever its list holds");
+  assert.equal(sideTakes(LIMITS, 3, null), true);
+  const full = { full: true, deep: [] };
+  assert.equal(sideTakes(full, 3, null), false, "from another window: a full tab refuses");
+  assert.equal(sideTakes(full, 3, 1), true, "its own pane is taken out first, so it still fits");
+});
+
+test("room data that is missing or not of the expected shape refuses nothing", () => {
+  const junk = [undefined, null, 7, "2", {}, [null], [2], ["2", []], [["2", []]], [[2]], [[2, "1"]], [[2, [1.5]]], [[2, ["1"]]]];
+  for (const deep of junk) {
+    for (const mover of [1, null]) assert.equal(sideTakes({ deep }, 2, mover), true, JSON.stringify(deep));
+  }
+  for (const full of [1, "true", null, undefined]) assert.equal(sideTakes({ full }, 2, null), true, `only true is full: ${full}`);
+});
+
+test("a pane of another window lands nowhere where the core would refuse it", () => {
+  const on = (under, room = LIMITS, kind = "pane") => attachFor(kind, 5, under, room.tabs, 1, room);
+  assert.equal(on({ part: "tab", index: 1 }), null, "a tab without room");
+  assert.deepEqual(on({ part: "tab", index: 2 }), { cmd: "attach_pane", args: { pane: 5, target: 9, edge: "right" } });
+  for (const zone of ["left", "right", "top", "bottom"]) {
+    assert.equal(on({ part: "pane", pane: 2, zone }), null, `${zone} of a deep pane`);
+    assert.equal(on({ part: "pane", pane: 3, zone }, { ...LIMITS, full: true }), null, `${zone} of a pane of a full tab`);
+    assert.notEqual(on({ part: "pane", pane: 3, zone }), null, `${zone} of a pane with room`);
+  }
+  assert.deepEqual(on({ part: "pane", pane: 2, zone: "center" }, { ...LIMITS, full: true }), { cmd: "attach_pane", args: { pane: 5, target: 2, edge: "center" } }, "a swap has no limit");
+  // A new tab has no limit, whatever the chip of the workspace says about its shown tab; a tab moves as a whole.
+  assert.deepEqual(on({ part: "chip", index: 1 }), { cmd: "attach_pane", args: { pane: 5, workspace: 1 } });
+  assert.deepEqual(on({ part: "bar" }), { cmd: "attach_pane", args: { pane: 5, workspace: 1 } });
+  for (const under of [{ part: "tab", index: 1 }, { part: "pane", pane: 2, zone: "left" }, { part: "chip", index: 1 }]) {
+    assert.equal(on(under, { ...LIMITS, full: true }, "tab")?.cmd, "attach_tab", JSON.stringify(under));
+  }
+  assert.deepEqual(attachFor("pane", 5, { part: "pane", pane: 2, zone: "left" }, LIMITS.tabs, 1), { cmd: "attach_pane", args: { pane: 5, target: 2, edge: "left" } }, "without the room data: as before");
 });

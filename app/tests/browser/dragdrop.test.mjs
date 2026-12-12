@@ -170,6 +170,72 @@ async function limitsCase(page, url) {
   await show({ ...VIEW, tabs: VIEW.tabs.map((t, i) => (i === 1 ? { ...t, room: false } : t)) });
   await dropPaneOne(await tabAt(1), false, "move_pane", [], "a tab without room");
   await dropPaneOne(await tabAt(2), true, "move_pane", [{ pane: 1, target: 4, edge: "right" }], "a tab beside a full one");
+
+  // A chip without room, and a side of a pane that is nested as deep as a pane may be. Its middle still swaps.
+  const right = await paneBox(page, VIEW.panes[1][1]);
+  const bottom = { x: right.x + right.w / 2, y: right.y + right.h - 10 };
+  const middle = { x: right.x + right.w / 2, y: right.y + right.h / 2 };
+  const chip = async () => centre(await page.locator("#bar .ws-chip").nth(1).boundingBox());
+  const workspaces = VIEW.workspaces.map((w, i) => (i === 1 ? { ...w, room: false } : w));
+  await show({ ...VIEW, workspaces, full: false, deep: [[2, []]] });
+  await dropPaneOne(await chip(), false, "move_pane_to_workspace", [], "a chip without room");
+  await dropPaneOne(bottom, false, "move_pane", [], "a side of a deep pane");
+  await dropPaneOne(middle, true, "move_pane", [{ pane: 1, target: 2, edge: "center" }], "the middle of a deep pane");
+
+  // Pane 1 may go beside the deep pane: the move takes it out first, which lifts pane 2 one level.
+  await show({ ...VIEW, full: false, deep: [[2, [1]]] });
+  await dropPaneOne(bottom, true, "move_pane", [{ pane: 1, target: 2, edge: "bottom" }], "a side of a deep pane that takes pane 1");
+  await dropPaneOne(await chip(), true, "move_pane_to_workspace", [{ pane: 1, workspace: 1 }], "a chip with room");
+
+  await otherWindowLimitsCase(page, url);
+}
+
+/**
+ * The same limits for a drag that comes from another window: `drag-hover` shows no outline and `incoming-drop` sends
+ * nothing where the core would refuse the pane.
+ */
+async function otherWindowLimitsCase(page, url) {
+  const centre = (b) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 });
+  const other = await newPage(page.context().browser());
+  const b = other.page;
+  try {
+    await b.goto(`${url}index.html?renderer=canvas&window=window-2`);
+    await b.waitForSelector(".divider");
+    await b.waitForFunction(() => window.__MOCK__.callsOf("window_ready").length >= 1);
+    const base = await b.evaluate(() => window.__MOCK__.view());
+    const right = await paneBox(b, base.panes[1][1]);
+    const side = { x: right.x + right.w / 2, y: right.y + right.h - 10 };
+    const middle = { x: right.x + right.w / 2, y: right.y + right.h / 2 };
+    const tab = centre(await b.locator("#bar .tab").first().boundingBox());
+    const chip = centre(await b.locator("#bar .ws-chip").first().boundingBox());
+    const noRoom = base.tabs.map((t) => ({ ...t, room: false }));
+    for (const [why, limits] of [
+      ["a full tab", { tabs: noRoom, full: true, deep: [] }],
+      ["deep panes", { tabs: noRoom, full: false, deep: [[2, [1]]] }],
+    ]) {
+      const view = { ...base, ...limits };
+      await reset(b, view);
+      await emit(b, "layout", view);
+      const hover = async (kind, at) => {
+        await emit(b, "drag-end", null);
+        await emit(b, "drag-hover", { kind, pane: 9, ...at });
+        return b.locator(".drop-outline").count();
+      };
+      assert.equal(await hover("pane", side), 0, `${why}: a side of the pane shows no outline`);
+      assert.equal(await hover("pane", tab), 0, `${why}: the tab shows none`);
+      assert.equal(await hover("pane", middle), 1, `${why}: the middle swaps`);
+      assert.equal(await hover("pane", chip), 1, `${why}: a chip makes a new tab`);
+      assert.equal(await hover("tab", side), 1, `${why}: a tab has no limit`);
+      await emit(b, "incoming-drop", { kind: "pane", pane: 9, ...side });
+      await emit(b, "incoming-drop", { kind: "pane", pane: 9, ...tab });
+      await emit(b, "incoming-drop", { kind: "pane", pane: 9, ...chip });
+      await b.waitForFunction(() => window.__MOCK__.callsOf("attach_pane").length >= 1);
+      assert.deepEqual(await callsOf(b, "attach_pane"), [{ pane: 9, workspace: 0 }], `${why}: only the chip is answered`);
+    }
+    assert.deepEqual(other.errors, [], "the second window reported errors");
+  } finally {
+    await b.close().catch(() => {});
+  }
 }
 
 // ---- between windows ----------------------------------------------------------------------------------------------

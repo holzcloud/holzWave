@@ -4,6 +4,7 @@
 // (splits it there) or its middle (swaps the two), or onto a tab or a workspace chip (moves into it); a tab is dragged
 // to another place in the strip or onto a workspace chip (moves into that workspace). The page only works out where the pointer is and
 // sends ids to the core, which checks them and the limits; nothing here moves a pane by itself.
+// Where the view says the core would refuse a pane at the pane or depth limits, nothing is a target: no outline, no move.
 //
 // Pointer events, not the HTML5 drag API (WKWebView handles that badly). A press on a header or a tab becomes a drag
 // after 4 px; before that it is an ordinary click. Escape and a drop on nothing cancel. The terminal gets nothing
@@ -25,6 +26,7 @@ import { el } from "./dom.js";
 import {
   attachFor,
   beyondSlop,
+  chipTakes,
   dropZone,
   HOVER_POLL_MS,
   HOVER_TTL_MS,
@@ -32,6 +34,7 @@ import {
   neighbour,
   outlineOf,
   outsideBeyond,
+  sideTakes,
   tabTakes,
   type Under,
   type Zone,
@@ -130,7 +133,7 @@ function dropAt(source: Source, x: number, y: number): Drop | null {
     return { box, send: () => call("move_pane", { pane: source.pane, target: into.focus, edge: "right" }) };
   }
   if (chip >= 0 && under) {
-    if (view.workspaces[chip]?.active) return null;
+    if (view.workspaces[chip]?.active || (source.kind === "pane" && !chipTakes(view, chip))) return null;
     const r = (under.closest(".ws-item") as HTMLElement).getBoundingClientRect();
     const box = { x: r.left, y: r.top, w: r.width, h: r.height };
     // A tab goes to the end of that workspace; a pane next to the focus pane of its shown tab.
@@ -148,6 +151,9 @@ function dropAt(source: Source, x: number, y: number): Drop | null {
   if (!zone) return null;
   const part = outlineOf(rect, zone);
   const target = at[0];
+  // The dragged pane may have gone from the shown tab since the press (a tab switch); then it comes from outside.
+  const mover = view.panes.some(([id]) => id === source.pane) ? source.pane : null;
+  if (zone !== "center" && !sideTakes(view, target, mover)) return null;
   return {
     box: { x: c.left + part.x, y: c.top + part.y, w: part.w, h: part.h },
     send: () => call("move_pane", { pane: source.pane, target, edge: zone }),
@@ -406,7 +412,8 @@ function onDragHover(p: { kind: string; pane: number; x: number; y: number }): v
   if (!Number.isSafeInteger(p.pane) || !Number.isFinite(p.x) || !Number.isFinite(p.y)) return;
   const workspace = Math.max(0, view.workspaces.findIndex((w) => w.active));
   const { under, box } = probe(p.x, p.y);
-  if (!attachFor(p.kind, p.pane, under, view.tabs, workspace)) return showHover(null); // over no zone: no outline
+  // Over no zone, or where the core would refuse the pane: no outline.
+  if (!attachFor(p.kind, p.pane, under, view.tabs, workspace, view)) return showHover(null);
   // A tab becomes a tab of the workspace of the chip it is over, else of the shown one: the strip is where it lands.
   const bar = document.getElementById("bar");
   showHover(p.kind === "tab" && under.part !== "chip" && bar ? boxOf(bar) : box);
@@ -420,8 +427,8 @@ function onIncomingDrop(p: { kind: string; pane: number; x: number; y: number })
   if (p.kind !== "pane" && p.kind !== "tab") return;
   if (!Number.isSafeInteger(p.pane) || !Number.isFinite(p.x) || !Number.isFinite(p.y)) return;
   const workspace = Math.max(0, view.workspaces.findIndex((w) => w.active));
-  const answer = attachFor(p.kind, p.pane, underAt(p.x, p.y), view.tabs, workspace);
-  if (!answer) return; // over no zone: nothing is sent and the drop lapses in the shell
+  const answer = attachFor(p.kind, p.pane, underAt(p.x, p.y), view.tabs, workspace, view);
+  if (!answer) return; // over no zone or refused at a limit: nothing is sent and the drop lapses in the shell
   // Dropped on the middle of a pane the two panes trade places: the one that was here goes to the other window.
   const swapped = answer.cmd === "attach_pane" && "edge" in answer.args && answer.args.edge === "center" ? [answer.args.target] : [];
   markLeaving(swapped);

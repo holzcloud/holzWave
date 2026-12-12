@@ -722,6 +722,63 @@ mod tests {
         ok(&set);
     }
 
+    // ---- the room for a pane of another window ---------------------------------------------------------------
+
+    #[test]
+    fn the_drop_room_for_a_pane_of_another_window_is_what_move_pane_to_decides() {
+        let (mut set, first) = WindowSet::new();
+        // Main, tab 0: a pane beside a chain that is as deep as a tab may nest. Tab 1: full. Tab 2: room.
+        let second = set.split_focused(MAIN_WINDOW, Axis::Row).unwrap();
+        while set.split_focused(MAIN_WINDOW, Axis::Row).is_some() {}
+        set.new_tab(MAIN_WINDOW).unwrap();
+        set.edit(MAIN_WINDOW, |l| {
+            while l.tab().panes().len() < 64 {
+                for pane in l.tab().panes() {
+                    if l.tab().panes().len() < 64 {
+                        l.focus_pane(pane);
+                        l.split_focused(Axis::Row).unwrap();
+                    }
+                }
+            }
+        });
+        set.new_tab(MAIN_WINDOW).unwrap();
+        // The other window holds one loose pane.
+        let loose = set.new_tab(MAIN_WINDOW).unwrap();
+        set.tear_off_pane(loose).unwrap();
+        set.edit(MAIN_WINDOW, |l| l.new_workspace("two"));
+
+        let fits = |set: &WindowSet, at| set.clone().move_pane_to(loose, MAIN_WINDOW, at).is_some();
+        let beside = |target, edge| AttachTo::Pane { target, edge };
+        let (mut refused, mut taken) = (0, 0);
+        for shown in [0, 1] {
+            set.edit(MAIN_WINDOW, |l| {
+                l.select_workspace(0);
+                l.select_tab(shown);
+            });
+            let main = set.layout(MAIN_WINDOW).unwrap();
+            let room = main.drop_room();
+            assert_eq!(room.full, shown == 1);
+            assert_eq!(room.deep.is_empty(), shown == 1);
+            for target in main.tab().panes() {
+                let takes = !room.full && !room.deep.iter().any(|(pane, _)| *pane == target);
+                for edge in [Edge::Left, Edge::Right, Edge::Top, Edge::Bottom] {
+                    assert_eq!(fits(&set, beside(target, edge)), takes, "{edge:?} of {target} in tab {shown}");
+                    *if takes { &mut taken } else { &mut refused } += 1;
+                }
+                assert!(fits(&set, beside(target, Edge::Center)), "a swap has no limit");
+            }
+            for (i, tab) in main.workspace().tabs.iter().enumerate() {
+                assert_eq!(fits(&set, beside(tab.focus, Edge::Right)), room.tabs[i], "onto tab {i}");
+            }
+            for workspace in 0..main.workspaces.len() {
+                assert!(fits(&set, AttachTo::Tab { workspace }), "a new tab has no limit");
+            }
+        }
+        assert!(refused > 0 && taken > 0, "{refused} refused, {taken} taken");
+        assert_eq!(set.window_of(first), Some(MAIN_WINDOW));
+        assert_eq!(set.window_of(second), Some(MAIN_WINDOW));
+    }
+
     // ---- tearing off -----------------------------------------------------------------------------------------
 
     #[test]

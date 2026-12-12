@@ -68,6 +68,27 @@ export function tabTakes(view: { tabs: readonly { room?: unknown }[] }, index: n
   return view.tabs[index]?.room !== false;
 }
 
+/** Whether the chip of workspace `index` takes a pane of another workspace of the same window. */
+export function chipTakes(view: { workspaces: readonly { room?: unknown }[] }, index: number): boolean {
+  return view.workspaces[index]?.room !== false;
+}
+
+/**
+ * Whether the pane `target` of the shown tab takes a pane on one of its sides (its middle is a swap and always does).
+ * `mover` is the dragged pane when it is a pane of that tab, else null. A full tab (`full`) takes nothing from outside;
+ * a pane nested as deep as a pane may be (an entry of `deep`) takes only the panes its list holds, none from outside.
+ */
+export function sideTakes(view: { full?: unknown; deep?: unknown }, target: number, mover: number | null): boolean {
+  if (mover === null && view.full === true) return false;
+  const deep: unknown[] = Array.isArray(view.deep) ? view.deep : [];
+  return !deep.some((entry) => {
+    if (!Array.isArray(entry) || entry[0] !== target) return false;
+    const beside: unknown = entry[1];
+    if (!Array.isArray(beside) || !beside.every((id) => Number.isSafeInteger(id))) return false;
+    return mover === null || !beside.includes(mover);
+  });
+}
+
 // ---- between windows ---------------------------------------------------------------------------
 // A drag that ends outside the window tears a pane or a tab off, and one that ends over another window is handed to
 // that window, which works out where in it the drop lands. The maths of both sides is here, without the DOM.
@@ -109,7 +130,8 @@ export type Attach =
 /**
  * What a drop of `kind` (the pane `pane`, or the tab it is in) does where the pointer is, or null when it lands
  * nowhere. `tabs` are the tabs of the receiving window (each with the pane that has its focus) and `workspace` its shown
- * workspace.
+ * workspace. `room` is the receiving window's view: where the core would refuse a pane at the pane or depth limits (a tab
+ * without room, a side of a pane that takes nothing from outside), the drop lands nowhere. Without it nothing is refused.
  *
  * A pane lands on the side or the middle of a pane (splits or swaps there), on a tab (next to that tab's focus pane, as
  * in one window), or on the free part of the bar or a workspace chip as a tab of its own. A tab lands in the workspace
@@ -122,6 +144,7 @@ export function attachFor(
   under: Under,
   tabs: readonly { focus: number }[],
   workspace: number,
+  room?: { tabs: readonly { room?: unknown }[]; full?: unknown; deep?: unknown },
 ): Attach | null {
   switch (under.part) {
     case "chip":
@@ -131,7 +154,8 @@ export function attachFor(
     case "tab": {
       if (kind === "tab") return { cmd: "attach_tab", args: { pane, workspace } };
       const into = tabs[under.index];
-      return into ? { cmd: "attach_pane", args: { pane, target: into.focus, edge: "right" } } : null;
+      if (!into || (room && !tabTakes(room, under.index))) return null;
+      return { cmd: "attach_pane", args: { pane, target: into.focus, edge: "right" } };
     }
     case "bar":
       return kind === "pane"
@@ -139,7 +163,8 @@ export function attachFor(
         : { cmd: "attach_tab", args: { pane, workspace } };
     case "pane":
       if (kind === "tab") return { cmd: "attach_tab", args: { pane, workspace } };
-      return under.zone ? { cmd: "attach_pane", args: { pane, target: under.pane, edge: under.zone } } : null;
+      if (!under.zone || (under.zone !== "center" && room && !sideTakes(room, under.pane, null))) return null;
+      return { cmd: "attach_pane", args: { pane, target: under.pane, edge: under.zone } };
     default:
       return null;
   }
