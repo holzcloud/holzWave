@@ -115,6 +115,11 @@ text without a row in `SOURCES.tsv`, look for a licence file in its package and 
 there is none. A clarification is keyed by the crate name, so a second version of a crate with a vendored file needs its own
 row.
 
+`curve25519-dalek` is named twice in `about.toml`: its own `LICENSE`, and the `LICENSE` of 4.1.3 kept under
+`packaging/notices/vendor/`. 5.1.0 dropped the notice of The Go Authors from its file while its sources still state that
+code was derived from Adam Langley's Go ed25519 implementation, so holzWave keeps shipping the notice. A new version of the
+crate changes the checksum of its own file: read the new file before the checksum is updated.
+
 `cargo deny check licenses` (`deny.toml`) allows 16 licences: MIT, Apache-2.0, Apache-2.0 WITH LLVM-exception,
 BSD-1-Clause, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, 0BSD, MIT-0, Unlicense, CC0-1.0, BSL-1.0, Unicode-3.0,
 CDLA-Permissive-2.0 and MPL-2.0. holzWave's own crates are `publish = false`, so both tools skip them. A crate under any
