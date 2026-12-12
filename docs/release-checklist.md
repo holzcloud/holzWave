@@ -57,7 +57,10 @@ Open the pull request to `main`. The rules of `main` allow only a squash merge. 
 `DCO sign-off`, `Licences of the dependencies` and `Page build and unit tests`. `checks.yml` also runs `Project policy`,
 which has to be green too.
 
-Merge nothing else into `main` between this merge and the release run: the run builds whatever `main` holds when it starts.
+Merge nothing into `main` from this merge until the macOS job of the release run has finished. The run builds the commit
+`main` holds when it starts, and `scripts/release-macos.sh`, which that job runs, requires `HEAD` to equal `origin/main`. A
+merge before then, one of Dependabot included, makes the job fail, and re-running the failed job does not help.
+
 The squash merge makes a new commit, so check that it holds what you tested:
 
 ```sh
@@ -83,7 +86,8 @@ gh run watch <run-id> --exit-status
 ```
 
 **Do not start it a second time.** When a job fails, read its log. If the cause is outside the tree, use "Re-run failed jobs"
-of the same run, which keeps the same commit. If the tree has to change, that takes a new pull request and a new run.
+of the same run, which keeps the same commit; it cannot help a macOS job that failed because `main` had moved (step 2). If
+the tree has to change, that takes a new pull request and a new run.
 
 ## 5. Read the draft
 
