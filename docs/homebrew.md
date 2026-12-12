@@ -8,7 +8,9 @@
 > **Status.** The own tap exists and its preview cask is at `0.0.1-beta4`. It is not in the official Homebrew
 > cask repository, and it cannot be today (see [Why the official repository cannot take the app](#why-the-official-repository-cannot-take-the-app)).
 > The app is signed ad hoc only and is **not notarized** by Apple, and the cask removes the quarantine attribute, which
-> bypasses a macOS protection. Every release so far is a pre-release. The list of what has not been tried is at the end
+> bypasses a macOS protection. The stable cask `holzwave` exists from `0.0.1` on: the release of `0.0.1` writes it, and a pull
+> request after the publication adds it to this repository. Every release so far is a pre-release, and every `0.0.x` release is
+> one, so both casks carry the sentence that says so. The list of what has not been tried is at the end
 > ([Not covered](#not-covered)).
 
 ## What exists
@@ -18,7 +20,7 @@ The tap is this repository (`holzcloud/holzWave`). There is no separate tap repo
 | File | What it is |
 |---|---|
 | `Casks/holzwave@preview.rb` | The preview channel: the newest alpha, beta or plain release. It follows every release. |
-| `Casks/holzwave.rb` | The stable channel. `scripts/release-macos.sh` writes it only for a plain version (no hyphen), so it does not exist yet. |
+| `Casks/holzwave.rb` | The stable channel: the newest plain release. `scripts/release-macos.sh` writes it only for a version without a hyphen; `0.0.1` is the first one, and the file is in this repository once the pull request after its publication is merged. |
 
 The script writes both files with the version and the SHA-256 of the DMG of that release; the files are committed by hand
 after a release. The cask text, including the caveats, is the script's template, and the committed preview cask is the same
@@ -28,6 +30,10 @@ text.
 brew tap holzcloud/holzwave https://github.com/holzcloud/holzWave
 brew trust --cask holzcloud/holzwave/holzwave@preview
 brew install --cask holzcloud/holzwave/holzwave@preview
+
+# the stable cask instead (the two cannot be installed side by side)
+brew trust --cask holzcloud/holzwave/holzwave
+brew install --cask holzcloud/holzwave/holzwave
 
 brew upgrade --cask holzcloud/holzwave/holzwave@preview
 brew uninstall --cask holzcloud/holzwave/holzwave@preview
@@ -120,4 +126,4 @@ release from `0.1.0`, the star, fork or watcher counts above, and a repository o
   cask is checked with `ruby -c`; nobody has watched Homebrew print them on a machine that never had the tap.
 - **How Gatekeeper treats the app on a new macOS major release** is not known in advance.
 
-Every release is a beta until the [README](../README.md) says otherwise.
+Every `0.0.x` release is a pre-release.

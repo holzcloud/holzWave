@@ -7,9 +7,13 @@
 > [!IMPORTANT]
 > **Status.** The signing scripts exist and were tested with stand-ins, and with a real minisign and a throwaway
 > key in a container. **No release has been signed yet**: the real key does not exist, so
-> `packaging/minisign/holzwave.pub` is not in the repository, and every release made so far (`0.0.1-beta4` is the only one in this repository)
-> has no signature file; `0.0.1`, which this tree prepares, will have none either. The page says what a signed Linux release will carry, how to check it, and what is not signed at
-> all. The list of what has not been tried is at the end ([Untested](#untested)).
+> `packaging/minisign/holzwave.pub` is not in the repository, and none of the releases made so far carries a signature file.
+> That holds for `0.0.1`, the version of this tree and a pre-release: nothing in it is signed with a key of the author, the
+> Windows installer has no Authenticode signature, the macOS app is signed ad hoc and not notarised, and the Linux packages
+> carry no minisign signature. The only statement behind a file is its build provenance attestation, which names the workflow
+> run and the commit and is not a signature of the author ([below](#build-provenance-which-is-not-a-signature)). The page says
+> what a signed Linux release will carry, how to check it, and what is not signed at all. The list of what has not been tried
+> is at the end ([Untested](#untested)).
 
 ## What is signed
 
@@ -36,7 +40,7 @@ It says that the file is the one that run produced. It does not say that the cod
 build downloaded was clean: the AppImage tools, for example, are not pinned. No key of the author stands behind it, so it
 replaces no signature: Windows and macOS do not trust a file because it has one, and a Linux package is not minisign-signed by it.
 The workflow checks the attestations of the files itself, offline, before it makes the draft; it does not check the one of the
-image, which the owner checks by hand after the run (see [building.md](building.md#the-release-run)). On 2026-12-11 the author read
+image, which the owner checks by hand after the run (see [the release checklist](release-checklist.md#5-read-the-draft)). On 2026-12-11 the author read
 the attestations of `0.0.1-beta4` with `gh attestation verify`: the disk image, the Windows installer and the amd64 `.deb` online,
 and the disk image and one `.rpm` against the downloaded `attestation.jsonl`, each with exit status 0, and the image earlier that
 day; each names the workflow `release.yml`, the one run that made the release and its commit. The other packages were not read
@@ -160,8 +164,8 @@ can no longer be trusted by its signature alone; say so in the notes of that rel
 - **The hardened runtime** is not switched on for the macOS app (`hardenedRuntime` is false in `tauri.conf.json`). With an ad hoc
   signature, WebKit, the Swift bridges and the programs in the panes it has not been tried.
 - **A signed apt or rpm repository** is not done; there is no repository.
-- **Signing in the release workflow** is not done: it builds on GitHub and holds no key. The files of `0.0.1-beta4` carry no
-  signature of the author's key, only the attestation above; a signature would be made by the owner on the owner's machine.
+- **Signing in the release workflow** is not done: it builds on GitHub and holds no key. The files of `0.0.1-beta4` and of
+  `0.0.1` carry no signature of the author's key, only the attestation above; a signature would be made by the owner on the owner's machine.
 
 ## Untested
 
@@ -176,8 +180,8 @@ This is what has not been tried. It is listed here so that no reader assumes it 
   It did not run on the owner's Mac, and the real macOS keychain lookup (`security find-generic-password`) and the real
   `secret-tool` lookup have not been called by the tests.
 - The packages that the container build makes have not been signed.
-- The aarch64 packages were built and inspected in a native arm64 container on an Apple Silicon Mac (those of `0.0.1-beta4` on an
-  arm64 runner of GitHub) and were never started on real ARM Linux hardware. The container cannot start the AppImage, so no aarch64 AppImage was started at all.
+- The aarch64 packages were built and inspected in a native arm64 container on an Apple Silicon Mac (those of the release workflow
+  on an arm64 runner of GitHub) and were never started on real ARM Linux hardware. The container cannot start the AppImage, so no aarch64 AppImage was started at all.
 - The signing of the aarch64 set was tested with stand-ins and with minisign and a throwaway key in a Linux container (November and 2026-12-11),
   for both architectures in one folder. No aarch64 file has been signed with the real key, because the key has not been created.
 - No Azure Artifact Signing run was made, and no Windows certificate of any kind was tried.

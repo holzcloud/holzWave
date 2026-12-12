@@ -203,7 +203,8 @@ the design rules are in [docs/design.md](docs/design.md).
 
 ## What works today
 
-Built and tested by the author on macOS and Windows, and on Linux up to `0.0.1-beta1` (the Linux packages of `0.0.1-beta4` were not started):
+Built. Earlier versions were run by the author on macOS and Windows, and on Linux up to `0.0.1-beta1`; what was and was not run of
+`0.0.1` is in [Status](#status):
 
 | Feature | Status |
 |---|---|
@@ -266,12 +267,15 @@ More in [docs/building.md](docs/building.md).
 
 ## Status
 
-Versions go `0.0.1-alpha3`, `0.0.1-beta1`, `0.0.1-beta2`, `0.0.1-beta3`, `0.0.1-beta4` (now), `0.0.1`. `0.0.1-beta2` added the native
+Versions go `0.0.1-alpha3`, `0.0.1-beta1`, `0.0.1-beta2`, `0.0.1-beta3`, `0.0.1-beta4`, `0.0.1` (now, a pre-release like every
+`0.0.x`). `0.0.1-beta2` added the native
 integrations, the web build and libghostty on a newer Ghostty commit (its `build.zig.zon` says `1.3.2-dev`; Zig 0.17) with a fix for the scrollback limit. `0.0.1-beta3`
-adds the Android app (run on emulators only), the server as a sync target with remote sessions, pictures and hyperlinks
-in the terminal, and the app's own window frame. `0.0.1-beta4` fixes defects found before the release candidate (SSH host
-keys, frame pacing, paste, sync after an account change, the `wsh` pipe on Windows), adds next and previous tab, puts the licence
-notices in every package, and is the first release built by a workflow on GitHub with the server image on ghcr.io.
+added the Android app (run on emulators only), the server as a sync target with remote sessions, pictures and hyperlinks
+in the terminal, and the app's own window frame. `0.0.1-beta4` fixed defects (SSH host
+keys, frame pacing, paste, sync after an account change, the `wsh` pipe on Windows), added next and previous tab, put the licence
+notices in every package, and was the first release built by a workflow on GitHub with the server image on ghcr.io.
+`0.0.1` adds a calmer window, keeps what you type while a server pane attaches, and lets a new sign-in to a server replace the
+earlier device of that installation.
 
 Built: the desktop app (the Windows and Linux versions were run by the author up to `0.0.1-beta1`), SSH, WSL, Docker and
 the connection manager, the file browser, previews and the editor, the encrypted sync and the `wsh` CLI, the system
@@ -282,66 +286,87 @@ and the Android app. Most of it is tested against test servers, fake tools, reco
 
 What has not been run:
 
-- The own window bar of Windows and Linux has never been seen on a real Windows or Linux window, and the Windows 11 snap
-  layouts are not built.
-- Android was run on arm64 emulators only, never on a phone or a tablet.
-- The `0.0.1-beta4` Linux packages were not started on a Linux desktop. The Linux desktops (GNOME, KDE Plasma, Xfce,
-  Cinnamon, MATE, Sway, Hyprland, i3), Linux aarch64 on real hardware, Windows ARM64, the Flatpak and the Microsoft Store
-  package were never run.
-- The AI chat waits for real provider accounts, and the on-device model for other Macs.
-- The native integrations were not run against real clusters and accounts, or on Windows and Linux hardware.
-- The web build was not yet run against a real cluster, a real identity provider, hardware authenticators or real networks.
-- The server sync and the remote sessions were never run on a real phone or desktop over a real network; only a stand-in, not a public proxy or CA, on one computer carried the device socket and three network cases (9 December 2026).
-- Pictures and hyperlinks in the terminal were not tried with a real program that sends pictures or links, and no release
-  has been signed yet (Windows and macOS stay unsigned).
-- The macOS acceptance record has no row ticked, and the app was run on no Mac but the author's. The system settings for
-  reduced motion, contrast and forced colours were not tried in a real web view, and neither were the palette with an
-  input method and a click on a link in a real window. The performance guard was measured on one Apple silicon Mac with
-  other work running, and a perf run is trusted only on an idle machine.
-- Limits that stay in `0.0.1`: holzWave's own TLS connections use the `ring` provider of `rustls`, which has no
-  post-quantum key exchange (the library marks it deprecated, so every build warns); an image, video or audio file that
-  cannot be decoded shows its type and size and no picture and no sentence that says so; a link that wraps over two lines
-  counts as two and asks again, and the memory of a WebGL texture is not counted against the memory setting; a name
-  without a port in `~/.ssh/known_hosts` says nothing about the host on another port, and `/etc/ssh/ssh_known_hosts` and a
-  `UserKnownHostsFile` are not read; on Windows the `.ssh` folder is looked for under `HOME` before `USERPROFILE` (never
-  run on Windows); a browser pane whose session ended shows the same pane after a reload (never run in a real browser);
-  the server's memory baselines were recorded with 33 panes divided by 50, and the Linux container does not judge the p99 rows.
+- The author has not tried `0.0.1` in the built app on any system, except where the record at the top of the release notes of
+  that release says so. Everything that record does not name was not done.
+- The Windows installer was never run: nobody has installed, started, upgraded or removed it, and nothing of `0.0.1` was run on
+  Windows (not the shell, not the keychain, not SSH, not the pipe of `wsh`). The steps of
+  [the Windows build guide](docs/build-windows.md) that need a Windows machine were not done with this version.
+- The own window bar of Windows and Linux has never been seen on a real Windows or Linux window (drag, resize edges, double
+  click, buttons, Wayland, `gsettings` inside a Flatpak), and the Windows 11 snap layouts are not built.
+- The Linux desktops (GNOME, KDE Plasma on Wayland and on X11, Xfce, Cinnamon, MATE, Sway, Hyprland, i3) were never tried, and
+  the steps of [the Linux build guide](docs/build-linux.md) that need a Linux desktop were not done with this version. No Linux
+  package of `0.0.1` was started by the author unless the release notes say so.
+- Linux aarch64 on real hardware was never run, and no AppImage of that set was started anywhere. Windows ARM64 was never run,
+  and no package for it is built.
+- Android was run on arm64 emulators only, never on a phone or a tablet. It is not part of `0.0.1`: it shares the code of the
+  desktop app and was not built with this version.
+- The macOS acceptance record has no row ticked, the app was run on no Mac but the author's and on no other version of macOS,
+  and the first macOS window, which the start-up code now builds, has not been looked at by a person.
+- SSH was tested against a test server and a real OpenSSH on loopback, never against a real host on a real network: the host
+  key dialog with a real host and with a changed key, a real `~/.ssh/known_hosts`, a key with a passphrase, a dropped network,
+  a fast flood, the file browser and previews over SFTP, the system monitor and `wsh` on a real Linux host.
+- Sync was never run against a real Nextcloud or a real server over a real network, and neither was the account change.
+- The AI chat was tested against test servers and scripted providers, never against a real provider, and never against the
+  Apple model on a Mac other than the author's.
+- The native integrations were tested against fake tools and recorded fixtures, not run against real clusters and accounts, or
+  on Windows and Linux hardware.
+- The web build was not yet run against a real cluster, a real identity provider, hardware authenticators, real networks or two
+  real people, not behind a real reverse proxy and not with a certificate of a public certificate authority. A stand-in, not a
+  public proxy or CA, on one computer (9 December 2026) carried the device socket and three network cases.
+- The server sync and the remote sessions were never run on a real phone or desktop over a real network, with a real passkey or
+  single sign-on approving a device, or across a server restart under a real workload. The re-sign-in that replaces the earlier
+  device was not run with the real macOS keychain, on Windows or on Android, and what is typed during a first attach was not
+  tried on a really slow link.
+- The server image of `0.0.1` was not pulled or started by the author unless the release notes say so. The linux/amd64 variant
+  was never started, the Helm chart was never installed on a cluster, no run used a public certificate, and the person names in
+  the image were checked by the container test and the stand-in only.
+- Pictures and hyperlinks in the terminal were not tried with a real program that sends pictures or links, with a flood of
+  pictures, or with the memory of many panes measured.
+- A screen reader and a real touch screen were never used. The calmer window was tested in WebKit and Chromium with an emulated
+  coarse pointer and narrow windows, by unit tests and by source guards. Reduced motion, contrast and forced colours were
+  emulated in those two engines and not tried as system settings in a real web view, and neither were the palette with an input
+  method and a click on a link in a real window.
+- Nobody has looked at the re-rendered pictures of the design with their own eyes; four of them were shown pixel-equal to a
+  fresh render of the design page.
+- No signature was checked on a real distribution, because no release has been signed yet (see Limits below). The Flatpak and
+  the Microsoft Store package were never run.
+- The paste guard of a modal layer, a delayed paste with a real busy program, `Ctrl+Tab` and `Ctrl+Shift+Tab`, and the pipe of
+  `wsh` on Windows were never run in the built app on any system. A real control socket that fails to open was not run either.
+- The pacing of the frames on the desktop was not watched with many busy panes in a real window, and the slow-down of a busy
+  SSH pane, the fill of a new sync target and the Kitty keyboard protocol were tested with stand-ins only.
+- The performance guard was measured on one Apple silicon Mac with other work running, and a perf run is trusted only on an
+  idle machine.
 
-Changed in `0.0.1-beta4` (since `0.0.1-beta3`), and not run for real: the author had not tried this version in the built app on any
-system when this was written.
+Limits that stay in `0.0.1`:
 
-- On Windows the pipe that `wsh` talks over has a random name per start, admits only its own user and is checked by `wsh`
-  before it is used. This was compiled for Windows and never run there.
-- A first connection to an SSH host now shows the fingerprint of its host key and asks, and a key that differs from one
-  of the same type in `~/.ssh/known_hosts` is refused even when an earlier version learned it. When a key of another type
-  of that host is already known, the dialog says so and names that type instead of calling the host new. The dialog was
-  tested against a test server and a mock page, never with a real host over a real network.
-- A host key that `0.0.1-beta3` learned without asking stays trusted and is not shown again, unless `~/.ssh/known_hosts`
-  holds a different key of the same type for that host or marks that key as revoked.
-- While a dialog, a question, the palette or the phone's sheet is open, a paste from the clipboard no longer reaches the
-  terminal behind it; a text field of that layer still takes it. This was tested in WebKit and Chromium, not in the built
-  app.
-- A paste into a pane that does not answer within two seconds waits and is pasted when the pane is free. If it is text
-  that could run commands, it is not pasted and a line in the pane says so, because nobody is left to ask. This was not
-  tried with a real busy program.
-- `Next tab` and `Previous tab` are new, in the palette and on `Ctrl+Tab` and `Ctrl+Shift+Tab`; while bound, a program
-  does not receive these keys. The browser build uses `Alt+Shift+]` and `Alt+Shift+[`, which take `M-}` and `M-{` away from
-  shells and Emacs. `Ctrl+Tab` was not tried in the built app on any system.
-- The window says so when the socket that `wsh` talks to did not open. No real failed socket was tried.
-- The desktop paces the frames of its panes. This was not watched with many busy panes in a real window.
-- A slow SSH pane now slows its host down, sync fills a new target after an account change (also another account on the same server), and a program that uses the
-  Kitty keyboard protocol gets the line-editing keys itself. These were tested with stand-ins, not with a real host, a
-  real Nextcloud or a real shell that asks for that protocol.
-- A sync record written by `0.0.1-beta3` does not name its target and is taken to belong to the current one. If a target
-  stayed empty after an account change, turn sync off and connect again.
-- The web build's protection against being locked out of your own name covers guessing from one address only. Many
-  addresses guessing one name (about 18 or more) can take nearly every password attempt, and someone who knows the
-  password has about 2.6 % per day to guess a one-time code from many addresses. The figures are calculated, not measured
-  ([docs/server.md](docs/server.md#sessions-and-limits)). The new sign-in limits were not run behind a real proxy.
-- Android shares this code and was not built with it.
+- It is a pre-release and it is unsigned: nothing in it is signed with a key of the author, the Windows installer has no
+  Authenticode signature, the macOS app is signed ad hoc and not notarised, and the Linux packages carry no minisign signature.
+- A host key that `0.0.1-beta3` learned without asking stays trusted and is not shown again, unless `~/.ssh/known_hosts` holds
+  a different key of the same type for that host or marks that key as revoked.
+- A sync record written by `0.0.1-beta3` does not name its target and is taken to belong to the current one. If a target stayed
+  empty after an account change, turn sync off and connect again.
+- The web build's protection against being locked out of your own name covers guessing from one address only. Many addresses
+  guessing one name (about 18 or more) can take nearly every password attempt, and someone who knows the password has about
+  2.6 % per day to guess a one-time code from many addresses. The figures are calculated, not measured, and the sign-in limits
+  were not run behind a real proxy ([docs/server.md](docs/server.md#sessions-and-limits)).
+- holzWave's own TLS connections use the `ring` provider of `rustls`, which has no post-quantum key exchange (the library marks
+  it deprecated, so every build warns).
+- An image, video or audio file that cannot be decoded shows its type and size and no picture and no sentence that says so; a
+  link that wraps over two lines counts as two and asks again, and the memory of a WebGL texture is not counted against the
+  memory setting.
+- A name without a port in `~/.ssh/known_hosts` says nothing about the host on another port, and `/etc/ssh/ssh_known_hosts` and
+  a `UserKnownHostsFile` are not read; on Windows the `.ssh` folder is looked for under `HOME` before `USERPROFILE` (never run
+  on Windows).
+- A browser pane whose session ended shows the same pane after a reload (never run in a real browser).
+- `server.reattach_ms` of the performance guard measures about 5 % under its limit on the Mac it was recorded on, and one run
+  failed under other work and passed alone. The server's memory baselines were recorded with 33 panes divided by 50. The Linux
+  container does not judge the p99 rows, and one key-to-frame test failed there once without being explained.
+- The title bar's threshold of 60 rem (the plan said 40 rem) has not been accepted by the owner.
+- The phone changes of the calmer window (Android Back, the Connections list first on a phone, the key row) are not built and
+  belong to the Android block after `0.0.1`. There is no Android package, no Intel Mac build and no Windows ARM64 package.
 
-Changed since `0.0.1-beta4` (in no release yet), and not run for real: nothing below was tried in the built app on Windows or
-Linux, on a real touch screen or with a screen reader.
+Changed in `0.0.1` (since `0.0.1-beta4`), and not run for real: nothing below was tried in the built app on Windows or Linux, on
+a real touch screen or with a screen reader.
 
 - The window is calmer. One size, `--hw-hit` (28 px, 44 px under a coarse pointer), is the height of the bars and rows that are
   hit; every button that ends or removes something asks twice the same way (`Press again to delete`, back after 4 seconds);
@@ -349,14 +374,13 @@ Linux, on a real touch screen or with a screen reader.
   actions with their keys) and `×`; the Connections form shows its daily fields first and folds the rest under `ADVANCED`;
   Settings is a rail of sections and one panel; the account dialog has three groups; the title bar shows glyphs instead of
   words in a window narrower than 60 rem. This was tested in WebKit and Chromium with emulated touch and narrow windows, by
-  unit tests and by source guards, and the pictures above were rendered again from the design page; the 60 rem threshold (the
-  plan said 40 rem) and the pictures have not been accepted by the owner. The phone changes of this work (Android Back, the
-  Connections list first on a phone, the key row) are not built and belong to the Android block after `0.0.1`.
+  unit tests and by source guards, and the pictures above were rendered again from the design page; the pictures have not been
+  accepted by the owner.
 - A server pane keeps what is typed while it attaches (4 KiB, 30 seconds, in memory) and sends it once; signing in to a server
-  again from the same desktop installation replaces its earlier device after the new sign-in was kept; the server refuses to start
-  when a sign-in provider has no `allowed_domains` and no `allowed_groups` ([docs/server.md](docs/server.md)); in the server image
-  each person's shell has a user name (`u<id>`). The re-sign-in was run through the stand-in only (not a public proxy or CA); the
-  macOS keychain and the macOS certificate check, Windows and Android did not run it.
+  again from the same desktop installation replaces its earlier device after the new sign-in was kept; the server refuses to
+  start when a sign-in provider has no `allowed_domains` and no `allowed_groups` ([docs/server.md](docs/server.md)); in the
+  server image each person's shell has a user name (`u<id>`). The re-sign-in was run through the stand-in only (not a public
+  proxy or CA); the macOS keychain and the macOS certificate check, Windows and Android did not run it.
 - A file dropped on a pane in the browser build is not typed while a dialog is open.
 
 ## Documentation
@@ -380,9 +404,9 @@ not under the GPL: see [the brand licence](LICENSES/LicenseRef-holzcloud-Brand.t
 [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) lists the licences and copyright notices of everything holzWave
 ships: the Rust crates, the Ghostty engine and the Zig code compiled into it, SQLite, the page's libraries and fonts and
 the Android libraries. Every package carries it next to LICENSE (how and where: [docs/building.md](docs/building.md),
-Third-party licences). The release workflow of `0.0.1-beta4` checks this in every deb, rpm, AppImage and installer, and the
-app inside the DMG, before it makes a draft. That job succeeded in the run of 2026-12-09 that made the `0.0.1-beta4` packages, so the
-check passed on them; no record exists that a person opened a package and read the two files. The section says what is still untested.
+Third-party licences). The release workflow checks this in every deb, rpm, AppImage and installer, and the app inside the
+DMG, before it makes a draft. What a person saw in a built package of `0.0.1` is in the release notes of that release. The
+section says what is still untested.
 
 - [Wave Terminal](https://github.com/wavetermdev/waveterm) for the idea and the interaction model. Please consider
   [sponsoring Wave](https://github.com/sponsors/wavetermdev).
