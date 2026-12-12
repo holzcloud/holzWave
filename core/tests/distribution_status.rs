@@ -517,6 +517,8 @@ fn leftover_marker(text: &str) -> Option<String> {
     None
 }
 
+// The licence tags in the strings below are samples of a release text, not statements about this file.
+// REUSE-IgnoreStart
 /// What the release text `text` of the file `name` lacks: the SPDX header, a list of changes, the three other sections, a
 /// marker left over from the template, and each name of [`NOT_TESTED_NAMES`] that its `## Not tested` section does not carry.
 fn release_text_problems(name: &str, text: &str) -> Vec<String> {
@@ -571,6 +573,8 @@ fn every_release_text_has_its_four_sections_and_names_what_was_not_tested() {
     assert_eq!(release_text_problems("t", &full.replace("- One.", "- Mail a@b.ch or @user.")), Vec::<String>::new());
     assert_eq!(leftover_marker("a @x@ b @RUN_URL@"), Some("@RUN_URL@".to_owned()));
     assert_eq!(leftover_marker("@@ @"), None);
+
+    // REUSE-IgnoreEnd
 
     // Then every file of the folder but the template: a later release text cannot drop a section or a name.
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("packaging").join("release");
