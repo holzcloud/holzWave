@@ -125,6 +125,27 @@ fn retain_tracking<T>(items: Vec<T>, active: usize, mut keep: impl FnMut(&mut T)
     (out, new_active)
 }
 
+/// Where a dragged pane would be refused at the pane and depth limits, for the page to show no target there. It only
+/// hides targets: every move still checks the limits itself.
+///
+/// The limits bite a move that puts a pane on a side of a pane (a drop on a tab or a workspace chip is one, on the
+/// right of a focus pane). A pane from outside the tab fits beside P exactly while the tab holds fewer than
+/// `MAX_PANES_PER_TAB` panes and P is nested fewer than `MAX_SPLIT_DEPTH` splits deep. A pane of the tab itself is
+/// taken out first, so the pane limit never stops it, and a P at the depth limit takes it only when taking it out lifts
+/// P one level: when it is a leaf child of an ancestor of P. A swap (the middle) and a new tab have no limit.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DropRoom {
+    /// Per tab of the shown workspace: a pane from outside that tab fits beside its focus pane.
+    pub tabs: Vec<bool>,
+    /// Per workspace: a pane from another workspace fits beside the focus pane of its shown tab.
+    pub workspaces: Vec<bool>,
+    /// The shown tab holds `MAX_PANES_PER_TAB` panes.
+    pub full: bool,
+    /// Each pane of the shown tab that is nested `MAX_SPLIT_DEPTH` deep, with the panes of that tab that can still be put
+    /// beside it, in tree order. At most `MAX_PANES_PER_TAB` entries of at most `MAX_SPLIT_DEPTH` ids, normally none.
+    pub deep: Vec<(PaneId, Vec<PaneId>)>,
+}
+
 /// Where on a pane another pane was dropped: a side splits it there, the middle swaps the two.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -203,6 +224,32 @@ impl Node {
         match self {
             Node::Pane(_) => 0,
             Node::Split { a, b, .. } => 1 + a.depth().max(b.depth()),
+        }
+    }
+
+    /// Collect [`DropRoom::deep`] in one walk. `depth` is the number of splits above this node; `before` and `after` hold
+    /// the leaf children of those splits that are not on the way here, the ones before this node in tree order and the
+    /// ones after it (nearest last).
+    fn deep_panes(&self, depth: usize, before: &mut Vec<PaneId>, after: &mut Vec<PaneId>, out: &mut Vec<(PaneId, Vec<PaneId>)>) {
+        match self {
+            Node::Pane(p) => {
+                if depth >= MAX_SPLIT_DEPTH {
+                    out.push((*p, before.iter().chain(after.iter().rev()).copied().collect()));
+                }
+            }
+            Node::Split { a, b, .. } => {
+                let (keep_before, keep_after) = (before.len(), after.len());
+                if let Node::Pane(p) = **b {
+                    after.push(p);
+                }
+                a.deep_panes(depth + 1, before, after, out);
+                after.truncate(keep_after);
+                if let Node::Pane(p) = **a {
+                    before.push(p);
+                }
+                b.deep_panes(depth + 1, before, after, out);
+                before.truncate(keep_before);
+            }
         }
     }
 
@@ -338,6 +385,11 @@ impl Tab {
         let (mut panes, mut dividers) = (Vec::new(), Vec::new());
         self.root.geometry(Rect { x: 0.0, y: 0.0, w: 1.0, h: 1.0 }, &mut panes, &mut dividers);
         (panes, dividers)
+    }
+
+    /// A pane from outside this tab fits on a side of `pane`: the tab takes one more, and `pane` one more split above it.
+    fn fits_beside(&self, pane: PaneId) -> bool {
+        self.panes().len() < MAX_PANES_PER_TAB && self.root.depth_of(pane).is_some_and(|d| d < MAX_SPLIT_DEPTH)
     }
 }
 
@@ -691,6 +743,19 @@ impl Layout {
     /// Where a pane is: `(workspace index, tab index)`.
     fn locate(&self, pane: PaneId) -> Option<(usize, usize)> {
         self.workspaces.iter().enumerate().find_map(|(wi, w)| w.tabs.iter().position(|t| t.root.contains(pane)).map(|ti| (wi, ti)))
+    }
+
+    /// What a drop at the pane and depth limits would be refused for, by the rules `move_pane` applies.
+    pub fn drop_room(&self) -> DropRoom {
+        let fits_shown_tab = |w: &Workspace| w.tabs.get(w.active).is_some_and(|t| t.fits_beside(t.focus));
+        let mut deep = Vec::new();
+        self.tab().root.deep_panes(0, &mut Vec::new(), &mut Vec::new(), &mut deep);
+        DropRoom {
+            tabs: self.workspace().tabs.iter().map(|t| t.fits_beside(t.focus)).collect(),
+            workspaces: self.workspaces.iter().map(fits_shown_tab).collect(),
+            full: self.tab().panes().len() >= MAX_PANES_PER_TAB,
+            deep,
+        }
     }
 
     /// Drop `pane` on `target`: on a side of it the target is split there and the pane takes that half, on the
@@ -2158,6 +2223,101 @@ mod tests {
         let before = l.clone();
         assert!(!l.move_pane(loose, deepest, Edge::Right), "the target is as deep as a pane may be");
         assert_eq!(l, before, "a refused move leaves everything as it was, the loose tab included");
+    }
+
+    /// Everything `drop_room` says about `l` is compared with the move it stands for, on a copy. `loose` is a pane of a
+    /// tab of the shown workspace that is not shown, `elsewhere` one of another workspace. Returns the kinds of answer
+    /// that came up, so that a fixture cannot pass by never reaching a limit.
+    fn assert_the_drop_room_is_what_the_moves_decide(
+        l: &Layout,
+        loose: PaneId,
+        elsewhere: PaneId,
+    ) -> std::collections::BTreeSet<(&'static str, bool)> {
+        let room = l.drop_room();
+        let moves = |pane, target, edge| l.clone().move_pane(pane, target, edge);
+        let (shown_workspace, shown_tab) = (l.active, l.workspace().active);
+        let panes = l.tab().panes();
+        let mut seen = std::collections::BTreeSet::new();
+        assert_eq!(room.tabs.len(), l.workspace().tabs.len());
+        assert_eq!(room.workspaces.len(), l.workspaces.len());
+        assert_eq!(room.full, panes.len() == 64);
+
+        for &target in &panes {
+            let deep = room.deep.iter().find(|(p, _)| *p == target).map(|(_, beside)| beside);
+            for edge in [Edge::Left, Edge::Right, Edge::Top, Edge::Bottom] {
+                for &pane in panes.iter().filter(|&&p| p != target) {
+                    let moved = moves(pane, target, edge);
+                    assert_eq!(moved, deep.is_none_or(|beside| beside.contains(&pane)), "{pane} {edge:?} of {target}, its own tab");
+                    if deep.is_some() {
+                        seen.insert(("its own tab, beside a deep pane", moved));
+                    }
+                }
+                let moved = moves(loose, target, edge);
+                assert_eq!(moved, !room.full && deep.is_none(), "from outside {edge:?} of {target}");
+                seen.insert(("from outside, on a side", moved));
+            }
+        }
+        for &pane in &panes {
+            for (i, tab) in l.workspace().tabs.iter().enumerate().filter(|(i, _)| *i != shown_tab) {
+                let moved = moves(pane, tab.focus, Edge::Right);
+                assert_eq!(room.tabs[i], moved, "{pane} onto tab {i}");
+                seen.insert(("onto a tab", moved));
+            }
+            for w in (0..l.workspaces.len()).filter(|&w| w != shown_workspace) {
+                let moved = l.clone().move_pane_to_workspace(pane, w);
+                assert_eq!(room.workspaces[w], moved, "{pane} onto workspace {w}");
+                seen.insert(("onto a workspace", moved));
+            }
+        }
+        // The shown tab and workspace, for a pane that comes from elsewhere.
+        assert_eq!(room.tabs[shown_tab], moves(loose, l.tab().focus, Edge::Right));
+        assert_eq!(room.workspaces[shown_workspace], moves(elsewhere, l.tab().focus, Edge::Right));
+        seen
+    }
+
+    #[test]
+    fn the_drop_room_is_what_the_moves_decide_at_the_limits() {
+        // Tab 0: the pair a, a2 beside a chain that is as deep as a tab may nest.
+        let (mut l, a) = Layout::new();
+        let b = l.split_focused(Axis::Row).unwrap();
+        l.focus_pane(a);
+        l.split_focused(Axis::Column).unwrap();
+        l.focus_pane(b);
+        while l.split_focused(Axis::Row).is_some() {}
+        // Tab 1 is full, tab 2 is small, the focus of tab 3 is as deep as a pane may be.
+        l.new_tab().unwrap();
+        fill_tab(&mut l, 64);
+        let loose = l.new_tab().unwrap();
+        l.new_tab().unwrap();
+        while l.split_focused(Axis::Row).is_some() {}
+        // One workspace whose shown tab is full and one with room.
+        let elsewhere = l.new_workspace("full").unwrap();
+        fill_tab(&mut l, 64);
+        l.new_workspace("small").unwrap();
+        l.select_workspace(0);
+        l.select_tab(0);
+
+        let room = l.drop_room();
+        assert_eq!(room.tabs, [false, false, true, false], "a deep focus, a full tab, room, a deep focus");
+        assert_eq!(room.workspaces, [false, false, true]);
+        assert_eq!(room.deep.len(), 2, "the two panes at the end of the chain");
+        let order = l.tab().panes();
+        for (pane, beside) in &room.deep {
+            assert_eq!(beside.len(), 31, "beside {pane}: every other pane of the chain, and neither of the pair");
+            let in_order: Vec<PaneId> = order.iter().copied().filter(|p| beside.contains(p)).collect();
+            assert_eq!(*beside, in_order, "in the order of the tree");
+        }
+
+        let seen = assert_the_drop_room_is_what_the_moves_decide(&l, loose, elsewhere);
+        for kind in ["its own tab, beside a deep pane", "from outside, on a side", "onto a tab", "onto a workspace"] {
+            assert!(seen.contains(&(kind, true)) && seen.contains(&(kind, false)), "{kind}: {seen:?}");
+        }
+
+        l.select_tab(1);
+        assert!(l.drop_room().full);
+        assert!(l.drop_room().deep.is_empty(), "a full tree that grew level by level is shallow");
+        let seen = assert_the_drop_room_is_what_the_moves_decide(&l, loose, elsewhere);
+        assert!(seen.contains(&("from outside, on a side", false)) && !seen.contains(&("from outside, on a side", true)));
     }
 
     #[test]

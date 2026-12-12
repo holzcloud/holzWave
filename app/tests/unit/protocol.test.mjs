@@ -20,20 +20,24 @@ const keys = (object) => Object.keys(object).sort();
 
 test("the view has exactly the documented keys at every level", () => {
   const view = golden.view;
-  assert.deepEqual(keys(view), ["dividers", "focus", "pane_names", "panes", "rev", "tabs", "windows", "workspaces"]);
+  assert.deepEqual(keys(view), ["deep", "dividers", "focus", "full", "pane_names", "panes", "rev", "tabs", "windows", "workspaces"]);
   assert.equal(typeof view.rev, "number", "the order of the views, newest wins");
   assert.equal(view.workspaces.length, 2);
   assert.equal(view.tabs.length, 3);
   assert.equal(view.panes.length, 2);
   assert.equal(view.dividers.length, 1);
   assert.ok(Array.isArray(view.pane_names), "the names of the shown tab's panes, as [id, name] pairs");
-  for (const w of view.workspaces) assert.deepEqual(keys(w), ["active", "name", "pane_ids", "panes"]);
-  for (const t of view.tabs) assert.deepEqual(keys(t), ["active", "focus", "pane_ids", "panes", "title"]);
+  for (const w of view.workspaces) assert.deepEqual(keys(w), ["active", "name", "pane_ids", "panes", "room"]);
+  for (const t of view.tabs) assert.deepEqual(keys(t), ["active", "focus", "pane_ids", "panes", "room", "title"]);
   // The ids of the panes of every tab and workspace, so a pane of another tab maps to its tab and its pill (design 6.23).
   for (const e of [...view.workspaces, ...view.tabs]) {
     assert.equal(e.pane_ids.length, e.panes, "one id per pane");
     for (const id of e.pane_ids) assert.ok(Number.isSafeInteger(id), `a pane id: ${id}`);
   }
+  // The room data: where a dragged pane would be refused at the pane and depth limits. The sample is far below both.
+  for (const e of [...view.workspaces, ...view.tabs]) assert.equal(e.room, true, "a pane from outside fits there");
+  assert.equal(view.full, false, "the shown tab is not full");
+  assert.deepEqual(view.deep, [], "no pane is nested as deep as a tab may nest; else [pane, [pane, ...]] pairs");
   assert.equal(view.windows, 1, "how many windows the app has: the close confirmation says what closing everything ends");
   assert.deepEqual(view.workspaces.map((w) => w.panes), [4, 1], "panes of all tabs of the workspace");
   assert.deepEqual(view.tabs.map((t) => t.panes), [2, 1, 1]);
@@ -1036,7 +1040,7 @@ test("the card, the confirm answer and the launch answer have the documented sha
   assert.deepEqual([confirm[0].kind, confirm[0].pane, confirm[0].view], ["ran", null, null]);
   assert.equal(confirm[1].kind, "launched");
   assert.equal(typeof confirm[1].pane, "number");
-  assert.deepEqual(keys(confirm[1].view), ["dividers", "focus", "pane_names", "panes", "rev", "tabs", "windows", "workspaces"]);
+  assert.deepEqual(keys(confirm[1].view), ["deep", "dividers", "focus", "full", "pane_names", "panes", "rev", "tabs", "windows", "workspaces"]);
   assert.deepEqual(keys(launch), ["pane", "view"]);
   assert.deepEqual(keys(launch.view), keys(confirm[1].view), "the same layout as block_open answers");
 });

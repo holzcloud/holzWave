@@ -138,7 +138,38 @@ export default async function ({ page, url }) {
   await incomingCase(page, url);
   await hoverCase(page, url);
   await hiddenTabCase(page, url);
+  await limitsCase(page, url);
   await noticeCase(page, url); // last: it installs a fake clock that stays on the page
+}
+
+/**
+ * At the pane and depth limits the core says where a dragged pane would be refused, and the page shows no target there:
+ * no outline, and a release sends nothing. Every other target keeps its outline and its move.
+ */
+async function limitsCase(page, url) {
+  const centre = (b) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 });
+  const outlines = () => page.locator(".drop-outline").count();
+  await open(page, url);
+  const left = await paneBox(page, VIEW.panes[0][1]);
+  const grip = { x: left.x + left.w - 100, y: left.y + 8 };
+  const show = async (view) => {
+    await reset(page, view);
+    await emit(page, "layout", view);
+  };
+  /** Drag pane 1 to `to`: the outline shows or not while it is held there, and the release sends `moves` of `cmd`. */
+  const dropPaneOne = async (to, outline, cmd, moves, why) => {
+    await page.evaluate(() => window.__MOCK__.calls.splice(0));
+    await drag(page, grip, to, { release: false });
+    assert.equal(await outlines(), outline ? 1 : 0, `${why}: the outline`);
+    await page.mouse.up();
+    assert.deepEqual(await sent(page, cmd), moves, `${why}: the move`);
+  };
+  const tabAt = async (i) => centre(await page.locator("#bar .tab").nth(i).boundingBox());
+
+  // A full tab is no target; a tab of a view without the field is one.
+  await show({ ...VIEW, tabs: VIEW.tabs.map((t, i) => (i === 1 ? { ...t, room: false } : t)) });
+  await dropPaneOne(await tabAt(1), false, "move_pane", [], "a tab without room");
+  await dropPaneOne(await tabAt(2), true, "move_pane", [{ pane: 1, target: 4, edge: "right" }], "a tab beside a full one");
 }
 
 // ---- between windows ----------------------------------------------------------------------------------------------

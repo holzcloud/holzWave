@@ -24,10 +24,17 @@ export interface Divider {
  */
 export interface View {
   rev: number;
-  /** `panes`: how many panes the tabs of the workspace hold together; `pane_ids`: their ids (the core always sends it). */
-  workspaces: { name: string; active: boolean; panes: number; pane_ids: number[] }[];
-  /** `panes`: how many panes the tab holds; `pane_ids`: their ids (the core always sends it). */
-  tabs: { title: string; active: boolean; focus: number; panes: number; pane_ids: number[] }[];
+  /**
+   * `panes`: how many panes the tabs of the workspace hold together; `pane_ids`: their ids (the core always sends it).
+   * `room`: a pane from another workspace fits beside the focus pane of its shown tab (the core's room data: without it
+   * the chip is no drop target).
+   */
+  workspaces: { name: string; active: boolean; panes: number; pane_ids: number[]; room: boolean }[];
+  /**
+   * `panes`: how many panes the tab holds; `pane_ids`: their ids (the core always sends it). `room`: a pane from outside
+   * the tab fits beside its focus pane (without it the tab is no drop target).
+   */
+  tabs: { title: string; active: boolean; focus: number; panes: number; pane_ids: number[]; room: boolean }[];
   focus: number;
   panes: [number, UnitRect][];
   dividers: Divider[];
@@ -35,6 +42,13 @@ export interface View {
   pane_names: [number, string][];
   /** How many windows the app had when the view was made; the close confirmation says what closing everything ends. */
   windows: number;
+  /** The core's room data: the shown tab holds as many panes as a tab may, so no pane from outside goes beside one. */
+  full: boolean;
+  /**
+   * The core's room data: each pane of the shown tab nested as deep as a tab may nest, with the panes of the tab that can
+   * still be put beside it. Normally empty. The page only hides drop targets with it; the core refuses by itself.
+   */
+  deep: [number, number[]][];
 }
 
 /** A pane's size in cells. */

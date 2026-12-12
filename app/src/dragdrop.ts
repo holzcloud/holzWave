@@ -32,6 +32,7 @@ import {
   neighbour,
   outlineOf,
   outsideBeyond,
+  tabTakes,
   type Under,
   type Zone,
 } from "./dropzone.js";
@@ -125,7 +126,7 @@ function dropAt(source: Source, x: number, y: number): Drop | null {
       return tab === source.index ? null : { box, send: () => call("move_tab", { from: source.index, to: tab }) };
     }
     const into = view.tabs[tab];
-    if (!into || into.active) return null;
+    if (!into || into.active || !tabTakes(view, tab)) return null;
     return { box, send: () => call("move_pane", { pane: source.pane, target: into.focus, edge: "right" }) };
   }
   if (chip >= 0 && under) {

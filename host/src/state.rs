@@ -168,6 +168,9 @@ pub struct WorkspaceView {
     pub panes: usize,
     /// The ids of those panes: the page maps a pane to its workspace pill with them (the attention marks, design 6.23).
     pub pane_ids: Vec<PaneId>,
+    /// A pane from another workspace fits beside the focus pane of the shown tab: without it the page shows no drop
+    /// target on this chip.
+    pub room: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -180,6 +183,8 @@ pub struct TabView {
     pub panes: usize,
     /// The ids of those panes: the page maps a pane to its tab with them (the attention marks, design 6.23).
     pub pane_ids: Vec<PaneId>,
+    /// A pane from outside this tab fits beside its focus pane: without it the page shows no drop target on the tab.
+    pub room: bool,
 }
 
 /// The layout as the webview mirrors it: the workspaces, the tabs of the active workspace, and the panes and
@@ -203,6 +208,12 @@ pub struct View {
     /// everything in this window ends the app (the only window) or the window. Only a view of this window is sent to
     /// it, so the number can lag behind a window that closed meanwhile; the next view corrects it.
     pub windows: usize,
+    /// The shown tab holds as many panes as a tab may: the page shows no drop target on a side of its panes for a pane
+    /// of another window.
+    pub full: bool,
+    /// Each pane of the shown tab that is nested as deep as a tab may nest, with the panes of that tab that can still be
+    /// put beside it: the page shows no drop target on its sides for any other pane. Normally empty.
+    pub deep: Vec<(PaneId, Vec<PaneId>)>,
 }
 
 impl View {
@@ -211,17 +222,20 @@ impl View {
     pub fn of(layout: &Layout, rev: u64, windows: usize) -> View {
         let (panes, dividers) = layout.tab().geometry();
         let active_tab = layout.workspace().active;
+        let room = layout.drop_room(); // one entry per workspace and tab, at the same indexes
         View {
             rev,
             workspaces: layout
                 .workspaces
                 .iter()
                 .enumerate()
-                .map(|(i, w)| WorkspaceView {
+                .zip(room.workspaces)
+                .map(|((i, w), room)| WorkspaceView {
                     name: w.name.clone(),
                     active: i == layout.active,
                     panes: w.tabs.iter().map(|t| t.panes().len()).sum(),
                     pane_ids: w.tabs.iter().flat_map(|t| t.panes()).collect(),
+                    room,
                 })
                 .collect(),
             tabs: layout
@@ -229,12 +243,14 @@ impl View {
                 .tabs
                 .iter()
                 .enumerate()
-                .map(|(i, t)| TabView {
+                .zip(room.tabs)
+                .map(|((i, t), room)| TabView {
                     title: t.title.clone(),
                     active: i == active_tab,
                     focus: t.focus,
                     panes: t.panes().len(),
                     pane_ids: t.panes(),
+                    room,
                 })
                 .collect(),
             focus: layout.tab().focus,
@@ -245,6 +261,8 @@ impl View {
             panes,
             dividers,
             windows,
+            full: room.full,
+            deep: room.deep,
         }
     }
 }
@@ -10152,6 +10170,45 @@ mod tests {
     }
 
     // ---- closing a whole tab or workspace (the × buttons) -------------------------------------------------------
+
+    #[test]
+    fn the_view_carries_the_drop_room_of_its_layout() {
+        // Fill the shown tab to the pane limit, level by level so that the tree stays shallow.
+        fn fill(layout: &mut Layout) {
+            while layout.tab().panes().len() < 64 {
+                for pane in layout.tab().panes() {
+                    if layout.tab().panes().len() < 64 {
+                        layout.focus_pane(pane);
+                        layout.split_focused(Axis::Row).expect("below both limits");
+                    }
+                }
+            }
+        }
+        let (mut layout, _) = Layout::new();
+        while layout.split_focused(Axis::Row).is_some() {} // tab 0: as deep as a tab may nest
+        layout.new_tab(); // tab 1: room
+        layout.new_tab(); // tab 2: full
+        fill(&mut layout);
+        layout.new_workspace("full");
+        fill(&mut layout);
+        layout.new_workspace("small");
+        layout.select_workspace(0);
+
+        for shown in [0, 2] {
+            layout.select_tab(shown);
+            let view = View::of(&layout, 1, 1);
+            let room = layout.drop_room();
+            assert_eq!(view.tabs.iter().map(|t| t.room).collect::<Vec<_>>(), room.tabs);
+            assert_eq!(view.workspaces.iter().map(|w| w.room).collect::<Vec<_>>(), room.workspaces);
+            assert_eq!((view.full, view.deep), (room.full, room.deep));
+            assert_eq!(room.tabs, [false, true, false]);
+        }
+        layout.select_tab(0);
+        assert_eq!(View::of(&layout, 1, 1).deep.len(), 2);
+        assert_eq!(View::of(&layout, 1, 1).workspaces.iter().map(|w| w.room).collect::<Vec<_>>(), [false, false, true]);
+        layout.select_tab(2);
+        assert!(View::of(&layout, 1, 1).full);
+    }
 
     #[test]
     fn a_view_counts_the_panes_of_every_tab_and_workspace_and_the_windows() {

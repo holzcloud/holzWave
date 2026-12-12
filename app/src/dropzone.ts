@@ -59,6 +59,15 @@ export function neighbour<T>(items: readonly T[], current: T, step: 1 | -1): T |
   return items[(at + step + items.length) % items.length];
 }
 
+// ---- at the pane and depth limits --------------------------------------------------------------
+// The core says in every view where it would refuse a pane. The page shows no target there; data that is missing or
+// not of the expected shape refuses nothing, and the core refuses by itself anyway.
+
+/** Whether the tab at `index` takes a pane from outside it: only the core's `room: false` says no. */
+export function tabTakes(view: { tabs: readonly { room?: unknown }[] }, index: number): boolean {
+  return view.tabs[index]?.room !== false;
+}
+
 // ---- between windows ---------------------------------------------------------------------------
 // A drag that ends outside the window tears a pane or a tab off, and one that ends over another window is handed to
 // that window, which works out where in it the drop lands. The maths of both sides is here, without the DOM.
