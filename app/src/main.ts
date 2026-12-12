@@ -119,9 +119,9 @@ async function main() {
   // A connection to a server that came back may have missed a layout change, and it may reach a new worker (after a restart
   // of the server or of the worker), which starts a pane only on `start_pane` and numbers its views from 1. So the page
   // forgets what it knew of the old worker and asks for the layout again: the view that answers starts every pane and asks
-  // for a full frame of each, as a reload does. On the same worker `start_pane` of a running pane does nothing, and one full
-  // frame per pane is the whole cost. An error is ignored, the next event or the next reconnect repairs it. On the desktop
-  // this never fires.
+  // for a full frame of each, as a reload does. On the same worker `start_pane` of a running pane starts nothing and gives
+  // the pane the size the page measured, so one full frame (and at most one size change) per pane is the whole cost. An error
+  // is ignored, the next event or the next reconnect repairs it. On the desktop this never fires.
   onConnection((info) => {
     if (info.state !== "open" || !info.resumed) return;
     forgetWorker();

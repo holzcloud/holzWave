@@ -248,7 +248,8 @@ export function applyView(v: View): void {
  * panes are started when they are shown), the panes it saw exit (a new worker's view may list one again), the panes that wait
  * for a full frame, and the latch of older lines (an ask lost with the connection would keep it closed while the pane stays at
  * the top). The next view then starts and asks for a full frame of every pane, as after a reload. On the same worker
- * `start_pane` of a running pane does nothing, and one full frame per pane is the whole cost.
+ * `start_pane` of a running pane starts nothing and gives the pane the size the page measured, so one full frame (and at
+ * most one size change) per pane is the whole cost.
  *
  * Kept, because none of it can stop a pane of the new worker:
  * - the mirrors in `state.frames`: the full frame that answers replaces each one, so the last screen is shown until then;

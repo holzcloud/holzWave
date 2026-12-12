@@ -14,7 +14,8 @@ use super::wire::{
 };
 use crate::state::AppCore;
 
-/// Start the shell of a pane if it has none yet. Waits for the actor's startup handshake.
+/// Start the shell of a pane if it has none yet, at this size; a pane that runs already starts nothing and takes this
+/// size. Waits for the actor's startup handshake.
 pub fn start_pane(
     core: &AppCore,
     pane: PaneId,

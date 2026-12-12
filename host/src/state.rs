@@ -3835,8 +3835,9 @@ impl AppCore {
         }
     }
 
-    /// Start the shell of a pane if it has none yet. The webview calls this once it knows the pane's size. A pane
-    /// that is not in the layout is refused; a second call for a pane that runs (or is starting) changes nothing.
+    /// Start the shell of a pane if it has none yet, at this size. The webview calls this when a pane first appears on
+    /// its page and it knows the pane's size. A pane that is not in the layout is refused. A pane that runs already
+    /// (or is starting), after a reload or because it moved to another window, starts nothing and takes this size.
     ///
     /// Waits for the actor's startup handshake (a few milliseconds), so the command is async.
     pub fn start_pane(&self, pane: PaneId, cols: u32, rows: u32, cell_w: u32, cell_h: u32) -> Result<(), String> {
@@ -3846,7 +3847,7 @@ impl AppCore {
         // A pane made for a tool must not start as a shell while its launch is still being put together.
         self.launching.wait(pane);
         if self.reserve(pane)? == Reserved::Already {
-            return Ok(());
+            return self.resize(pane, cols, rows, cell_w, cell_h);
         }
 
         let (cols, rows) = clamp_grid(cols, rows);
@@ -11131,6 +11132,95 @@ mod tests {
         assert_eq!((placement.size, placement.position), ((700, 500), Some((1200, 60))));
         let set = lock(&again.windows);
         assert_eq!(set.layout(&label).unwrap().pane_name(second), Some("db"));
+    }
+
+    // ---- a pane in another window runs at the size of its tile there ------------------------------------------
+
+    /// Prints the size of its terminal once, and again for every line it reads.
+    #[cfg(unix)]
+    const SIZE_ON_ENTER: &str = "stty size; while read -r line; do stty size; done";
+
+    /// The first appearance of `panes` on a tile of `cols` × `rows` each; their shells are up once they said so.
+    #[cfg(unix)]
+    fn start_on_tiles(core: &AppCore, rec: &Recorder, panes: &[PaneId], cols: u32, rows: u32) {
+        for pane in panes {
+            core.start_pane(*pane, cols, rows, 0, 0).expect("starts");
+        }
+        let said = format!("{rows} {cols}");
+        assert!(wait_until(WAIT, || panes.iter().all(|pane| rec.has_text(*pane, &said))), "no shell said {said}");
+    }
+
+    /// What the page of the window that now shows `pane` does on its first appearance (`start_pane` with the size of
+    /// its tile there, then `request_full`), and the proof that the pane runs at that size: a full frame of that grid,
+    /// and `stty size` saying so after Enter.
+    #[cfg(unix)]
+    fn assert_arrives_at(core: &AppCore, rec: &Recorder, pane: PaneId, cols: u32, rows: u32) {
+        core.start_pane(pane, cols, rows, 0, 0).expect("the first appearance is not an error");
+        core.request_full(pane).expect("a full frame is asked for");
+        core.key(pane, key("Enter", "Enter")).expect("accepted");
+
+        let said = format!("{rows} {cols}");
+        let full = |f: &FrameMsg| f.full && u32::from(f.cols) == cols && u32::from(f.rows) == rows;
+        let arrived = wait_until(WAIT, || rec.frames(pane).iter().any(full) && rec.has_text(pane, &said));
+        let seen: Vec<_> = rec.frames(pane).iter().map(|f| (f.full, f.cols, f.rows)).collect();
+        assert!(arrived, "pane {pane} does not run at {cols}x{rows}; (full, cols, rows) seen: {seen:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_torn_off_pane_runs_at_the_size_of_its_new_window() {
+        let (core, rec, _dir) = sh(SIZE_ON_ENTER);
+        watch(&core, &rec);
+        let first = only_pane(&core);
+        let second = core.split(false).focus;
+        start_on_tiles(&core, &rec, &[first, second], 40, 24);
+
+        core.tear_off_pane_in(MAIN_WINDOW, second, false).expect("torn off");
+
+        assert_arrives_at(&core, &rec, second, 80, 30);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn every_pane_of_a_torn_off_tab_runs_at_the_size_of_its_new_window() {
+        let (core, rec, _dir) = sh(SIZE_ON_ENTER);
+        watch(&core, &rec);
+        let tab_first = core.new_tab().focus;
+        let tab_second = core.split(false).focus;
+        start_on_tiles(&core, &rec, &[tab_first, tab_second], 40, 24);
+
+        core.tear_off_tab_in(MAIN_WINDOW, tab_first, false).expect("a tab torn off");
+
+        for pane in [tab_first, tab_second] {
+            assert_arrives_at(&core, &rec, pane, 50, 20);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_pane_dropped_into_another_window_runs_at_the_size_of_its_tile_there() {
+        let (core, rec, _dir, a, b, c, w) = three_panes(SIZE_ON_ENTER);
+        start_on_tiles(&core, &rec, &[a, b], 40, 24);
+        start_on_tiles(&core, &rec, &[c], 100, 30);
+        hand_over(&core, &rec, b, &w, DropKind::Pane);
+
+        core.attach_pane_in(&w, b, Some(c), Some(Edge::Right), None).expect("attached");
+
+        assert_arrives_at(&core, &rec, b, 50, 30);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn panes_swapped_across_windows_each_run_at_the_size_of_their_new_tile() {
+        let (core, rec, _dir, a, b, c, w) = three_panes(SIZE_ON_ENTER);
+        start_on_tiles(&core, &rec, &[a, b], 40, 24);
+        start_on_tiles(&core, &rec, &[c], 100, 30);
+        hand_over(&core, &rec, b, &w, DropKind::Pane);
+
+        core.attach_pane_in(&w, b, Some(c), Some(Edge::Center), None).expect("swapped");
+
+        assert_arrives_at(&core, &rec, b, 100, 30);
+        assert_arrives_at(&core, &rec, c, 40, 24);
     }
 
     // ---- wsh through a tunnel ---------------------------------------------------------------------------------------

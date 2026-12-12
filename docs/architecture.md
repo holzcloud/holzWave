@@ -330,7 +330,8 @@ Trailing blanks in the default style are not sent; the consumer pads to `cols`.
 - **The `request_full` rule.** The page asks for a full frame in two cases: after `start_pane` (a webview that
   reloaded attaches to a pane that is already running and may stay idle), and on a gap, that is a non-full frame
   whose `seq` is not the mirror's plus one or whose size differs. It then ignores the pane's non-full frames until the
-  full one arrives, and never patches over a gap.
+  full one arrives, and never patches over a gap. `start_pane` of a pane that already runs (after a reload, a
+  reconnect, or for a pane that moved to another window) starts nothing and gives the pane the size the page measured.
 - **One frame on its way (the app).** A pane of the app sends a frame and then waits for the page, which calls
   `frame_ack(pane, seq)` once it has applied it. Until then the changes gather in the engine, and a frame that is not
   sent uses no number; the acknowledgement releases the newest screen, no sooner than the frame interval allows.
