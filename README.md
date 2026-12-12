@@ -70,9 +70,9 @@ brew install --cask holzcloud/holzwave/holzwave@preview
 `brew trust` is needed once per cask. Or take `holzWave_0.0.1_aarch64.dmg` from the
 [releases](https://github.com/holzcloud/holzWave/releases) (right-click, Open, once). The cask removes the quarantine
 attribute so the unsigned app opens. Update with `brew upgrade --cask holzcloud/holzwave/holzwave` (stable) or
-`brew upgrade --cask holzcloud/holzwave/holzwave@preview` (preview). The casks of a version are added by a pull request after
-the release is published; until it is merged, the preview cask still names the previous version and the stable cask is not
-there. All steps, and what was not tried, are in the [installation guide](docs/install.md).
+`brew upgrade --cask holzcloud/holzwave/holzwave@preview` (preview). Both casks name `0.0.1`; the casks of a later version
+are added by a pull request after its release is published. All steps, and what was not tried, are in the
+[installation guide](docs/install.md).
 
 ## Install (Windows and Linux)
 

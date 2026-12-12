@@ -62,8 +62,7 @@ brew upgrade --cask holzcloud/holzwave/holzwave@preview
 ```
 
 The casks of a version are written from the published release and added to the repository by a pull request after the release
-is published. Until that pull request is merged, the preview cask still names the previous version and the stable cask is not
-there, and `brew` does not give you this one. Why the app is in this tap and not in the official Homebrew repository is in
+is published. Until that pull request is merged, the casks still name the previous version. Why the app is in this tap and not in the official Homebrew repository is in
 [homebrew.md](homebrew.md).
 
 **With the DMG.** Open `holzWave_0.0.1_aarch64.dmg`, drag holzWave to Applications, then right-click the app and choose Open

@@ -5,11 +5,11 @@
 # Homebrew on macOS
 
 > [!IMPORTANT]
-> **Status.** The own tap exists and its preview cask is at `0.0.1-beta4`. It is not in the official Homebrew
+> **Status.** The own tap exists and both casks are at `0.0.1`. It is not in the official Homebrew
 > cask repository, and it cannot be today (see [Why the official repository cannot take the app](#why-the-official-repository-cannot-take-the-app)).
 > The app is signed ad hoc only and is **not notarized** by Apple, and the cask removes the quarantine attribute, which
-> bypasses a macOS protection. The stable cask `holzwave` exists from `0.0.1` on: the release of `0.0.1` writes it, and a pull
-> request after the publication adds it to this repository. Every release so far is a pre-release, and every `0.0.x` release is
+> bypasses a macOS protection. The stable cask `holzwave` exists from `0.0.1` on; a pull request after a
+> publication brings the casks of that version to this repository. Every release so far is a pre-release, and every `0.0.x` release is
 > one, so both casks carry the sentence that says so. The list of what has not been tried is at the end
 > ([Not covered](#not-covered)).
 
@@ -20,7 +20,7 @@ The tap is this repository (`holzcloud/holzWave`). There is no separate tap repo
 | File | What it is |
 |---|---|
 | `Casks/holzwave@preview.rb` | The preview channel: the newest alpha, beta or plain release. It follows every release. |
-| `Casks/holzwave.rb` | The stable channel: the newest plain release. `scripts/release-macos.sh` writes it only for a version without a hyphen; `0.0.1` is the first one, and the file is in this repository once the pull request after its publication is merged. |
+| `Casks/holzwave.rb` | The stable channel: the newest plain release. `scripts/release-macos.sh` writes it only for a version without a hyphen; `0.0.1` is the first one. |
 
 The script writes both files with the version and the SHA-256 of the DMG of that release; the files are committed by hand
 after a release. The cask text, including the caveats, is the script's template, and the committed preview cask is the same
