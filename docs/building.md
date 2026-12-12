@@ -147,10 +147,10 @@ file in it) and `option-ext` (its file is the standard text byte for byte).
 From `0.0.1-beta4` on, a release is built by the manual workflow `.github/workflows/release.yml` on GitHub-hosted runners: the
 Windows x64 installer (MSVC), the Linux x86_64 and aarch64 deb, rpm and AppImage, the macOS DMG for Apple Silicon and the server
 image for linux/amd64 and linux/arm64. It never publishes and never signs; with `release=true` it pushes the image, attests every
-file and the image (build provenance) and makes a **draft** pre-release that the owner publishes by hand. The steps are in
-[The release run](#the-release-run). The scripts on this machine stay as the fallback, and the workflow runs the same scripts.
+file and the image (build provenance) and makes a **draft** pre-release that the owner publishes by hand. The steps are in the
+[release checklist](release-checklist.md). The scripts on this machine stay as the fallback, and the workflow runs the same scripts.
 `sh scripts/release-macos.sh <version> --publish --casks` builds the app, packs the DMG, creates a draft GitHub release with the
-DMG and the release text of the version (`packaging/release/<version>.md`; a version with a hyphen is a prerelease) and writes the
+DMG and the release text of the version (`packaging/release/<version>.md`; a version with a hyphen or one that starts with `0.0.` is a pre-release) and writes the
 casks into `Casks/` of this repository (`holzwave@preview` for every release, `holzwave` for releases without a hyphen); commit and
 push them afterwards. The repository is its own Homebrew tap, like holzBar. `.\scripts\release-windows.ps1 -Version <version> -Upload` on
 Windows builds the NSIS installer and attaches it to the same release. Both scripts refuse a dirty tree or a `main` that differs from
@@ -216,61 +216,12 @@ on Windows and on Linux by hand; the limits are in
 
 ### The release run
 
-What `release.yml` does and what it never does is in its header. Its inputs are `version` (the version of the tree, for example
-`0.0.1-beta4`) and `release` (`false` is the dry run, `true` also pushes the image, attests and makes the draft). It runs only
-from `main`, and the preflight job stops it unless every version of the tree is that version and the tag `v<version>` does not
-exist. The owner does the steps by hand, in this order:
-
-1. **The gate on this machine**, before the pull request:
-
-   ```sh
-   sh scripts/release-preflight.sh <version>
-   sh scripts/test-release-scripts.sh && sh scripts/test-check-package-notices.sh
-   sh scripts/third-party-notices.sh --check
-   cargo test --workspace
-   npm --prefix app test && npm --prefix app run test:browser
-   sh scripts/web-container-test.sh image                  # once: builds the image and proves it in containers
-   actionlint .github/workflows/release.yml && zizmor --offline .github/workflows/release.yml
-   ```
-
-2. **The pull request.** Its checks are green and the owner merges it. The organisation must allow public container packages
-   (github.com/organizations/holzcloud/settings/packages) before the release run, or the image cannot be made public later.
-3. **The dry run (optional, recommended for the first release).** `gh workflow run release.yml --ref main -f version=<version> -f release=false`.
-   It builds and checks everything, keeps the packages and the two image tars for 7 days as artifacts of the run, and creates no
-   tag, no attestation, no draft and pushes nothing. It does not run the three jobs that need `release=true` (the image push, the
-   attestation and the draft), so those run for the first time in the release run.
-4. **The release run.** `gh workflow run release.yml --ref main -f version=<version> -f release=true`. Do not start it again
-   without a reason: when a job fails, read it and use "Re-run failed jobs" of the same run, which keeps the same commit. Only one
-   run goes at a time (`concurrency`).
-5. **Read the draft.** The step summary of the run names it. The draft carries eight packages and eight `.sha256` files, the list
-   `holzWave_<version>_SHA256SUMS.txt` and `holzWave_<version>_attestation.jsonl`. Check: the notes (the checksums block matches the list);
-   `gh attestation verify <file> --repo holzcloud/holzWave` on a package of each system; the same for the image,
-   `gh attestation verify oci://ghcr.io/holzcloud/holzwave-server:<version> --repo holzcloud/holzWave` (the workflow does not check
-   the image attestation, because that needs a registry login in a job that must not hold the right to write packages; a package
-   that is still private needs `docker login ghcr.io` with a token that may read packages); and `git ls-remote --tags origin`
-   shows **no** tag `v<version>`. A tag at this point means that a draft does create one, which the workflow assumes it does not
-   (no record of what the draft of 2026-12-09 did about the tag was kept before it was published): stop there and read what
-   GitHub did before anything is published.
-6. **Try what can be tried** and replace the `DRAFT:` line of the notes, in the draft's editor in the web interface, with what was
-   really installed and run on which system. Nothing that was not run is claimed.
-7. **Publish the draft by hand.** This creates the tag `v<version>` at the commit of the run and locks the files.
-8. **The container package.** The first push of a new package name makes a private package (the package of
-   `ghcr.io/holzcloud/holzwave-server` is public, read on 2026-12-11). After publishing: github.com/orgs/holzcloud/packages/container/holzwave-server/settings,
-   Change visibility, Public; and under Manage Actions access the repository `holzcloud/holzWave` keeps the Write role. If the draft
-   is discarded instead, delete the pushed tags `<version>`, `<version>-amd64` and `<version>-arm64` of the package by hand.
-9. **The cask pull request.** The macos job made the casks for the DMG it built, and the run kept them for 7 days as the artifact `cask`:
-
-   ```sh
-   gh run download <run-id> --name cask
-   gh release download v<version> --pattern 'holzWave_*_aarch64.dmg*'
-   shasum -a 256 holzWave_<version>_aarch64.dmg      # equals the sha256 of the cask and the text of the .sha256 file
-   gh attestation verify holzWave_<version>_aarch64.dmg --repo holzcloud/holzWave
-   ```
-
-   Copy `holzwave@preview.rb` (and `holzwave.rb`, for a version without a hyphen) into `Casks/`, run `ruby -c` on them and
-   `cargo test -p holzwave-app --test homebrew`, then a signed-off commit and a pull request. The same pull request corrects the
-   date of the release entry in `packaging/flatpak/ch.holzcloud.holzwave.metainfo.xml` if the release was published on another day.
-10. **A mistake after publication means a new version.** The tag and the files are locked.
+`release.yml` is started by hand from `main`, with two inputs: `version` (the version of the tree, for example `0.0.1`) and
+`release` (`false` is the dry run, `true` also pushes the image, attests and makes the draft). Its preflight job stops it
+unless every version of the tree is that version and the tag `v<version>` does not exist. It then builds the packages and the
+two images and checks them; what it does and what it never does is in its header. What a person does before and after the run,
+with the commands, what to read in the draft and what follows publication, is in the
+[release checklist](release-checklist.md).
 
 **What the first runs proved and what they did not.** `release.yml` ran five times on 2026-12-09, all started by hand (read
 with `gh run list`, 2026-12-11). The first stopped in the preflight job (no `cargo-about` on the runner); the second and the

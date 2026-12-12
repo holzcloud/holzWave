@@ -15,6 +15,8 @@ use std::path::{Path, PathBuf};
 const PAGE: &str = include_str!("../../docs/distribution.md");
 const README: &str = include_str!("../../README.md");
 const SIGNING: &str = include_str!("../../docs/signing.md");
+const BUILDING: &str = include_str!("../../docs/building.md");
+const RELEASE_WORKFLOW: &str = include_str!("../../.github/workflows/release.yml");
 
 /// The only words a channel's status may be.
 const STATUS_WORDS: [&str; 6] = ["not built", "not submitted", "in review", "available", "on hold", "refused"];
@@ -442,6 +444,76 @@ fn the_readme_says_what_of_the_server_sync_and_the_remote_sessions_was_never_run
     let row = README.lines().find(|l| l.starts_with("| **Remote sessions:**")).expect("the README has the row of the remote sessions");
     let gaps = never_run_gaps(row);
     assert!(gaps.is_empty(), "the README's row of the remote sessions lacks {gaps:?}");
+}
+
+/// What the checklist of a release has to hold: the commands that start and check the run, the line of the notes that a
+/// person replaces, what a mistake costs, and the checksum list under the name the workflow gives it.
+const CHECKLIST_NEEDLES: [&str; 8] = [
+    "gh workflow run release.yml --ref main -f version=",
+    "-f release=true",
+    "release-preflight.sh",
+    "gh attestation verify",
+    "git ls-remote --tags origin",
+    "DRAFT:",
+    "new version",
+    "holzWave_<version>_SHA256SUMS.txt",
+];
+
+/// The names of the inputs of the manual start of a workflow, in the order it declares them.
+fn dispatch_inputs(workflow: &str) -> Vec<&str> {
+    let head = "\n  workflow_dispatch:\n    inputs:\n";
+    let Some(at) = workflow.find(head) else { return Vec::new() };
+    workflow[at + head.len()..]
+        .lines()
+        .take_while(|line| line.is_empty() || line.starts_with("      "))
+        .filter(|line| line.starts_with("      ") && !line.starts_with("       "))
+        .filter_map(|line| line.trim().strip_suffix(':'))
+        .collect()
+}
+
+/// Where the checklist, the release workflow and the build guide no longer fit together.
+fn checklist_gaps(checklist: &str, workflow: &str, building: &str) -> Vec<String> {
+    let text = flat(checklist);
+    let mut gaps: Vec<String> =
+        CHECKLIST_NEEDLES.iter().filter(|needle| !text.contains(*needle)).map(|needle| format!("the checklist lacks {needle:?}")).collect();
+    let inputs = dispatch_inputs(workflow);
+    if inputs != ["version", "release"] {
+        gaps.push(format!("the workflow's inputs are {inputs:?}, not version and release"));
+    }
+    if !workflow.contains("holzWave_${VERSION}_SHA256SUMS.txt") {
+        gaps.push("the workflow no longer writes the checksum list under that name".to_owned());
+    }
+    if !building.contains("](release-checklist.md)") {
+        gaps.push("docs/building.md does not link to release-checklist.md".to_owned());
+    }
+    gaps
+}
+
+#[test]
+fn the_release_checklist_fits_the_release_workflow() {
+    // The matcher first, on strings.
+    let page = CHECKLIST_NEEDLES.join("\n");
+    let workflow = "on:\n  workflow_dispatch:\n    inputs:\n      version:\n        type: string\n\n      release:\n        type: boolean\njobs:\n  x: >\"holzWave_${VERSION}_SHA256SUMS.txt\"\n";
+    let guide = "See [the checklist](release-checklist.md).";
+    assert_eq!(checklist_gaps(&page, workflow, guide), Vec::<String>::new());
+    for needle in CHECKLIST_NEEDLES {
+        let gaps = checklist_gaps(&page.replace(needle, ""), workflow, guide);
+        assert_eq!(gaps, [format!("the checklist lacks {needle:?}")]);
+    }
+    assert!(checklist_gaps(&page.replace("new version", "new\nversion"), workflow, guide).is_empty(), "a wrapped phrase counts");
+    assert_eq!(dispatch_inputs(workflow), ["version", "release"]);
+    assert_eq!(checklist_gaps(&page, &workflow.replace("      release:", "      publish:"), guide).len(), 1);
+    assert_eq!(checklist_gaps(&page, &workflow.replace("      release:", "      sign:\n      release:"), guide).len(), 1);
+    assert_eq!(checklist_gaps(&page, &workflow.replace("_SHA256SUMS", "_SUMS"), guide).len(), 1);
+    assert_eq!(checklist_gaps(&page, workflow, "See release-checklist.md."), ["docs/building.md does not link to release-checklist.md"]);
+
+    // Then the files. The checklist is read at run time, so that a missing page is a failure that names what is gone.
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("docs").join("release-checklist.md");
+    let checklist = std::fs::read_to_string(&path).unwrap_or_default();
+    let gaps = checklist_gaps(&checklist, RELEASE_WORKFLOW, BUILDING);
+    assert!(gaps.is_empty(), "{gaps:#?}");
+    let broken = broken_links(&checklist, &docs_has);
+    assert!(broken.is_empty(), "docs/release-checklist.md: {}", broken.join("; "));
 }
 
 #[test]
