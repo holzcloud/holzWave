@@ -75,7 +75,7 @@ if [ -n "$only" ]; then
     esac
 fi
 
-cd "$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+cd "$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
 root=$(pwd)
 
 if [ "$allow_dirty" = no ] && [ -n "$(git status --porcelain)" ]; then
