@@ -237,7 +237,7 @@ Android has no package and no channel yet. It will not be registered with Google
 holzWave is built with the help of an AI coding assistant: Claude, made by Anthropic, working inside a planning and review
 workflow under the direction of the owner. The code (Rust, TypeScript and the shell and PowerShell scripts), the tests, the
 documentation and the packaging files were written with that help. The numbers come from the repository's own history, which
-begins on 2026-12-06 (earlier work is not in it): on 2026-12-11, at commit `7ff641c`, it held 155 commits, and 140 of them carry a
+begins on 2026-12-06 (earlier work is not in it): on 2026-12-11, at commit `f501782`, it held 155 commits, and 140 of them carry a
 `Co-Authored-By: Claude` trailer. The 15 that do not are the commits that GitHub makes when a pull request is merged, those of
 Dependabot and a few small build and CI commits. The commits are made under the owner's own identity, except those of Dependabot.
 

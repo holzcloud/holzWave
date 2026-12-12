@@ -852,12 +852,29 @@ Three values are Android's own and are **not** keys of `settings.json`:
 
 ## Privacy
 
-holzWave has no telemetry and no account, anywhere (F33). It opens a network connection only when you ask for
-one: an SSH connection you start, the sync you set up, a link you click (handed to the platform's opener, `open`,
-`xdg-open` or `explorer`, for `http`, `https` and `mailto` links, and the file manager reveal of a path) and, if you set
-up a provider, the message you send to it. There is no update check, no crash report and no usage counter. Opening the
-app, a chat, the providers dialog or a pane makes no request; a name lookup of a provider that is given by a host name
-happens only when you press a control that needs its destination.
+holzWave has no telemetry, and it has no account with its publisher. A holzWave server that you run or choose has
+accounts of its own, which are kept on that server. holzWave opens a network connection only when you ask for one:
+
+- an SSH connection you start;
+- the sync you set up, to your Nextcloud or WebDAV folder or to the holzWave server you signed in to;
+- a link you click (handed to the platform's opener, `open`, `xdg-open` or `explorer`, for `http`, `https` and `mailto`
+  links, and the file manager reveal of a path);
+- if you set up a provider, the message you send to it;
+- a holzWave server you sign in to, for sync and remote sessions. What a sign-in as a device sends is listed in the
+  [privacy statement](../PRIVACY.md#when-holzwave-connects).
+
+There is no update check, no crash report and no usage counter. Opening the app, a chat, the providers dialog or a pane
+makes no request as long as you have saved no connection, set up no sync and signed in to no server. After that, some
+connections are opened without a separate command to connect:
+
+- a pane of a saved SSH connection, also a file browser or the system monitor on one, connects when it starts, so it does
+  so again when the app restores it;
+- a sync you set up runs shortly after the app starts and then every five minutes;
+- a server you signed in to is asked when you open the Connections view, or the sync popover with that server as the
+  target, and by a pane that shows one of its sessions, a restored one too.
+
+A name lookup of a provider that is given by a host name happens only when you press a control that needs its
+destination.
 
 That claim is a test, not a promise: `core/tests/project_policy.rs` fails when
 
