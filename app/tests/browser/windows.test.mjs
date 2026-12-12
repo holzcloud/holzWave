@@ -23,6 +23,7 @@ export default async function ({ page, url, errors }) {
   await readyCase(page, url);
   await labelCase(page, url);
   await rejectedCase(page, url);
+  await heldStartCase(page, url);
   assert.deepEqual(errors, [], "the page reported errors");
 }
 
@@ -88,4 +89,44 @@ async function rejectedCase(page, url) {
   await page.waitForTimeout(100);
   assert.ok((await callsOf(page, "new_workspace")).length + (await callsOf(page, "select_workspace")).length + (await callsOf(page, "select_tab")).length >= 1, "a layout command was sent and refused");
   // run.mjs fails the test on any page error: the refusal must not be one.
+}
+
+/**
+ * A pane that arrives in this window and is measured again while its start is still on the way: the start can answer
+ * after the later `resize` and give the pane the older size, so the page sends the newest one once it has answered.
+ */
+async function heldStartCase(page, url) {
+  await open(page, url, "?renderer=canvas&window=window-2");
+  const before = page.viewportSize();
+  const arrived = {
+    workspaces: [{ name: "main", active: true, panes: 2, pane_ids: [1, 9] }],
+    tabs: [{ title: "shell", active: true, focus: 9, panes: 2, pane_ids: [1, 9] }],
+    focus: 9,
+    panes: [[1, { x: 0, y: 0, w: 0.5, h: 1 }], [9, { x: 0.5, y: 0, w: 0.5, h: 1 }]],
+    dividers: [{ split: 10, axis: "Row", area: { x: 0, y: 0, w: 1, h: 1 }, ratio: 0.5 }],
+    pane_names: [],
+    windows: 2,
+  };
+  await page.evaluate((v) => {
+    const held = new Promise((done) => (window.__releaseStart = done));
+    window.__MOCK__.on("start_pane", (args) => (args.pane === 9 ? held : null));
+    window.__MOCK__.setView(v);
+  }, arrived);
+  await emit(page, "layout", arrived);
+  await page.waitForFunction(() => window.__MOCK__.callsOf("start_pane").some((a) => a.pane === 9));
+
+  await page.setViewportSize({ width: 800, height: 500 });
+  await page.waitForFunction(() => window.__MOCK__.callsOf("resize").some((a) => a.pane === 9));
+  await page.waitForTimeout(200); // every measurement of the new viewport has been made
+  const { mark, last } = await page.evaluate(() => ({
+    mark: window.__MOCK__.calls.length,
+    last: window.__MOCK__.callsOf("resize").filter((a) => a.pane === 9).at(-1),
+  }));
+  await page.evaluate(() => window.__releaseStart());
+  await page.waitForFunction(() => window.__MOCK__.callsOf("request_full").some((a) => a.pane === 9));
+
+  const after = await page.evaluate((n) => window.__MOCK__.calls.slice(n), mark);
+  const again = after.filter(([cmd, a]) => cmd === "resize" && a.pane === 9).map(([, a]) => [a.cols, a.rows]);
+  assert.deepEqual(again, [[last.cols, last.rows]], "the size measured last is sent once more after the start answered");
+  await page.setViewportSize(before);
 }

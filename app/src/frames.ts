@@ -491,8 +491,8 @@ export interface LeaveStores extends Omit<PaneStores, "exited"> {
 /**
  * Forget a pane that moved to another window: its mirror, size, title and cwd are deleted, it is not an exited pane
  * (it may come back) and it is remembered as away, so that events that were already on their way to this window are
- * dropped. Its absence of a size is what makes it a first appearance when it returns: the page then starts it (a
- * no-op, it runs) and asks for a full frame.
+ * dropped. Its absence of a size is what makes it a first appearance when it returns: the page then starts it (it
+ * runs already, so it only takes this window's size) and asks for a full frame.
  */
 export function leavePane(stores: LeaveStores, pane: number): void {
   stores.frames.delete(pane);

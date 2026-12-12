@@ -298,8 +298,11 @@ function leave(pane: number): void {
 
 /**
  * Tell the core how many cells each visible pane has and how big a cell is in device pixels (it answers size
- * reports with it); the first call also starts its shell and then asks for a full frame, because a webview that
- * reloaded attaches to a pane that is already running and may stay idle.
+ * reports with it). The first call for a pane starts its shell, or gives a pane that runs already (after a reload, or
+ * one that came from another window) this window's size, and then asks for a full frame, because such a pane may stay
+ * idle. `start_pane` is an async command that can answer after a later `resize`, and then the pane would keep the older
+ * size: so a size measured while it was on its way is sent again once it has answered. That also covers a `resize`
+ * that reached a new pane before its start.
  */
 function syncSizes(): void {
   const view = state.view;
@@ -312,9 +315,15 @@ function syncSizes(): void {
     const { cols, rows } = fitCells(m, r, state.headerPx);
     const prev = state.sizes.get(id);
     if (!prev) {
-      state.sizes.set(id, { cols, rows, cellW, cellH });
+      const sent = { cols, rows, cellW, cellH };
+      state.sizes.set(id, sent);
       void call("start_pane", { pane: id, cols, rows, cell_w: cellW, cell_h: cellH })
-        .then(() => call("request_full", { pane: id }))
+        .then(() => {
+          const now = state.sizes.get(id);
+          if (now && (now.cols !== sent.cols || now.rows !== sent.rows || now.cellW !== sent.cellW || now.cellH !== sent.cellH))
+            void call("resize", { pane: id, cols: now.cols, rows: now.rows, cell_w: now.cellW, cell_h: now.cellH });
+          return call("request_full", { pane: id });
+        })
         .catch(() => {}); // a pane that left the layout meanwhile is not an error of the page
     } else if (prev.cols !== cols || prev.rows !== rows || prev.cellW !== cellW || prev.cellH !== cellH) {
       state.sizes.set(id, { cols, rows, cellW, cellH });
