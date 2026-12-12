@@ -273,6 +273,18 @@ What has not been run:
 - The server sync and the remote sessions were never run on a real phone or desktop over a real network; only a stand-in, not a public proxy or CA, on one computer carried the device socket and three network cases (9 December 2026).
 - Pictures and hyperlinks in the terminal were not tried with a real program that sends pictures or links, and no release
   has been signed yet (Windows and macOS stay unsigned).
+- The macOS acceptance record has no row ticked, and the app was run on no Mac but the author's. The system settings for
+  reduced motion, contrast and forced colours were not tried in a real web view, and neither were the palette with an
+  input method and a click on a link in a real window. The performance guard was measured on one Apple silicon Mac with
+  other work running, and a perf run is trusted only on an idle machine.
+- Limits that stay in `0.0.1`: holzWave's own TLS connections use the `ring` provider of `rustls`, which has no
+  post-quantum key exchange (the library marks it deprecated, so every build warns); an image, video or audio file that
+  cannot be decoded shows its type and size and no picture and no sentence that says so; a link that wraps over two lines
+  counts as two and asks again, and the memory of a WebGL texture is not counted against the memory setting; a name
+  without a port in `~/.ssh/known_hosts` says nothing about the host on another port, and `/etc/ssh/ssh_known_hosts` and a
+  `UserKnownHostsFile` are not read; on Windows the `.ssh` folder is looked for under `HOME` before `USERPROFILE` (never
+  run on Windows); a browser pane whose session ended shows the same pane after a reload (never run in a real browser);
+  the server's memory baselines were recorded with 33 panes divided by 50, and the Linux container does not judge the p99 rows.
 
 Changed in `0.0.1-beta4` (since `0.0.1-beta3`), and not run for real: the author had not tried this version in the built app on any
 system when this was written.
