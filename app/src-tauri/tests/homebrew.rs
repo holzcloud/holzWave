@@ -169,6 +169,18 @@ fn a_committed_cask_agrees_with_the_rule() {
 }
 
 #[test]
+fn a_written_cask_starts_with_the_licence_header() {
+    // A cask of the release run is copied into Casks/ as it is, and the licence check of a pull request reads its header.
+    let header: Vec<&str> = PREVIEW_CASK.lines().take(2).collect();
+    assert!(header.iter().all(|line| line.starts_with("# SPDX-")), "the committed cask lost its header: {header:?}");
+    let start = RELEASE_SCRIPT.find("<<CASK\n").expect("the script writes the cask from a here-document") + "<<CASK\n".len();
+    assert!(
+        RELEASE_SCRIPT[start..].starts_with(&format!("{}\n# $4\n", header.join("\n"))),
+        "the template does not start with the licence header of the committed cask"
+    );
+}
+
+#[test]
 fn the_release_notes_say_the_same_facts() {
     let script = squash(RELEASE_SCRIPT);
     assert!(script.contains("the app is signed ad hoc only"), "the release notes do not say ad hoc");

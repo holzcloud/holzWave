@@ -119,6 +119,8 @@ if [ "$casks" = 1 ]; then
   case "$version" in *-* | 0.0.*) pre_note=$(printf '\n    This is a pre-release.') ;; esac
   write_cask() { # <token> <file> <conflict>
     cat > "$2" <<CASK
+# SPDX-FileCopyrightText: 2026 holzcloud.ch
+# SPDX-License-Identifier: GPL-3.0-only
 # $4
 cask "$1" do
   version "$version"
