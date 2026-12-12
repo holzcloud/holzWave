@@ -17,7 +17,7 @@ export default async function ({ page, url, errors }) {
     ["seg label mode", "seg label notice", "seg label conns", "seg label panes", "seg label renderer", "seg label encoding", "seg label version"],
   );
   for (const head of await page.locator(".panehead").all()) {
-    assert.deepEqual(await head.evaluate((n) => Array.from(n.children).map((c) => c.className)), ["ph-dot", "label ph-title", "label ph-sub", "ph-ctx", "close ph-close"]);
+    assert.deepEqual(await head.evaluate((n) => Array.from(n.children).map((c) => c.className)), ["ph-dot", "label ph-title", "label ph-sub", "ph-ctx", "ph-more", "close ph-close"]);
   }
   assert.deepEqual(await page.locator("#sidebar .sb-section > .sb-head > span:first-child").allTextContents(), ["Hosts", "History", "Widgets"]);
   assert.equal(await page.locator(".cx-section").count(), 0);

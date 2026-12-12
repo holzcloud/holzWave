@@ -10,10 +10,10 @@
 // name) is put in with `textContent` in an element of its own, so none of it is ever markup. The only request function is
 // `http` of the bridge; the dialog makes no `call` of the core.
 import { http } from "./bridge.js";
-import { agoText, changeMessage, CHANGE_FAILED, groupStates, readMe, REPLACES_OLD, SAVED, sessionRows, usedText } from "./accountstate.js";
-import type { Group, Me } from "./accountstate.js";
+import { agoText, changeMessage, CHANGE_FAILED, groupStates, readMe, REPLACES_OLD, SAVED, SECTION_LEGENDS, sessionRows, usedText } from "./accountstate.js";
+import type { Group, Me, Section } from "./accountstate.js";
 import { buildDevicesGroup } from "./devices.js";
-import { armed, el } from "./dom.js";
+import { armed, armedWords, el } from "./dom.js";
 import { decodeCreationOptions, encodeAttestation } from "./loginpasskey.js";
 import { PASSKEY_NOT_SAVED, readRecovery, readTotpSetup, UNREACHABLE } from "./loginstate.js";
 import { showRecovery, showSecret } from "./secretsteps.js";
@@ -75,12 +75,21 @@ export async function openAccount(): Promise<void> {
   const status = el("p", "set-status", box);
   status.setAttribute("role", "status");
   const groups = el("div", "acc-groups", box);
-  // The Devices group follows the groups of the account (docs/design.md 6.35); it reads its own list and is not drawn again with them.
-  const devicesArea = el("div", "acc-devices", box);
+  // The group `Sessions and devices` comes last. It is drawn once the account was read: the sessions are drawn again with every other
+  // row, the devices are a part that reads its own list (docs/design.md 6.29 and 6.35) and is not drawn again with them.
+  const sessionsGroup = el("fieldset", "set-group acc-section", box);
+  sessionsGroup.setAttribute("role", "group");
+  sessionsGroup.hidden = true;
+  el("legend", "label", sessionsGroup).textContent = SECTION_LEGENDS.sessions;
+  const sessionsPart = el("div", "acc-row-group", sessionsGroup);
+  sessionsPart.dataset.group = "sessions";
+  sessionsPart.setAttribute("role", "group");
+  sessionsPart.setAttribute("aria-label", "Sessions");
+  const devicesArea = el("div", "acc-devices", sessionsGroup);
   const actions = el("div", "dlg-actions", box);
   const close = el("button", "", actions);
   close.type = "button";
-  close.textContent = "Close";
+  close.textContent = "Close account";
 
   const say = (text: string): void => {
     status.textContent = text;
@@ -122,7 +131,7 @@ export async function openAccount(): Promise<void> {
 
   /** The main button of a group, to put the focus back on it after a change. */
   const focusGroup = (id: string): void => {
-    groups.querySelector<HTMLElement>(`[data-group="${id}"] .acc-main`)?.focus();
+    box.querySelector<HTMLElement>(`[data-group="${id}"] .acc-main`)?.focus();
   };
 
   // ---- the parts every form is made of ------------------------------------------------------------------------------------
@@ -138,7 +147,7 @@ export async function openAccount(): Promise<void> {
   /** Open the form of a group in the place of its row. Only one form is open at a time. */
   function openForm(id: string, saveLabel: string, submit: () => Promise<void>): Form {
     current?.close(false);
-    const fs = groups.querySelector<HTMLElement>(`[data-group="${id}"]`)!;
+    const fs = box.querySelector<HTMLElement>(`[data-group="${id}"]`)!;
     const row = fs.querySelector<HTMLElement>(".acc-row")!;
     row.hidden = true;
     say("");
@@ -239,23 +248,40 @@ export async function openAccount(): Promise<void> {
     drawn.abort();
     drawn = new AbortController();
     groups.textContent = "";
-    for (const g of groupStates(me)) drawGroup(me, g);
+    // A group is drawn only when it has a row (docs/design.md 6.29): its fieldset is made by its first row.
+    const sections = new Map<Section, HTMLElement>();
+    const sectionOf = (section: Section): HTMLElement => {
+      let fs = sections.get(section);
+      if (fs === undefined) {
+        fs = el("fieldset", "set-group acc-section", groups);
+        fs.setAttribute("role", "group");
+        el("legend", "label", fs).textContent = SECTION_LEGENDS[section];
+        sections.set(section, fs);
+      }
+      return fs;
+    };
+    for (const g of groupStates(me)) drawGroup(me, g, sectionOf(g.section));
     drawSessions(me);
+    sessionsGroup.hidden = false;
   }
 
-  function drawGroup(account: Me, g: Group): void {
-    const fs = el("fieldset", "set-group acc-group", groups);
-    fs.setAttribute("role", "group");
+  /** One row of a group. It keeps the id of the group it was, which the focus after a change and the tests use to find it. */
+  function drawGroup(account: Me, g: Group, section: HTMLElement): void {
+    const fs = el("div", "acc-row-group", section);
     fs.dataset.group = g.id;
-    el("legend", "label", fs).textContent = g.legend;
     const row = el("div", "acc-row", fs);
-    el("span", "acc-name", row).textContent = g.name;
+    const name = el("span", "acc-name", row);
+    name.id = `acc-n-${++sequence}`;
+    name.textContent = g.name;
     const state = el("span", "acc-state", row);
+    state.id = `acc-s-${++sequence}`;
     state.dataset.tone = g.tone;
     state.textContent = g.state;
     const main = el("button", "acc-main", row);
     main.type = "button";
     main.textContent = g.button.label;
+    // The group gave its name to its button; a row reads `Change, Password set` to a reader of the screen (the name stays the button's own words).
+    main.setAttribute("aria-describedby", `${name.id} ${state.id}`);
     main.addEventListener("click", () => {
       if (busy) return;
       if (g.button.action === "unlock") void requestUnlock(() => void reload());
@@ -349,14 +375,22 @@ export async function openAccount(): Promise<void> {
       const item = el("li", "acc-item", list);
       el("span", "acc-name", item).textContent = key.name;
       el("span", "acc-meta", item).textContent = usedText(key.lastUsedMs, now);
-      armed(el("button", "acc-danger", item), "Remove", "Click again to remove", box, drawn.signal, async () => {
-        const r = await change(() => http("DELETE", `/api/me/passkeys/${encodeURIComponent(key.id)}`));
-        if (r.ok) {
-          say(SAVED);
-          await reload();
-          focusGroup("passkeys");
-        } else if (!r.cancelled) say(changeMessage("passkey-remove", r.status, r.body).text);
-      });
+      armed(
+        el("button", "acc-danger", item),
+        "Remove",
+        armedWords("Remove"),
+        box,
+        drawn.signal,
+        async () => {
+          const r = await change(() => http("DELETE", `/api/me/passkeys/${encodeURIComponent(key.id)}`));
+          if (r.ok) {
+            say(SAVED);
+            await reload();
+            focusGroup("passkeys");
+          } else if (!r.cancelled) say(changeMessage("passkey-remove", r.status, r.body).text);
+        },
+        { name: `Remove ${key.name}`, armedName: `${armedWords("Remove")} ${key.name}`, onError: () => say(CHANGE_FAILED) },
+      );
     }
   }
 
@@ -458,10 +492,8 @@ export async function openAccount(): Promise<void> {
   // ---- sessions -----------------------------------------------------------------------------------------------------------
 
   function drawSessions(account: Me): void {
-    const fs = el("fieldset", "set-group acc-group", groups);
-    fs.setAttribute("role", "group");
-    fs.dataset.group = "sessions";
-    el("legend", "label", fs).textContent = "Sessions";
+    const fs = sessionsPart;
+    fs.textContent = "";
     const list = el("ul", "acc-list", fs);
     const now = Date.now();
     for (const row of sessionRows(account)) {
@@ -490,12 +522,20 @@ export async function openAccount(): Promise<void> {
       }
     }
     const everywhere = el("div", "acc-row acc-end", fs);
-    armed(el("button", "acc-danger", everywhere), "Sign out everywhere", "Click again to sign out everywhere", box, drawn.signal, async () => {
-      const r = await change(() => http("DELETE", "/api/me/sessions"));
-      // Every session of the account is over, this one too: the window shows the sign-in page.
-      if (r.ok) location.replace("/");
-      else if (!r.cancelled) say(changeMessage("session", r.status, r.body).text);
-    });
+    armed(
+      el("button", "acc-danger", everywhere),
+      "Sign out everywhere",
+      armedWords("Sign out everywhere"),
+      box,
+      drawn.signal,
+      async () => {
+        const r = await change(() => http("DELETE", "/api/me/sessions"));
+        // Every session of the account is over, this one too: the window shows the sign-in page.
+        if (r.ok) location.replace("/");
+        else if (!r.cancelled) say(changeMessage("session", r.status, r.body).text);
+      },
+      { onError: () => say(CHANGE_FAILED) },
+    );
   }
 
   await reload();

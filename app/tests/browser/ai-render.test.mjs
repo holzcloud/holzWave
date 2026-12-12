@@ -6,7 +6,7 @@
 // request leaves for an image, and a link that carries data is text followed by its address.
 import assert from "node:assert/strict";
 import { OTHER_PROFILE, PROFILE, VIEW_CHAT_ONLY, boot, calls, chatBlock, openAi, sendText } from "./ai-lib.mjs";
-import { dropInertReports } from "./lib.mjs";
+import { dropInertReports, touchScreen } from "./lib.mjs";
 
 export default async function ({ engine, page, url, errors }) {
   page.setDefaultTimeout(8000);
@@ -246,6 +246,7 @@ const sizes = (page) =>
 async function narrowCase(page, url) {
   // A phone: every target is at least 44 px, the composer text at least 16 px, the picker is a sheet from the bottom edge.
   await openOnly(page, url, { width: 390, height: 780 });
+  await touchScreen(page);
   await page.locator(".chat-chip").click();
   await page.waitForSelector(".chat-picker");
   const phone = await sizes(page);

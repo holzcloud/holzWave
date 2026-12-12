@@ -188,6 +188,9 @@ export const DROP_LABEL = "Drop to upload";
 /** The status line says this when a drop held more files than are taken. */
 export const ONLY_SIXTEEN = "Only 16 files at a time.";
 
+/** The status line says this when a layer covered the terminal as a path was about to be typed: the file is stored, its path is not typed. */
+export const NOT_TYPED = "Not typed into the terminal: a dialog was open.";
+
 /** The status line says this when a drop held a folder: only files are sent. */
 export const FOLDERS_SKIPPED = "Folders are not uploaded.";
 
@@ -343,13 +346,14 @@ export const uploadedText = (count: number): string => (count === 1 ? "Uploaded"
  * showed another one), the words of the last refusal, and the files and folders that were not taken. One part stands alone; several
  * are sentences.
  */
-export function batchText(done: { ok: number; failed: readonly string[]; over: number; folders: number; elsewhere?: string }): string {
+export function batchText(done: { ok: number; failed: readonly string[]; over: number; folders: number; elsewhere?: string; covered?: boolean }): string {
   const parts: string[] = [];
   if (done.ok > 0) parts.push(done.elsewhere ? `${uploadedText(done.ok)} to ${shownFolder(done.elsewhere)}` : uploadedText(done.ok));
   const last = done.failed.at(-1);
   if (last !== undefined) parts.push(notUploaded(last));
   if (done.over > 0) parts.push(ONLY_SIXTEEN);
   if (done.folders > 0) parts.push(FOLDERS_SKIPPED);
+  if (done.covered) parts.push(NOT_TYPED);
   if (parts.length < 2) return parts[0] ?? "";
   return parts.map((p) => (p.endsWith(".") ? p : `${p}.`)).join(" ");
 }

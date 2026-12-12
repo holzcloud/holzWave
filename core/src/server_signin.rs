@@ -5,8 +5,9 @@
 //! person approving it in the system browser under the server's own login (RFC 8628, "device authorization grant").
 //!
 //! The steps are [`start`] (the server answers a code to show, and the address to open), [`poll`] (the app asks, at the pace the
-//! server set, whether the person decided), [`me`] (who the server says this device is) and [`revoke_self`] (Sign out: the
-//! device asks the server to end its own sign-in).
+//! server set, whether the person decided), [`me`] (who the server says this device is), [`kept`] (the app tells the server it
+//! has kept the new sign-in, so the server ends the earlier devices of the same installation) and [`revoke_self`] (Sign out:
+//! the device asks the server to end its own sign-in).
 //!
 //! The server and the network are untrusted input, as everywhere in the link to a server:
 //!
@@ -34,6 +35,7 @@ use ureq::http::{HeaderValue, Request};
 use zeroize::Zeroizing;
 
 use crate::remote::ws::UrlError;
+use crate::server_install::InstallValue;
 use crate::server_link::{Fault, MAX_DEVICE_ID, MAX_NAME, Origin, TOKEN_BODY_LEN, Token, transport_fault};
 use crate::sync::server::agent;
 
@@ -385,19 +387,39 @@ impl Client {
         Ok(Answer { status, body: bytes })
     }
 
-    /// Starts a grant for a device called `name` on `platform` (a word of [`PLATFORMS`]).
+    /// Starts a grant for a device called `name` on `platform` (a word of [`PLATFORMS`]). It names no installation: a server of
+    /// any version takes it, and nothing is replaced on the server when it is approved.
     pub fn start(&self, name: &str, platform: &str) -> Result<Grant, SignInError> {
         self.start_at(name, platform, Instant::now())
     }
 
     /// [`Client::start`] with the instant the grant starts, so the pace of the wait can be driven by a test.
     pub fn start_at(&self, name: &str, platform: &str, now: Instant) -> Result<Grant, SignInError> {
+        self.start_with_install_at(name, platform, None, now)
+    }
+
+    /// [`Client::start`] that tells the server which installation asks (`install`, see [`crate::server_install`]), so that the
+    /// server can replace the earlier device of this installation once [`Client::kept`] confirms the new sign-in.
+    ///
+    /// A server of an older version refuses a member it does not know with a `400`: the start is then sent once more without
+    /// `install` and its answer is the one that counts (nothing is replaced there). A `400` to a start that carried no
+    /// `install` is not retried.
+    pub fn start_with_install(&self, name: &str, platform: &str, install: Option<&InstallValue>) -> Result<Grant, SignInError> {
+        self.start_with_install_at(name, platform, install, Instant::now())
+    }
+
+    /// [`Client::start_with_install`] at a given instant.
+    pub fn start_with_install_at(&self, name: &str, platform: &str, install: Option<&InstallValue>, now: Instant) -> Result<Grant, SignInError> {
         let name_ok = !name.is_empty() && name.chars().count() <= MAX_NAME && !name.chars().any(char::is_control);
         if !name_ok || !PLATFORMS.contains(&platform) {
             return Err(SignInError::Invalid);
         }
-        let body = serde_json::to_vec(&serde_json::json!({ "name": name, "platform": platform })).map_err(|_| SignInError::Invalid)?;
-        let answer = self.call("POST", "/api/device/code", None, Some(&body))?;
+        let body = start_body(name, platform, install)?;
+        let mut answer = self.call("POST", "/api/device/code", None, Some(&body))?;
+        if answer.status == 400 && install.is_some() {
+            // An older server refuses the member it does not know: the same start, without it.
+            answer = self.call("POST", "/api/device/code", None, Some(&start_body(name, platform, None)?))?;
+        }
         match answer.status {
             200 => {}
             // The server's limit on sign-in starts: said as such, not as a server that cannot be reached.
@@ -502,11 +524,54 @@ impl Client {
         let answer = self.call("DELETE", "/api/device/me", Some(token), None)?;
         if answer.status == 204 || answer.status == 200 { Ok(()) } else { Err(fault_of(answer.status).into()) }
     }
+
+    /// Tells the server that the app has kept `token`: the sign-in is confirmed, and the server ends the earlier devices of the
+    /// same installation (the ones that were started with the same `install`) of the same person.
+    ///
+    /// **Call it only after the token is kept** (in the keychain, with the link written): it ends the installation's earlier
+    /// devices, so a call for a sign-in the app then loses would leave the installation signed out. A sign-in that is never
+    /// confirmed ends on the server by itself after a few minutes.
+    ///
+    /// The answer is [`Confirmation::Confirmed`] for a `204`, and [`Confirmation::OlderServer`] for a `404` (the route does not
+    /// exist there, so nothing was or will be replaced). Every other status and every failure of the link is an error; the
+    /// caller then leaves the earlier device where it is and may ask again. A `401` is [`Fault::SignedOut`]: the server does not
+    /// know the token (any more).
+    pub fn kept(&self, token: &Token) -> Result<Confirmation, SignInError> {
+        let answer = self.call("POST", "/api/device/me/kept", Some(token), None)?;
+        match answer.status {
+            204 => Ok(Confirmation::Confirmed),
+            404 => Ok(Confirmation::OlderServer),
+            status => Err(fault_of(status).into()),
+        }
+    }
+}
+
+/// What the server answered to [`Client::kept`], apart from an error.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Confirmation {
+    /// The server knows the sign-in and has replaced the earlier devices of this installation.
+    Confirmed,
+    /// The server has no such route: it is of an older version, which replaces nothing.
+    OlderServer,
+}
+
+/// The body of the start of a grant: the name and the platform, and `install` when there is one.
+fn start_body(name: &str, platform: &str, install: Option<&InstallValue>) -> Result<Zeroizing<Vec<u8>>, SignInError> {
+    let mut members = serde_json::json!({ "name": name, "platform": platform });
+    if let (Some(install), Some(map)) = (install, members.as_object_mut()) {
+        map.insert("install".to_owned(), serde_json::Value::String(install.as_str().to_owned()));
+    }
+    serde_json::to_vec(&members).map(Zeroizing::new).map_err(|_| SignInError::Invalid)
 }
 
 /// Starts a grant at the server at `origin`. See [`Client::start`].
 pub fn start(origin: &str, name: &str, platform: &str) -> Result<Grant, SignInError> {
     Client::new(origin)?.start(name, platform)
+}
+
+/// Starts a grant at the server at `origin` for an installation. See [`Client::start_with_install`].
+pub fn start_with_install(origin: &str, name: &str, platform: &str, install: Option<&InstallValue>) -> Result<Grant, SignInError> {
+    Client::new(origin)?.start_with_install(name, platform, install)
 }
 
 /// Polls a grant at the origin it was started at. See [`Client::poll`].
@@ -523,6 +588,11 @@ pub fn me(origin: &str, token: &Token) -> Result<Me, SignInError> {
 /// Asks the server at `origin` to end the sign-in of the device that holds `token`. See [`Client::revoke_self`].
 pub fn revoke_self(origin: &str, token: &Token) -> Result<(), SignInError> {
     Client::new(origin)?.revoke_self(token)
+}
+
+/// Tells the server at `origin` that `token` is kept. Only after it is. See [`Client::kept`].
+pub fn kept(origin: &str, token: &Token) -> Result<Confirmation, SignInError> {
+    Client::new(origin)?.kept(token)
 }
 
 /// Whether `text` is a user code: four letters of the alphabet, a dash, four letters.
@@ -636,6 +706,8 @@ mod tests {
     struct Peer {
         port: u16,
         seen: Arc<Mutex<Vec<String>>>,
+        /// The body of every request, in the order of `seen`.
+        bodies: Arc<Mutex<Vec<String>>>,
     }
 
     impl Peer {
@@ -643,6 +715,15 @@ mod tests {
         fn answering(reply: Vec<u8>) -> Peer {
             Peer::spawn(move |stream: &mut TcpStream| {
                 let _ = stream.write_all(&reply);
+            })
+        }
+
+        /// Answers the first request with the first reply, the second with the second, and every later one with the last.
+        fn scripted(replies: Vec<Vec<u8>>) -> Peer {
+            let count = std::sync::atomic::AtomicUsize::new(0);
+            Peer::spawn(move |stream: &mut TcpStream| {
+                let n = count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let _ = stream.write_all(&replies[n.min(replies.len() - 1)]);
             })
         }
 
@@ -660,6 +741,8 @@ mod tests {
             let port = listener.local_addr().expect("address").port();
             let seen = Arc::new(Mutex::new(Vec::new()));
             let log = seen.clone();
+            let bodies = Arc::new(Mutex::new(Vec::new()));
+            let body_log = bodies.clone();
             thread::spawn(move || {
                 for stream in listener.incoming() {
                     let Ok(mut stream) = stream else { return };
@@ -683,10 +766,11 @@ mod tests {
                     let mut body = vec![0u8; length];
                     let _ = std::io::Read::read_exact(&mut reader, &mut body);
                     log.lock().unwrap().push(head);
+                    body_log.lock().unwrap().push(String::from_utf8_lossy(&body).into_owned());
                     answer(&mut stream);
                 }
             });
-            Peer { port, seen }
+            Peer { port, seen, bodies }
         }
 
         fn origin(&self) -> String {
@@ -1080,6 +1164,123 @@ mod tests {
         assert!(peer.seen.lock().unwrap()[0].starts_with("DELETE /api/device/me HTTP/1.1"));
         let peer = Peer::answering(http("404 Not Found", "", ""));
         assert_eq!(quick(&peer.origin()).revoke_self(&token()).expect_err("404"), SignInError::Fault(Fault::Off));
+    }
+
+
+    // ---- the installation and the confirmation ----
+
+    /// A value of the shape the server takes, easy to find in any output.
+    const INSTALL: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+    fn install() -> InstallValue {
+        InstallValue::parse(INSTALL).expect("an install value")
+    }
+
+    fn members_of(body: &str) -> Vec<String> {
+        let value: serde_json::Value = serde_json::from_str(body).expect("a json body");
+        let mut names: Vec<String> = value.as_object().expect("an object").keys().cloned().collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn a_start_with_an_install_value_carries_it_and_a_start_without_one_carries_no_such_member() {
+        let peer = Peer::answering(http("200 OK", "", &started(CODE, "BCDF-GHJK")));
+        quick(&peer.origin()).start_with_install("Holz's laptop", "macos", Some(&install())).expect("a grant");
+        let body = peer.bodies.lock().unwrap()[0].clone();
+        let sent: serde_json::Value = serde_json::from_str(&body).expect("json");
+        assert_eq!(sent["install"], INSTALL);
+        assert_eq!((sent["name"].as_str(), sent["platform"].as_str()), (Some("Holz's laptop"), Some("macos")));
+        assert_eq!(members_of(&body), ["install", "name", "platform"]);
+        assert_eq!(peer.requests(), 1);
+
+        // The three older ways to start send no such member, whatever the server is.
+        let peer = Peer::answering(http("200 OK", "", &started(CODE, "BCDF-GHJK")));
+        quick(&peer.origin()).start("n", "linux").expect("a grant");
+        quick(&peer.origin()).start_at("n", "linux", Instant::now()).expect("a grant");
+        quick(&peer.origin()).start_with_install("n", "linux", None).expect("a grant");
+        let bodies = peer.bodies.lock().unwrap().clone();
+        assert_eq!(bodies.len(), 3);
+        for body in &bodies {
+            assert_eq!(members_of(body), ["name", "platform"], "{body}");
+        }
+        // The value is never in an error or a debug text.
+        assert!(!format!("{:?}", install()).contains(INSTALL));
+    }
+
+    #[test]
+    fn a_400_to_a_start_that_carried_the_value_is_followed_by_exactly_one_start_without_it() {
+        let peer = Peer::scripted(vec![http("400 Bad Request", "", "server-words-that-must-not-be-echoed"), http("200 OK", "", &started(CODE, "BCDF-GHJK"))]);
+        let grant = quick(&peer.origin()).start_with_install("n", "linux", Some(&install())).expect("the second start works");
+        assert_eq!(grant.user_code(), "BCDF-GHJK");
+        let bodies = peer.bodies.lock().unwrap().clone();
+        assert_eq!(bodies.len(), 2, "one more start, not more");
+        assert_eq!(members_of(&bodies[0]), ["install", "name", "platform"]);
+        assert_eq!(members_of(&bodies[1]), ["name", "platform"]);
+        assert!(!bodies[1].contains(INSTALL));
+
+        // A server that refuses both is refused, after exactly two starts.
+        let peer = Peer::answering(http("400 Bad Request", "", "server-words-that-must-not-be-echoed"));
+        let error = quick(&peer.origin()).start_with_install("n", "linux", Some(&install())).expect_err("refused");
+        assert_eq!(error, SignInError::Fault(Fault::Refused));
+        assert_eq!(peer.requests(), 2);
+        quiet(&error);
+
+        // A 400 to a start that carried no value is not retried.
+        let peer = Peer::answering(http("400 Bad Request", "", ""));
+        assert_eq!(quick(&peer.origin()).start("n", "linux").expect_err("refused"), SignInError::Fault(Fault::Refused));
+        assert_eq!(peer.requests(), 1);
+        let peer = Peer::answering(http("400 Bad Request", "", ""));
+        assert!(quick(&peer.origin()).start_with_install("n", "linux", None).is_err());
+        assert_eq!(peer.requests(), 1);
+
+        // Only a 400 leads to the second start: a limit, a failing server and a server that is gone do not.
+        for status in ["429 Too Many Requests", "500 Internal Server Error", "503 Service Unavailable", "404 Not Found"] {
+            let peer = Peer::answering(http(status, "", ""));
+            assert!(quick(&peer.origin()).start_with_install("n", "linux", Some(&install())).is_err(), "{status}");
+            assert_eq!(peer.requests(), 1, "{status}");
+        }
+    }
+
+    #[test]
+    fn the_confirmation_is_a_post_with_the_token_and_no_body_and_tells_a_204_from_an_older_server_and_from_every_error() {
+        let peer = Peer::answering(http("204 No Content", "", ""));
+        assert_eq!(quick(&peer.origin()).kept(&token()).expect("confirmed"), Confirmation::Confirmed);
+        let head = peer.seen.lock().unwrap()[0].clone();
+        assert!(head.starts_with("POST /api/device/me/kept HTTP/1.1"), "{head}");
+        assert!(head.to_ascii_lowercase().contains(&format!("authorization: bearer {TOKEN}").to_ascii_lowercase()));
+        assert!(!head.lines().next().unwrap().contains(CANARY), "the token is a header, never in the target");
+        assert_eq!(peer.bodies.lock().unwrap()[0], "", "no body");
+
+        // The route does not exist on an older server: told apart from a confirmation and from an error.
+        let peer = Peer::answering(http("404 Not Found", "", ""));
+        assert_eq!(quick(&peer.origin()).kept(&token()).expect("an older server"), Confirmation::OlderServer);
+
+        // Everything else is an error, each its own fixed fault, and nothing the server wrote comes back.
+        for (status, fault) in [
+            ("401 Unauthorized", Fault::SignedOut),
+            ("400 Bad Request", Fault::Refused),
+            ("403 Forbidden", Fault::Refused),
+            ("500 Internal Server Error", Fault::Protocol),
+            ("502 Bad Gateway", Fault::Unreachable),
+            ("503 Service Unavailable", Fault::Unreachable),
+            ("429 Too Many Requests", Fault::Unreachable),
+            ("200 OK", Fault::Refused),
+            ("302 Found", Fault::Protocol),
+        ] {
+            let peer = Peer::answering(http(status, "", "server-words-that-must-not-be-echoed"));
+            let error = quick(&peer.origin()).kept(&token()).expect_err(status);
+            assert_eq!(error, SignInError::Fault(fault), "{status}");
+            quiet(&error);
+            assert!(!error.to_string().contains("server-words"), "{status}");
+        }
+        // A connection the server drops, and one that nobody answers.
+        let dropped = Peer::spawn(|_: &mut TcpStream| {});
+        assert_eq!(quick(&dropped.origin()).kept(&token()).expect_err("dropped"), SignInError::Fault(Fault::Unreachable));
+        let silent = Peer::silent();
+        assert_eq!(quick(&silent.origin()).kept(&token()).expect_err("silent"), SignInError::Fault(Fault::Unreachable));
+        // A free function with an address that is no origin sends nothing.
+        assert!(matches!(kept("http://example.com", &token()), Err(SignInError::Address(_))));
     }
 
     // ---- custody ----

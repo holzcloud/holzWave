@@ -30,6 +30,12 @@ cargo test --workspace
 cargo test --release -p holzwave-core --offline --test budget -- --ignored --nocapture
 ```
 
+`sh scripts/all-gates.sh` runs the four gates in one command, one after the other: `cargo test --workspace` (and the server tests that
+need `in-process-workers`), `npm test`, `npm run test:browser` and `sh scripts/perf-check.sh all`. It refuses a tree with uncommitted changes,
+keeps one log per gate and a table under `target/all-gates`, and exits non-zero when a gate failed. A release tree is checked by three
+full runs in a row on one commit; each full run appends a line to `target/all-gates/series.log`, and a run of one gate (`--only`) never does.
+It takes an hour or more and wants a quiet machine.
+
 Check the dependencies before a release:
 
 ```sh
@@ -109,6 +115,11 @@ text without a row in `SOURCES.tsv`, look for a licence file in its package and 
 there is none. A clarification is keyed by the crate name, so a second version of a crate with a vendored file needs its own
 row.
 
+`curve25519-dalek` is named twice in `about.toml`: its own `LICENSE`, and the `LICENSE` of 4.1.3 kept under
+`packaging/notices/vendor/`. 5.1.0 dropped the notice of The Go Authors from its file while its sources still state that
+code was derived from Adam Langley's Go ed25519 implementation, so holzWave keeps shipping the notice. A new version of the
+crate changes the checksum of its own file: read the new file before the checksum is updated.
+
 `cargo deny check licenses` (`deny.toml`) allows 16 licences: MIT, Apache-2.0, Apache-2.0 WITH LLVM-exception,
 BSD-1-Clause, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, 0BSD, MIT-0, Unlicense, CC0-1.0, BSL-1.0, Unicode-3.0,
 CDLA-Permissive-2.0 and MPL-2.0. holzWave's own crates are `publish = false`, so both tools skip them. A crate under any
@@ -125,7 +136,7 @@ other licence fails the gate and the generator. A new licence is a decision that
 | Flatpak | `/app/share/licenses/ch.holzcloud.holzwave/` (the folder Flathub documents) |
 | Server image | `/usr/share/doc/holzwave/` (`scripts/web-container-test.sh` checks both files in the running image) |
 
-What is not checked: no package was built in this change, so none of the placements above was seen in a built package. The release workflow of `0.0.1-beta4` checks the two files in every deb, rpm, AppImage and installer (`scripts/check-package-notices.sh`) and in the app inside the DMG, and the two images; it had not been run when this was written.
+What is not checked: this section was written before any package was built, so the placements above are what the checks of the release workflow looked for, not what a person saw in an installed package. The release workflow checks the two files in every deb, rpm, AppImage and installer (`scripts/check-package-notices.sh`) and in the app inside the DMG, and the two images. That job (`Notices of every package`) succeeded in the run of 2026-12-09 that made the `0.0.1-beta4` packages, so the check passed on those eight packages and the app inside the DMG; the job conclusion is the evidence, and no record exists that a person opened a package and read the two files.
 The Android placement comes from Tauri's documentation (resources are stored as assets in the APK) and has not been
 checked on a built APK. The Flatpak and the Linux bundles were not built. The Rust standard library crates addr2line,
 adler2, compiler_builtins, miniz_oxide and object are named in the notices without a text, because the toolchain's own
@@ -141,14 +152,15 @@ file in it) and `option-ext` (its file is the standard text byte for byte).
 From `0.0.1-beta4` on, a release is built by the manual workflow `.github/workflows/release.yml` on GitHub-hosted runners: the
 Windows x64 installer (MSVC), the Linux x86_64 and aarch64 deb, rpm and AppImage, the macOS DMG for Apple Silicon and the server
 image for linux/amd64 and linux/arm64. It never publishes and never signs; with `release=true` it pushes the image, attests every
-file and the image (build provenance) and makes a **draft** pre-release that the owner publishes by hand. The steps are in
-[The release run](#the-release-run). The scripts on this machine stay as the fallback, and the workflow runs the same scripts.
+file and the image (build provenance) and makes a **draft** pre-release that the owner publishes by hand. The steps are in the
+[release checklist](release-checklist.md). The scripts on this machine stay as the fallback, and the workflow runs the same scripts.
 `sh scripts/release-macos.sh <version> --publish --casks` builds the app, packs the DMG, creates a draft GitHub release with the
-DMG and the release text of the version (`packaging/release/<version>.md`; a version with a hyphen is a prerelease) and writes the
+DMG and the release text of the version (`packaging/release/<version>.md`; a version with a hyphen or one that starts with `0.0.` is a pre-release) and writes the
 casks into `Casks/` of this repository (`holzwave@preview` for every release, `holzwave` for releases without a hyphen); commit and
 push them afterwards. The repository is its own Homebrew tap, like holzBar. `.\scripts\release-windows.ps1 -Version <version> -Upload` on
 Windows builds the NSIS installer and attaches it to the same release. Both scripts refuse a dirty tree or a `main` that differs from
-`origin/main`. `.github/workflows/linux-packages.yml` still exists and builds only the Linux x86_64 packages, by hand.
+`origin/main`. `.github/workflows/linux-packages.yml` stays a manual fallback that builds only the Linux x86_64 packages, by hand;
+it is not part of the release run.
 
 **`wsh` in the packages.** Every release script builds `wsh` for its target and hands the Tauri bundler the overlay
 `app/src-tauri/tauri.wsh.conf.json` with `--config`: `bundle.externalBin` names the sidecar `binaries/wsh`, and the two static
@@ -178,7 +190,7 @@ comparison sets aside and nothing else. `sh scripts/test-bundle-check-macos.sh` 
 without writing to it: with the built sidecar it passes, with a copy whose code has one changed byte it fails.
 The macOS bundle, the GNU-ABI installer and the arm64 deb, rpm and AppImage of the container script were built and inspected on a Mac
 with these checks; `scripts/release-windows.ps1` (the MSVC installer) and the amd64 Linux build were not run since `wsh` was added to
-them. The installed packages have been run by the author on Windows and Linux.
+them. The installed packages of earlier versions have been run by the author on Windows and Linux.
 
 **The signature on macOS.** The bundler signs the app ad hoc (`bundle.macOS.signingIdentity` `"-"`, `hardenedRuntime` false) and
 takes the identifier `ch.holzcloud.holzwave` from the bundle. It names the sidecar after its file, so `sh scripts/sign-macos.sh
@@ -204,69 +216,29 @@ and what is untested, is in [signing.md](signing.md).
 
 Both leave the files and their `.sha256` files in `target/release-cross/`, need a clean working tree (not necessarily
 `main`) and Docker. The Windows installer is a GNU-ABI build (`brew install mingw-w64` once), not the MSVC build of a
-Windows host; the Linux packages come from an emulated amd64 container (Ubuntu 24.04). The author has installed and run both
-on Windows and on Linux by hand; the limits are in
+Windows host; the Linux packages come from an emulated amd64 container (Ubuntu 24.04). The author has installed and run both,
+from earlier versions, on Windows and on Linux by hand; the limits are in
 [build-windows.md](build-windows.md) and [build-linux.md](build-linux.md).
 
 ### The release run
 
-What `release.yml` does and what it never does is in its header. Its inputs are `version` (the version of the tree, for example
-`0.0.1-beta4`) and `release` (`false` is the dry run, `true` also pushes the image, attests and makes the draft). It runs only
-from `main`, and the preflight job stops it unless every version of the tree is that version and the tag `v<version>` does not
-exist. The owner does the steps by hand, in this order:
+`release.yml` is started by hand from `main`, with two inputs: `version` (the version of the tree, for example `0.0.1`) and
+`release` (`false` is the dry run, `true` also pushes the image, attests and makes the draft). Its preflight job stops it
+unless every version of the tree is that version and the tag `v<version>` does not exist. It then builds the packages and the
+two images and checks them; what it does and what it never does is in its header. What a person does before and after the run,
+with the commands, what to read in the draft and what follows publication, is in the
+[release checklist](release-checklist.md).
 
-1. **The gate on this machine**, before the pull request:
-
-   ```sh
-   sh scripts/release-preflight.sh <version>
-   sh scripts/test-release-scripts.sh && sh scripts/test-check-package-notices.sh
-   sh scripts/third-party-notices.sh --check
-   cargo test --workspace
-   npm --prefix app test && npm --prefix app run test:browser
-   sh scripts/web-container-test.sh image                  # once: builds the image and proves it in containers
-   actionlint .github/workflows/release.yml && zizmor --offline .github/workflows/release.yml
-   ```
-
-2. **The pull request.** Its checks are green and the owner merges it. The organisation must allow public container packages
-   (github.com/organizations/holzcloud/settings/packages) before the release run, or the image cannot be made public later.
-3. **The dry run (optional, recommended for the first release).** `gh workflow run release.yml --ref main -f version=<version> -f release=false`.
-   It builds and checks everything, keeps the packages and the two image tars for 7 days as artifacts of the run, and creates no
-   tag, no attestation, no draft and pushes nothing. It does not run the three jobs that need `release=true` (the image push, the
-   attestation and the draft), so those run for the first time in the release run.
-4. **The release run.** `gh workflow run release.yml --ref main -f version=<version> -f release=true`. Do not start it again
-   without a reason: when a job fails, read it and use "Re-run failed jobs" of the same run, which keeps the same commit. Only one
-   run goes at a time (`concurrency`).
-5. **Read the draft.** The step summary of the run names it. The draft carries eight packages and eight `.sha256` files, the list
-   `holzWave_<version>_SHA256SUMS.txt` and `holzWave_<version>_attestation.jsonl`. Check: the notes (the checksums block matches the list);
-   `gh attestation verify <file> --repo holzcloud/holzWave` on a package of each system; the same for the image,
-   `gh attestation verify oci://ghcr.io/holzcloud/holzwave-server:<version> --repo holzcloud/holzWave` (the workflow does not check
-   the image attestation, because that needs a registry login in a job that must not hold the right to write packages; while the
-   package is private it needs `docker login ghcr.io` with a token that may read packages); and `git ls-remote --tags origin`
-   shows **no** tag `v<version>`. A tag at this point means that a draft does create one, which the workflow assumes it does not
-   (that was not run when this was written): stop there and read what GitHub did before anything is published.
-6. **Try what can be tried** and replace the `DRAFT:` line of the notes, in the draft's editor in the web interface, with what was
-   really installed and run on which system. Nothing that was not run is claimed.
-7. **Publish the draft by hand.** This creates the tag `v<version>` at the commit of the run and locks the files.
-8. **The container package.** The first push makes a private package. After publishing: github.com/orgs/holzcloud/packages/container/holzwave-server/settings,
-   Change visibility, Public; and under Manage Actions access the repository `holzcloud/holzWave` keeps the Write role. If the draft
-   is discarded instead, delete the pushed tags `<version>`, `<version>-amd64` and `<version>-arm64` of the package by hand.
-9. **The cask pull request.** The macos job made the casks for the DMG it built, and the run kept them for 7 days as the artifact `cask`:
-
-   ```sh
-   gh run download <run-id> --name cask
-   gh release download v<version> --pattern 'holzWave_*_aarch64.dmg*'
-   shasum -a 256 holzWave_<version>_aarch64.dmg      # equals the sha256 of the cask and the text of the .sha256 file
-   gh attestation verify holzWave_<version>_aarch64.dmg --repo holzcloud/holzWave
-   ```
-
-   Copy `holzwave@preview.rb` (and `holzwave.rb`, for a version without a hyphen) into `Casks/`, run `ruby -c` on them and
-   `cargo test -p holzwave-app --test homebrew`, then a signed-off commit and a pull request. The same pull request corrects the
-   date of the release entry in `packaging/flatpak/ch.holzcloud.holzwave.metainfo.xml` if the release was published on another day.
-10. **A mistake after publication means a new version.** The tag and the files are locked.
-
-**What no run has proven yet.** The workflow was written without being run on GitHub. These are untested until the first run: the
-Windows build with MSVC, on the runner image `windows-2025`, which is a Visual Studio 2026 image that Zig's MSVC detection was
-never tried with; `rustup toolchain uninstall stable` on a runner; the deb, rpm, AppImage and installer branches of
-`scripts/check-package-notices.sh` on a real package; mounting the DMG and the bundle check on it; the image push with the run's
-token and the link of the package to the repository; the attestation of the image; and that a draft makes no tag. The two image
-builds are the arm64 one on `ubuntu-24.04-arm` and the amd64 one on `ubuntu-24.04`, and nothing was pulled from the registry.
+**What the first runs proved and what they did not.** `release.yml` ran five times on 2026-12-09, all started by hand (read
+with `gh run list`, 2026-12-11). The first stopped in the preflight job (no `cargo-about` on the runner); the second and the
+third stopped in the Windows job (downloaded files in the work tree, then a loop variable of `release-windows.ps1` that
+overwrote the `Arch` parameter); each was fixed by a commit. The fourth, a dry run, built and checked everything (the three jobs
+that need `release=true` were skipped, as designed), and the fifth, with `release=true`, succeeded in every job: preflight, the static Linux `wsh` builds, the Linux x86_64 and aarch64 packages, the macOS package, the Windows
+x64 package (MSVC, on `windows-2025`), the two image builds (amd64 on `ubuntu-24.04`, arm64 on `ubuntu-24.04-arm`), the notices
+of every package, the image push, the checksums and attestations, and the draft. So a runner built every package,
+the notice check passed on each, the image was pushed and the attestations exist: `gh attestation verify` of a `.dmg`, an
+`.exe`, a `.deb` and the image named the fifth run and its commit. Not proven, because no person did it: an installation or a
+start of the Windows installer, of any Linux package or of the macOS app from the release (before publication only the checksum,
+the attestation, the ad hoc signature and the version of the macOS disk image were read); and the check of the image
+attestation inside the workflow, which does not exist (the owner runs it by hand).
+The image was later pulled from the registry once (2026-12-11, an empty Docker configuration) and started on a Mac.

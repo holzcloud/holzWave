@@ -18,7 +18,7 @@ own accent. holzWave's is **rose on aubergine**.
 1. **The terminal is the product.** Chrome is quiet; the content has the highest contrast on screen.
 2. **Mono means literal.** Anything a machine wrote (output, paths, versions, status keys) is JetBrains Mono. Anything
    addressed to a person is Manrope.
-3. **One accent.** Rose marks focus and action. It is never used for decoration next to a status colour.
+3. **One accent.** Rose marks focus, action and the chosen state. It is never used for decoration next to a status colour.
 4. **Warm, not cold.** Greys lean towards the aubergine; there is no neutral grey.
 5. **The plank is fixed.** The wooden plank from the logo appears the same everywhere it appears.
 6. **Reduced motion is a first-class mode**, and every state has a non-colour cue.
@@ -83,35 +83,45 @@ default.
 - 4 px grid; steps 4, 8, 12, 16, 24.
 - Radius: 8 (controls), 16 (panes in card styles), 24 (overlays), 999 (pills).
 - Hairlines are 1 px `--hw-edge`. Shadows only on floating layers (menus, palettes), never between panes.
+- The shadow of a floating layer is one token, `--hw-shadow-float` (`0 1rem 3.333rem rgb(0 0 0 / .5)`: 12 px down and 40 px of blur at
+  100 %, in rem so the UI scale moves it). A sheet for a floating layer reads the token and writes no shadow of its own; the pane menu
+  does so first, and the older layers (dialogs, hand-over, notices) move to it when their sheets are next touched.
 - Pane padding 6 px around the grid (as built); the grid never sits flush against a pane edge.
 
 ## 5. Components
 
 | Component | Rule |
 |---|---|
-| Window bar | traffic lights (macOS), or the three window buttons the system uses on Windows and Linux (6.33; with the setting `System` the system's own title bar sits above the bar instead, section 7), workspace chips, tabs, version label right-aligned in mono |
-| Workspace chip / tab | text only and, while a pane they hold needs you, one mark per kind (6.23); selected = rose wash and rose text, with an underline for non-colour cue |
-| Pane header | state dot, title, context (path, host) in mono, right-aligned |
+| Window bar | two rows: the title row (`--hw-hit` + 4 px, 32 px at 100 %) and the tab row (`--hw-hit`, 28 px at 100 %); traffic lights (macOS), or the three window buttons the system uses on Windows and Linux (6.33; with the setting `System` the system's own title bar sits above the bar instead, section 7), workspace chips, tabs, the host name and the clock right-aligned in mono |
+| Workspace chip / tab | `--hw-hit` high (a pill's content is `--hw-hit` high inside its 1 px hairline) with a × that is a square of `--hw-hit`; text only and, while a pane they hold needs you, one mark per kind (6.23); selected = rose wash and rose text, with an underline for non-colour cue |
+| Pane header | `--hw-hit` high (28 px at 100 %): state dot, type icon, title, the context chip and the context (path, host) in mono, right-aligned, and at the end the two controls `⋯` (the pane menu) and `×` (close the pane), each a square of `--hw-hit` with no border of its own: on hover the wash and a 1 px hairline in `--hw-ink-3` (rule 4: the wash is not the only cue), on focus the 2 px ring (6.1 says what else the header holds) |
+| Pane menu | a floating layer that opens under the `⋯` of the pane header, right-aligned with it, and flips up when it does not fit below: 16 rem wide, up to 20 rem for its longest entry and chord; rows `--hw-hit` high with the entry at the left and its chord at the right in mono (the chord of the running platform from the core's table, blank where the action has none); 8 px radius, a 1 px hairline, the one shadow of the floating layers, a hairline between the groups; the highlighted row has the rose wash and a 2 px bar at its left (the chosen state of rule 4, the bar is its second cue), and under the pointer its label is also underlined (a 1 px line: hover is not told by the wash alone, rule 5); the layer is kept inside the window (clamped at its left and right edge, and in a window too short for both sides it takes the roomier side and scrolls); a row that cannot be used is dim and `aria-disabled` and says why in words in the place of its chord (`one tab` on the two `Move to ... tab` entries while the workspace has one tab), so that it is not told by colour alone (rule 5), as a disabled button of the web dialogs says its reason in words. Entries, in this order: `Split right`, `Split down`; `Rename…` (starts the name editor over the title, as a double click does), `Move to next tab`, `Move to previous tab` (both dim while the workspace has one tab), `Move to new window` (not drawn in the browser build and on Android, where the palette does not list the action either, section 7); `Close pane` (it asks the question the `×` asks, 6.1). On a pane that shows a session of a server `Detach session` takes the place of `Close pane` and, like the `×` of that pane, asks nothing (6.34). There is no `Swap with next pane` entry. The button is named `Pane actions` (`aria-haspopup="menu"`, `aria-expanded`), the layer is `role="menu"` and its rows `role="menuitem"`, as the people menu of 6.29 is: `Enter` or `Space` on the button opens it with the first row highlighted, `Up`, `Down`, `Home` and `End` move (`Up` and `Down` wrap and pass over a dim row), `Enter` chooses (the menu closes and the keyboard goes to the terminal, as after any other control of the page; `Rename…` keeps it in the name editor, and a choice the core refuses returns it to the button), `Escape` closes it and returns the keyboard to the button, and a press outside closes it |
+| Segmented choice | one choice out of two to four short options drawn as a row of segments, used by the `Type` and the `Login` of the Connections form (6.8) and by nothing else: the Settings dialog keeps its radios. Native radios sit inside (`role="radiogroup"`, one tab stop that lands on the chosen option, the arrows move and choose, `Space` chooses), so the state is the platform's checked state; the label is plain text above the control. Each segment is `--hw-hit` high with `calc(8rem / 12)` of padding at each side, a 1 px `--hw-line` hairline between segments and `calc(4rem / 12)` of radius on the outside. The chosen segment is the chosen state of rule 4 (section 6: rose marks what is chosen, always with a second cue): a filled mark `●` before its words (the others `○`), the rose wash `--hw-rose-wash` and a 2 px `--hw-rose` underline under the words (`text-underline-offset: calc(5rem / 12)`, as the shown tab), so no cue is colour alone. The hover is the wash and the focus is the 2 px ring. `forced-colors`: the chosen segment has `outline: 2px solid Highlight`; `contrast-high`: the hairline is `--hw-ink-3`; nothing moves. A control that does not fit one row becomes a grid of two equal columns (four options make two rows of two), and a segment's words that do not fit wrap inside it and make it taller; nothing scrolls sideways |
+| Disclosure | a button `--hw-hit` high across the width of its form that shows or hides the rows it controls, used first by `ADVANCED` of the Connections form (6.8): the glyph `▸` (closed) or `▾` (open), the word in a `.label` in the dim colour (ink on focus, never rose) and, while it is closed, a dim summary line to its right, one line with an ellipsis and the whole text as its `title`; while it is open the summary is not drawn, because its rows say it. `aria-expanded` and `aria-controls` name the region; `Enter` and `Space` toggle it; the rows inside are hidden, so they are neither in the tab order nor read, while it is closed. It opens at once, with no animation, and is closed again when the form shows another connection. `forced-colors` keeps the focus ring in `Highlight` |
+| Settings rail | the list of rows beside the panel of the Settings dialog (6.38): 12 rem wide, a 1 px hairline at its right edge, rows `--hw-hit` high; the chosen row is the chosen state of rule 4 (the rose wash and a 2 px bar inside its left edge, `aria-current`), a vertical `tablist` with arrow keys and a `tabpanel` for the one group shown; after a hairline two rows with a trailing `…` open a dialog and are never chosen; under 40 rem it is a wrapping row of buttons above the panel and the bar is a 2 px underline |
 | Focus | 1 px rose ring plus a header cue; only shown when more than one pane exists |
 | Divider | 1 px hairline, 8 px hit area, rose on hover, `col-resize` / `row-resize` |
 | Selection | rose at 35 % over the cell background, keeps glyph contrast |
 | Cursor | block, rose; hollow when the pane is unfocused; bar and underline per DECSCUSR |
-| Status bar | mono labels, uppercase: version, renderer, encoding and pane count, plus the copy-mode word, a notice and the target of a link under the pointer while they last; no workspace segment (the workspaces are the pills of the title bar); on a phone, which draws no status line, the notice is a line over the top of the stage (6.6) |
+| Status bar | `--hw-hit` high (28 px at 100 %); mono labels, uppercase: the pane count, renderer, encoding and version, the SSH connection count while there is a connection, and the Kubernetes context and the Azure subscription when the core has one (buttons that end with a dim `▾`, 6.11), plus the copy-mode word, a notice and the target of a link under the pointer while they last; no workspace segment (the workspaces are the pills of the title bar); on a phone, which draws no status line, the notice is a line over the top of the stage (6.6) |
 | Overlays | command palette, theme picker, connection manager, and the request card of `wsh ai` (6.20): 24 px radius, the only elements with a shadow; the request card has no backdrop and never takes the keyboard |
 | Empty state | the logo's plank with one line of text; no illustrations |
 | Chat pane | a pane of its own kind (6.12): header `chat`, a bar with the provider chip, a transcript, a status line and a composer; flat and hairline, the only shadow is the provider sheet on a phone |
-| AI providers dialog | the box of the Settings dialog (6.13): groups under `.label` legends, a list of providers as a radio group, a form with a write-only key field, a disclosure card for a gateway or a server of the user's own; on a phone it is the screen |
+| AI providers dialog | the box of the Settings dialog (6.13): groups under `.label` legends, a list of providers as a radio group, a form with a write-only key field, a disclosure card for a gateway or a server of the user's own; buttons and rows are at least `--hw-hit` high; on a phone it is the screen |
 | Context card | a flat strip in the chat pane (6.14): a 2 px bar on its left, native checkboxes, one solid action, hairlines above and below, no shadow; it names the pane, the destination and every item that would go out |
 | Approval card | a flat strip entry in the chat pane (6.15): a 2 px bar on its left, mono payload rows, one solid action, hairlines above and below, no shadow; it shows every field of a tool call, where the result goes and what untrusted text is in the turn |
-| Chat list | a flat list inside the sidebar column (6.18): one row per stored chat with a mark (`●` on screen, `○`), a title and a mono line with the model and the age, the chat on screen with the rose wash and a 2 px rose bar, a delete button that asks twice (`×`, then `Delete?`); hairlines above and below, scrolls inside, no shadow |
+| Chat list | a flat list inside the sidebar column (6.18): one row per stored chat with a mark (`●` on screen, `○`), a title and a mono line with the model and the age, the chat on screen with the rose wash and a 2 px rose bar, a delete button that asks twice (`×`, then a layer over the row that says `Press again to delete`, 6.37); hairlines above and below, scrolls inside, no shadow |
 | Reply action | a hairline mono button under a one-line code block of a finished reply (6.19): its word is its name, it puts the line at the prompt of the pane the chat acts for and never runs it; a block with characters that are not shown gets a warn line instead; no shadow |
 | Diff box | a hairline box in mono inside an approval card (6.16): a head line with the kind, the counts and the sizes, then the changed lines with their line numbers and a `+` or `-` sign as the cue; no fill, wraps and scrolls inside, at most 16 rem high |
 | Shell request card | a floating layer without a backdrop (6.20): the prompt of a `wsh ai` request in full, the piped text by counts and findings, the destination and whether it leaves this computer, `Don't send` and `Send once`; it never takes the keyboard, and only a real press after half a second can send |
 | On-device row | a read-only group row in the providers dialog (6.21): the name `Apple on-device`, a state word, one sentence of advice and, when the model cannot answer, a hairline `Check again`; in the chat picker it is an ordinary row with no host; shown only on a Mac, flat and hairline, no shadow |
-| Sign-in box and web dialogs | the box of the Settings dialog centred on the ground before sign-in (6.28), and the account and people dialogs and the layer `Confirm it is you` (6.29): hairline, 8 px radius, the one shadow, labels above fields, one solid button, errors with `!` and an underline; the browser build only |
+| Sign-in box and web dialogs | the box of the Settings dialog centred on the ground before sign-in (6.28), and the account and people dialogs and the layer `Confirm it is you` (6.29): hairline, 8 px radius, the one shadow, labels above fields, one solid button, errors with `!` and an underline; every button and row is at least `--hw-hit` high; the browser build only |
+| Armed button | a button that ends, removes or forgets something and asks a second time (6.37): the plain label and `Press again to ` and the label in one grid cell, so the button is as wide as the longer one and nothing jumps; armed for 4 seconds, with the danger border, an underline and `data-armed="true"` besides the words; the `×` of a chat row becomes a layer over the row; never rose, no shadow |
 | Key row | the six keys `esc tab ctrl alt ↑ ↓` in one strip above the on-screen keyboard (6.6): 44 px high and wide, hairline keys with a 6 px gap; `ctrl` and `alt` are sticky, told apart by shape (idle, armed with an underline, locked with a filled square and an underline), never by colour alone; not drawn with a hardware keyboard |
 | Selection handles and menu | two 44 px handles drawn as a small rose teardrop on a 2 px stem at both ends of a selection on a touch layout, and a floating layer with `Copy` and `Paste`, and `Open` before them on a link (6.6): 8 px radius, the one shadow rule, 44 px buttons |
 | Local network notice and row | a text-only floating layer on the first start of a Mac (6.24): the reason, `Not now` and `Allow`; and a read-only group row `Local network` in the Settings dialog with the state in words, one sentence of advice and the buttons `Open System Settings`, `Allow` and `Check again`; macOS 15 or later only, flat and hairline, the one shadow is the layer's |
+
+Every small control (a button, a chip, a row, a segment, a menu row) is at least `--hw-hit` high and wide (section 6, Size tokens for touch).
 
 **Motion:** 160 ms for hover and focus, 240 ms for layout changes, easing `cubic-bezier(.2,.7,.3,1)` (holzcloud).
 No motion in the terminal grid itself. `prefers-reduced-motion` removes all transitions.
@@ -156,7 +166,7 @@ parts kept.
 ![Phone](design/7-phone.png)
 
 The interactive source of every image in this section is [design/haarlinie-voll.html](design/haarlinie-voll.html): one
-page with a view picker (daily, palette, new block, search, copy mode, connections, settings, shortcuts, previews, sync,
+page with a view picker (daily, narrow window, palette, pane menu, search, copy mode, connections, settings, shortcuts, previews, sync,
 AI chat, AI chat states, AI sidebar, attention marks, drag) and a platform switch. The PNGs are rendered from it.
 
 **Rules**
@@ -168,23 +178,24 @@ AI chat, AI chat states, AI sidebar, attention marks, drag) and a platform switc
    previews. Labels are uppercase and tracked, as in the holzcloud family.
 3. **Flat and hairline.** No shadows between panes, no gradients, no blur. Panes are separated by a 1 px
    `--hw-edge` line. Only floating layers (command palette) have a shadow and a 8 px radius.
-4. **Rose is rationed.** It is state, never decoration: it says where the user is and what the pointer is about to
-   act on. It appears for the prompt chevron, the cursor, text selection, the pane focus line (the focused pane's top
+4. **Rose is rationed.** It is state, never decoration: it says where the user is, what the pointer is about to
+   act on and what is chosen. It appears for the prompt chevron, the cursor, text selection, the pane focus line (the focused pane's top
    line), the active tab marker (wash, underline and the workspace diamond),
    divider hover, button hover wash (bar, dialog and search buttons), the selected palette row (wash and left bar),
+   the chosen state of a choice (the selected segment of a segmented choice: wash, a 2 px underline and a filled mark; the selected row of the Settings rail: wash and a 2 px left bar; the highlighted row of a menu: wash and a 2 px left bar),
    the focus ring of the palette and search inputs, the link underline (a link under the pointer with the modifier
    held, a printed address and a link the program marked alike), the `Open` button of the link dialog (6.31), hint labels, the key binding capture row, and the accent colour of settings checkboxes and radios.
-   Everything else is warm grey.
-5. **tmux-style status line.** A bottom strip of segments (panes, renderer, encoding, version), with the mode word,
+   Everything else is warm grey. Every chosen or highlighted state carries a second cue besides colour, and rose never marks a warning, a failure or an armed confirm: those use `--hw-warn` and `--hw-danger`.
+5. **tmux-style status line.** A bottom strip of segments (the pane count, the SSH connection count while there is one, renderer, encoding, version), with the mode word,
    the notice and the target of a link under the pointer (6.31) taking a segment while they last, and the Kubernetes context and the Azure subscription when the core has
-   one (6.11). It does not repeat the workspaces: they are the pills of the title bar. On a phone, which draws no status line, a notice is a line over the top of the stage (6.6).
+   one (6.11; each is a button and ends with `▾`). It does not repeat the workspaces (they are the pills of the title bar), the tabs, a git branch or the sync state (the sync state is the title-bar button, 6.9). On a phone, which draws no status line, a notice is a line over the top of the stage (6.6).
 6. **Numbered tabs.** Tabs carry their number (`1 shell`) so `⌘1…9` is discoverable.
 7. **Command palette first.** Actions are reachable by name with a fuzzy palette (`⌘K`); the chrome stays small.
 8. **Responsive by layout, not by style.** On a phone the same `View` shows one pane per screen, the tab strip
    moves to the bottom, and an accessory row (`esc tab ctrl alt ← ↑ ↓ →`) sits above the system keyboard. Colours,
    type and spacing tokens are identical.
 
-**Size tokens for touch:** minimum target 44 px on mobile and 28 px on desktop; the accessory row keys are 44 px high. The buttons of the title bar are the exception: they keep the size of the other bar buttons at every width, also in a window of 640 px and narrower.
+**Size tokens for touch:** one token, `--hw-hit`, is the least height and width of every small control: a button, a chip, a row, a segment, a menu row, the × of a tab and of a pill. It is 28 px at 100 % and never under 28 px (at a UI scale of 75 % the `rem` form alone would give 21 px, so the floor is written `max(28px, calc(28rem / 12))`); it is 44 px (`max(44px, calc(44rem / 12))`) under a coarse pointer and in the tablet and phone layouts, because a tablet with a mouse is still a tablet. A narrow desktop window with a fine pointer keeps 28 px. Where a section below says that a target is 44 px at 640 px and narrower, it means the token: 44 px on a touch screen and in the phone and tablet layouts, and 28 px in a narrow window with a mouse. No stylesheet but `app.css` writes 28 px or 44 px; every other one reads `var(--hw-hit)`, and a unit test fails on a sheet that does not. The accessory row keys are 44 px high. The two rows of the bar are derived from it: the title row is `--hw-hit` + 4 px (32 px at 100 %) and the tab row is `--hw-hit` (28 px at 100 %) under its hairline, so both grow with the token and no button reaches into the other row. A hairline or a mark drawn inside a larger hit box does not change the box. The title bar gives way in a narrow window by dropping words, not size (6.2).
 
 **Status-line notices that no section owns.** They use the notice of rule 5 (on a phone the notice line of 6.6). Each is plain, with no mark, and the sentence is set as text.
 
@@ -213,11 +224,11 @@ holzWave has three nested levels, and each one has its own shape and place so th
 
 | Level | Shape | Place | Holds |
 |---|---|---|---|
-| **Workspace** | round pill with a diamond (`◆` active, `◇` others), tab count as a small number; the active one is a solid `--hw-rose-deep` fill with `--hw-on-accent` text | title bar, left to right | its own tabs and layout |
-| **Tab** | square, numbered (`1 shell`), underline and rose wash when shown, a close mark on hover | its own row under the title bar | one split tree of panes |
-| **Pane** | tile with a 24 px header: state dot, type icon, title, context chip, context right-aligned, `⊞ ⤢ ✕` | the area under the tab row | one block: shell, SSH, server session, preview, editor, monitor |
+| **Workspace** | round pill with a diamond (`◆` active, `◇` others), tab count as a small number; the active one is a solid `--hw-rose-deep` fill with `--hw-on-accent` text; its content is `--hw-hit` high inside its 1 px hairline (30 px in the 32 px row) and it ends with a × that is a square of `--hw-hit` | title bar, left to right | its own tabs and layout |
+| **Tab** | square, numbered (`1 shell`), `--hw-hit` high, underline and rose wash when shown, a × at its end that is always drawn (not only on hover) and is a square of `--hw-hit` | its own row under the title bar | one split tree of panes |
+| **Pane** | tile with a header `--hw-hit` high (28 px at 100 %): state dot, type icon, title, context right-aligned. The header holds the title, the pane's own state (the writer label and `Take over` on a remote pane, the context chip) and the two controls `⋯` and `×`. | the area under the tab row | one block: shell, SSH, server session, preview, editor, monitor |
 
-Anything that is not one of these three is **chrome around them**: the right title-bar group (sync, AI, sidebar, palette),
+Anything that is not one of these three is **chrome around them**: the right title-bar group (sync, host name and clock, AI, sidebar),
 the sidebar and the status line.
 
 A workspace is shown once, as a pill in the title bar; the status line does not repeat it. The attention marks of 6.23 sit inside
@@ -249,11 +260,15 @@ named `Window bar` for a screen reader. The bar stays drawn as it was: nothing n
 
 | Area | Content |
 |---|---|
-| Title bar (32 px) | window buttons (left on macOS; on Windows and Linux on the side the system uses, 6.33; none on Android and in the browser), workspace pills, `＋`; right group: sync state `☁ synced`, `✦ AI`, `▥ Sidebar` toggle, `⌘K` |
-| Tab row (28 px) | numbered tabs, a `⌁` mark on tabs with a remote connection, the attention marks of 6.23 (`? ▲ ! ✓`) after the name of a tab that holds a pane out of view that needs you, `＋`; a hint line right-aligned |
+| Title bar (`--hw-hit` + 4 px, 32 px at 100 %) | window buttons (left on macOS; on Windows and Linux on the side the system uses, 6.33; none on Android and in the browser), workspace pills, `＋`; right group, left to right: sync state `☁ synced`, the host name and the clock, `✦ AI`, `▥ Sidebar` toggle (there is no palette button) |
+| Tab row (`--hw-hit`, 28 px at 100 %) | numbered tabs, a `⌁` mark on tabs with a remote connection, the attention marks of 6.23 (`? ▲ ! ✓`) after the name of a tab that holds a pane out of view that needs you, `＋` |
 | Area | the split tree of the shown tab, 1 px hairlines between panes, no gaps; the focused pane has the rose line on its header |
 | Sidebar (216 px, collapsible) | **Hosts** (state dot, protocol, reconnect counter), **Context** (Kubernetes context and namespace, Azure subscription, GAM profile), **History** (fuzzy search), **Widgets**. The column has a second form, the AI chat (280 px, 6.18), that takes its place |
-| Status line (24 px) | tmux-style segments (the workspaces are not repeated here, the pills of the title bar are their place): tabs and panes, Kubernetes context and Azure subscription (buttons, 6.11), git branch, SSH count, sync state, renderer, encoding, version |
+| Status line (`--hw-hit`, 28 px at 100 %) | tmux-style segments (the workspaces are not repeated here, the pills of the title bar are their place): `N panes`, Kubernetes context and Azure subscription (buttons with `▾`, 6.11), SSH count, renderer, encoding, version |
+
+The title bar gives way in a narrow window by dropping words. The bar is a size container: under 60 rem of its own width (the inner width, inside the 8 px of padding at each side, so a window 16 px wider at 100 %) the right group is glyph-only. The host name and the clock are not drawn, and the chips shrink to their glyphs `☁ ✦ ▥` (the sync glyphs of 6.9). Every chip keeps `--hw-hit` height and width, and its words stay as its accessible name and its `title` (`Sync: synced`, `AI chat`, `Show or hide the sidebar`). The rule is a container query, not a media query: `rem` in a media query is the browser's 16 px, so 60 rem would be 960 px at any UI scale, while in a container query it is the root size of the page, which is the UI scale, so a larger scale gives way earlier. 60 rem is 720 px at 100 % and 1440 px at 200 %. The number is what the bar measures. With the words, two workspace pills and the `＋` (213 px), the right group with the host name and the clock (348 px) and the three window buttons of a Windows window (130 px) need 699 px of inner width at 100 %, which is 58.3 rem (a window of 715 px); under that the pills are clipped, and under 494 px (41.2 rem) the window buttons would leave the window. The glyph-only form needs 467 px of inner width for the same two pills and the window buttons, so it keeps them whole down to a window of 483 px (345 px without window buttons), and the three window buttons stay in the window under that. 60 rem is the words form's need of 58.3 rem rounded up to a whole ten, and the same number in `rem` holds at every UI scale because every width in the bar is in `rem`. The view `Narrow window` draws a 560 px window with the rule applied, which is what the app does at a UI scale from about 76 % up.
+
+The status line gives way in a narrow window: under 40 rem of the strip's width the renderer segment is not drawn, and under 30 rem the encoding segment also goes. The pane count, the SSH count, the context segments, the mode word and the notice stay.
 
 The AI chat is a pane (6.12). Its second form, in the sidebar's column, replaces the sidebar while it is shown (6.18): the
 palette entry `AI chat in the sidebar` and `✦ AI` (when the tab has no chat pane) turn the shown column into the chat, and
@@ -267,16 +282,17 @@ Each view is a state of the same window. Overlays use the 24 px radius and the s
 | View | Image | What it shows |
 |---|---|---|
 | Daily | ![](design/6-desktop.png) | local shell with the chip of a Kubernetes context (6.11), SSH pane that is reconnecting (`⟳ 2/5`), SFTP editor, Markdown preview, system monitor, sidebar |
+| Narrow window | ![](design/narrow-window.png) | the daily window at 560 px with the sidebar hidden and the right group of the title bar glyph-only (`☁ ✦ ▥`): no host name and no clock, every chip still `--hw-hit` high and wide, the pane headers without their context and the status line without its renderer segment (6.2) |
 | Palette (`Cmd+K`) | ![](design/palette.png) | fuzzy list in groups (actions, connect, switch) with the chords on the right |
-| New block | ![](design/new-block.png) | block picker with roadmap phases: shell, SSH, WSL, Docker, previews, editor, Kubernetes, Talos, Azure, GAM7, monitor, history; Kubernetes, Talos, Azure and GAM7 are not opened from it yet: they open from the command palette and from the sidebar's Context section (6.25 says why) |
+| Pane menu | ![](design/pane-menu.png) | the daily window with the pane menu of the `⋯` open on pane 1 (section 5, Pane menu): the header ends with `⋯` and `×` and keeps the context chip; the menu lists `Split right` (highlighted: rose wash and a 2 px bar), `Split down`, `Rename…`, `Move to next tab` and `Move to previous tab` (dim: the workspace has one tab), `Move to new window` and `Close pane`, with the chords of the platform at the right |
 | Search | ![](design/search.png) | scrollback search bar in the pane, hits marked, the current hit solid |
 | Copy mode | ![](design/copy-mode.png) | keyboard selection, hint letters on hashes and paths, a solid status line with the keys |
-| Connections | ![](design/connections.png) | list and form: host, user, login (`Key file`, `Password`, `Agent` or `Code or password prompt`), secret from the OS keychain, jump host, reconnect policy, startup command, use wsh on this host; above them, when a server is known, its row and its sessions (6.34) |
+| Connections | ![](design/connections.png) | the dialog with the list of saved connections and the form (6.8): `Type` and `Login` as segmented choices with their labels above, `Name`, `Host`, `User`, the key and secret rows of the chosen login with their hint, and `ADVANCED` closed with its one-line summary (port, jump host, reconnect, startup line, wsh), then the form again with `ADVANCED` open (`Port`, `Jump host`, `Startup line`, `Reconnects`, `Seconds between`, `Use wsh on this host`) and the button row at 360 px, wrapped; the buttons `Delete`, `Save connection`, `Connect` and `Close`; above them, when a server is known, its row and its sessions (6.34) |
 | Login prompt | ![](design/login-prompt.png) | the question of a server that asks for a one-time code or a password prompt (6.22): the title and host of your own saved connection, the fixed sentence that the text comes from the server, its words in a bordered block with one field per question, `Cancel` and `Send` |
 | Host key | ![](design/host-key.png) | the question for a host key seen for the first time (6.36): the title and host of your own saved connection, the fixed sentence, the type and the SHA-256 fingerprint in a bordered block, the `ssh-keygen` line that checks it, `Cancel` focused and `Trust and connect` solid rose |
 | Host key, another type known | ![](design/host-key-other.png) | the same question for a host that holzWave or `~/.ssh/known_hosts` knows by a key of another type (6.36): in place of the fixed sentence, the mark `!` and the label `ANOTHER KEY KNOWN` over the sentence that names the known types, beside a warn bar |
-| Settings | ![](design/settings.png) | themes (built-in and custom), font, UI scale, accessibility as `System / On / Off` |
-| Shortcuts | ![](design/shortcuts.png) | the key binding editor, see 6.4 |
+| Settings | ![](design/settings.png) | the dialog as a rail of rows and one panel (6.38): `Appearance` chosen, with the radios of `Theme` (`aubergine`, `Slate`, `Paper`), `Font size` and `UI scale`; the rows `Terminal` and `Accessibility` and, after a hairline, `Key bindings…` and `AI providers…`; the footer `Reload from file` and `Close settings`; a problem with the settings files is said by one fixed sentence and nothing of the files' own text (6.37) |
+| Shortcuts | ![](design/shortcuts.png) | the key binding editor, a dialog of its own that the row `Key bindings…` of the Settings rail opens, see 6.4 |
 | Previews | ![](design/previews.png) | file browser (local and SFTP) with image, PDF and video panes, see 6.5 |
 | Sync | ![](design/sync.png) | Nextcloud endpoint, last sync, end-to-end encryption, conflicts with their backup |
 | Sync target | ![](design/sync-transport.png) | the set-up popover with the choice `WebDAV` or `holzWave server` (6.9): set up with WebDAV, set up with the server and not signed in (`Sign in…`), the server with its sync target off (`Sync is off on this server.`, `Connect` disabled), and connected to the server |
@@ -287,7 +303,7 @@ Each view is a state of the same window. Overlays use the 24 px radius and the s
 | AI chat: running a command | ![](design/ai-command.png) ![](design/ai-command-states.png) | the command card, the end of the command next to the buttons, and the states of a finished command (6.17): the whole command in a payload box with no height limit, the banner with the sentence that a command will run, then the rows of a command that ran, one that failed, one that timed out and one that was denied, each with its report as text, and the card of a command on a remote host while it runs |
 | AI providers | ![](design/ai-providers.png) | the dialog for providers, keys, the two privacy settings and the gateway disclosure (6.13) |
 | AI chat (sidebar) | ![](design/ai-chat.png) | the column form (6.18), which replaces the sidebar: the head with `◂ Sidebar`, the title button and `＋ New chat`, the chat of 6.12 below it with the consent card of 6.14 |
-| AI chat: conversations | ![](design/ai-sidebar-list.png) | the list of stored chats under the head (6.18): the chat on screen with the rose wash and a 2 px bar, the model and age of every row, a chat in a pane with no `×`, a delete that was armed (`Delete?`), the core's note about its folder and the sentence under the head |
+| AI chat: conversations | ![](design/ai-sidebar-list.png) | the list of stored chats under the head (6.18): the chat on screen with the rose wash and a 2 px bar, the model and age of every row, a chat in a pane with no `×`, a delete that was armed (the layer `Press again to delete`), the core's note about its folder and the sentence under the head |
 | AI chat: approval in the column | ![](design/ai-sidebar-cards.png) | the approval card of 6.15 in the strip of the column (6.18): the fields stacked with the size at the right of the name, `✦ AI · 1` in the title bar, the place chip, the hash and the two buttons |
 | AI chat: palette actions | ![](design/ai-actions.png) | the palette with the AI entries and the chord of the running platform (6.19): `Explain error` (`⇧⌘Y`) and `Command from description` (`⇧⌘G`) beside `AI chat`, `New AI chat`, `AI chat in the sidebar` and `AI providers…`, each with the section word `ai` |
 | AI chat: explain an error | ![](design/ai-explain.png) | the chat after `Explain error` (6.19): the failed command in the pane at the left, the message written in the composer, the context card open on one item (the last command and its output, read), and the status line `Nothing is sent until you press Send.` |
@@ -297,17 +313,17 @@ Each view is a state of the same window. Overlays use the 24 px radius and the s
 | On-device model | ![](design/ai-device.png) | the chat on a Mac with Apple Intelligence (6.21): the picker with the on-device row chosen, the bar naming `Apple on-device · system` with no arrow and no host, and the place chip `on device` |
 | On-device states | ![](design/ai-device-states.png) | the group `On device` of the providers dialog in three states and a chat whose pinned model is gone (6.21): the reason in words, underlined and marked, the advice, `Check again`, and the sentence that keeps the draft and uses no other provider |
 | Monitor over SSH | ![](design/monitor-ssh.png) | the system monitor of a Linux host beside its shell (6.5): header `system · talos-1 · 1 s`, the same bars, rates, uptime and eight busiest processes, read from the host |
-| Monitor states | ![](design/monitor-ssh-states.png) | the line above the bars in four states (6.5): connecting, no answer with the numbers kept dimmed, not a Linux host, and a host key that is not known yet; each warn line has words, an underline and the mark `!` |
+| Monitor states | ![](design/monitor-ssh-states.png) | the line above the bars in four states (6.5): connecting, no answer with the numbers kept dimmed, not a Linux host, and no answer with nothing to keep; each warn line has words, an underline and the mark `!` |
 | Attention marks | ![](design/attention.png) | the marks of 6.23 on the tab row and the title-bar pills: `?` waits for you, `▲` rang the bell, `!` command failed, `✓` command finished, each in its status colour and never rose; the tab `2 holzkube` holds all four side by side in that order, the pill `infra` shows `! ✓` (the kinds of its tabs, once each), the shown tab and the shown workspace carry none; a floating card lists the four kinds with their words and sources |
 | Local network notice | ![](design/local-network.png) | the notice of 6.24 over the daily window, on a Mac with macOS 15 or later: `Allow local network access?`, the lead, the three reasons, the note that macOS asks next and that panes count as holzWave, `Not now` (hairline) and `Allow` (solid, focused) |
-| Local network states | ![](design/local-network-states.png) | the group `Local network` of the Settings dialog in four states (6.24): `allowed`, `denied` (underlined, `!`), `not asked yet` and `not known` (`?`), each with its advice and the buttons it offers; `Open System Settings` is always there |
-| Host shell | ![](design/host-shell.png) | the Settings dialog on the Linux window inside a Flatpak (6.32): the group `Host shell` after Accessibility and before the buttons, one row `Run panes on the host` with the dim meta `Flatpak`, the state word `off` at the right and one sentence of advice; absent everywhere outside a Flatpak |
-| Host shell states | ![](design/host-shell-states.png) | the group `Host shell` in its three states (6.32): `off`, `on` (warn, underlined, `!`, the box ticked) and `not available` (`?`, the box dashed and disabled), each with its advice; and the line a new local pane shows while the switch is off or not available |
+| Local network states | ![](design/local-network-states.png) | the panel of the row `Local network` of the Settings dialog in four states (6.24): `allowed`, `denied` (underlined, `!`), `not asked yet` and `not known` (`?`), each with its advice and the buttons it offers; `Open System Settings` is always there |
+| Host shell | ![](design/host-shell.png) | the Settings dialog on the Linux window inside a Flatpak (6.32): the row `Host shell` of the rail, chosen, and its panel with one row `Run panes on the host` with the dim meta `Flatpak`, the state word `off` at the right and one sentence of advice; absent everywhere outside a Flatpak |
+| Host shell states | ![](design/host-shell-states.png) | the panel of the row `Host shell` in its three states (6.32): `off`, `on` (warn, underlined, `!`, the box ticked) and `not available` (`?`, the box dashed and disabled), each with its advice; and the line a new local pane shows while the switch is off or not available |
 | Window frame | ![](design/window-frame.png) | the window buttons of Windows and Linux (6.33): the bar in each style and on each side (Windows flat on the right, GNOME round, stock GNOME with one close button, a layout with the buttons on the left, every other desktop flat) and the states of a button, each with a second cue: rest, hover, close under the pointer on Windows, keyboard focus, maximised, close under the pointer on Linux |
-| Window frame settings | ![](design/window-frame-settings.png) | the group `Window frame` of the Settings dialog on Windows and on Linux (6.33): the row `Frame`, on Linux also the row `Buttons`, the advice under each, and the status line `Applies after the next start.` |
+| Window frame settings | ![](design/window-frame-settings.png) | the row `Window frame` of the Settings rail on Windows and on Linux (6.33), with its panel: the row `Frame`, on Linux also the row `Buttons`, the advice under each, and the status line `Applies after the next start.` |
 | Integration block | ![](design/integration-block.png) | a Kubernetes pods block beside its shell (6.25): header `pods`, context `Kubernetes · prod · payments · 10 s` marked as production, the bar with the context and namespace chips and `↻ Refresh`, a table with the status in words, a selected row with its `Logs` button, and the line `Updated 4 s ago` |
 | Integration states | ![](design/integration-states.png) | the block in four states (6.25): `Reading …`, the tool not found with the places searched, a path field, `Set path` and `Check again`, an error line with the last rows kept dimmed, and a table cut with its note |
-| Context section | ![](design/integration-context.png) | the sidebar's Context section (6.11): one row for each of Kubernetes, Talos, Azure and GAM with the mark, the selection as text, `production` (warn, underlined, `!`) on the Kubernetes row and its `Shell` button, the listbox open under it with the current value marked, the line `New blocks start with prod-eu.`, the status line segments `⎈ prod-eu/payments` `! PRODUCTION` and `az holz-prod`, and a shell pane whose header has the chip `⎈ prod-eu` `! production`; beside it the section in two states, a tool not found with `Set path` and Azure `signed out` |
+| Context section | ![](design/integration-context.png) | the sidebar's Context section (6.11): one `--hw-hit` row for each of Kubernetes, Talos, Azure and GAM with the mark, the selection as buttons and `▾` and no drawn name, `production` (warn, underlined, `!`) as a dim line under the Kubernetes row, the listbox open under it with the current value marked and, after a hairline, `Shell` and `Make default…`, the line `New blocks start with prod-eu.`, the status line segments `⎈ prod-eu/payments` `! PRODUCTION` and `az holz-prod`, and a shell pane whose header has the chip `⎈ prod-eu` `! production`; beside it the section in two states, a tool not found with `Set path` and Azure `signed out` |
 | Integration card | ![](design/integration-confirm.png) | the card for `Kubernetes · Delete pod` in a production context, armed (6.26): head `! Confirm needed`, the effect line, the target rows, the argument list spelled element by element, the guard line `Production context: Production EU.` (warn, underlined, `!`), the hash, the danger bar and the button `Press again to allow on production`; the pods block beside it has `Logs`, `Exec…` and `Delete…` on the selected row |
 | Integration card states | ![](design/integration-confirm-states.png) | four cards (6.26): a Local verb with the `changes` sentence, an Exec verb on a context that is not production, `Allowed · running…`, and `That action is no longer waiting.`; under the first one the header of a held terminal with the hollow dot with a dash and `exited 1` (warn, underlined, `!`) |
 | Integration profiles | ![](design/integration-profiles.png) | the dialog of 6.27 over the daily window: the group `Profiles` with a production profile chosen (`production`, warn, underlined, `!`), the form of that profile (name, tool radios, context and namespace, `Production context` checked with its sentence), `Secret variables` with one write-only row (`saved`, `Set`, `Clear`), `Environment` with a refusal of the core on a row (danger, underlined, `!`), the sync note, `Delete` and `Save` |
@@ -315,13 +331,14 @@ Each view is a state of the same window. Overlays use the 24 px radius and the s
 | Web: first administrator | ![](design/web-first-admin.png) | `Set up this server` (6.28): the masked setup token, the username, the display name, the two sign-in methods and the refusal of a weak password |
 | Web: invitation | ![](design/web-invite.png) | `You were invited` (6.28): the authenticator step with the key in groups of four, the link and `Code`, and the recovery step whose `Continue` waits for `I have saved this code` |
 | Web: unlock | ![](design/web-unlock.png) | `Your saved passwords are locked` (6.28) over the window: the passphrase with its failure sentence, and the recovery code, each with `Not now` and `Unlock` |
-| Web: account | ![](design/web-account.png) | the account dialog (6.29) with its six groups and the layer `Confirm it is you` above it |
+| Web: account | ![](design/web-account.png) | the account dialog (6.29) in its three groups, `Sign-in`, `Saved passwords` and `Sessions and devices`, each former group a row, with the layer `Confirm it is you` above it |
 | Web: people | ![](design/web-people.png) | the people dialog (6.29): the table of accounts with state marks, the menu of one row and the invitation link shown once |
 | Web: window | ![](design/web-window.png) | the window as the browser shows it (6.30): no window buttons, the marks of the status line, the upload target, the `Download` row menu and the Notifications setting |
-| Server sessions | ![](design/server-sessions.png) | the Connections view with the server row above the saved connections (6.34): signed in, `Sign out` and `New session`, the help line, two sessions with their size, start, attached count, `held` or `free`, `Attach` and `End`; behind it a local pane and a remote pane whose header says `WRITING`; with the Browser platform the row is `This server` |
-| Server pane states | ![](design/server-pane-states.png) | the writer label in a pane header (6.34): `WRITING` with a filled square, `WATCHING` with a hollow one and `FREE` with a dashed one, `Take over` after the last two; the eight states of the pane, with `Not sent` shown for a watcher and for a pane whose write right was gone when its connection came back; the server row in its states |
+| Server sessions | ![](design/server-sessions.png) | the Connections view with the server row above the saved connections (6.34): signed in, `Sign out` and `New session`, the help line, two sessions, each on two lines: its state (`in use` or `free`), title, `Attach` and, set apart, `End`, then in the dim colour the directory, size, start and how many windows are attached; behind it a local pane and a remote pane whose header says `WRITING`; with the Browser platform the row is `This server` |
+| Server pane states | ![](design/server-pane-states.png) | the writer label in a pane header (6.34): `WRITING` with a filled square, `WATCHING` with a hollow one and `FREE` with a dashed one, `Take over` after the last two; the eight states of the pane in ten cells, with `Not sent` shown for a watcher, for a pane whose write right was gone when its connection came back and for a first attach whose early keys did not fit in the 4 KiB it keeps (`Attaching… · Not sent`) |
+| Server row states | ![](design/server-row-states.png) | the server row of the Connections view (6.34) in its six states: signed in with remote sessions on (`Sign out`, `New session`), not signed in (`Sign in…`), signing in…, unreachable, signed in with remote sessions off on the server (with its sentence) and the Android row while the saved secrets are locked (`Locked: unlock to connect`) |
 | Device sign-in | ![](design/device-authorize.png) | the step in the app and the page `Authorize device` (6.35), with the states of the second screen (waiting, approved, denied, expired, too many, unreachable, a certificate that is not accepted, off on the server, a browser that could not be opened) and the three results of the page |
-| Device lists | ![](design/device-lists.png) | the Devices group of the Account dialog, the list of devices of an administrator with the column `Owner`, and the group `Device access` with its two switches, one of them turned off by the configuration (6.35) |
+| Device lists | ![](design/device-lists.png) | the group `Sessions and devices` of the Account dialog with the session and the device list under it, one revoke asked a second time (`Press again to revoke`), and the closing button `Close account`, the same group with no device and the sentence of the empty list, the list of devices of an administrator with the column `Owner`, and the group `Device access` with its two switches, one of them turned off by the configuration (6.35) |
 | Links | ![](design/links.png) | links in the output of a shell pane (6.31): two at rest with a dotted underline, one under the pointer with a solid underline and its target in the `LINK` segment of the status line, with the notice beside it that says why a click could not open it, one with the open gesture held in rose, one in text the program underlined itself, and an address with a scheme that is not allowed, which stays plain text |
 | Link dialog | ![](design/link-ask.png) | the question `Open this link?` (6.31) for a link whose text names one site and whose target is another: the text and the target in mono, `Cancel` focused, `Open` solid rose |
 | Images | ![](design/images.png) | pictures in a shell pane (6.31): one in each of the three layers, a picture clipped at the edge of the pane body, a picture made of placeholder cells, and the cursor and a selection drawn over a picture |
@@ -329,11 +346,11 @@ Each view is a state of the same window. Overlays use the 24 px radius and the s
 
 ### 6.4 Shortcuts view
 
-The editor lists every action grouped as in the palette (pane, tab, workspace, view and tools, line editing). A row is
+The editor is a dialog of its own. It opens from the row `Key bindings…` of the Settings rail (6.38), which closes the Settings dialog, and from the palette. It lists every action grouped as in the palette (pane, tab, workspace, view and tools, line editing). A row is
 the action's name, its action id in mono, and the chord of the **running platform**; a row without a chord shows `–`.
 Selecting a row starts the capture (`Press a key …`); a chord that is taken shows the conflict with the action that owns
 it and offers *Replace* or *Cancel*. The footer names the fixed shortcuts. The tables in [config.md](config.md) are the
-defaults; the editor never shows another platform's keys, because custom bindings do not travel between platforms.
+defaults; the editor never shows another platform's keys, because custom bindings do not travel between platforms. The core's warnings about a binding are never shown, because they quote the person's own settings: a row whose binding the core refused shows the pair of `setting_refused` under it, and a warning about a binding that names no row shows one line with the pair of `files_unreadable` above the list (6.37), each with the mark `!` and an underline. Every row and every button of the editor (the chord of a row included) is at least `--hw-hit` high.
 
 ### 6.5 Previews
 
@@ -356,7 +373,7 @@ through the saved connection (no terminal, no forwarding, nothing from the page,
 keeps only numbers and process names; command lines and environments are never read. Panes of the same host share one
 sample. holzWave never learns a host key this way: a host whose key has not been seen yet is refused until the connection
 has been opened once. While the pane waits or the host does not answer it says why on a line of its own above the bars, in
-words: `Connecting to Name …` (plain, until the first answer); `! No answer from Name: reason` (warn colour, underlined, with
+words: `Connecting to Name …` (plain, until the first answer); `! No answer from Name.` and the two sentences of `host_timeout` (6.37) (warn colour, underlined, with
 the mark `!`; the last numbers stay, dimmed, and come back by themselves when the host answers again);
 `! Not supported: Name does not run Linux (it says Darwin).` (the same three cues; the bars and the table stay empty; the
 host is asked again after half a minute). On a narrow window the line wraps; the pane has no control of its own, so there is
@@ -369,11 +386,9 @@ no phone drawing. Not drawn: a choice of interval, a process kill, history graph
 The line is a `role="status"` region; its state and tone are `data-state` and `data-tone`, and dimmed numbers are
 `data-stale` on the monitor. Hairlines and dim text use `--hw-line` and `--hw-dim`, so `contrast-high` holds; under forced
 colours the warn line gets a system-colour outline; there is no motion. The words by state are `Connecting to Name …`,
-`No answer from Name: reason` (without a reason: `No answer from Name.`),
+`No answer from Name.` and the two sentences of the code `host_timeout` (6.37: `The host did not answer in time. Check that it is running, then try again.`),
 `Not supported: Name does not run Linux (it says System).` and, when the host named no system,
-`Not supported: Name did not answer like a Linux computer.`. Reasons are the core's plain texts, for example
-`The host key is not known yet. Connect to this host once, then try again.`, `the connection was lost` and
-`the host did not answer in time`.
+`Not supported: Name did not answer like a Linux computer.`. The core's own text of a failure (a lost connection, a host key that is not known yet, a timeout) is not shown: the line carries the code alone as `data-reason`, so that a shared screenshot holds no host text.
 
 A preview is a pane like any other and uses the same header: image (size and weight as a chip), PDF (page and zoom),
 video (a bar with time, volume and speed), Markdown (Manrope, the one place in the chrome that uses it) and the editor
@@ -418,7 +433,7 @@ A chat pane on a phone is the screen, with a sheet from the bottom edge for the 
 
 ![Opening a link on a phone: a long press on an address with Open, Copy and Paste, the question when the text names another place, with 44 px buttons, and a link that could not be opened](design/phone-link.png)
 
-**Tablet.** The window is the desktop window of 6.1 to 6.3: the two-row bar with workspace pills and numbered tabs, tiled panes, dividers and the sidebar, with these differences. Every control of the bar and of a pane header is at least 44 px high and wide, and the close mark of a tab shows on the shown tab as its own 44 px target, because there is no pointer to hover with. A divider keeps its 1 px line and has a touch area 24 px wide. The key row sits at the bottom of the window, directly above the status line, when there is no hardware keyboard. The palette and the sheets are as on the desktop. There is no tear-off (`Move pane to new window` and `Move tab to new window` are absent, and a pane cannot be dragged out of the window) because the minimum Android version offers no second window, and the bar has no window buttons and no drag region, since the system owns the window.
+**Tablet.** The window is the desktop window of 6.1 to 6.3: the two-row bar with workspace pills and numbered tabs, tiled panes, dividers and the sidebar, with these differences. Every control of the bar and of a pane header is at least 44 px high and wide (the `⋯` that opens the pane menu and the `×` of a header are each a 44 px square, and the rows of the menu are 44 px high; `--hw-hit` is 44 px in this layout, and `--tab-target` is another name for it), and the close mark of a tab shows on the shown tab as its own 44 px target, because there is no pointer to hover with. A divider keeps its 1 px line and has a touch area 24 px wide. The key row sits at the bottom of the window, directly above the status line, when there is no hardware keyboard. The palette and the sheets are as on the desktop. There is no tear-off (`Move pane to new window` and `Move tab to new window` are absent, and a pane cannot be dragged out of the window) because the minimum Android version offers no second window, and the bar has no window buttons and no drag region, since the system owns the window.
 
 ![The tablet layout: 44 px bar, two panes with a divider, the key row above the status line at the bottom](design/tablet.png)
 
@@ -430,11 +445,11 @@ A chat pane on a phone is the screen, with a sheet from the bottom edge for the 
 
 **Locked answers.** Where an action cannot run because the secrets are locked, its own place says so in the quiet style of a dim line, `Locked` and then the action: a new connection reads `Locked: unlock to connect` (as the first line of the pane that was to open) and an AI send reads `Locked: unlock to send` (as the status line of the chat). Sessions that are already open are untouched and show nothing. The rule of 5 minutes is stated once, in the preferences row below, and not at each place.
 
-**Sync while locked.** The title-bar button of 6.9 reads `☁ sync paused` in the dim colour, and the status line of its popover reads `Paused: secrets are locked` with a pause mark `‖` before it. It is not an error: it has the hairline and the dim colour of the other quiet lines, never the red and the underline of `☁ sync error`. After an unlock it changes to the normal state by itself and a run starts at once. It sits in the places the sync already has; no new place is drawn. While the vault is locked, the popover's `Turn off` is disabled, so that no sync secret is left behind in the vault (turning the sync off deletes them, and a locked vault cannot be written): the button is dim with a dashed border, so that it is not told by colour alone, and its reason is the line above the buttons, `Paused: secrets are locked`, which names it as its description; there is no new word. `Close` and `Sync now` stay available, and after an unlock `Turn off` works as before and still asks with a second click.
+**Sync while locked.** The title-bar button of 6.9 reads `☁ sync paused` in the dim colour, and the status line of its popover reads `Paused: secrets are locked` with a pause mark `‖` before it. It is not an error: it has the hairline and the dim colour of the other quiet lines, never the red and the underline of `☁ sync error`. After an unlock it changes to the normal state by itself and a run starts at once. It sits in the places the sync already has; no new place is drawn. While the vault is locked, the popover's `Turn off` is disabled, so that no sync secret is left behind in the vault (turning the sync off deletes them, and a locked vault cannot be written): the button is dim with a dashed border, so that it is not told by colour alone, and its reason is the line above the buttons, `Paused: secrets are locked`, which names it as its description; there is no new word. `Close` and `Sync now` stay available, and after an unlock `Turn off` works as before and still asks a second time (6.37).
 
 **No screen lock.** A device with no screen lock gets a plain notice in the notice style: `This device has no screen lock. holzWave still keeps your secrets encrypted with a key of this device, but anyone who can open the phone can use them. Set a screen lock in the system settings to protect them.` The chip shows `Not protected`. The notice has a text button `Dismiss`, is shown once at each start of the app, and the chip keeps saying it after it is dismissed. When a screen lock has been set in the meantime, the notice keeps its words and offers the button `Use protected mode` beside `Dismiss`; it asks the system once (the unlock prompt) and then switches, and until the person presses it the app does not ask again.
 
-**Preferences row.** The Settings dialog gets one group `Security`, after Accessibility and before the buttons, on Android only. It holds one row: the label `Protect secrets with the screen lock` and a switch, on by default, that carries the word `ON` or `OFF` inside it so that its state is not told by position or colour alone, with the help text `Asked once when you open holzWave and again after 5 minutes in the background. Live connections keep running while locked.` Turning the switch off opens a dialog in the box of the Settings dialog with the text `Anyone who can open this phone can then use your saved passwords and keys.`, the line `This applies to this device only`, and the buttons `Turn off` and `Keep on`; the switch is a fact of this device and is never synced. The switch has two states that differ by shape and by word: `ON` has the knob at the right, a filled knob, a rose outline and the rose wash; `OFF` has the knob at the left, a hollow knob and a dim hairline outline with no wash.
+**Preferences row.** The Settings dialog gets one row `Security` in its rail, after Accessibility and before `Key bindings…`, on Android only; its panel is one group `Security`. It holds one row: the label `Protect secrets with the screen lock` and a switch, on by default, that carries the word `ON` or `OFF` inside it so that its state is not told by position or colour alone, with the help text `Asked once when you open holzWave and again after 5 minutes in the background. Live connections keep running while locked.` Turning the switch off opens a dialog in the box of the Settings dialog with the text `Anyone who can open this phone can then use your saved passwords and keys.`, the line `This applies to this device only`, and the buttons `Turn off` and `Keep on`; the switch is a fact of this device and is never synced. The switch has two states that differ by shape and by word: `ON` has the knob at the right, a filled knob, a rose outline and the rose wash; `OFF` has the knob at the left, a hollow knob and a dim hairline outline with no wash.
 
 **Vault lost.** When the system has deleted the key (the screen lock was removed or the key was invalidated), a dialog in the same box says `Saved secrets can no longer be read` and `The key that protected them is gone from this device. Your passwords, keys and the AI key have to be entered again.`, with the buttons `Start fresh` and `Not now`, and the line `Nothing else is lost: layouts, history and settings stay.` Until a person chooses, the chip shows `Locked` and the locked answers apply.
 
@@ -473,20 +488,36 @@ context slot. The state is a shape and words, never colour alone:
 
 While a connection is down the pane screen says why on a line of its own, in the warn colour, and what is typed is kept
 (up to 64 KiB) and sent after the connection is back. A failure that retrying cannot cure (a refused login, a changed host
-key) leaves the pane open with the reason; Enter tries again. Every connection has an entry in the palette
+key) leaves the pane open with the reason; Enter tries again. The words on the pane (the header context above and the line in the warn colour on its screen) are written by the host onto the pane and keep their own words; they are not drawn from the reason table of 6.37, which covers the dialogs, rows, popovers and notices of the page. Every connection has an entry in the palette
 (`Connect: Name (ssh)`) and in the connection manager (`Connections…`), which is the Connections view of 6.3. The connection manager also lists the server (6.34), above the saved connections: a server is a source of sessions and not a saved connection, so it has no palette entry, and the pane of one of its sessions says its state in the same context slot, with the words of that section.
 
-The Login choice of an SSH connection has four radio options, in this order: `Key file`, `Password`, `Agent` and `Code or
+**The Connections form.** The dialog of the Connections view (6.3) is the list of saved connections at the left and the form of the chosen one at the right, and the form is one column of rows, top to bottom:
+
+1. `Type`, a segmented choice (section 5) of `SSH`, `WSL` and `Docker`, with its label above. It decides every row below it and the label of the host row.
+2. `Name`.
+3. `Host` (`Distribution` for WSL, `Container` for Docker).
+4. `User` (SSH only).
+5. `Login` (SSH only), a segmented choice of four options with its label above, described below.
+6. The rows that belong to the chosen login, which stay under `Login` because a login is not complete without them: `Key file` (or `Public key (optional)` for `Agent`), `Passphrase` (or `Password`), `Remove the saved passphrase` (or `password`, only while one is saved), and then the hint line of the login.
+7. `ADVANCED` (SSH only), a disclosure (section 5), closed. Its summary is one dim line of parts joined by ` · `, always the same parts in the same order: `Port 22`; `No jump host` or `Jump host` and the saved name of the jump connection; `Reconnect 5 × 3 s` (attempts, then seconds) or `Reconnect off` when the attempts are 0; `Startup line set`, only while a startup line is set; `wsh off` or `wsh on`. For example `Port 22 · No jump host · Reconnect 5 × 3 s · wsh off`. Opened, it shows in this order `Port`, `Jump host`, `Startup line`, `Reconnects`, `Seconds between`, `Use wsh on this host` and its note (below). `Jump host` stays a group of radios, `None` first and then every other saved SSH connection: only `Type` and `Login` are segmented. The dialog is 55 rem wide at most so that the example above, the usual summary, fits on one line beside the word in the 11 px mono; a longer one (a port of five digits, a jump host name) ends in an ellipsis, as it does on a phone, and its whole text is the button's title. Saving keeps `ADVANCED` as it was; showing any other connection, or a new one, closes it.
+
+A WSL connection has `Type`, `Name`, `Distribution` and its hint line; a Docker connection has `Type`, `Name`, `Container`, `Shell` and its hint line. Neither draws `Login` or `ADVANCED`. Under the body, across the width of the dialog, are the buttons, right-aligned in this order: `Delete` (it asks a second time, 6.37), `Save connection`, `Connect` (the solid one) and `Close`. A row of buttons that has no room wraps onto another line and no button breaks its words; `Delete` holds the width of its armed words, so it does not change size when it is armed.
+
+A segmented choice is one row while its options fit and a grid of two equal columns when they do not. `Type` (three short words) is one row at every width. The four options of `Login` need about 37 rem on one row, so `Login` is two rows of two wherever the form column is narrower than 38 rem: in the dialog of the two columns (55 rem at most, so a form column of 37 rem at most) it always is; where the list and the form stack (a window of 640 px or less) it is one row while the column is 38 rem or wider, with the segments as wide as their words and the spare width shared equally; on a phone it is two rows of two.
+
+**The phone.** The same form is the sheet of a phone (6.6), at the full width of the screen. Every segment and `ADVANCED` are `--hw-hit` high (44 px there), so are the buttons and every row. At 390 px (32.5 rem) `Login` is two rows of two, a segment whose words do not fit wraps inside it and grows, the buttons wrap, and nothing scrolls sideways. The list-first layout and pinned buttons of the phone are separate work and are not drawn here.
+
+The Login choice of an SSH connection is a segmented choice of four options, in this order: `Key file`, `Password`, `Agent` and `Code or
 password prompt`. `Agent` means that the person's ssh-agent signs the login: the form shows no passphrase field and no
 removal row, the key row is labelled `Public key (optional)` and names a public key file that picks one of the agent's keys,
 and the hint under the form says "The ssh-agent signs the login. Nothing is stored. The public key file picks one of its
 keys." `Code or password prompt` means that the server asks the questions when the person connects (a one-time code, a
 password prompt of PAM, a token's challenge) and the person answers them in the dialog of 6.22: the form shows no key row, no
 passphrase field and no removal row, and the hint says "The server asks for your answer when you connect. Nothing is
-stored." The choice is always explicit, never a fallback from a key file or a password. The selected option has a filled
-mark and the others a hollow one, so the choice does not rest on colour.
+stored." The choice is always explicit, never a fallback from a key file or a password. The chosen segment has a filled
+mark, the rose wash and a 2 px underline and the others a hollow mark, so the choice does not rest on colour.
 
-The Connections form of an SSH connection ends with one checkbox row, `Use wsh on this host`, unchecked by default, and
+Under `ADVANCED`, the form of an SSH connection ends with one checkbox row, `Use wsh on this host`, unchecked by default, and
 under it a dim note in the form's hint style: "A program on this host can then open files and rename this pane in
 holzWave through a private tunnel. It can never use the AI or approve anything. The host must allow Unix socket
 forwarding." The checkbox is the same row as `Remove the saved password` (a box and its words, no colour cue). A host
@@ -561,12 +592,12 @@ window runs in a web page (6.30); they say what the page is specified to do.
 ### 6.9 Sync
 
 The title bar's right group holds one button for the sync, a word with a cloud: `☁ synced` (green), `☁ syncing…` (blue),
-`☁ sync error` (red, underlined) and `☁ sync off` (dim). The word is the cue, the colour the second one. A click opens a
+`☁ sync error` (red, underlined) and `☁ sync off` (dim). The word is the cue, the colour the second one. Under 60 rem of bar width (6.2) the button shows its glyph alone: `☁` synced, `☁…` syncing, `☁!` error and signed out (underlined), `☁‖` paused, `☁–` off; its words stay as its accessible name and its `title`, so a screen reader still hears the word and the underline is the cue on screen. A click opens a
 popover under it (a floating layer, 24 rem wide), and so do the palette entries `Sync…` and `Sync now`.
 
 - **Set up** (no account yet): a short sentence on what is kept and that it is encrypted here, a choice of the target
   (below), four rows (folder address, user, app password, passphrase), a note that the passphrase cannot be recovered, and
-  `Connect`. The secret fields are never filled in again. A refusal is said in the status line of the popover, in words.
+  `Connect`. The secret fields are never filled in again. A refusal is said in the status line of the popover, in the fixed sentences of the reason table (6.37).
 - **The choice of the target.** Above the rows, a radio group named `Transport` with two options, `WebDAV` and `holzWave server`, exactly one
   active (the chosen one has the filled mark, the other the hollow one, as in the login choice of 6.8). The passphrase row stays and is
   shared by both. With `holzWave server` the rows for the folder address, the user and the app password are replaced by `Server address`
@@ -582,11 +613,16 @@ popover under it (a floating layer, 24 rem wide), and so do the palette entries 
 - **Connected:** title `Nextcloud` (`holzWave server` when that is the target) with a chip (`connected`, `syncing`, `error`), the address and user, then the rows
   `Last sync` (`14:31 · 3 files`), `Encryption` (`end-to-end · passphrase`) and `Conflicts` (`none`, or the count and that
   the other version is kept), the list of what is synced, a line when changes from another computer wait for the next
-  start, and the buttons `Close`, `Turn off` (asks with a second click) and `Sync now`. When another computer removed
+  start, and the buttons `Close`, `Turn off` (asks a second time: `Press again to turn off`, 6.37) and `Sync now`. When another computer removed
   files in the last run (a theme or a widget it deleted), one line sits under the list of what is synced, in the dim
   colour of the other notes of the popover: `Removed on another computer: 2. Copies are kept in sync-conflicts.` It is
   shown only while the count is above zero, is the count of the last run and not a running total, and its cue is its
   words.
+  **When something fails.** A failed `Connect`, `Sync now` or `Turn off`, and a popover that is opened while the last run ended in error, say
+  so in the state line under the title in the fixed sentences of the reason table (6.37): `The sync did not finish.` and what to do, or the
+  sentences of the server's own refusals that the table knows (`The server cannot be reached.`). The core's own text is never drawn, because it
+  may name a path or a host; the state line carries only the code as `data-reason`. A `Turn off` that failed leaves the sync on and does not
+  say `Sync is off.` The button in the title bar keeps `Sync: <word>` as its name and title.
   With the server as the target the line under the title reads `holz.example.net · signed in`. A run that found the sign-in ended
   (the server refused the token of this device) is not an error: the chip says `not signed in`, the line under the title says
   `holz.example.net · not signed in`, the state line with the link `Sign in…` of the set-up sits under it, there is no error text, and
@@ -601,7 +637,7 @@ popover under it (a floating layer, 24 rem wide), and so do the palette entries 
 field, the matching commands below it, a foot with the keys. Matches are fuzzy; the matched letters are rose **and
 underlined**. Beside a command: its directory (home as `~`), how long ago, `×n` when it was run more than once, and
 `exit n` in words when it failed. `Enter` puts the command on the prompt of the focused pane and closes; it never
-runs it. `Shift+Delete` forgets the chosen command, `Clear all` (asks with a second click) forgets everything, `Escape`
+runs it. `Shift+Delete` forgets the chosen command, `Clear all` (asks a second time: `Press again to clear all`, 6.37) forgets everything, `Escape`
 closes. The list is the history of the host the focused pane runs on: commands typed in a local pane are found from local
 panes, commands typed on a saved connection from panes that run that connection. `^R` at a shell prompt opens this dialog when the user installed the opt-in binding (`wsh init <shell> --ctrl-r`): it
 opens for the pane that has the focus and a pick goes to that pane's prompt without running it. Plain `Ctrl+R` stays with
@@ -611,7 +647,7 @@ the shell, as section 7 requires, unless the binding is installed. The sidebar's
 
 `Cmd+B` (`Ctrl+Shift+B`), the title bar button `▥ Sidebar` or the palette shows a column 18 rem wide (216 px at the base
 size) at the right of the stage, with a hairline on its left; the stage gets narrower and the grid is measured again. It is
-hidden at first and remembers whether it was shown. Sections, each under a `.label` and separated by hairlines:
+hidden at first and remembers whether it was shown. Every row and button of the column is at least `--hw-hit` high. Sections, each under a `.label` and separated by hairlines:
 
 - **Hosts:** the saved connections. A state dot with a word: connected (filled), reconnecting (dotted ring, `⟳ 2/5`), failed
   (square, `failed`), not running (empty ring, the kind). A click connects.
@@ -626,16 +662,19 @@ hidden at first and remembers whether it was shown. Sections, each under a `.lab
   no section). The head has the label `Context` and, at the right, the hairline button `Profiles…` (it opens the dialog of 6.27; it is not
   drawn at 640 px and narrower) and the button `↻` (`Read the context again`). There is one
   row for each of `Kubernetes`, `Talos`, `Azure` and `GAM`, in that order, and a row is always drawn, so there is never an empty
-  heading. A row has two lines. The first is the **mark** (`⎈` Kubernetes, `◇` Talos, and the text marks `az` and `gam`), the
-  tool's name in the label style and, at the right, its **words**. The second is the **selection** as mono text: Kubernetes
-  the context and the namespace (`prod-eu · payments`), Talos the context and the node, Azure the subscription, GAM the
-  section, and `—` when nothing is selected. Every value is a button of the row; the namespace of a Kubernetes row and the
-  node of a Talos row are second, smaller buttons of the same line. The values come from the core, which resolves them for the focused pane: the
+  heading. A row is one row of `--hw-hit`. It holds the **mark** (`⎈` Kubernetes, `◇` Talos, and the text marks `az` and `gam`; 1.5 rem wide),
+  the **selection** and, after the last button, a dim `▾` (`aria-hidden`), the cue that a press opens a list. The selection is mono text on
+  buttons: Kubernetes the context and the namespace (`prod-eu`, `payments`), Talos the context and the node, Azure the subscription, GAM the
+  section; a tool that is not found shows `—` as plain text with no `▾`, and a tool that is found with nothing selected shows one `—` button (the first value's) with `▾`, so a value can still be chosen. The context is the button that takes the room and is cut with an ellipsis
+  (its whole text is its `title`, and the list shows it whole); the namespace of a Kubernetes row and the node of a Talos row are second,
+  smaller buttons after it. The buttons fill the row (each is `--hw-hit` high, which keeps the touch floor of rule 7), and two rows one under the other touch at their hairlines. The tool's name is the row's accessible name and title and is not drawn
+  (the row is a `role="group"` named `Kubernetes`, `Talos`, `Azure` or `GAM`): the column is 18 rem wide, which has no room for the name
+  beside two values, and the mark and the value tell the tools apart. The values come from the core, which resolves them for the focused pane: the
   pane's own selection when it has one, else the pick of the tool, else what the tool itself is set to. The page formats them
   and decides nothing.
-  - **The words.** The page adds only these, and each has a second cue besides its colour: `production` (warn, underlined, with
+  - **The words.** The page adds only these, and each has a second cue besides its colour. A word is **one dim line under the row and appears only while the row is in that state**; a row in no state has no line. `production` (warn, underlined, with
     the mark `!`; the flag is the core's, never a guess from a name), `not found` (warn, underlined, `!`) with the button
-    `Set path` on a line of its own under the selection, `signed out` (warn, underlined, `!`) for Azure, and `stale` with the value dimmed, which says the value is the
+    `Set path` on the line under it, `signed out` (warn, underlined, `!`) for Azure, and `stale` with the value dimmed, which says the value is the
     one the tool had when it was last read; `↻` in the head reads again. A tool that cannot be used shows the core's reason in
     one line under its row (warn, underlined, `!`) beside `Set path`.
   - **The list.** A press on a value opens a listbox under the row with the entries of the matching list (contexts,
@@ -650,7 +689,8 @@ hidden at first and remembers whether it was shown. Sections, each under a `.lab
     writes nothing to the tool's own files and changes no pane but the one named; making a choice the tool's own setting is the
     last entry of the list, `Make default…`, which asks for the card of 6.26 and changes nothing until it is allowed (6.25). A choice the core refuses is its sentence in that line
     (warn, underlined, `!`) and changes nothing.
-  - **Shell.** A Kubernetes row has the hairline button `Shell` on a line of its own under the selection. It opens a terminal in a new tab
+  - **Shell.** `Shell` is an entry of the list that the context button of a Kubernetes row opens: after the contexts, behind a hairline and without a mark,
+    before `Make default…`. Choosing it opens a terminal in a new tab
     with the person's shell and the context of the row (the context and the namespace the row shows, which the core sets for
     that terminal only). While a shell opened from a row is the focused pane, a line under the row says `A shell's own startup
     file can replace this.`, because a startup file of the shell runs after holzWave set the context.
@@ -666,13 +706,13 @@ disagree; right after the focus moves, and before the core has answered for the 
 word `stale`. A production selection adds the word `PRODUCTION` to the segment (warn, underlined, with the mark `!`). A segment
 is a button (`aria-label` `Kubernetes context prod-eu, namespace payments, production`) that shows the sidebar, brings the
 Context section into view and gives the keyboard to its first value; it is as high as the status line and keeps the look of the
-other segments (a hairline at its right). A name is machine text, not a label: the context, the namespace and the subscription
+other segments (a hairline at its right). It ends with a dim `▾` (`aria-hidden`), the cue that it is a button; the `▾` does not promise a menu: the segment shows the sidebar and focuses its first value, and nothing opens in place. A name is machine text, not a label: the context, the namespace and the subscription
 are shown with the case the core sent, in mono, and only the word `PRODUCTION` is in capitals.
 
 The **pane header** of a terminal that holzWave gave a context (a shell opened from a row) has a chip between the title and the
 context: `⎈ prod-eu`, mono, hairline, round like the other chips, with `production` after it (warn, underlined, `!`) when the
 core says so. Its `title` says `Set by holzWave for this pane`. A pane the core did not list has no chip, and a pane whose
-header already names its context (an integration block, 6.25) shows it there and has no second one.
+header already names its context (an integration block, 6.25) shows it there and has no second one. The chip stays in the header, before `⋯` and `×` (6.1), because it is a fact of that pane that its menu cannot hold.
 
 ![Context section](design/integration-context.png)
 
@@ -788,8 +828,8 @@ It looks and keys like the Settings dialog and does nothing else: it contacts no
 nothing.
 
 **Ways in.** The bar button `Providers…` of the chat (the text is `Set up…` while the list of providers is known to be
-empty), the palette entry `AI providers…` (it has no chord) and the button `AI providers` of the Settings dialog, beside
-`Key bindings`. One dialog at a time; a second ask while it is open changes nothing. When it closes the keyboard goes back
+empty), the palette entry `AI providers…` (it has no chord) and the row `AI providers…` of the Settings rail (6.38), beside
+`Key bindings…`. One dialog at a time; a second ask while it is open changes nothing. When it closes the keyboard goes back
 to where it came from: the composer of the chat, else the terminal.
 
 **Box.** The box of the Settings dialog (a floating layer: hairline, 8 px radius, the one shadow), 40 rem wide, scrolling
@@ -832,8 +872,8 @@ list says "No provider yet."
   `Remove key` when a key state other than `no key` exists. A saved key is replaced by entering a new one.
 - `Gateway token`, the same, only for the Cloudflare type.
 - The disclosure card, when the core asks for one (below).
-- The buttons `Save` (solid `--hw-rose-deep`, `--hw-on-accent` text) and `Remove provider` (hairline); the first click on
-  `Remove provider` turns it into `Click again to remove`, and any other action disarms it.
+- The buttons `Save` (solid `--hw-rose-deep`, `--hw-on-accent` text) and `Remove provider` (hairline); `Remove provider`
+  asks a second time (6.37): the first press turns it into `Press again to remove provider`, and any other action disarms it.
 
 ![AI providers](design/ai-providers.png)
 
@@ -872,7 +912,7 @@ word never appears in this dialog: where a request goes is told by the chat afte
 | refused field | danger | words under the field, underlined, `!` mark, `aria-invalid` |
 | key needs attention | warn | the key word, underlined |
 | plain http ticked | warn | the warning in words under the checkbox, `!` mark |
-| armed removal | danger border | the text `Click again to remove` |
+| armed removal | danger border | the text `Press again to remove provider`, underlined |
 
 **Narrow screens (640 px and narrower).** The dialog is the screen: full width and height, no radius, no shadow. The
 fields stack, and the rows, options, inputs and buttons are at least 44 px high; input text is at least 16 px. The label of
@@ -1392,7 +1432,7 @@ place chip, `Providers…`, usage) follows as in 6.12.
 | `＋ New chat` | hairline; makes an id and shows an empty chat; asks the core for no file | the words |
 | Row on screen | rose wash, a 2 px rose bar on its left, `aria-current` | the mark `●` against `○` |
 | Row of a chat in a pane | says `in pane 3` instead of the age; no `×` | the words |
-| `×` | 28 px high and wide; the first press arms it | it turns into `Delete?`, underlined, in the danger colour |
+| `×` | 28 px high and wide; the first press arms it (6.37) | a layer over the row says `Press again to delete`, underlined, with the danger border |
 
 **Chat list.** The list opens under the head inside the column: flat, a hairline above and below, at most 40 % of the height
 of the column, scrolling inside. The list is read from the core when it opens and nowhere else. There is one row per chat
@@ -1410,9 +1450,9 @@ button, so a chat is never in the column and in a pane at once. A switch carries
 the draft belong to the chat they were made for, and a chat that is left and idle lets go of its page session, and with it a
 share it held. A chat that is replying keeps streaming and is whole when the user returns.
 
-**Delete is deliberate.** Every saved row that no pane holds has a delete button `×` at its right (the chat on screen too, once it has a file; the chat with no file has none). The first press turns it into
-`Delete?` (the word is the cue); the second press on the same button deletes the chat with its file and stops a running
-reply; there is no undo. Any other press, `Escape`, closing the list or reading it again disarms it. Deleting the chat on
+**Delete is deliberate.** Every saved row that no pane holds has a delete button `×` at its right (the chat on screen too, once it has a file; the chat with no file has none). The first press arms it (6.37): a layer over the row, from 2 rem
+in (right after the mark) to half a rem from the right edge, says `Press again to delete` in the danger colour, underlined, for 4 seconds, and nothing in the column moves; the second press on the same button deletes the chat with its file and stops a running
+reply; there is no undo. Any other press, `Escape`, the 4 seconds, closing the list or reading it again disarms it. Deleting the chat on
 screen shows a new empty chat. A sentence about the list (a refusal in the core's words, `Chat deleted.`) is said in a
 one-line status line under the head, so it is seen with the list closed.
 
@@ -1432,7 +1472,7 @@ sidebar, `✦ AI · n` shows the column in the AI form on that chat. A phone has
 that chat as a pane (6.6). A card never takes the keyboard by itself.
 
 **Keys and focus.** Opening the AI form focuses the composer. `Escape` in the composer stops a running reply or gives the
-keyboard to the terminal (6.12); `Escape` in the list closes it (first it disarms a `Delete?`); the arrows move between the
+keyboard to the terminal (6.12); `Escape` in the list closes it (first it disarms an armed delete); the arrows move between the
 rows, `Home` and `End` go to the first and the last. Every control carries `data-field`, so the page's own keys stay with it.
 
 **Narrow screens (640 px and narrower).** The column is the screen, as the sidebar is. `◂ Sidebar`, the title button,
@@ -1443,7 +1483,7 @@ provider picker stays the bottom sheet of 6.12.
 
 **Accessibility.** While the AI form shows, the column is an `aside` named `AI chat`. The title button has `aria-expanded`
 and `aria-controls` the list; the list is a `list` named `Chats` and the chat on screen has `aria-current`; the status line
-of the list is `role="status"`; `×` is named `Delete` and described by its row. Hairlines are `--hw-line` so `contrast-high`
+of the list is `role="status"`; `×` is named `Delete chat <title>` (armed: `Press again to delete chat <title>`, the title cut to 40 characters, 6.37) and described by its row. Hairlines are `--hw-line` so `contrast-high`
 holds, nothing moves, and under forced colours the chat on screen and the focused controls get a system-colour outline.
 Rose marks only the chat on screen and the focus cues.
 
@@ -1452,7 +1492,7 @@ Rose marks only the chat on screen and the focus cues.
 | new chat | the title of a chat with no message, in the head and in its row |
 | nothing sent yet | the line of the row of a chat with no file |
 | untitled chat | the title of a stored chat whose title is empty |
-| Delete? | the armed delete button |
+| Press again to delete | the armed delete button, a layer over the row |
 | Chat deleted. | the status line after a delete |
 | That chat is open in another tab. | the status line after a press on a row whose pane is in another tab |
 | The list was not understood. | the status line when the core's list cannot be read |
@@ -1862,14 +1902,15 @@ layer, 30 rem wide, the title style of the other dialogs. Text only, top to bott
 - Note `macOS asks for your permission next. Programs you run in a pane, such as ssh, count as holzWave. You can change this
   any time in Settings.` A server on this Mac is loopback and needs no permission, which is why the list says "other computers".
 - The buttons `Not now` (hairline) and `Allow` (the solid one, focused first), at the right. A status line above the buttons
-  stays empty unless `Allow` could not be stored; it then says the reason in the warn colour and the notice stays.
+  stays empty unless `Allow` could not be stored; it then says `system_no_answer` (6.37: `The system did not answer.` and what to do), in the
+  warn colour with the mark `!` and an underline, and the notice stays. The shell's own text is not shown.
 
 Tab moves between the two buttons, Enter presses the focused one, Space too, Escape is `Not now`. A Cmd chord is swallowed and
 no key reaches the terminal while the notice is open. While `Allow` waits for the answer (up to about 3 s) the two buttons ignore
 presses. When the notice closes the keyboard goes back to the terminal.
 
-**The group `Local network`.** In the Settings dialog, after Accessibility and before the buttons, on macOS only (and removed
-when the shell says the system has no such setting). A `fieldset` with `role="group"` labelled by its legend, in the manner
+**The group `Local network`.** A row `Local network` of the Settings rail (6.38), after Accessibility and before `Key bindings…`, on macOS only (the row is
+removed when the shell says the system has no such setting); its panel is this group. A `fieldset` with `role="group"` labelled by its legend, in the manner
 of the group of 6.21: one row with the name `Access`, the dim meta `Privacy & Security`, the state at the right, one sentence
 of advice below it and the buttons. The state is words first; a state that needs attention is also underlined or marked.
 
@@ -1883,7 +1924,8 @@ of advice below it and the buttons. The state is words first; a state that needs
 The buttons: `Open System Settings` always (it opens the Privacy & Security pane of System Settings through the system's own
 opener, with no text of the page); `Allow` only while the state is `not asked yet`; `Check again` while it is `denied` or
 `not known`. A line of the group (`role="status"`) says `Checking…` while a read runs, `Checked.` after `Check again`, and after
-`Allow` `Asked. Answer the macOS question, then choose Check again.`; a refusal of a button is said there in words. The page
+`Allow` `Asked. Answer the macOS question, then choose Check again.`; a refusal of a button, or a read that fails, is said there in the
+two sentences of `system_no_answer` (6.37), never in the shell's own words. The page
 shows no state word until the first answer. The state is read when the Settings dialog opens, when the window gains focus while
 the dialog is open (at most once a second) and after a button; never by a timer. When the pressed button goes away (`Allow`
 becomes `Check again`, or `Check again` goes when the state turns allowed) the keyboard moves to the row. The words come from a
@@ -1915,7 +1957,7 @@ pane like the monitor (6.5): the same header strip, flat and hairline, mono, no 
 confirmation card of a verb that changes something, the Context section of the sidebar and the profiles dialog are drawn in
 the sections that build them.
 
-**How a block is reached.** The New block picker of 6.3 is drawn but not built, so the command palette and the sidebar's
+**How a block is reached.** There is no block picker; the command palette and the sidebar's
 Context section (6.11) are the ways in. The palette has one entry for each view that each tool lists, titled `<tool>: <view>`
 with the labels the core sends (`Kubernetes: Pods`, `Talos: Machine status`, `Azure: Subscriptions`, `GAM7: Users`), and one for
 each terminal that needs no argument (`Kubernetes: Shell with the current context`, `Talos: Dashboard`, `Talos: Kernel
@@ -2066,7 +2108,7 @@ first press on `Allow once` (after the half second) arms the card and sends noth
 yet.` so that assistive technology announces it. The second press sends the confirm, and only when half a second has passed since the first (a double click arms the card and
 cannot allow it). `Deny`, `Escape` or the card ending
 disarms it, and nothing is remembered: the next card, also for the same action, starts unarmed. A card that stays armed is not
-timed out by the page; it ends with its ticket after 120 seconds.
+timed out by the page; it ends with its ticket after 120 seconds. The words and the cues are those of the armed confirm of 6.37; this card differs from it only in the timer and in the half second.
 
 **Modes.** Each mode has words, so colour is never the only cue. `data-mode` holds the mode.
 
@@ -2208,14 +2250,15 @@ name, the four selection fields (empty text is null), the two flags, the plain v
 as a list of names. The id of a profile that exists is its own; the id of a new profile is a lower-case form of its name (letters,
 digits, `-` and `_`, at most 32), made unique among the listed ids so that a new profile can never replace another one. On
 success the list is read again and the saved profile stays chosen; on a refusal nothing changes and the sentence is shown.
-`Delete` (only for a saved profile) turns into `Delete?` on the first press and removes the profile, its secrets included, on the
-second; any other press, a key typed in a field and `Escape` take the question back. After a removal the list is read again and the
+`Delete` (only for a saved profile) asks a second time (6.37): it turns into `Press again to delete` on the first press and removes the profile, its secrets included, on the
+second; any other press, a key typed in a field, `Escape` and the 4 seconds take the question back. After a removal the list is read again and the
 form is empty.
 
 **Leaving with changes.** The status line says `unsaved` (warn, and the word) while the form differs from the saved profile. A
 press on another row or on `＋ New` says `Changes were not saved.` and shows the other profile. `Close`, `Escape` and the backdrop
-ask first: the button reads `Discard changes?` and the line says "Unsaved changes. Close again to discard them."; any other
-action takes the question back. A value typed into a secret field is never an unsaved change; it is sent by `Set` or lost when
+ask first (6.37): `Close` turns into `Press again to discard changes` and the line says "Unsaved changes. Close again to discard them."; any other
+action and the 4 seconds take the question back. This is the one button where a second `Escape` confirms instead of taking the question back
+(`Escape` asked, so the next `Escape` discards, as `Close` pressed again or the backdrop pressed again does). A value typed into a secret field is never an unsaved change; it is sent by `Set` or lost when
 the dialog closes.
 
 **Keys and focus.**
@@ -2226,7 +2269,7 @@ the dialog closes.
 | `Tab`, `Shift+Tab` | stays inside the dialog; one stop for each radio group |
 | arrows in a radio group | choose the profile or the tool |
 | `Enter` in a text field | `Save`; in a secret field it is `Set` for that row |
-| `Escape` | takes back an armed `Delete?`, else closes (asks first with unsaved changes) and returns the keyboard to the terminal |
+| `Escape` | takes back an armed button (`Press again to delete`, `Press again to discard changes`), else closes (asks first with unsaved changes) and returns the keyboard to the terminal |
 
 ![Integration profiles](design/integration-profiles.png)
 
@@ -2240,8 +2283,8 @@ the dialog closes.
 | secret saved | ok | the word `saved` |
 | secret not set | dim | the word `not set` |
 | refusal of the core | danger | its sentence, underlined, `!` mark, `aria-invalid` on the row it names |
-| armed delete | danger border | the text `Delete?` |
-| armed close | danger border | the text `Discard changes?` |
+| armed delete | danger border | the text `Press again to delete`, underlined |
+| armed close | danger border | the text `Press again to discard changes`, underlined |
 
 **Sentences.**
 
@@ -2249,7 +2292,7 @@ the dialog closes.
 |---|---|
 | Integration profiles | the title |
 | Profiles, Profile, New profile, Secret variables, Environment | the legends |
-| ＋ New, Save, Delete, Delete?, Set, Clear, Remove, Add, Close, Discard changes? | the buttons |
+| ＋ New, Save, Delete, Press again to delete, Set, Clear, Remove, Add, Close, Press again to discard changes | the buttons |
 | saved, not set | the state word of a secret |
 | Production context / Actions on this context ask twice. | the checkbox and its sentence |
 | Own configuration folder / Sign in again inside it. holzWave keeps it on this computer. | the checkbox and its sentence |
@@ -2481,38 +2524,41 @@ Two dialogs of the browser build, both the box of the Settings dialog (a floatin
 shadow). They come from the palette and nowhere else: the entries `Account…`, `People…` (administrators only; for a member
 the entry is absent, not disabled) and `Sign out` (ends this session), and the text button `Unlock` of the locked mark in
 the status line (6.30). The Settings dialog gets no row for them and the title bar no new control. One dialog at a time;
-`Escape` and `Close` close it and the keyboard goes back to the terminal.
+`Escape` and the closing button (`Close account` in the Account dialog, `Close` in the People dialog) close it and the keyboard goes back to the terminal.
 
 **Account.** The box is 40 rem wide and scrolls inside. From the top: the title `Account`; one status line
-(`role="status"`, one line, for `Saved.` and for an error; never a secret); then six groups, each a `fieldset` with
-`role="group"` under a `.label` legend in the manner of 6.21; then `Close`. Each group has one row: the name, the state as a
-word at the right, and the button of the change. A group is drawn only when it applies: `Password` and `Authenticator` only
-for an account that has a password, the others always.
+(`role="status"`, one line, for `Saved.` and for an error; never a secret); then three groups, each a `fieldset` with
+`role="group"` under a `.label` legend in the manner of 6.21: `Sign-in`, `Saved passwords` and `Sessions and devices`; then `Close account`.
+What the dialog changes is the same as before, and only its order is new: each of the former groups of the dialog is a row of one of the three, and keeps
+its own `data-group` id (`password`, `totp`, `passkeys`, `passphrase`, `recovery`, `sessions`, `devices`), which the keyboard focus after a change and the tests use to find it.
+A row is the name, the state as a word at the right, and the button of the change; the button is described by the name and the state of its row (`Change, Password set`), as the legend of its former group did. The sessions and the devices are two parts of their group, each a `role="group"` with an accessible name (`Sessions`, `Devices`) and no legend of its own. A row is drawn only when it applies (`Password` and `Authenticator app`
+only for an account that has a password, the others always) and a group only when it has a row; a person with no password sees `Passkeys` alone under `Sign-in`.
 
-| Group | State word | Buttons |
-|---|---|---|
-| Password | `set` | `Change` |
-| Authenticator | `set` | `Replace` |
-| Passkeys | the name reads `N passkeys` (`1 passkey`, `No passkeys`); the state is `saved` or `none` | `Add passkey`; under it one row for each passkey with its name, `used today`, `used 3 days ago` or `not used yet`, and `Remove` |
-| Unlock passphrase | `set` or `not set` | `Change` or `Set`; while the saved passwords are locked `Unlock` instead, which opens the dialog of 6.28 |
-| Recovery code | `saved` or `none` | `Make a new code`; while the saved passwords are locked `Unlock` instead |
-| Sessions | none | `Sign out` on every row but this one, and `Sign out everywhere` |
+| Group | Row (`data-group`) | State word | Buttons |
+|---|---|---|---|
+| `Sign-in` | `Password` (`password`) | `set` | `Change` |
+| | `Authenticator app` (`totp`) | `set` | `Replace` |
+| | `Passkeys` (`passkeys`) | the name reads `N passkeys` (`1 passkey`); with none it reads `No passkeys`, the state `none` and the button `Add passkey`; the state is `saved` with one or more | `Add passkey`; under it one row for each passkey with its name, `used today`, `used 3 days ago` or `not used yet`, and `Remove` |
+| `Saved passwords` | `Unlock passphrase` (`passphrase`) | `set` or `not set` | `Change` or `Set`; while the saved passwords are locked `Unlock` instead, which opens the dialog of 6.28 |
+| | `Recovery code` (`recovery`) | `saved` or `none` | `Make a new code`; while the saved passwords are locked `Unlock` instead |
+| `Sessions and devices` | the sessions (`sessions`): one row for each | the session that shows the dialog says `this session` | `Sign out` on every row but this one; under the rows `Sign out everywhere` |
+| | the devices (`devices`, 6.35), after a 1 px hairline under the sessions | none | `Revoke` on every row, which asks a second time |
 
-A seventh group, `Devices`, follows `Sessions` (6.35). It is drawn whether or not a device switch is on: a device must always be possible to end, and the page cannot tell a member what the switches say.
+The device list is the former seventh group, `Devices` (6.35), and now sits in `Sessions and devices` after the sessions. It is drawn whether or not a device switch is on: a device must always be possible to end, and the page cannot tell a member what the switches say. With no device it says `No devices yet. A device appears here after it signs in to this account.`
 
 A state word is its own cue: `set` and `saved` are in the ok colour, `not set` and `none` are dim; the colour is never alone.
-A change opens its form in the place of the group's row, with `Save` and `Cancel`: the password asks `Current password` and `New password`
+A change opens its form in the place of its row, with `Save` and `Cancel`: the password asks `Current password` and `New password`
 (`current-password`, `new-password`, the refusal sentence of 6.28 rule 7 under `New password`, the sentence of rule 1 under `Current
 password`; there is no repeat field); the authenticator shows the key, the link and `Code` of
 the invitation step (a wrong code says `That code did not match. Try again.`, empties `Code` and keeps the step); a passkey asks for a `Name` and then shows the prompt of the browser
 (a prompt that was closed says nothing, a failed one says `That passkey was not saved. Try again.`); the passphrase asks for `New
 passphrase`; a new recovery code says `The new code replaces the old one.` before it is made, with the buttons `Make code` and `Cancel`, and is then shown
-in the same once-only step as in 6.28, during which `Close` is disabled and `Escape` does nothing. Removing the last way to sign in is refused with `This is your last way to sign in. Add another first.`
+in the same once-only step as in 6.28, during which `Close account` is disabled and `Escape` does nothing. Removing the last way to sign in is refused with `This is your last way to sign in. Add another first.`
 A change that was made says `Saved.` in the status line and the dialog reads the account again; a refusal in a form is said under its fields with the mark `!` and the underline of 6.28 and
 empties the secret fields. A change that the server refuses for another reason says `That change was not made. Try again.`; one that needs the saved
 passwords while they are locked says `Your saved passwords are locked. Unlock them first.`; a server that does not answer says `Could not reach the server. Try again.`, which is also what
-the dialog says when it cannot read the account (then only `Close` is left). `Remove` and `Sign out everywhere` ask twice: the first press changes the words to
-`Click again to remove` and `Click again to sign out everywhere` and gives the button the danger border and text, leaving the button disarms it. A secret that the dialog
+the dialog says when it cannot read the account (then only `Close account` is left). `Remove` and `Sign out everywhere` ask twice (6.37): the first press changes the words to
+`Press again to remove` and `Press again to sign out everywhere` and gives the button the danger border, an underline and the danger text; leaving the button, `Escape` and 4 seconds disarm it. A secret that the dialog
 shows (the key, the recovery code) is removed from the page when its step ends, not hidden, and no secret is ever put into the status line, an attribute, the title, the
 address or the storage of the browser.
 
@@ -2642,8 +2688,9 @@ The status line says what happens in words: `Uploading <name>` for the file on i
 `Not uploaded: too large.`, `Not uploaded: name not allowed.`, `Not uploaded: try again.` (too many requests, or the server is busy),
 `Not uploaded: secrets are locked.`, `Not uploaded: sign in again.` and `Not uploaded: upload failed.` for any other answer, an answer that is not an
 upload and a connection that failed. After a run with more than one outcome the sentences follow each other (`Uploaded 2 files. Not uploaded: too large.`),
-and the sentences `Only 16 files at a time.` and `Folders are not uploaded.` end the run when they apply; a folder is never sent. When the session has ended
-nothing is sent.
+and the sentences `Only 16 files at a time.` and `Folders are not uploaded.` end the run when they apply; a folder is never sent. When a dialog, a question
+or the palette is on screen when a stored file's path would be typed into a shell, the path is not typed (as a paste is not) and the run ends with
+`Not typed into the terminal: a dialog was open.`; the file stays stored. When the session has ended nothing is sent.
 
 **Download.** A file that the core grants (it grants images, video, audio and PDF files) can be taken out by an explicit act only: the entry
 `Download` of the row menu of a file in the file browser (6.5), and the palette entry `Download`, which acts on the selected file of the
@@ -2675,7 +2722,7 @@ under the left part of the row, and it is kept inside the window. `Enter`, `Spac
 entry losing the focus and a change of the panes' layout close it (the focus moving to another pane does not), and each of them puts the keyboard
 back in the terminal. The entry shows the focus with the 2 px ring and a rose wash; the words are the second cue. The desktop has no such menu.
 
-**Notifications.** The Settings dialog gets a group `Notifications` after Accessibility, in the browser build only, in the manner of 6.24: one
+**Notifications.** The Settings rail (6.38) gets a row `Notifications`, after Accessibility and before `Key bindings…`, in the browser build only; its panel is a group in the manner of 6.24: one
 row with the name `Notify me`, the dim meta `bell and attention`, the state as a word at the right, one sentence of advice and one button.
 They are off until the person turns them on, and the browser is asked only when `Turn on` is pressed, never at load.
 
@@ -2833,7 +2880,7 @@ link underline takes the system link colour under `forced-colors` and keeps its 
 
 ### 6.32 Host shell in a Flatpak
 
-A Flatpak runs an app in a sandbox, and a terminal in a sandbox sees none of the person's own tools. holzWave can start a local pane on the computer itself through `flatpak-spawn --host`, which takes that pane out of the sandbox and gives it the person's rights. That is a choice about safety, so it is a switch of the Settings dialog, and it is off. The group exists only inside a Flatpak. On macOS, Windows, a Linux session that is not a Flatpak, a phone and the browser build it is not drawn at all (section 7), and there is no phone drawing.
+A Flatpak runs an app in a sandbox, and a terminal in a sandbox sees none of the person's own tools. holzWave can start a local pane on the computer itself through `flatpak-spawn --host`, which takes that pane out of the sandbox and gives it the person's rights. That is a choice about safety, so it is a switch in the Settings dialog (the row `Host shell`), and it is off. The group exists only inside a Flatpak. On macOS, Windows, a Linux session that is not a Flatpak, a phone and the browser build it is not drawn at all (section 7), and there is no phone drawing.
 
 **The rule.**
 
@@ -2842,7 +2889,7 @@ A Flatpak runs an app in a sandbox, and a terminal in a sandbox sees none of the
 3. The switch cannot grant the permission. The permission to run commands on the host (`org.freedesktop.Flatpak`) is fixed in the manifest when the Flatpak is built, so the group can only use it or say that it is missing. If a Flatpak tool revokes it, the group reads `not available`.
 4. Nothing asks by itself: there is no notice at the start and no timer. The way to the switch is the Settings dialog.
 
-**The group `Host shell`.** In the Settings dialog, after Accessibility and before the buttons, inside a Flatpak only. A `fieldset` with `role="group"` labelled by its legend, in the manner of the group of 6.24: one toggle row with the name `Run panes on the host`, the dim meta `Flatpak`, the state at the right and one sentence of advice below it. The toggle is a real checkbox with the accent colour of the page and the 2 px focus ring. The state is words first; a state that needs attention is also underlined or marked.
+**The group `Host shell`.** A row `Host shell` of the Settings rail (6.38), after Accessibility (and after `Window frame` where that is drawn) and before `Key bindings…`, inside a Flatpak only; its panel is this group. A `fieldset` with `role="group"` labelled by its legend, in the manner of the group of 6.24: one toggle row with the name `Run panes on the host`, the dim meta `Flatpak`, the state at the right and one sentence of advice below it. The toggle is a real checkbox with the accent colour of the page and the 2 px focus ring. The state is words first; a state that needs attention is also underlined or marked.
 
 | State word | Shown as | Tone and second cue | Advice |
 |---|---|---|---|
@@ -2850,7 +2897,7 @@ A Flatpak runs an app in a sandbox, and a terminal in a sandbox sees none of the
 | `on` | on | warn; the word, an underline, the mark `!` and the tick in the box | New panes start on this computer through flatpak-spawn, with your rights and outside the sandbox. Panes that are already open keep running where they are. |
 | `unavailable` | not available | plain; the word, the mark `?`, a dashed box and a disabled checkbox | This Flatpak was started without the permission to run commands on the host (org.freedesktop.Flatpak), so panes can only start in the sandbox. See the Flatpak page of the documentation. |
 
-The words come from a table of the page keyed by the host's state word `off`, `on` or `unavailable`; a word that is in no table reads as `unavailable`. These three keys and the two notice sentences below are the contract between the page and the host. The state is read when the Settings dialog opens and after the switch is pressed. A press that the host refuses is said in words in the line of the group (`role="status"`) and the box goes back to what the host holds.
+The words come from a table of the page keyed by the host's state word `off`, `on` or `unavailable`; a word that is in no table reads as `unavailable`. These three keys and the two notice sentences below are the contract between the page and the host. The state is read when the Settings dialog opens and after the switch is pressed. A press that the host refuses is said in the line of the group (`role="status"`) in the two sentences of `system_no_answer` (6.37), with the mark `!` and an underline, and nothing of the host's own text; the box goes back to what the host holds.
 
 **The pane notice.** While the state is `off` or `unavailable` and the app runs in a Flatpak, each new local pane shows one line before the shell's own output. It is the pane's existing notice line (the line `Install wsh on this host` uses): one line in the warn colour on the screen only, never sent to the shell, so there is no new drawing. The sentences are:
 
@@ -2876,7 +2923,7 @@ On Windows and Linux the page's bar is the window bar. The system's title bar is
 
 **The rule.**
 
-1. With the setting `Frame` on `Auto` or `Own`, a window on Windows and Linux has no system title bar. The title row (32 px) holds the workspace pills, the free space, the host name and the clock, and the window buttons. With `System` the system keeps its title bar above the page's bar, as before, and the page draws no window buttons.
+1. With the setting `Frame` on `Auto` or `Own`, a window on Windows and Linux has no system title bar. The title row (`--hw-hit` + 4 px, 32 px at 100 %) holds the workspace pills, the free space, the host name and the clock, and the window buttons. With `System` the system keeps its title bar above the page's bar, as before, and the page draws no window buttons.
 2. The free space of the bar drags the window, and a double click on it maximises the window or restores it. The edges of the window resize it; the page draws no resize handles. The window buttons, the pills and the tabs are not drag regions.
 3. In full screen the group of buttons is not drawn, because the system draws no bar there; the page keeps its own bar.
 4. The style, the side and the set of buttons are read from the system and can be overridden by the setting `Buttons` on Linux. Both settings are facts of this computer and are never synced.
@@ -2885,10 +2932,10 @@ On Windows and Linux the page's bar is the window bar. The system's title bar is
 
 | Style | Where | Hit box | Drawn |
 |---|---|---|---|
-| Flat | Windows, and every Linux desktop that is not GNOME | 46 px wide and 32 px high (the whole title row), side by side without a gap, flush with the window edge: the bar's side padding does not apply to them | the glyph alone, 10 px, drawn by the stylesheet with 1 px strokes in the current colour, so it is the same on every platform and does not depend on a font |
-| Round | GNOME | 28 by 28 px, 6 px between them, the group inset from the window edge by the bar's padding and centred in the 32 px row | a circle of 24 px inside the hit box (a 1 px `--hw-line` ring) and an 8 px glyph in the same drawing |
+| Flat | Windows, and every Linux desktop that is not GNOME | 46 px wide and as high as the whole title row (32 px at 100 %), side by side without a gap, flush with the window edge: the bar's side padding does not apply to them | the glyph alone, 10 px, drawn by the stylesheet with 1 px strokes in the current colour, so it is the same on every platform and does not depend on a font |
+| Round | GNOME | `--hw-hit` by `--hw-hit` (28 by 28 px at 100 %), 6 px between them, the group inset from the window edge by the bar's padding and centred in the title row | a circle of 24 px inside the hit box (a 1 px `--hw-line` ring) and an 8 px glyph in the same drawing |
 
-When the desktop cannot be read, the style is flat, on the right, with all three buttons. A hit box is never smaller than 28 by 28 px at any UI scale: sizes are in `rem` and the floor is written as `max(28px, …)`.
+When the desktop cannot be read, the style is flat, on the right, with all three buttons. A hit box is never smaller than `--hw-hit` (28 by 28 px at any UI scale): sizes are in `rem` and the floor is written as `max(28px, …)`.
 
 **Window buttons.** The same four drawings in both styles; the name is the accessible name and the `title`.
 
@@ -2917,9 +2964,9 @@ When the desktop cannot be read, the style is flat, on the right, with all three
 | Keyboard focus | the 2 px ring `outline: 2px solid var(--hw-ink)`, offset -2 px, on the hit box | the ring |
 | Maximised | the Maximize button shows the restore glyph; its name and title are `Restore` | a shape and a word, not a colour |
 
-`--hw-danger` as a fill with `--hw-ground` as the glyph keeps at least 4.5 to 1 in the three built-in themes: 7.4 to 1 in the dark default, 6.5 to 1 in Schiefer and 6.0 to 1 in Papier, whose `--hw-danger` is a dark red. The red close button is Windows only; on Linux the close button is as quiet as the other two.
+`--hw-danger` as a fill with `--hw-ground` as the glyph keeps at least 4.5 to 1 in the three built-in themes: 7.4 to 1 in the dark default, 6.5 to 1 in Slate (stored as `Schiefer`) and 6.0 to 1 in Paper (stored as `Papier`), whose `--hw-danger` is a dark red. The red close button is Windows only; on Linux the close button is as quiet as the other two.
 
-**The group `Window frame` of the Settings dialog.** On Windows and Linux only (a Flatpak is Linux), after Accessibility and the group `Host shell` where that is drawn, and before the buttons. It is absent, not disabled, on macOS, on Android and in the browser. A `fieldset` with `role="group"` labelled by its legend, with two rows in the manner of the dialog's choice rows (the accessibility rows `System / On / Off` are the pattern).
+**The group `Window frame` of the Settings dialog.** A row `Window frame` of the Settings rail (6.38), on Windows and Linux only (a Flatpak is Linux), after Accessibility, before `Host shell` where that is drawn and before `Key bindings…`; its panel is this group. It is absent, not disabled, on macOS, on Android and in the browser. A `fieldset` with `role="group"` labelled by its legend, with two rows in the manner of the dialog's choices (`Cursor blink`, `Motion` and `Contrast` are the pattern: a legend, radios in a wrapping row, then the advice).
 
 | Part | Words |
 |---|---|
@@ -2930,9 +2977,9 @@ When the desktop cannot be read, the style is flat, on the right, with all three
 | Row, drawn on Linux only | `Buttons`, with the dim meta `Linux` and the choices `Auto`, `Flat`, `Round` |
 | Advice under `Buttons` | `Auto follows the desktop: round on GNOME, flat on every other desktop.` |
 | Status line (`role="status"`, empty until it is needed) | `Applies after the next start.` |
-| Failure line, when a command is refused with no reason to show (the same line, `role="status"`) | `The command failed.` |
+| Failure line, when a command is refused or the answer is not a view (the same line, `role="status"`) | the two sentences of `system_no_answer` (6.37), with the mark `!` and an underline |
 
-The status line shows its sentence whenever the stored choice differs from the one the open windows were built with. The words of the host's answer are `auto`, `own`, `system` for the first row and `auto`, `flat`, `round` for the second; a word that is in no table reads as `auto`. A refusal that carries a reason shows that reason in the same line, as text, with control characters blanked and at most 240 characters. The failure sentence is the dialog's one sentence for a command that failed, the same words as in the group `Host shell` (6.32), so a person reads one sentence for one thing. These words and the sentences above are the contract between the page and the host. Both choices are a fact of this computer and are never synced: `settings.json` travels to every computer, and a GNOME computer's `round` must not reach a KDE one; the values are kept in a file of this computer, in the manner of `local_network.json` (6.24).
+The status line shows its sentence whenever the stored choice differs from the one the open windows were built with. The words of the host's answer are `auto`, `own`, `system` for the first row and `auto`, `flat`, `round` for the second; a word that is in no table reads as `auto`. A refusal is said in the same line by the reason table (6.37) and never in the shell's own words: the page keeps nothing of the shell's text, so a path in it cannot reach the screen. The failure sentences are the dialog's one pair for a command that failed, the same as in the group `Host shell` (6.32), so a person reads one sentence for one thing. These words and the sentences above are the contract between the page and the host. Both choices are a fact of this computer and are never synced: `settings.json` travels to every computer, and a GNOME computer's `round` must not reach a KDE one; the values are kept in a file of this computer, in the manner of `local_network.json` (6.24).
 
 **Limits a reader must know.**
 
@@ -2943,7 +2990,7 @@ The status line shows its sentence whenever the stored choice differs from the o
 - Not run on a real window, besides the line above: the drag by the free space of the bar, the double click that maximises or restores, the resize edges, the pointer drop target across two windows without a frame, and the look of the glyphs and states in WebView2 and WebKitGTK (they were read in WebKit and Chromium on a Mac, as computed styles and shapes, not as a picture of a real window). Windows high contrast themes and the forced-colours case were emulated by the test engines and not seen on Windows.
 - On GNOME the button layout is read through `gsettings` with a deadline of 300 ms, and the start of the first window waits for it for that long at most; a timeout or an unreadable answer costs the layout, never the start (flat or round per the rules above, right, three buttons). Whether `gsettings` exists and sees the host's layout inside a Flatpak is not known; if it does not answer, GNOME gets the default, round buttons on the right, even where the host has one close button. The 300 ms is a guess about real answer times that nobody measured on a loaded session.
 - On macOS the first window is now built in the shell's start-up, by the path the tear-off windows already used, and no longer from the window configuration. The overlay bar and the traffic lights are meant to be unchanged, and nobody has looked at that first window since the change.
-- At a UI scale of 75 percent the title row is 24 px high, and the 28 px floor of the hit box makes the buttons 4 px taller than the row: they reach into the tab row. The spec's floor was kept and the row was not changed; nobody has looked at it.
+- At a UI scale of 75 percent the title row is 31 px high (the floor `--hw-hit` of 28 px plus 3 px) and the tab row 28 px under its hairline, so the window buttons, which are `--hw-hit` high, no longer reach into the tab row. Nobody has looked at it on a real window.
 - The window buttons are reached by the keyboard like every other control of the bar (6.1): `Shift+F6` lands on the last control, which is the close button when the buttons are on the right, and `Tab` and `Shift+Tab` walk the bar. This was run in WebKit and Chromium against a stub window with Playwright's keyboard; it was not run on a real keyboard, in the web view of a real Windows or Linux window, or with a screen reader.
 
 **Accessibility.** The glyphs are drawn with `currentColor`, so `contrast-high` reaches them through `--hw-dim`, which it swaps for the stronger token like the rest of the bar. Under forced colours the strokes are `ButtonText`, hover and focus use `Highlight`, and the ring stays 2 px. The 160 ms transition of the hover fill is removed under `motion-reduce`, as for the other bar buttons. Every button is a real `button` with its name, reachable by the keyboard (6.1: `F6`, then `Tab`), with the 2 px ring. Every size is in `rem`, with the 28 px floor above.
@@ -2964,7 +3011,7 @@ A holzWave server ([server.md](server.md)) can keep terminal sessions running wi
 1. The server is one row of the Connections view, above the saved connections, in the manner of a saved connection. Its running sessions are listed under it. `Attach` shows one in a pane; `New session` makes one and shows it.
 2. A remote pane keeps the pane header of 6.1 and adds the writer label between the title and the context slot. The three levels stay apart: the label is a small square chip, never a round pill.
 3. A session has **one writer at a time**. Every other pane that shows the session watches: what it types is dropped. The write right is free when its holder has been silent for 30 seconds; it never moves by itself, so everyone sees `FREE` until someone presses `Take over`. A pane that detaches gives the right up at once. A pane whose connection is lost keeps the right for what is left of its 30 seconds: when its app comes back in that time, the pane writes again without `Take over`; meanwhile the others see `WATCHING`, and anyone may press `Take over`.
-4. The × of a remote pane **detaches**; it never ends the session. Its title and accessible name are `Detach session`, it asks for nothing, because the session keeps running, and the session stays in the list. Ending a session is the button `End` of the list.
+4. The × of a remote pane **detaches**; it never ends the session. The pane menu of a remote pane (section 5) ends with `Detach session` in place of `Close pane` and does the same. Its title and accessible name are `Detach session`, it asks for nothing, because the session keeps running, and the session stays in the list. Ending a session is the button `End` of the list.
 5. The session is drawn by the person's own client from the bytes the server sends. Scroll position, selection and search belong to the pane, so they are never shared between two panes that show the same session.
 
 **The connection source.** The row and its sessions sit in a group under the `.label` legend `Server`, above the list of saved connections. The row has the name of the server (its host), the address in mono, a state dot with a word, and the buttons. The dot is a shape and the word is the cue; the state is read again when the view opens.
@@ -2976,7 +3023,7 @@ A holzWave server ([server.md](server.md)) can keep terminal sessions running wi
 | signing in | dotted ring | `signing in…` | none (the step of 6.35 is open) |
 | unreachable | hollow with a dash | `unreachable` | `Sign out` |
 
-`Sign in…` opens the step of 6.35. `Sign out` forgets the sign-in of this device and asks with a second click, like `Turn off` in 6.9 (the words of the second press are `Click again to sign out`); the address stays, so the next `Sign in…` goes straight to the code. Under a signed-in row the sessions are listed, one row each: the title (the program's title, else `Session N`, where N is the place in the list, oldest first), the working directory in mono with `~`, the size (`120×40`), the start (`14:02` today, `Mon 14:02` within a week, the date otherwise), how many are attached (`N attached`, `0 attached` when nobody is), the word `held` when somebody writes and `free` when nobody does, and the buttons `Attach` and `End`. `held` has a filled square before it and `free` a dashed one, the shapes of the writer label. `End` asks with a second click (`Click again to end`). `Attach` on a session that this window already shows moves the keyboard to that pane. A line under the row says in the dim colour what a session is:
+`Sign in…` opens the step of 6.35. `Sign out` forgets the sign-in of this device and asks a second time like every button that ends something (6.37; the words of the second press are `Press again to sign out`); the address stays, so the next `Sign in…` goes straight to the code. Under a signed-in row the sessions are listed, one row each, and a row is two lines. The first line has the state, the title and the buttons: the state is a square and a word, `in use` with a filled square when somebody writes and `free` with a dashed one when nobody does (the shapes of the writer label); then the title (the program's title, else `Session N`, where N is the place in the list, oldest first), cut with an ellipsis; then `Attach`, and, set apart by a gap of 12 px and a hairline, `End`. The second line is dim and sits under the title: the working directory in mono with `~`, the size (`120×40`), the start with the word `since` before it (`since 14:02` today, `since Mon 14:02` within a week, `since 2026-11-03` otherwise) and how many windows are attached, joined by ` · `: `~/holzWave · 120×40 · since 14:02 · 1 window attached`. The attached count is `no window attached`, `1 window attached` or `N windows attached`. **The number counts attachments**, which is what the server knows: one window that shows a session in two panes counts two. A row is at least `3.5 rem` high (`max(3.5rem, --hw-hit)`, 44 px under a coarse pointer), and the buttons sit in the middle of both lines. `End` asks a second time (6.37, `Press again to end`) and is never rose. `Attach` on a session that this window already shows moves the keyboard to that pane. A line under the row says in the dim colour what a session is:
 
 | Line | When |
 |---|---|
@@ -3010,17 +3057,19 @@ The context slot says the server (its host), then the size of the session (`120�
 | input dropped | as before | `Input dropped` (warn, underlined, `!`) | none: the screen stays the session's | shown |
 | not sent | as before | `Not sent` (warn, underlined, `!`) | none: the screen stays the session's | shown |
 
-On attach the server sends the current screen and a bounded tail of the scrollback. `Loading older lines…` is shown when the person has scrolled to the top of what the page holds and the server has older lines: it is automatic and draws no new control, because it is a new attach with a longer tail, and the screen keeps its place. The phone has the same rule and no second limit. `Resyncing…` is the server asking for a fresh start because the pane was too slow. A session that ended stays in the pane with its last screen and the notice and closes on `Enter` or on ×, like a held terminal in 6.26. `Input dropped` is the server saying that the program of the session leaves more than 1 MiB of its input unread (it is busy, stopped or not reading at all), so what this pane typed after that did not reach it. A paste that does not fit whole in what is left is dropped whole, so the program never gets the start of a paste without its end. It is said in the header only, because a line on the screen would move the session's own text, and it goes 5 seconds after the server last said it; the server says it at most once a second while input is being dropped. A pane that writes keeps what it types while it attaches again or reconnects, and what the server did not confirm before a connection broke, in memory only, at most 64 KiB and at most 30 seconds old, and sends it, in order and once, when the server says that the pane writes again under the same right (the same writer, which an app that comes back within the 30 seconds of the server gets). If the pane comes back watching or free, or another person took the right in between, or the bounds are passed, those keys are not sent and the header says `Not sent`; a key that does not fit in the 64 KiB is not kept either. A pane that watches, a pane nobody writes in, a first attach (there is no earlier right to come back to) and a pane with no try left keep nothing: its keys are not sent and the header says `Not sent` at once. The header says `Not sent` from the first such key until this pane sends typed bytes again. It is a lasting state, not a moment: it stays through a reconnect and goes with the first byte the pane sends while it writes. It is said in the header only, like `Input dropped`, so it never puts a line on the screen. While another state of the table lasts, the slot says that state's word and then ` · Not sent` (for example `Reconnecting… · Not sent`), in the warn tone with the `!` and the underline, so the second cue is the same as for any warning; the writer label stays where the table shows it. A key that was typed while the pane was still attached and writing, in the seconds before the app notices that a network went silent, was sent into the dead connection, and is kept like the others until the server confirms it: if the connection is made again under the same right it is sent again once (the server never types a number twice), otherwise the header says `Not sent`. After the tries are used the pane waits for `Enter` for one more try. The line `Server unreachable. Press Enter to try again.` is written once per failure: an `Enter` whose try fails again writes nothing more (the header shows the try, `Attaching…`, and then `Server unreachable` again), and after the pane was attached again a new failure writes it once more.
+On attach the server sends the current screen and a bounded tail of the scrollback. `Loading older lines…` is shown when the person has scrolled to the top of what the page holds and the server has older lines: it is automatic and draws no new control, because it is a new attach with a longer tail, and the screen keeps its place. The phone has the same rule and no second limit. `Resyncing…` is the server asking for a fresh start because the pane was too slow. A session that ended stays in the pane with its last screen and the notice and closes on `Enter` or on ×, like a held terminal in 6.26. `Input dropped` is the server saying that the program of the session leaves more than 1 MiB of its input unread (it is busy, stopped or not reading at all), so what this pane typed after that did not reach it. A paste that does not fit whole in what is left is dropped whole, so the program never gets the start of a paste without its end. It is said in the header only, because a line on the screen would move the session's own text, and it goes 5 seconds after the server last said it; the server says it at most once a second while input is being dropped. A pane that writes keeps what it types while it attaches again or reconnects, and what the server did not confirm before a connection broke, in memory only, at most 64 KiB and at most 30 seconds old, and sends it, in order and once, when the server says that the pane writes again under the same right (the same writer, which an app that comes back within the 30 seconds of the server gets). If the pane comes back watching or free, or another person took the right in between, or the bounds are passed, those keys are not sent and the header says `Not sent`; a key that does not fit in the 64 KiB is not kept either. A pane that watches, a pane nobody writes in and a pane with no try left keep nothing: its keys are not sent and the header says `Not sent` at once. A first attach keeps what is typed while it is on its way, although there is no earlier right to come back to: in memory only, at most 4 KiB and at most 30 seconds, wiped when it is dropped, and it sends it once, in order, when the server says that the pane writes. A write that does not fit whole in what is left is not kept, and nothing typed after it is kept either, so what is sent is always the start of what was typed. If the 4 KiB were full, the pane comes back watching or free, the 30 seconds pass or the tries are used, those keys are not sent and the header says `Attaching… · Not sent` (or the word of the state at that moment and ` · Not sent`); closing the pane drops them without a word. The header says `Not sent` from the first such key until this pane sends typed bytes again. It is a lasting state, not a moment: it stays through a reconnect and goes with the first byte the pane sends while it writes. It is said in the header only, like `Input dropped`, so it never puts a line on the screen. While another state of the table lasts, the slot says that state's word and then ` · Not sent` (for example `Reconnecting… · Not sent`, or `Attaching… · Not sent` for a first attach whose early keys were not kept), in the warn tone with the `!` and the underline, so the second cue is the same as for any warning; the writer label stays where the table shows it. A key that was typed while the pane was still attached and writing, in the seconds before the app notices that a network went silent, was sent into the dead connection, and is kept like the others until the server confirms it: if the connection is made again under the same right it is sent again once (the server never types a number twice), otherwise the header says `Not sent`. After the tries are used the pane waits for `Enter` for one more try. The line `Server unreachable. Press Enter to try again.` is written once per failure: an `Enter` whose try fails again writes nothing more (the header shows the try, `Attaching…`, and then `Server unreachable` again), and after the pane was attached again a new failure writes it once more.
 
 A remote pane whose server's certificate is refused ends with the sentence `The certificate of the server was not accepted.` in the same way as any failure that cannot be helped, and says no reason (6.35).
 
 **The grid rule.** A terminal program lays out for one size, so a session has one size: the size of the **writer's tile**. A watcher draws the same grid from the top-left corner, clipped by its tile when the tile is smaller and over empty ground when it is larger; it never resizes the session by resizing its own tile. The context slot says the size while it differs from the tile. When someone takes over, the new writer's size is sent once and becomes the size of the session.
 
-**Phone and tablet.** The Connections view is a full-screen sheet on a phone, which opens from the row `Connections…` of the phone's sheet (6.6), and the rows are at least 44 px high: the server row, every session row and every button. A session row on a phone says the title and `free` or `held` and wraps the rest (directory, size, start, attached count) on the lines under it. The writer label takes the empty place of the top strip (6.6) and `Take over` follows it at 44 px; the name of the pane is cut first, nothing else moves. While the count of waiting AI calls is in the strip too, the label shows only its shape (6.6). On the tablet the header is 44 px (6.6) and holds both.
+**Phone and tablet.** The Connections view is a full-screen sheet on a phone, which opens from the row `Connections…` of the phone's sheet (6.6), and the rows are at least 44 px high: the server row, every session row and every button. A session row on a phone says the state (`free` or `in use`) and the title on its first line and wraps the rest (directory, size, start, attached count) on the lines under it. `End` holds the width of its armed words (6.37), so on 360 px the two buttons do not fit beside a title and the row wraps: `Attach` and `End`, `End` after `Attach` and set apart as on the desktop, sit on a line of their own under the details. The writer label takes the empty place of the top strip (6.6) and `Take over` follows it at 44 px; the name of the pane is cut first, nothing else moves. While the count of waiting AI calls is in the strip too, the label shows only its shape (6.6). On the tablet the header is 44 px (6.6) and holds both.
 
 ![Server sessions](design/server-sessions.png)
 
 ![Server pane states](design/server-pane-states.png)
+
+![Server row states](design/server-row-states.png)
 
 ![Server sessions on a phone: the sheet with the row Connections… before Files, the sessions sheet, and a pane that watches](design/server-sessions-phone.png)
 
@@ -3033,9 +3082,9 @@ A remote pane whose server's certificate is refused ends with the sentence `The 
 | `Detach session` | the title and the accessible name of the × of a remote pane |
 | `signed in`, `not signed in`, `signing in…`, `unreachable` | the state word of the server row |
 | `Server` | the legend of the group |
-| `Sign in…`, `Sign out`, `Click again to sign out`, `New session` | the buttons of the server row |
-| `Attach`, `End`, `Click again to end` | the buttons of a session row |
-| `free`, `held`, `N attached`, `Session N` | a session row |
+| `Sign in…`, `Sign out`, `Press again to sign out`, `New session` | the buttons of the server row |
+| `Attach`, `End`, `Press again to end` | the buttons of a session row |
+| `in use`, `free`, `since T`, `no window attached`, `1 window attached`, `N windows attached`, `Session N` | a session row |
 | `Remote sessions are off on this server.` | the row, while the server has them off |
 | `Locked: unlock to connect` | the row on Android while the secrets are locked |
 | `This server` | the row in the browser build (6.30) |
@@ -3045,12 +3094,13 @@ A remote pane whose server's certificate is refused ends with the sentence `The 
 **Limits a reader must know.**
 
 - A session ends when the server restarts, and when the worker of the person ends after the idle limit of the server (a day by default) with nobody connected. It survives every client leaving. The 64 panes and 8 sockets of a person are shared with the browser window.
+- A first attach keeps at most 4 KiB of what is typed while it is on its way, for at most 30 seconds, in the app's memory only, and sends it once when the server says that the pane writes; what does not fit, and everything when the pane comes back watching or free, is not sent and the header says `Attaching… · Not sent`.
 - What a pane that writes types while it attaches again or reconnects is kept in the app's memory (at most 64 KiB, at most 30 seconds, wiped when it is dropped) and sent once when the same right is back. Kept keys are lost when the app itself closes, when more than 64 KiB or more than 30 seconds pass, when another person took the right or the pane comes back watching or free, and the header then says `Not sent`; typed bytes can be passwords, so nothing kept is written to a file or a log.
 - **Nothing here was run on a real phone, on a real desktop against a real server over a real network, behind a real reverse proxy, with two real people, or across a real server restart.** The pictures are drawings of the design, not screenshots.
 
-**Accessibility.** The label and the states are words and shapes, so colour is never the only cue. Hairlines use `--hw-line` and dim text `--hw-ink-2` under `contrast-high`. Under `forced-colors` the squares are drawn in system colours (the filled one as `CanvasText`, the others as borders, the dashed one with its dashes) and the dot shapes keep their borders. Nothing moves, so `motion-reduce` has nothing to remove. Every size is in `rem`; `Take over`, `Attach`, `End` and the buttons of the row are at least 28 px high on the desktop and 44 px on a phone.
+**Accessibility.** The label and the states are words and shapes, so colour is never the only cue. Hairlines use `--hw-line` and dim text `--hw-ink-2` under `contrast-high`. Under `forced-colors` the squares are drawn in system colours (the filled one as `CanvasText`, the others as borders, the dashed one with its dashes) and the dot shapes keep their borders. Nothing moves, so `motion-reduce` has nothing to remove. The buttons of a session row are named for their session: `Attach <title>`, `End <title>` and, armed, `Press again to end <title>` (6.37). Every size is in `rem`; `Take over`, `Attach`, `End` and the buttons of the row are at least 28 px high on the desktop and 44 px on a phone.
 
-**Not drawn.** A palette entry for sessions, sharing a session with another person, a second server, a menu on the header or the label, a session on both sync targets, renaming a session, a button in the header that ends it, and a key for `Take over`.
+**Not drawn.** A palette entry for sessions, sharing a session with another person, a second server, a menu on the writer label (the header's own menu is the pane menu of section 5), a session on both sync targets, renaming a session, a button in the header that ends it, and a key for `Take over`.
 
 ### 6.35 Devices and signing in to a server
 
@@ -3083,7 +3133,9 @@ The states of the second screen are a dot shape and words; the failures also car
 | certificate | `!` and an underline | `The certificate of the server was not accepted.` |
 | off | `!` and an underline | `Device sign-in is off on this server.` |
 
-**When the browser cannot be opened.** The system's browser is opened by the app at the second screen. When that fails, the line that said `Opening your browser…` says the host's sentence in the style of a failure (the mark `!` and an underline) in place of it: `No app on this device can open this link.` when the device has no browser, `The link could not be opened.` for any other failure (6.31 lists the host's sentences). `Open again` stays, so the person can try again after installing or enabling a browser, and `Cancel` stays. The code and the `Server` row stay visible, so the request can still be approved from another device's browser; the polling goes on.
+Two of these words are rows of the reason table (6.37) and stay word for word as the first sentence of their code: `The server cannot be reached.` (`server_unreachable`) and `The certificate of the server was not accepted.` (`server_certificate`, which has no second sentence). The other words of this table are worded for this step and stay as they are; a failure that has no word here is said with the sentences of 6.37.
+
+**When the browser cannot be opened.** The system's browser is opened by the app at the second screen. When that fails, the line that said `Opening your browser…` says the first sentence of the reason code of the failure (6.37) in the style of a failure (the mark `!` and an underline) in place of it, and nothing of the host's own words: `Something went wrong.` when the table has no better code. `Open again` stays, so the person can try again after installing or enabling a browser, and `Cancel` stays. The code and the `Server` row stay visible, so the request can still be approved from another device's browser; the polling goes on.
 
 A failure that the first screen meets (the app could not start the request) is said in place of the refusal line of the field, in the same words (`The server cannot be reached.`, `The certificate of the server was not accepted.`, `Device sign-in is off on this server.`), and the field keeps what was typed. The words of the certificate never say why the certificate was refused (an issuer the system does not know, a revocation, an expiry, another name): the system's verifier decides, and its reasons are not reliable enough to repeat, so the one sentence is all that is said. It is final, because trying again changes nothing. A refusal of the app itself that has no word in this table (for example a keychain that cannot be written) shows the app's own fixed sentence in the style of a failure, never a text that came from the server. While the saved secrets are locked on Android, the buttons that need them (`Continue`, `Open again`, `Start again`) give way to the dim line `Locked: unlock to connect`; `Cancel` stays, and the buttons return by themselves after the unlock. After a failure the second screen offers `Start again` and `Cancel`, and the polling has stopped.
 
@@ -3097,7 +3149,7 @@ A failure that the first screen meets (the app could not start the request) is s
 
 ![Device sign-in](design/device-authorize.png)
 
-**The Devices group.** In the Account dialog (6.29), after Sessions, drawn whether or not a device switch is on (a device must always be possible to end): one row for each device of the person with its name, `macOS · just now` (platform and last seen: `just now`, `3 min ago`, `3 h ago`, `2 days ago` or `never`) and the button `Revoke`, which asks with a second click (`Click again to revoke`). With none: `No devices.` In the People dialog an administrator has the same list for everybody, below the table of people, with the extra column `Owner`; `Revoke` asks twice there too and needs a recent sign-in. A revoked device is refused on its next request and its sockets close.
+**The device list.** In the Account dialog (6.29) it is the second part of the group `Sessions and devices`, after the sessions and a hairline (it is no group of its own), drawn whether or not a device switch is on (a device must always be possible to end): one row for each device of the person with its name, `macOS · just now` (platform and last seen: `just now`, `3 min ago`, `3 h ago`, `2 days ago` or `never`) and the button `Revoke`, which asks a second time (`Press again to revoke`, 6.37). With none: `No devices yet. A device appears here after it signs in to this account.` In the People dialog an administrator has the same list for everybody, as the group `Devices` below the table of people, with the extra column `Owner`; `Revoke` asks a second time there too and needs a recent sign-in. A revoked device is refused on its next request and its sockets close.
 
 **The group `Device access`.** In the People dialog, below the Devices group: two switches, `Sync target` and `Remote sessions`, each the switch of the Android Security row (6.6) at the desktop's size (28 px high): the word `ON` or `OFF` is inside the knob, `ON` has the knob at the right, filled, a rose outline and the rose wash, `OFF` has the knob at the left, hollow, and a dim hairline. Both are `OFF` by default. A switch that the operator's configuration has turned off for good is drawn `OFF` with a dashed outline, is not operable (`aria-disabled`) and has the dim line `Turned off in the server configuration.`. One dim line sits under the group: `Off by default. Turning one off ends the matching connections; devices stay signed in.` Changing a switch asks for a fresh sign-in like every change in that dialog.
 
@@ -3110,12 +3162,12 @@ A failure that the first screen meets (the app could not start the request) is s
 | `Sign in to the server`, `Server address`, `Device`, `Continue`, `Cancel` | the first screen of the step |
 | `Use an address that starts with https://.` | the refusal of an address |
 | `Opening your browser…`, `Enter this code only if you started this here.`, `Open again`, `Start again`, `Close`, `Server` | the second screen |
-| `No app on this device can open this link.`, `The link could not be opened.` | the line of the second screen when the browser cannot be opened |
+| the first sentence of the reason code (6.37) | the line of the second screen when the browser cannot be opened |
 | `Waiting for approval…`, `Signed in`, `The request was denied.`, `The code expired. Start again.`, `Too many devices or requests. Try again later.`, `The server cannot be reached.`, `The certificate of the server was not accepted.`, `Device sign-in is off on this server.` | the states of the second screen |
 | `Authorize device`, `Authorize device…`, `Platform`, `Address`, `Requested`, `Code`, `Look up` | the page and its palette entry |
 | `Approve only if you started this on your own device.`, `Approve`, `Deny` | the page |
 | `Device approved.`, `Request denied.`, `That code is not valid or has expired.` | the results of the page |
-| `Devices`, `Owner`, `Revoke`, `Click again to revoke`, `No devices.` | the lists |
+| `Devices`, `Owner`, `Revoke`, `Press again to revoke`, `No devices yet. A device appears here after it signs in to this account.` | the lists |
 | `Device access`, `Sync target`, `Remote sessions`, `ON`, `OFF` | the switches |
 | `Turned off in the server configuration.`, `Off by default. Turning one off ends the matching connections; devices stay signed in.` | the lines of the group |
 
@@ -3227,3 +3279,143 @@ not a picture. Every size is in `rem`, and each button is at least 28 px high (4
 ![Host key, another type known](design/host-key-other.png)
 
 **Not drawn.** A `remember for all hosts` choice, a way to accept a changed key and a countdown.
+
+### 6.37 Asking twice and saying why
+
+Two rules for the words of a dialog: a button that ends or removes something asks a second time in one way everywhere, and a failure is said in a sentence a person can act on. The first part is **asking twice**; the second part, **saying why**, follows it.
+
+**The pattern.** A button that ends, removes, signs out of or forgets something does not act on the first press. The first press **arms** it and changes nothing else; a second press on the same button acts. The armed button says `Press again to ` followed by its plain label in lower case: `Delete` becomes `Press again to delete`, `Sign out everywhere` becomes `Press again to sign out everywhere`. Three plain labels are a bare word or an icon and have their own phrase (the table below): the `×` of a chat row, `Close` of a dialog that holds unsaved changes, and `Allow once` of an integration card on production (6.26, which has had these words from the start). No button asks with the words of a click or with a bare question (a word and a question mark); the words are always the pattern. Closing a pane, a tab or a workspace keeps its question dialog; the pattern is for the buttons of a row or a dialog, where a second press is the whole question.
+
+**How long.** A button stays armed for **4 seconds** (`ARM_MS = 4000`, one constant for every place), then its plain label comes back by itself and nothing has happened.
+
+**What takes it back.** The timer, a press or the focus moving to anything else in the button's scope (the dialog, or the sidebar column for a chat row), `Escape`, and a redraw that removes the button. `Escape` takes back an armed button first and does not close the dialog; the next `Escape` closes it as before. At most one button is armed in a dialog: arming another takes the first one back.
+
+**Nothing jumps.** The button holds both labels in one grid cell (`display: inline-grid`): the plain label and the armed words. The longer one decides the width, the one that is not shown is `visibility: hidden` and `aria-hidden="true"`, so the button is as wide as `max(plain, armed)` from its first paint, and arming or disarming moves nothing, at every UI scale (the width is in `rem`). Where several buttons share a row, the longest of them decides the room the row reserves. Where a row has no room for the reserved width (a phone, the sync popover), the row wraps, and the width of the button still never changes. The character counts of the table are the test.
+
+**Colour is never alone.** An armed button changes its words, its border becomes `--hw-danger`, its text is underlined, and it carries `data-armed="true"` (`false` at rest). Under forced colours the armed button has `outline: 2px solid Mark`. Rose is never used for it (rule 4 of section 6): a confirm that destroys something is danger, not action.
+
+**What a screen reader hears.** The armed words are the button's `aria-label` while it is armed, with the thing named where the plain label does not name it (`End cargo build`, then `Press again to end cargo build`), and the dialog's visually hidden live region (polite) says the armed words once when the button arms. Without that, a button whose text changes is not reliably spoken again.
+
+**While the action runs.** After the second press the button is disabled with `aria-busy="true"` and keeps its armed words until the answer comes, so a third press does nothing and the person sees what is being done. The colour and the underline stay.
+
+**When it fails.** The button comes back at once with its plain label and enabled, and the status line of the dialog (the one that already says a failure, with the mark `!` and an underline in the warn colour, `role="status"`) shows the reason sentence that the reason table of this section gives for that failure. The person can press again. Nothing is shown in the button.
+
+**A chat row.** The `×` of a row of the chat list (6.18) is 28 px square and cannot hold 21 characters without moving its row. Armed, it becomes a **layer over the row**: it starts 2 rem from the row's left edge (right after the mark, so the whole title is covered) and runs to half a rem from its right edge, top to bottom of the row, on the ground of the column (`--hw-ground-2`), with the danger border and the underline, and says `Press again to delete`. The title and the line with the model and the age are hidden under it for those 4 seconds and nothing else in the column moves; taking it back (the timer, a press elsewhere, `Escape`) draws the row again. The accessible name of the button is `Delete chat <title>` and, armed, `Press again to delete chat <title>`; `<title>` is the stored title cut to 40 characters with `…`, as text. Its `title` attribute is the plain name.
+
+**The closing buttons.** The footer button of the Settings dialog is `Close settings` and that of the Account dialog is `Close account`, so that the name of the button says what it closes. Every other dialog keeps `Close`: only one dialog is in view when it is open and its title is beside the button. Renaming the others is one string each, if one rule for all is wanted. The button of the Connections form that saves is `Save connection`: it stands beside `Connect` and says what it saves.
+
+**The places.** Thirteen buttons ask twice. The count is the number of characters of the armed words, and the longest of a row's labels is the width the row reserves.
+
+| Place | Plain | Armed | Count |
+|---|---|---|---|
+| Connections form: delete a saved connection (6.8) | `Delete` | `Press again to delete` | 21 |
+| Server row: forget the sign-in (6.34) | `Sign out` | `Press again to sign out` | 23 |
+| Session row: end the session (6.34) | `End` | `Press again to end` | 18 |
+| Account: remove a passkey (6.29) | `Remove` | `Press again to remove` | 21 |
+| Account: sign out of every session (6.29) | `Sign out everywhere` | `Press again to sign out everywhere` | 34 |
+| Devices, in Account and in People: end a device (6.35) | `Revoke` | `Press again to revoke` | 21 |
+| AI providers: remove a provider (6.13) | `Remove provider` | `Press again to remove provider` | 30 |
+| Sync popover: turn sync off (6.9) | `Turn off` | `Press again to turn off` | 23 |
+| History: forget everything (6.10) | `Clear all` | `Press again to clear all` | 24 |
+| Integration profile: delete it (6.27) | `Delete` | `Press again to delete` | 21 |
+| Integration profile dialog: leave with unsaved changes (6.27) | `Close` | `Press again to discard changes` | 30 |
+| Chat list row: delete a chat (6.18) | `×` | `Press again to delete` | 21 |
+| Integration card on production: allow once (6.26) | `Allow once` | `Press again to allow on production` | 34 |
+
+The rule in one line: the armed words are `Press again to ` and the plain label in lower case, except for the three rows whose plain label is a bare word or an icon (`×`, `Close`, `Allow once`). The integration card of 6.26 keeps its own state machine (the half second in which a second press is ignored, the line of an armed card, and no timer of 4 seconds: it stays armed until its ticket ends); it speaks the same words and shows the same cues, and the rest of this section is its rule too where 6.26 does not say otherwise.
+
+**Saying why.** A failure is said in words that the page owns, never in the words of the program that failed. The host, the core and the server write their errors for a developer: they can quote a path, a host name, a user name or a line of a person's own file. None of that reaches the screen. Every failure becomes one **code** from a closed list, and the code has two fixed sentences: what happened and what to do. The list is one table in one place of the page, and no other place writes a sentence for a failure.
+
+**The form of a sentence.** `<What happened.> <What to do.>`: two plain sentences, each ending with a full stop, with no name, address or path of the host in them. None contains `/`, `\`, `@`, or a colon followed by a digit or a quote. A "what to do" names only labels that exist on screen (`Sync now`, `Sign in…`, `Reload from file`). One code, `server_certificate`, has no second sentence: its first sentence is final and trying again changes nothing (6.35).
+
+**Where it is drawn.** In the status line of the dialog that failed (the line that is `role="status"`), with the mark `!` and an underline in `--hw-warn`, as 6.28 draws an error; where the old text went to the status line of the window, it is drawn there as a notice. Where a section has already fixed a sentence (6.35), that sentence stays word for word as the first sentence, and the second is added only where the place has room.
+
+**In a pane, in the sidebar and in the notice.** The status line of a pane (the file browser, the preview, the editor) and the hint under a note of the sidebar say a failure the way a dialog does: the two sentences, the warn colour, the mark `!`, an underline and `data-reason`; the pane's own plain lines (`Loading…`, the count, `saved`, `● unsaved`) come back with the next state and take the code away. A failed save of the editor keeps the text in the editor, which is what the second sentence says. The notice of the status line for a pane or tab that could not get a window of its own is `Pane not moved.` or `Tab not moved.` and the first sentence of `system_no_answer`; the shell's cancel with no refusal keeps the page's own `Pane stays here: it cannot get a window of its own`. A failure that is only a match, not a drawing (a save that failed because the file changed on disk, a window that is going itself), is compared with the host's whole sentence exactly and never searched.
+
+**How a failure becomes a code.** The page compares the failure with the fixed sentences that the host is known to say, **exactly**: the same characters, with no search for a word inside a longer text and no folding of case. A match gives that sentence's code: `The server cannot be reached.` gives `server_unreachable`, `The certificate of the server was not accepted.` gives `server_certificate`, `This feature is off on the server.` gives `server_off`, and the text of a store of secrets that is locked gives `secrets_locked`. A sentence that carries a variable part (a name, a path, a number) cannot be matched exactly and is never matched in part. The sentences that the page knows are these, each with its code: `The server cannot be reached.`, `The server did not answer in time.` (`server_unreachable`); `The certificate of the server was not accepted.` (`server_certificate`); `This feature is off on the server.` and `Remote sessions are off on this server.` (`server_off`); `secrets are locked` and `Locked: unlock to connect` (`secrets_locked`); `The server ended this sign-in. Sign in again.` (`signed_out`); `That session is not on the server any more.` (`session_gone`); `The server is busy. Try again in a moment.` and `Too many requests are waiting for the server.` (`server_busy`); `The server has as many sessions open as it allows.` and `Too many devices or requests. Try again later.` (`server_limit`). **Anything else, a text that is empty, a failure that is not text and a host that said nothing known, is `unknown`:** `Something went wrong.` and `Try again. If it happens again, restart holzWave.` An unknown failure is never shown as it came.
+
+**A place that knows what it was doing.** The column `Raised by` is the place's own knowledge, not the host's. A place may name one code as its fallback for a failure that matches no known sentence, and then that code takes the place of `unknown` there, and only there. The Connections dialog names `save_failed` for the save and the delete of a connection, because a host's refusal of a save holds a name or a path and cannot be matched, and the person must still be told that the change was not made. A place that names no fallback, such as connecting, gets `unknown`: it cannot tell a refused login from an unreachable host, and the table has no sentence that is true for both.
+
+**Raw host text is never shown.** It is not drawn as text, not put in a `title`, not put in any other attribute and not written to the console. This holds for every place of the page that can show a failure. A test over the page's own source guards it (`app/tests/unit/no-raw-host-text.test.mjs`): it reads every `app/src/*.ts` and finds the forms that turn a caught failure into text (`String(e)`, `e.message`, `e.toString()`, a template `${e}`, `e + ""`), with the names `e`, `err`, `error`, `failure`, `reason` and the name of every `catch` and `.catch` of the file. No file may have one, and there is no list of places that are let through. The one reader is the reason module, which reads the text of a failure once to compare it with the sentences the host is known to say and keeps nothing of it; the test holds that to exactly one read. Two limits are named, not excepted: the two `console.error` lines of the WebGL module (`webgl.ts`) hand the console an error of the browser's graphics driver, which is no text of the host, the core or the server; and the fault objects of the AI chat, the integration blocks and a refused link (6.13 to 6.31, 6.25 to 6.27) carry sentences that the host words for the page, which the test does not look into.
+
+**What is kept for diagnosis: the code, as `data-reason`.** The element that shows the sentence carries the code alone as `data-reason="save_failed"`. It holds nothing of the host's text, so a person who shares a screenshot or a page source shares no path. A developer can tell which code a failure had without the text that it came from. There is no development build in which a line could be logged instead, and no failure of the host, the core or the server is written to the console, so an attribute is the smallest place that keeps the diagnosis.
+
+**The table.** Twenty-six codes. The column on the right is where each is raised.
+
+| Code | What happened | What to do | Raised by |
+|---|---|---|---|
+| `unknown` | `Something went wrong.` | `Try again. If it happens again, restart holzWave.` | any failure with no code |
+| `host_unreachable` | `Could not reach the host.` | `Check the name, the port and your network, then try again.` | connect (SSH, WSL, Docker) |
+| `host_timeout` | `The host did not answer in time.` | `Check that it is running, then try again.` | connect, and the line of a monitor pane of a saved connection that gets no sample (6.5) |
+| `login_refused` | `The host refused the login.` | `Check the user and the login method, then try again.` | connect |
+| `key_unusable` | `The key file cannot be used.` | `Check the path and that it is a private key.` | connect |
+| `host_key_changed` | `The host key is not the one you trusted.` | `Do not connect until you know why it changed.` | connect |
+| `known_hosts_unreadable` | `The list of known hosts could not be read.` | `Check your known_hosts file, then try again.` | connect |
+| `secrets_locked` | `Your saved passwords are locked.` | `Unlock them first.` | connect, account, server (the quiet line `Locked: unlock to connect` of 6.6 stays for Android) |
+| `not_found` | `That item is no longer there.` | `Close this view and open it again.` | save or delete a connection, a block, a session |
+| `invalid_entry` | `One of the entries is not valid.` | `Check Name, Host and the numbers, then save again.` | save a connection |
+| `save_failed` | `The change could not be saved.` | `Check that the disk has room and is not read-only, then try again.` | save a connection, a note of the sidebar |
+| `server_unreachable` | `The server cannot be reached.` | `Check the address and your network.` | server row, sessions, sign-in, sync |
+| `server_certificate` | `The certificate of the server was not accepted.` | none (6.35: final, no reason) | server row, sign-in |
+| `server_off` | `This feature is off on the server.` | `Ask the person who runs the server to turn it on.` | server row, sync |
+| `server_busy` | `The server is busy.` | `Try again in a moment.` | sessions |
+| `server_limit` | `The server has reached a limit.` | `End a session or a device you do not need, then try again.` | new session, sign-in |
+| `session_gone` | `That session is no longer there.` | `Pick another one or make a new session.` | Attach, End |
+| `signed_out` | `You are not signed in to the server.` | `Choose Sign in….` | sessions, sync |
+| `sync_refused` | `The sync server refused the sign-in.` | `Check the user and the app password in Sync.` | Sync now |
+| `sync_failed` | `The sync did not finish.` | `Check the address and your network, then choose Sync now.` | Sync now, Connect, Turn off, and a run of the background poll that ended in error (the state line of the sync popover, 6.9) |
+| `setting_refused` | `That value is not allowed.` | `Use a value inside the range shown.` | Settings |
+| `files_unreadable` | `The settings files could not be read.` | `Check that the settings files exist and can be read, then choose Reload from file.` | Settings (the one sentence for every problem with the settings files) |
+| `block_failed` | `The block could not be opened.` | `Check the source, then try again.` | open a block, a preview opened from the file browser |
+| `file_unreadable` | `The file cannot be read.` | `Check that it exists and that you may read it.` | file browser (a folder that cannot be listed), preview and editor (a file that cannot be opened) |
+| `file_not_saved` | `The file could not be saved.` | `Your changes are still in the editor. Try again.` | editor (a save that fails, including a file that changed on disk since it was opened) |
+| `system_no_answer` | `The system did not answer.` | `Try again. If it keeps failing, restart holzWave.` | host shell, local network, window frame, and a pane or tab that cannot get a window of its own |
+
+**Sentences that stay outside the table.** A sentence that the page already words for the person, and that does not quote a failure, is not a row: `Enter a whole number.` (Settings), `Use an address that starts with https://.`, `That code did not match. Try again.`, the sentences of 6.28 and 6.29, the AI sentences of 6.13 to 6.21 and the integration sentences of 6.25 to 6.27. The line that a pane shows on a failed connection (6.8) is written by the host onto the pane and keeps its own words; it is not drawn from this table. The words tables of 6.35 stay where they are and are rows of this table: the first sentence of a state of the sign-in is the first sentence of its code.
+
+**Settings never shows the text of a warning about the settings files.** When the settings files report a problem, whatever it is, Settings draws only the pair of the code `files_unreadable`: `The settings files could not be read.` `Check that the settings files exist and can be read, then choose Reload from file.` Nothing of the files' own text is shown: no path, no line, no count of the problems. The core's warnings quote a person's own files, so there is no exception and no list of warnings that may pass. A value that the core refuses is said with `setting_refused`.
+
+**Not run.** Nothing in this section was tried with a real screen reader, a real touch screen or a real window of Windows or Linux; the pictures are drawings of the design.
+
+### 6.38 The Settings dialog
+
+The Settings dialog is a **rail** of rows and **one panel**. What was one long column of groups is now a list of the groups with the chosen one beside it. Nothing is added or taken away: no setting, no search and no anchor, and a group of a feature that is not built has no row. The rail is the order; every control keeps the form it has.
+
+**The box.** The box of the dialogs (a floating layer: hairline, 8 px radius, the one shadow), `min(44rem, 100vw - 4rem)` wide and `min(34rem, 100vh - 4rem)` high. The height does not depend on the chosen row, so the box does not change its size when a row is chosen; a panel that is taller than the box scrolls inside the box, and the rail and the footer stay where they are. From the top: the title `Settings`, the status line (`role="status"`, empty most of the time: it says a failure with the mark `!` and an underline, and the one fixed sentence about the settings files of 6.37), the rail and the panel side by side, a 1 px hairline, and the footer. The status line is over the rail and the panel, so a sentence is seen whichever row is chosen.
+
+| Part | What it is |
+|---|---|
+| Rail | 12 rem wide, a 1 px `--hw-line` hairline at its right edge, the rows one under the other, each `--hw-hit` high with its words at the left in the ink of the chrome (mono, plain case) |
+| Panel | the rest of the width, `1rem` of padding, one group at a time |
+| Footer | `Reload from file` and `Close settings` at the right, `Close settings` the solid button; the buttons wrap onto a second line when the box is too narrow and no label ever breaks inside its button |
+
+**The rows, in order.** Only the rows the platform has are drawn; the order does not change from platform to platform.
+
+| Row | Where it exists | The panel holds |
+|---|---|---|
+| `Appearance` | everywhere | `Theme` (the radios below), `Font size` and `UI scale` |
+| `Terminal` | everywhere | `Option as Alt` (macOS only), `Cursor blink`, `Scrollback lines`, `Confirm multi-line paste`, `Copy on select`, `Smooth scrolling`, `Cursor trail` and the sentence about the two effects |
+| `Accessibility` | everywhere | `Motion` and `Contrast` |
+| `Window frame` | the desktop app on Windows and Linux (6.33) | the group `Window frame` |
+| `Host shell` | inside a Flatpak (6.32) | the group `Host shell` |
+| `Local network` | macOS 15 or later (6.24) | the group `Local network` |
+| `Security` | Android (6.6) | the group `Security` |
+| `Notifications` | the browser build (6.30) | the group `Notifications` |
+
+**The chosen row.** The chosen row is the chosen state of rule 4 (section 6): the rose wash `--hw-rose-wash` and a 2 px `--hw-rose` bar inside its left edge, the look of the shown row of the Connections list. The bar is the second cue, so the row is not told by colour alone; the row also carries `aria-current="true"`. The hover is the wash and the focus is the 2 px ring inside the row. `forced-colors`: the chosen row has `outline: 2px solid Highlight`; `contrast-high`: the hairline is `--hw-ink-3`. Nothing moves.
+
+**The keys.** The rail is one `role="tablist"` with `aria-orientation="vertical"` and each row a `role="tab"`; the panel is its `role="tabpanel"`, labelled by its row. The tablist is one stop of `Tab` and lands on the chosen row; `Up` and `Down` move the focus to the next or the previous row and choose it, so the panel follows the focus; `Home` and `End` go to the first and the last row. The dialog opens on `Appearance` with the focus on that row. Inside a panel `Tab` has one stop for a group of radios, as it has today, and the dialog keeps the focus inside itself; `Escape` closes it. `Tab` goes in the order of the screen: the chosen row, the two rows that open a dialog, the panel, the footer.
+
+**Two rows that open a dialog.** After a 1 px hairline the rail ends with `Key bindings…` and `AI providers…`. They are not rows of the list: they are buttons outside the tablist, the same height and look as a row but never chosen, with no wash and no bar, and they carry no `aria-current`. The trailing `…` says that a dialog opens. A press closes this dialog and opens the key binding editor (6.4) or the providers dialog (6.13), which is what the two buttons of the footer did; the footer has no such buttons any more. The editor and the providers dialog are dialogs of their own, so they draw no rail.
+
+**A row that comes and goes.** A group of a platform asks the shell or the system when the dialog opens and may answer after the dialog is on the screen. The dialog never waits for it: its row appears, in its place in the order, when the group draws, and goes when the group leaves. A group that answers that it does not apply never gets a row. When the chosen row is the one that goes, `Appearance` becomes the chosen row.
+
+**The groups in the panel.** A panel is one `fieldset` with `role="group"`; its legend is the first line of the panel, in `.label`, and says the same words as the row. The group has no box and no hairline of its own, because the panel is the box. The groups of 6.24, 6.30, 6.32, 6.33 and 6.6 keep their rows, words and states, and are drawn in this way.
+
+**The choices keep their radios.** `Theme`, `Cursor blink`, `Motion` and `Contrast` are groups of radios, as built: the name of the choice as the legend of a `fieldset`, the options in a wrapping row, every option `--hw-hit` high, the radios with the accent colour of the page. The chosen radio is filled and the others are hollow, so the choice is told by shape. Settings uses no segmented choice (section 5): that is for the `Type` and the `Login` of the Connections form only.
+
+**The names of the themes.** The dialog and the palette show the three built-in themes as `aubergine`, `Slate` and `Paper`. The themes are stored as `aubergine`, `Schiefer` and `Papier`: the stored name does not change, in `settings.json`, in the theme files, in the protocol or in the synced files, so a file written by an earlier version still names the same theme. Only the label that a person reads comes from a table of the three built-in names. The themes of the person's own files are listed after them in file name order under their own names; one whose name is `Slate` or `Paper` is listed as `Slate (yours)` or `Paper (yours)`, so that two options never read the same.
+
+**A narrow box.** When the box is narrower than 40 rem, the rail becomes a row of buttons above the panel that wraps onto more lines: each button is `--hw-hit` high and keeps its words whole, the chosen one has the wash and a 2 px underline in place of the bar (the second cue), and the two rows that open a dialog come last, after a short vertical hairline. Each button has a 1 px `--hw-line` hairline and a 4 px radius, as in the picture, and the hairline before the two last rows is as high as a button. The panel takes the whole width. The roving `Tab` stop, the arrow keys and the roles are the same, with `Left` and `Right` as well as `Up` and `Down` (in the column `Left` and `Right` do nothing), and `aria-orientation` says `horizontal` while the rail is a row. The rule is a container query on the box, so it is the width of the box that counts and not the window's; no script measures it, the page only reads which way the rail runs. The widest row of a panel is a label of 12 rem, a gap, the field of 7 rem and its unit (`Font size`, measured at 21.5 rem); with the rail of 12 rem, the padding of the panel and the padding of the box the side-by-side layout needs about 37.2 rem, so 40 rem leaves room. Under 40 rem is every phone and a window narrower than 44 rem. In a panel narrower than its widest row (a phone under about 24 rem wide) the number field gives way and gets narrower; the label keeps its width and no row scrolls sideways (measured at windows of 460, 360 and 320 px).
+
+**Measured and not run.** The box and the rail were measured in the page in headless Chromium and WebKit at the root size of 12 px: the box is 44 rem by 34 rem and the rail 12 rem whichever row is chosen. With the box at 34 rem the panel has 20 rem of height (16.5 rem while the line of a problem with the settings files is shown); `Appearance`, `Accessibility`, `Host shell` and `Local network` fit in it, while `Terminal` (30.2 rem, 32.5 rem on macOS with `Option as Alt`) and `Window frame` (23.3 rem) scroll inside the box, as the rule above says. The rail was not tried with a screen reader, on a phone or in a real Flatpak or Mac window. The picture is a drawing of the design.

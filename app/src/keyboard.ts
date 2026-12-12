@@ -615,7 +615,7 @@ function modalOnScreen(): boolean {
  * covers the terminal. The one check of every route of the person's paste (the chord, the Edit menu's event, a paste the page
  * runs itself); a text field of the layer keeps its own paste, because its event never gets this far.
  */
-function pasteBlocked(): boolean {
+export function pasteBlocked(): boolean {
   return isConfirmingPaste() || isConfirmingClose() || modalOnScreen();
 }
 

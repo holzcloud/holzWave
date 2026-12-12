@@ -5,6 +5,7 @@
 // that plays the core is held to the golden of the core (tests/fixtures/ai_command_card.json).
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { touchScreen } from "./lib.mjs";
 import {
   COMMAND_GOLDEN, COMMAND_TEXT, OTHER_PROFILE, PROFILE, TOOL_FILE, TOOL_PATH, VIEW3, VIEW_P1, boot, chatBlock, calls, commandRuns, decisionCalls, holdCommand,
   openAi, openCard, releaseCommand, reloadKeeping, scriptCommand, sendText, tickClock,
@@ -504,6 +505,7 @@ async function narrowCase(page, url) {
   // A phone: every target is at least 44 px, the strip is at most 60 % of the window and scrolls, the command wraps so the box does
   // not scroll sideways, the buttons can be reached at the end of the strip and the composer stays on the screen.
   await openSized(page, url, { width: 390, height: 780 });
+  await touchScreen(page);
   await scriptCommand(page, { id: "call_1", command: LONG_COMMAND, answer: "Done." });
   await sendText(page, "run it");
   await page.waitForSelector('section[data-call="call_1"]');

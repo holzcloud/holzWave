@@ -17,6 +17,7 @@ export default async function ({ page, url, errors }) {
   await changeCase(page, url);
   await captureCase(page, url);
   await refusalCase(page, url);
+  await failedRequestCase(page, url);
   await conflictCase(page, url);
   await settingsButtonCase(page, url);
   await sourceCase();
@@ -100,6 +101,7 @@ function installCore([initial, down]) {
   window.__core = {
     view: () => structuredClone(view),
     down,
+    fail: null,
   };
   window.__MOCK__.on("get_settings", () => {
     if (window.__core.down) throw new Error("the core is not ready");
@@ -107,6 +109,7 @@ function installCore([initial, down]) {
   });
   window.__MOCK__.on("reload_settings", () => structuredClone(view));
   window.__MOCK__.on("set_setting", ({ key, value }) => {
+    if (window.__core.fail) throw window.__core.fail;
     if (key !== "keybindings") {
       if (!(key in view.settings)) throw `there is no setting called "${key}"`;
       view.settings[key] = value;
@@ -306,7 +309,19 @@ async function captureCase(page, url) {
   assert.equal(await dialog(page).count(), 0);
 }
 
-/** The core refuses a chord: the row stays as it was and the core's sentence is shown beside it. */
+/** The two sentences of `setting_refused` and of `files_unreadable` (docs/design.md 6.37): the editor says these, never a warning of the core. */
+const SETTING_REFUSED = "That value is not allowed. Use a value inside the range shown.";
+const FILES_UNREADABLE = "The settings files could not be read. Check that the settings files exist and can be read, then choose Reload from file.";
+
+/** What a line that says a failure looks like and everything of the dialog that a person could share. */
+const failureLook = (locator) =>
+  locator.evaluate((n) => ({
+    reason: n.getAttribute("data-reason"), title: n.getAttribute("title"),
+    mark: getComputedStyle(n, "::before").content, decoration: getComputedStyle(n).textDecorationLine,
+    everything: [document.body.textContent, ...[...document.querySelectorAll("body *")].flatMap((m) => [...m.attributes].map((a) => a.value))].join("\n"),
+  }));
+
+/** The core refuses a chord: the row stays as it was and the pair of `setting_refused` is shown beside it, not the core's warning. */
 async function refusalCase(page, url) {
   await open(page, url);
   await runAction(page, "keybindings.open");
@@ -320,18 +335,39 @@ async function refusalCase(page, url) {
 
   assert.equal(await chordOf(page, "pane.split_right"), "Cmd+D", "the row is unchanged");
   const warnings = await warningsOf(page, "pane.split_right");
-  assert.equal(warnings.length, 1);
-  assert.match(warnings[0], /not allowed because it would take plain typing/);
+  assert.deepEqual(warnings, [SETTING_REFUSED], "one line, the fixed sentences; the core's warning is not shown");
+  const look = await failureLook(rowOf(page, "pane.split_right").locator(".kb-warn li").first());
+  assert.equal(look.reason, "setting_refused", "the code alone is kept");
+  assert.equal(look.title, null, "no title");
+  assert.equal(look.mark, '"! "', "the mark is the second cue");
+  assert.match(look.decoration, /underline/, "and so is the underline");
+  assert.equal(look.everything.includes("plain typing"), false, "nothing of the core's warning");
   assert.deepEqual(await warningsOf(page, "pane.split_down"), [], "another row shows nothing");
 
-  // The sentence is text, never markup.
+  // A warning with markup, a path or a line of the person's file is never read into the page.
   await page.evaluate(() => {
     const v = window.__core.view();
-    v.warnings = ["<img src=x onerror=alert(1)> for pane.close is refused"];
+    v.warnings = ["<img src=x onerror=alert(1)> for pane.close is refused: /Users/someone/.config/holzwave/settings.json line 12"];
     window.__MOCK__.emit("settings", v);
   });
   await rowOf(page, "pane.close").locator(".kb-warn li").first().waitFor();
   assert.equal(await dialog(page).locator("img").count(), 0);
+  assert.deepEqual(await warningsOf(page, "pane.close"), [SETTING_REFUSED]);
+  const closed = await failureLook(rowOf(page, "pane.close").locator(".kb-warn li").first());
+  assert.equal(/someone|settings\.json|line 12|onerror/.test(closed.everything), false, "nothing of the warning in the page");
+
+  // A warning about a binding that names no row is one line above the list with the pair of `files_unreadable`.
+  await page.evaluate(() => {
+    const v = window.__core.view();
+    v.warnings = ['Unknown action "x.y" in /Users/someone/.config/holzwave/settings.json; the binding is ignored.', 'A second key combination "Q" cannot be used; the default stays.'];
+    window.__MOCK__.emit("settings", v);
+  });
+  await dialog(page).locator(".kb-notes li").first().waitFor();
+  assert.deepEqual(await dialog(page).locator(".kb-notes li").allTextContents(), [FILES_UNREADABLE], "one line for any number of such warnings");
+  const loose = await failureLook(dialog(page).locator(".kb-notes li").first());
+  assert.equal(loose.reason, "files_unreadable");
+  assert.equal(loose.mark, '"! "');
+  assert.equal(/someone|settings\.json|x\.y/.test(loose.everything), false, "nothing of the warnings in the page");
 
   // Reset of the refused entry removes it from the map; the sentence goes with it.
   await page.evaluate(() => {
@@ -344,7 +380,24 @@ async function refusalCase(page, url) {
   await page.waitForFunction(() => document.querySelectorAll('[data-action="pane.split_right"] .kb-warn li').length === 0);
 }
 
-/** An override beats a default: the displaced action is unbound and the core's warning shows beside both rows. */
+/** A request that fails says why in the fixed sentences of `setting_refused` (6.37), never in the core's own words. */
+async function failedRequestCase(page, url) {
+  await open(page, url);
+  await runAction(page, "keybindings.open");
+  await dialog(page).waitFor();
+  await page.evaluate(() => {
+    window.__core.fail = "could not write /Users/someone/.config/holzwave/settings.json: disk full";
+  });
+  await rowOf(page, "pane.split_right").getByRole("button", { name: "Change Split pane right" }).click();
+  await page.keyboard.press("Meta+x");
+  const line = dialog(page).getByRole("status");
+  await line.filter({ hasText: "That value is not allowed. Use a value inside the range shown." }).waitFor();
+  assert.equal(await line.getAttribute("data-reason"), "setting_refused");
+  const shown = await dialog(page).evaluate((box) => [box.textContent, ...[box, ...box.querySelectorAll("*")].flatMap((n) => [...n.attributes].map((a) => a.value))].join("\n"));
+  assert.equal(/someone|disk full|settings\.json/.test(shown), false, "nothing of the core's text");
+}
+
+/** An override beats a default: the displaced action is unbound and both rows say the pair of `setting_refused`. */
 async function conflictCase(page, url) {
   await open(page, url);
   await runAction(page, "keybindings.open");
@@ -358,9 +411,7 @@ async function conflictCase(page, url) {
   assert.equal(await chordOf(page, "pane.split_down"), "Cmd+D");
 
   for (const action of ["pane.split_right", "pane.split_down"]) {
-    const w = await warningsOf(page, action);
-    assert.equal(w.length, 1, `${action} shows the sentence`);
-    assert.match(w[0], /pane\.split_right lost its default Cmd\+D to pane\.split_down and is unbound/);
+    assert.deepEqual(await warningsOf(page, action), [SETTING_REFUSED], `${action} shows the pair of the code, not the core's sentence`);
   }
   assert.deepEqual(await warningsOf(page, "tab.new"), []);
 }
@@ -371,7 +422,7 @@ async function settingsButtonCase(page, url) {
   await page.keyboard.press("Meta+,");
   const settings = page.getByRole("dialog", { name: "Settings" });
   await settings.waitFor();
-  await settings.getByRole("button", { name: "Key bindings" }).click();
+  await settings.getByRole("button", { name: "Key bindings…", exact: true }).click();
   await dialog(page).waitFor();
   await settle(page);
   assert.equal(await settings.count(), 0, "the settings dialog closed");

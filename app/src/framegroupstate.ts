@@ -75,8 +75,6 @@ export const GROUP = {
     "Under Wayland the own frame has not been tried; if the window cannot be moved or resized, choose System in this dialog (open it from the palette).",
   adviceButtons: "Auto follows the desktop: round on GNOME, flat on every other desktop.",
   status: "Applies after the next start.",
-  /** The line when a command failed with no reason to show (the one sentence of the dialog's groups). */
-  failed: "The command failed.",
 } as const;
 
 /** The row to draw: which setting it is, its name and dim meta, the choices, the one selected, and the advice under it. */

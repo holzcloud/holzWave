@@ -84,7 +84,7 @@ test("the page keeps no word of its own: every exported sentence is in the recor
 
 test("the record places the controls where the page draws them", () => {
   assert.match(section, /\*\*The page `Authorize device`\.\*\*/);
-  assert.match(section, /after Sessions/);
+  assert.match(section, /the second part of the group `Sessions and devices`, after the sessions/);
   assert.match(section, /In the People dialog, below the Devices group/);
   assert.match(section, /`Close` \(nothing is left to decide\)/);
   assert.match(section, /Both are `OFF` by default/);
@@ -192,7 +192,7 @@ test("the time words reuse the account dialog's words", () => {
   assert.equal(requestedText(NOW - 3 * 60_000, NOW), "3 min ago");
   const row = { id: "1", name: "n", platform: "macOS", lastSeenMs: NOW - 3 * 60_000, owner: null };
   assert.equal(metaText(row, NOW), "macOS · 3 min ago");
-  assert.equal(NO_DEVICES, "No devices.");
+  assert.equal(NO_DEVICES, "No devices yet. A device appears here after it signs in to this account.");
 });
 
 test("the devices are ordered by last seen, newest first, and a device never seen comes last", () => {

@@ -33,6 +33,19 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use crate::ssh::{ExecCancel, ExecEnd, ExecLimits, ExecResult, MAX_EXEC_COMMAND};
+
+/// Held while a child is started and until its program has been loaded: one process-wide gate for every start of a process
+/// that gets pipes, and for the helper that kills a group.
+///
+/// A child that is being started holds a copy of every file the process has open, and gives the pipes back only when its
+/// program has been loaded. On a Mac whose system policy daemon is slow that takes hundreds of milliseconds and more. Another
+/// run's pipe, created while that start was in progress, is then held open by a process that is not that run's own; the run's
+/// readers do not reach the end of their pipe after the program ended, and the run is reported as lost though it gave its whole
+/// answer. With the gate a run's pipes are created and handed to its own child while no other start is in progress.
+pub(crate) fn spawn_gate() -> std::sync::MutexGuard<'static, ()> {
+    static GATE: Mutex<()> = Mutex::new(());
+    GATE.lock().unwrap_or_else(PoisonError::into_inner)
+}
 use crate::{Error, Result};
 
 /// The names that reach a command on Unix: the places it looks for programs and its identity, its language and its time
@@ -196,13 +209,11 @@ impl LocalExec {
             });
         }
         let limits = limits.clamped();
-        let mut child = self
-            .command(command, cwd)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|_| Error::Unsupported(CANNOT_START.to_owned()))?;
+        let spawned = {
+            let _gate = spawn_gate();
+            self.command(command, cwd).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()
+        };
+        let mut child = spawned.map_err(|_| Error::Unsupported(CANNOT_START.to_owned()))?;
         let pid = child.id();
         let out_tail = Arc::new(Mutex::new(Tail::new(limits.max_output)));
         let err_tail = Arc::new(Mutex::new(Tail::new(limits.max_output)));
@@ -324,13 +335,16 @@ pub(crate) fn isolate(child: &mut Command) {
 /// the helper could be run.
 #[cfg(not(windows))]
 pub(crate) fn kill_tree(pid: u32) -> bool {
-    Command::new("/bin/sh")
-        .args(["-c", "kill -s KILL -- \"-$1\"", "sh", &pid.to_string()])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok()
+    let started = {
+        let _gate = spawn_gate();
+        Command::new("/bin/sh")
+            .args(["-c", "kill -s KILL -- \"-$1\"", "sh", &pid.to_string()])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+    };
+    started.and_then(|mut helper| helper.wait()).is_ok()
 }
 
 /// Kills the process `pid` and its children through `taskkill` from the system folder. Answers whether the helper could be

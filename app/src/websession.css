@@ -24,7 +24,7 @@
                                 border: 1px solid currentColor; border-radius: .1rem; }
 .web-glyph[data-glyph="lock"]::before { content: ""; position: absolute; left: .125rem; bottom: 100%; box-sizing: border-box; width: .4rem; height: .3rem;
                                         border: 1px solid currentColor; border-bottom: 0; border-radius: .2rem .2rem 0 0; }
-#status button.web-act { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; min-height: 1.75rem; padding: 0 .25rem;
+#status button.web-act { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; min-height: var(--hw-hit); padding: 0 .25rem;
                          cursor: pointer; color: var(--hw-ink-2); text-decoration: underline; text-transform: uppercase; letter-spacing: .1em;
                          font-size: calc(11rem / 12); }
 #status button.web-act:hover { color: var(--hw-ink); background: var(--hw-rose-wash); }
@@ -37,7 +37,7 @@
 .dlg.settings .web-lead .web-name { color: var(--hw-ink); font-weight: 700; }
 .dlg.settings .web-field { display: flex; flex-direction: column; gap: .333rem; margin: 0 0 .5rem; min-width: 0; }
 .dlg.settings .web-label { color: var(--hw-dim); }
-.dlg.settings .web-input { box-sizing: border-box; width: 100%; min-width: 0; min-height: 2rem; margin: 0; padding: .25rem .667rem; font: inherit;
+.dlg.settings .web-input { box-sizing: border-box; width: 100%; min-width: 0; min-height: var(--hw-hit); margin: 0; padding: .25rem .667rem; font: inherit;
                            color: var(--hw-ink); background: var(--hw-ground); border: 1px solid var(--hw-line); border-radius: .333rem; }
 .dlg.settings .web-input[readonly] { color: var(--hw-ink-2); }
 .dlg.settings .web-input[aria-invalid="true"] { border-color: var(--hw-danger); }
@@ -46,14 +46,14 @@
 .dlg.settings .web-err { margin: 0 0 .5rem; color: var(--hw-danger); text-decoration: underline; overflow-wrap: anywhere; }
 .dlg.settings .web-err:empty { display: none; }
 .dlg.settings .web-err::before { content: "! "; font-weight: 700; }
-.dlg.settings .web-btn { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; min-height: 2rem; padding: .25rem 1rem;
+.dlg.settings .web-btn { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; min-height: var(--hw-hit); padding: .25rem 1rem;
                          font-size: 1rem; letter-spacing: 0; text-transform: none; color: var(--hw-ink-2); background: none;
                          border: 1px solid var(--hw-line); border-radius: .667rem; }
 .dlg.settings .web-btn:hover { color: var(--hw-ink); background: var(--hw-rose-wash); }
 .dlg.settings .web-btn:disabled { color: var(--hw-dim); cursor: default; background: none; }
 .dlg.settings .web-solid { color: var(--hw-on-accent); background: var(--hw-rose-deep); border-color: var(--hw-rose-deep); font-weight: 700; }
 .dlg.settings .web-solid:hover { color: var(--hw-on-accent); background: var(--hw-rose-deep); }
-.dlg.settings .web-tb { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; min-height: 2rem; margin: .5rem 0 0; padding: 0 .25rem;
+.dlg.settings .web-tb { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; min-height: var(--hw-hit); margin: .5rem 0 0; padding: 0 .25rem;
                         font: inherit; color: var(--hw-ink-2); text-decoration: underline; cursor: pointer; }
 .dlg.settings .web-tb:hover { color: var(--hw-ink); }
 .dlg.settings :is(.web-btn, .web-tb):focus-visible { outline: 2px solid var(--hw-rose); outline-offset: 1px; }

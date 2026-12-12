@@ -7,6 +7,11 @@
 //
 // The words are one table, `STRINGS`. A unit test reads the spec and fails when a string here differs from the spec's text or
 // a string the rules name is missing here, so the page and the spec cannot drift apart.
+//
+// A failure's text is matched, never read: `sameFailure` (reasons.ts, the one place that reads a failure's text) says whether a failure is
+// exactly one of the fixed sentences below. The two modules import each other; both only use the other inside a function, so neither
+// needs the other at load.
+import { sameFailure } from "./reasons.js";
 
 /** Every fixed text of the vault on the page. The spec's section 6.6 holds each of them verbatim. */
 export const STRINGS = {
@@ -160,18 +165,16 @@ export function syncLine(state: string): string {
  * (`{code, reason, text}`) whose text is exactly it. A text that merely contains it is not.
  */
 export function isLockedFailure(failure: unknown): boolean {
-  if (typeof failure === "string") return failure === LOCKED_TEXT;
-  if (failure instanceof Error) return failure.message === LOCKED_TEXT;
-  if (typeof failure === "object" && failure !== null) return (failure as { text?: unknown }).text === LOCKED_TEXT;
-  return false;
+  if (typeof failure === "object" && failure !== null && !(failure instanceof Error)) return (failure as { text?: unknown }).text === LOCKED_TEXT;
+  return sameFailure(failure, LOCKED_TEXT);
 }
 
-export type FailureWord = "cancelled" | "lost" | "no_screen_lock" | "failed" | "other";
+const FAILURE_WORDS = ["cancelled", "lost", "no_screen_lock", "failed"] as const;
+export type FailureWord = (typeof FAILURE_WORDS)[number] | "other";
 
 /** The fixed word a vault command failed with; any other text is `other` and is never shown. */
 export function failureWord(failure: unknown): FailureWord {
-  const text = typeof failure === "string" ? failure : failure instanceof Error ? failure.message : "";
-  return text === "cancelled" || text === "lost" || text === "no_screen_lock" || text === "failed" ? text : "other";
+  return FAILURE_WORDS.find((word) => sameFailure(failure, word)) ?? "other";
 }
 
 /** The event on `document` that the vault module fires when an action waits for an unlock; `detail` is `{ action, args }`. */

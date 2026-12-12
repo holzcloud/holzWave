@@ -76,7 +76,7 @@ await runTest("sessions", {}, async ({ harness, open }) => {
   await sawLine(socket, pane, "hello", "the program's answer on the pane's screen");
   await openConnections(page);
   await page.waitForSelector(".conns .cx-sess");
-  equal((await page.locator(".conns .cx-sess-writer").allTextContents()).join(","), "held", "the list says somebody writes");
+  equal((await page.locator(".conns .cx-sess-writer").allTextContents()).join(","), "in use", "the list says somebody writes");
   await closeConnections(page);
 
   // ---- a second tab of the same person shows the same pane, and both type into the one session ----------------------------

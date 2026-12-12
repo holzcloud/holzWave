@@ -140,6 +140,17 @@ async function targetsCase(page, url) {
   const bar = await page.evaluate(() => ({ bar: document.getElementById("bar").getBoundingClientRect().toJSON(), stage: document.getElementById("stage").getBoundingClientRect().toJSON() }));
   assert.ok(bar.bar.height >= 90, `the bar is two rows of 44 px (${bar.bar.height})`);
   assert.ok(Math.abs(bar.bar.bottom - bar.stage.top) <= 1, "the stage starts under the bar");
+
+  // The rows of the pane menu are 44 px high on the tablet too, and the layer keeps its 16 to 20 rem.
+  await page.locator("#overlay .panehead .ph-more").first().click();
+  await page.locator(".pane-menu").waitFor();
+  const rows = await page.evaluate(() => [...document.querySelectorAll(".pane-menu [role=menuitem]")].map((n) => n.getBoundingClientRect().height));
+  assert.ok(rows.length >= 6, `the pane menu has its rows (${rows.length})`);
+  for (const h of rows) assert.ok(h >= 44 - 0.01, `a pane menu row is ${h} high, not 44`);
+  const layer = await page.evaluate(() => ({ w: document.querySelector(".pane-menu").getBoundingClientRect().width, rem: parseFloat(getComputedStyle(document.documentElement).fontSize) }));
+  assert.ok(layer.w >= 16 * layer.rem - 0.5 && layer.w <= 20 * layer.rem + 0.5, `the pane menu is ${layer.w} wide (${layer.rem} px a rem)`);
+  await page.keyboard.press("Escape");
+  await page.locator(".pane-menu").waitFor({ state: "detached" });
 }
 
 /** One drag of a divider: the line and its touch area, then the touch and the mouse gesture. */
@@ -309,14 +320,14 @@ async function widthCase(page, url) {
   assert.equal(await sheetPresent(page), false, "tablet.css is not loaded");
   assert.equal(await page.locator("#phone-nav").count(), 1, "the phone bar is there");
 
-  // A window that is a tablet and then narrows: the sheet goes away again and the pane header is 24 px.
+  // A window that is a tablet and then narrows: the sheet goes away again and the pane header is 28 px.
   await openTablet(page, url);
   assert.ok(await sheetPresent(page));
   await page.setViewportSize({ width: 700, height: 800 });
   await page.waitForFunction(() => document.documentElement.classList.contains("layout-phone"));
   await page.waitForFunction(() => document.querySelector('link[href*="tablet.css"]') === null);
   await frames(page, 3);
-  assert.equal((await measured(page)).header, 24, "the header strip is the desktop's 24 px again");
+  assert.equal((await measured(page)).header, 28, "the header strip is the desktop's 28 px again");
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.waitForFunction(() => document.documentElement.classList.contains("layout-tablet"));
   await settle(page);
@@ -329,7 +340,7 @@ async function widthCase(page, url) {
   assert.ok(!(await rootHas(page, "layout-tablet")) && !(await rootHas(page, "layout-phone")));
   assert.equal(await sheetPresent(page), false, "no tablet.css on a desktop");
   const m = await measured(page);
-  assert.equal(m.header, 24, "the desktop's header strip");
+  assert.equal(m.header, 28, "the desktop's header strip");
   assert.equal(await page.locator(".divider").evaluate((n) => n.getBoundingClientRect().width), 8, "and divider");
   assert.equal(await page.locator("#keyrow").count(), 0, "and no key row");
 }

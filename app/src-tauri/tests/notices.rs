@@ -269,6 +269,21 @@ fn every_vendored_licence_file_is_pinned_recorded_and_in_the_notices() {
     }
 }
 
+/// curve25519-dalek 5.1.0 dropped the notice of The Go Authors from its `LICENSE` while its sources still state that code
+/// was derived from their ed25519 implementation. holzWave keeps shipping it (`about.toml` says how), so removing the
+/// kept file, its row and its clarification together at a crate update must not pass unnoticed.
+#[test]
+fn the_notice_of_the_go_authors_for_curve25519_dalek_is_kept() {
+    let notices = text("THIRD-PARTY-NOTICES.txt");
+    if !notice_lines(&notices, "crate: ").iter().any(|c| c.starts_with("curve25519-dalek ")) {
+        return;
+    }
+    assert!(
+        notices.contains("Copyright (c) 2012 The Go Authors. All rights reserved."),
+        "THIRD-PARTY-NOTICES.txt lacks the notice of The Go Authors for curve25519-dalek: keep the second clarification file in packaging/notices/about.toml and run `{REGENERATE}`"
+    );
+}
+
 #[test]
 fn every_crate_with_the_standard_text_is_recorded_with_the_reason_it_has_no_licence_file() {
     let notices = text("THIRD-PARTY-NOTICES.txt");

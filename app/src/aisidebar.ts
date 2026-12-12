@@ -13,9 +13,9 @@ import { chatClosed, mountChat, releaseChat } from "./chat.js";
 import type { ChatView, SidebarHandle } from "./chat.js";
 import { isChatId } from "./chatstate.js";
 import { faultText } from "./chatview.js";
-import { LIST_NOTES, armWords, headTitle, listRows, readChatList } from "./chatlist.js";
+import { LIST_NOTES, deleteName, headTitle, listRows, readChatList } from "./chatlist.js";
 import type { RowView } from "./chatlist.js";
-import { el, loadStyles, setText } from "./dom.js";
+import { armed, armedWords, el, loadStyles, setText } from "./dom.js";
 import { focusInput } from "./keyboard.js";
 import { onOverlayRender, renderOverlay } from "./overlay.js";
 import { applyView } from "./scene.js";
@@ -53,8 +53,8 @@ let listOpen = false;
 let reading = false;
 let making = false;
 let opening: Promise<string | null> | null = null;
-/** The delete button that the first press armed, or null. */
-let armed: HTMLButtonElement | null = null;
+/** The drawing of the rows now in the list: its signal ends every armed delete button of it (a redraw, the list closing). */
+let rowsLife: AbortController | null = null;
 /** The chats this form has shown, oldest first: each one that is not on screen is let go of when it is idle. */
 const visited: string[] = [];
 /** The most chats the sweep remembers. */
@@ -284,43 +284,14 @@ function say(text: string, kind: "note" | "error"): void {
   else statusLine.dataset.kind = kind;
 }
 
-function disarm(): void {
-  const button = armed;
-  if (button === null) return;
-  armed = null;
-  button.removeAttribute("data-armed");
-  setText(button, armWords(false));
-  document.removeEventListener("pointerdown", onOutsidePress, true);
-  document.removeEventListener("keydown", onOutsideKey, true);
-}
-
-/** The first press on a delete button: it says `Delete?` and waits for a second press on the same button. */
-function arm(button: HTMLButtonElement): void {
-  disarm();
-  armed = button;
-  button.dataset.armed = "true";
-  setText(button, armWords(true));
-  document.addEventListener("pointerdown", onOutsidePress, true);
-  document.addEventListener("keydown", onOutsideKey, true);
-}
-
-/** A press anywhere but on the armed button disarms it. */
-function onOutsidePress(e: Event): void {
-  if (armed !== null && e.target !== armed) disarm();
-}
-
-/** A key anywhere but on the armed button disarms it; `Escape` inside the list is the list's own and disarms first. */
-function onOutsideKey(e: Event): void {
-  if (armed === null) return;
-  const key = (e as KeyboardEvent).key;
-  const inList = listBox !== null && e.target instanceof Node && listBox.contains(e.target);
-  if (key === "Escape" && inList) return;
-  if (e.target === armed && (key === "Enter" || key === " ")) return;
-  disarm();
+/** The rows of the list are gone or hidden: every delete button that asked takes its question back. */
+function endRows(): void {
+  rowsLife?.abort();
+  rowsLife = null;
 }
 
 function closeList(): void {
-  disarm();
+  endRows();
   listOpen = false;
   if (listBox !== null) listBox.hidden = true;
   titleButton?.setAttribute("aria-expanded", "false");
@@ -357,7 +328,6 @@ async function toggleList(): Promise<void> {
   if (!understood && sentence === "") sentence = LIST_NOTES.unreadable;
   say(sentence, "error");
   drawList(list.notes, listRows(list.chats, current, chatTitles.get(current) ?? "", chatPanes(), Math.floor(Date.now() / 1000)));
-  disarm();
   listOpen = true;
   listBox.hidden = false;
   titleButton?.setAttribute("aria-expanded", "true");
@@ -366,7 +336,10 @@ async function toggleList(): Promise<void> {
 }
 
 function drawList(notes: readonly string[], rows: readonly RowView[]): void {
-  if (listEl === null || notesBox === null) return;
+  if (listEl === null || notesBox === null || root === null) return;
+  endRows();
+  const life = new AbortController();
+  rowsLife = life;
   notesBox.replaceChildren();
   for (const note of notes) el("p", "ai-side-note", notesBox).textContent = note;
   listEl.replaceChildren();
@@ -384,14 +357,17 @@ function drawList(notes: readonly string[], rows: readonly RowView[]): void {
     el("span", "ai-side-meta", pick).textContent = row.meta;
     pick.addEventListener("click", () => void choose(row));
     if (row.canDelete) {
-      const del = control("ai-side-del", item, armWords(false));
-      del.setAttribute("aria-label", "Delete");
+      // The glyph is the plain label; asking twice is a layer over the row (6.37), so the button keeps its size. The accessible name
+      // carries the chat, plain and armed. The scope is the column: a press or the focus anywhere in it takes the question back.
+      const del = control("ai-side-del", item, "");
+      del.setAttribute("title", deleteName(row.title));
       del.setAttribute("aria-describedby", name.id);
-      del.addEventListener("click", () => {
-        say("", "note");
-        if (armed === del) void remove(row.id);
-        else arm(del);
+      del.addEventListener("click", () => say("", "note"));
+      armed(del, "×", armedWords("Delete"), root, life.signal, () => remove(row.id), {
+        name: deleteName(row.title),
+        armedName: deleteName(row.title, true),
       });
+      del.querySelector(".arm-armed")?.classList.add("cl-armed");
     }
   }
 }
@@ -402,7 +378,6 @@ async function choose(row: RowView): Promise<void> {
   if (row.pane !== null) {
     const pane = row.pane;
     if (!(state.view?.panes.some(([id]) => id === pane) ?? false)) {
-      disarm();
       say(LIST_NOTES.otherTab, "note");
       return;
     }
@@ -422,7 +397,6 @@ async function choose(row: RowView): Promise<void> {
 
 /** The second press on an armed delete button: the core deletes the chat with its file and stops a reply of it. */
 async function remove(id: string): Promise<void> {
-  disarm();
   try {
     await call("ai_conversation_delete", { conversation: id });
   } catch (e) {
@@ -460,16 +434,12 @@ async function pressNew(): Promise<void> {
   }
 }
 
-/** The keys of the list: the arrows move between the rows, `Escape` disarms first and then closes. */
+/** The keys of the list: the arrows move between the rows, `Escape` closes (an armed delete button has taken it back first). */
 function onListKey(e: KeyboardEvent): void {
   if (listBox === null) return;
   if (e.key === "Escape") {
     e.preventDefault();
     e.stopPropagation();
-    if (armed !== null) {
-      disarm();
-      return;
-    }
     closeList();
     titleButton?.focus({ preventScroll: true });
     return;

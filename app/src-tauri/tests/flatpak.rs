@@ -633,14 +633,14 @@ fn nothing_under_packaging_holds_a_signing_key_or_fetches_from_anywhere_but_the_
         for marker in ["BEGIN PGP", "PRIVATE KEY", "gpg-key", "gpg-sign", "gpg_key"] {
             assert!(!text.contains(marker), "{} mentions {marker}", file.display());
         }
-        for url in unlisted_fetches(&file, &text) {
-            panic!(
-                "{} names {url}: only the Zig archive (and its index, in a comment), the pinned rustup-init of the server image \
-                 (with its version pin and sha256 check in the same file), the project's page and the pinned sources of a JSON \
-                 file below packaging/flatpak/generated/ are allowed",
-                file.display()
-            );
-        }
+        let unlisted = unlisted_fetches(&file, &text);
+        assert!(
+            unlisted.is_empty(),
+            "{} names {unlisted:?}: only the Zig archive (and its index, in a comment), the pinned rustup-init of the server image \
+             (with its version pin and sha256 check in the same file), the project's page and the pinned sources of a JSON \
+             file below packaging/flatpak/generated/ are allowed",
+            file.display()
+        );
     }
 }
 
@@ -881,8 +881,8 @@ fn the_metainfo_names_the_developer_the_links_the_brand_colours_and_the_releases
     assert!(xml.contains("<content_rating type=\"oars-1.1\"/>"), "OARS");
     // Releases: every one has a date and notes; a beta is a development release; none is invented.
     let releases = xml.split("<releases>").nth(1).and_then(|r| r.split("</releases>").next()).expect("releases");
-    assert_eq!(releases.matches("<release ").count(), 5, "the five releases of the project: {releases}");
-    for version in ["0.0.1-beta4", "0.0.1-beta3", "0.0.1-beta2", "0.0.1-beta1", "0.0.1-alpha3"] {
+    assert_eq!(releases.matches("<release ").count(), 6, "the six releases of the project: {releases}");
+    for version in ["0.0.1", "0.0.1-beta4", "0.0.1-beta3", "0.0.1-beta2", "0.0.1-beta1", "0.0.1-alpha3"] {
         let entry = releases.split(&format!("<release version=\"{version}\"")).nth(1).unwrap_or_else(|| panic!("release {version}"));
         let tag = entry.split('>').next().expect("a tag");
         assert!(tag.contains("date=\"2026-"), "{version} has a date: {tag}");

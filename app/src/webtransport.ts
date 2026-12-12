@@ -378,8 +378,9 @@ export function createTransport(deps: TransportDeps): Transport {
         let text: string;
         try {
           text = JSON.stringify({ id, cmd, args: args ?? {} });
-        } catch (e) {
-          reject(e instanceof Error ? e.message : "the request cannot be sent");
+        } catch {
+          // The Error is not copied: its message is not for the page to say (docs/design.md 6.37).
+          reject("the request cannot be sent");
           return;
         }
         if (overBytes(text, MAX_REQUEST_BYTES)) {

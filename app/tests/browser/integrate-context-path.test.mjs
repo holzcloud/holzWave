@@ -22,6 +22,14 @@ export default async function ({ page, url, errors }) {
   assert.equal(await word.evaluate((n) => getComputedStyle(n, "::before").content), '"! "');
   assert.equal(await page.locator(`${kube} .cx-act[data-act=path]`).textContent(), "Set path");
   assert.equal(await page.locator(`${kube} .cx-sel`).textContent(), "—");
+  assert.equal(await page.locator(`${kube} .cx-caret`).isHidden(), true, "a dash that opens nothing has no caret");
+
+  // The word and `Set path` are the one line under the row; the row's own line keeps its height.
+  const first = await page.locator(`${kube} .cx-r1`).boundingBox();
+  const under = await page.locator(`${kube} .cx-state`).boundingBox();
+  assert.ok(under.y >= first.y + first.height - 0.5, "the state line is under the first line");
+  assert.equal(await page.locator(`${kube} .cx-state .cx-act[data-act=path]`).count(), 1, "Set path is on the line under the row");
+  assert.equal(await page.locator(`${kube} .cx-r1 .cx-act`).count(), 0, "not on the first line");
 
   // The button opens the field of the block (the same component), under the row.
   await page.locator(`${kube} .cx-act[data-act=path]`).click();
@@ -71,5 +79,6 @@ export default async function ({ page, url, errors }) {
   await page.waitForFunction(() => document.querySelector(".cx-reason")?.textContent === "kubectl cannot be used: writable by everyone.");
   assert.equal(await page.locator(`${kube} .cx-word[data-kind=missing]`).count(), 0, "no word of the page's own for it");
   assert.equal(await page.locator(`${kube} .cx-act[data-act=path]`).count(), 1);
+  assert.equal(await page.locator(`${kube} .cx-state .cx-reason`).count(), 1, "the reason is on the line under the row, beside Set path");
   assert.deepEqual(errors, [], "the page reported errors");
 }

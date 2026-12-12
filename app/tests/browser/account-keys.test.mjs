@@ -4,6 +4,7 @@
 // result only when it returned one, removed after a second press), the unlock passphrase, the unlock of a locked store, and the new
 // recovery code shown once. Each change goes through `Confirm it is you`.
 import assert from "node:assert/strict";
+import { shown } from "./lib.mjs";
 import { errorText, focusedName } from "./websession-lib.mjs";
 import { STEP, clean, confirmWith, dialog, fixture, holdsSecret, installAuthenticator, itemsOf, legends, openAccountDialog, rowOf, statusLine, stepUpRoute } from "./account-lib.mjs";
 
@@ -50,6 +51,9 @@ export default async function ({ page, url, errors }) {
     assert.deepEqual(await rowOf(page, "passkeys"), { name: "3 passkeys", state: "saved", button: "Add passkey" });
     assert.ok((await itemsOf(page, "passkeys")).some((row) => row.startsWith("Laptop | not used yet")), "the new row is there");
     assert.equal(await statusLine(page), "Saved.");
+    // The focus goes back to the main control of the row that was changed, by its id (the row is now in the group Sign-in).
+    await page.waitForFunction(() => document.activeElement?.closest("[data-group]")?.dataset.group === "passkeys" && document.activeElement.classList.contains("acc-main"));
+    assert.equal(await focusedName(page), "Add passkey");
     const sent = server.requests("POST", "/api/me/passkeys").map((r) => r.json);
     assert.deepEqual(sent[0], { step: "begin", name: "Laptop" });
     assert.equal(sent[1].step, "finish");
@@ -103,16 +107,19 @@ export default async function ({ page, url, errors }) {
     ]);
     const remove = page.locator('.account [data-group="passkeys"] .acc-danger').first();
     await remove.click();
-    assert.equal(await remove.textContent(), "Click again to remove");
+    assert.equal(await shown(remove), "Press again to remove");
     assert.equal(await remove.getAttribute("data-armed"), "true");
+    assert.match(await remove.getAttribute("aria-label"), /^Press again to remove \S/, "armed it names the passkey");
     assert.equal(server.count("DELETE", "/api/me/passkeys/k1"), 0, "the first press only arms the button");
     await page.keyboard.press("Tab");
-    assert.equal(await remove.textContent(), "Remove", "leaving the button disarms it");
+    assert.equal(await shown(remove), "Remove", "leaving the button disarms it");
     await remove.click();
     await remove.click();
     await page.waitForFunction(() => document.querySelector(".account .set-status")?.textContent !== "");
     assert.equal(await statusLine(page), "This is your last way to sign in. Add another first.");
     assert.equal((await itemsOf(page, "passkeys")).length, 2, "the row stays");
+    assert.equal(await shown(remove), "Remove", "a refusal shows the plain label again");
+    assert.equal(await remove.isEnabled(), true, "and the button works again");
     await remove.click();
     await remove.click();
     await page.waitForFunction(() => document.querySelector('.account [data-group="passkeys"] .acc-name')?.textContent === "1 passkey");
@@ -143,6 +150,11 @@ export default async function ({ page, url, errors }) {
       },
       stepUpRoute,
     ]);
+    // The passphrase and the recovery code are the two rows of the group `Saved passwords`.
+    assert.deepEqual(
+      await page.evaluate(() => Array.from(document.querySelectorAll(".account .acc-section")).filter((s) => s.querySelector(":scope > legend").textContent === "Saved passwords").flatMap((s) => Array.from(s.querySelectorAll("[data-group]")).map((g) => g.dataset.group))),
+      ["passphrase", "recovery"],
+    );
     await page.getByRole("button", { name: "Set" }).click();
     assert.equal(await page.getByLabel("New passphrase").getAttribute("autocomplete"), "new-password");
     assert.equal(await focusedName(page), "New passphrase");
@@ -207,7 +219,7 @@ export default async function ({ page, url, errors }) {
     await page.waitForSelector(".account .lg-code");
     assert.equal(await page.locator(".account .lg-code").textContent(), RECOVERY, "the code in groups of four");
     assert.equal(await page.locator(".account .set-status").textContent(), "");
-    assert.equal(await dialog(page).getByRole("button", { name: "Close", exact: true }).isDisabled(), true, "the dialog cannot be left");
+    assert.equal(await dialog(page).getByRole("button", { name: "Close account", exact: true }).isDisabled(), true, "the dialog cannot be left");
     await page.keyboard.press("Escape");
     assert.equal(await dialog(page).count(), 1, "Escape does nothing while the code is shown");
     const go = page.getByRole("button", { name: "Continue" });
@@ -219,7 +231,7 @@ export default async function ({ page, url, errors }) {
     await page.waitForFunction(() => document.querySelector(".account .set-status")?.textContent === "Saved.");
     assert.equal(await page.locator(".account .lg-code").count(), 0, "the code is not hidden but gone");
     assert.deepEqual(await holdsSecret(page, [RECOVERY, "ABCDEFGH", "ABCD-EFGH"]), [], "the code is nowhere in the page, storage, title or address");
-    assert.equal(await dialog(page).getByRole("button", { name: "Close", exact: true }).isDisabled(), false);
+    assert.equal(await dialog(page).getByRole("button", { name: "Close account", exact: true }).isDisabled(), false);
     assert.deepEqual(server.requests("POST", "/api/me/recovery").map((r) => r.json), [{}, {}]);
     await page.keyboard.press("Escape");
     await dialog(page).waitFor({ state: "detached" });

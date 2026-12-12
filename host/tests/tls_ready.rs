@@ -74,7 +74,7 @@ fn the_link_to_a_server_asks_the_flag_in_one_android_only_line() {
     // It is the one function every request of the link goes through, and each request asks it before it is made.
     let ready = text.find("fn network_ready()").expect("fn network_ready");
     assert!(text.find("tls_ready::require()").expect("the hook") > ready);
-    for request in ["signin::me(", "signin::poll(", "client.start(", "signin::revoke_self("] {
+    for request in ["signin::me(", "signin::poll(", "client.start_with_install(", "signin::kept(", "signin::revoke_self("] {
         let at = text.find(request).unwrap_or_else(|| panic!("{request} is called"));
         let check = text[..at].rfind("network_ready()").unwrap_or_else(|| panic!("no check before {request}"));
         assert!(at - check < 600, "{request} follows its own check of the flag closely");

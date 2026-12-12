@@ -20,7 +20,7 @@
 .frame-left .bar-window { grid-column: 1; }
 .frame-flat.frame-right .bar-window { margin-right: calc(-1 * var(--bar-pad)); }
 .frame-flat.frame-left .bar-window { margin-left: calc(-1 * var(--bar-pad)); }
-/* Round: the 28 px hit boxes are centred in the 32 px row with 6 px between them. */
+/* Round: the hit boxes (`--hw-hit`, 28 px at 100 %) are centred in the title row with 6 px between them. */
 .frame-round .bar-window { align-items: center; gap: calc(6rem / 12); }
 /* In full screen the group is not drawn (the attribute is set from the window's state): `display: flex` above would win
    over the browser's own rule for `hidden`. With no buttons the host name and the clock end at the bar's padding, and on the
@@ -30,10 +30,11 @@
 .frame-own.frame-left #bar:has(.bar-window[hidden]) .bar-workspaces { margin-left: 0; }
 
 /* Flat: 46 by 32 px, the glyph alone, drawn with 1 px strokes in the current colour so it is the same on every platform and
-   does not depend on a font. The floor of 28 px holds at any UI scale. */
+   does not depend on a font. A flat button is as high as the whole title row (`--hw-title-row` of the bar: the token plus 4 rem/12), so it
+   is never under the floor at any UI scale. */
 #bar .bar-window .wf-btn {
   position: relative; display: flex; align-items: center; justify-content: center;
-  width: max(28px, calc(46rem / 12)); height: max(28px, calc(32rem / 12)); min-width: 0; max-width: none;
+  width: max(var(--hw-hit), calc(46rem / 12)); height: var(--hw-title-row); min-width: 0; max-width: none;
   padding: 0; border: 0; border-radius: 0; background: none; color: var(--hw-dim); line-height: 1;
 }
 #bar .bar-window .wf-btn:hover { background: var(--hw-rose-wash); color: var(--hw-ink); }
@@ -45,7 +46,7 @@
 /* Round: the hit box is 28 by 28 px (floor 28 px at every scale); the drawn shape is a circle of 24 px with a 1 px `--hw-line`
    ring, made by the button's own pseudo element so there is still one focusable element. The wash of the pointer fills the
    circle, the glyph is 8 px, and the 2 px keyboard ring stays on the hit box. */
-.frame-round #bar .bar-window .wf-btn { width: max(28px, calc(28rem / 12)); height: max(28px, calc(28rem / 12)); }
+.frame-round #bar .bar-window .wf-btn { width: var(--hw-hit); height: var(--hw-hit); }
 .frame-round #bar .bar-window .wf-btn:hover { background: none; }
 .frame-round #bar .bar-window .wf-btn::before {
   content: ""; position: absolute; inset: 0; margin: auto; box-sizing: border-box; border-radius: 50%;

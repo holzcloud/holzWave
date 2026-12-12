@@ -8,7 +8,7 @@ For the owner's own Linux machines (a Debian family and a Fedora family distribu
 is built and run locally: no step here uses GitHub to build, creates a tag or a release. From `0.0.1-beta4` on, the release
 packages are built by the manual workflow `release.yml` on GitHub-hosted runners (x86_64 on amd64, aarch64 on arm64), running
 the scripts of the two sections below; see [building.md](building.md#the-release-run). The manual `linux-packages.yml` workflow
-(x86_64 only) still exists and made the `0.0.1-beta2` packages on an amd64 runner.
+(x86_64 only) stays a fallback to be started by hand and is not part of the release run.
 The result is a `.deb`, an `.rpm` and an AppImage, for x86_64 and for aarch64. The container scripts leave them unsigned;
 `scripts/sign-linux.sh` can add a minisign signature to each, but no release has been signed yet. What is signed, how to check it and what is untested is in
 [signing.md](signing.md).
@@ -152,9 +152,9 @@ root of the checkout, not in `app`:
 
 | Format | Folder | Name on x86_64 (the container made the arm64 ones) |
 |---|---|---|
-| deb | `target/release/bundle/deb/` | `holzWave_0.0.1-beta2_amd64.deb` (arm64: `..._arm64.deb`) |
-| rpm | `target/release/bundle/rpm/` | `holzWave-0.0.1-beta2-1.x86_64.rpm` (arm64: `...aarch64.rpm`) |
-| AppImage | `target/release/bundle/appimage/` | `holzWave_0.0.1-beta2_amd64.AppImage` (the arm64 one was `..._aarch64.AppImage`) |
+| deb | `target/release/bundle/deb/` | `holzWave_0.0.1_amd64.deb` (arm64: `..._arm64.deb`) |
+| rpm | `target/release/bundle/rpm/` | `holzWave-0.0.1-1.x86_64.rpm` (arm64: `...aarch64.rpm`) |
+| AppImage | `target/release/bundle/appimage/` | `holzWave_0.0.1_amd64.AppImage` (the arm64 one was `..._aarch64.AppImage`) |
 
 Look in the folder: the bundler chooses the names. The package's `Depends` (deb) and `Requires` (rpm) are
 WebKitGTK 4.1 and GTK 3; nothing else, and no package runs an install script (the container build checked both, and
@@ -169,9 +169,9 @@ command is the reported workaround (unverified here).
 ### Install and remove
 
 ```sh
-sudo apt install ./target/release/bundle/deb/holzWave_0.0.1-beta2_amd64.deb      # Debian family; resolves WebKitGTK
-sudo dnf install ./target/release/bundle/rpm/holzWave-0.0.1-beta2-1.x86_64.rpm   # Fedora family
-chmod +x ./target/release/bundle/appimage/holzWave_0.0.1-beta2_amd64.AppImage    # AppImage: nothing is installed
+sudo apt install ./target/release/bundle/deb/holzWave_0.0.1_amd64.deb      # Debian family; resolves WebKitGTK
+sudo dnf install ./target/release/bundle/rpm/holzWave-0.0.1-1.x86_64.rpm   # Fedora family
+chmod +x ./target/release/bundle/appimage/holzWave_0.0.1_amd64.AppImage    # AppImage: nothing is installed
 ```
 
 The installed program is `holzwave-app`, the menu entry is "holzWave" under System or Terminal, and the desktop file is
@@ -303,7 +303,7 @@ Set one for a single run:
 ```sh
 WEBKIT_DISABLE_DMABUF_RENDERER=1 cargo run -p holzwave-app          # from the checkout
 WEBKIT_DISABLE_DMABUF_RENDERER=1 holzwave-app                        # an installed deb or rpm
-WEBKIT_DISABLE_DMABUF_RENDERER=1 ./holzWave_0.0.1-beta1_amd64.AppImage
+WEBKIT_DISABLE_DMABUF_RENDERER=1 ./holzWave_0.0.1_amd64.AppImage
 ```
 
 Set one for the menu entry of an installed package: copy `/usr/share/applications/holzWave.desktop` to
@@ -324,8 +324,8 @@ it in an issue (the speed, the GPU and the driver) rather than trusting the labe
 
 ## Flatpak
 
-**Status: unverified.** A Flatpak is the last and conditional part of this phase: it ships with 0.0.1 only if it builds on
-the owner's Linux machine and runs there, which has not happened yet. `sh scripts/build-flatpak.sh` builds and installs it (it needs `flatpak`,
+**Status: unverified.** A Flatpak ships with a release only if it builds on the owner's Linux machine and runs there, which
+has not happened yet; `0.0.1` carries none. `sh scripts/build-flatpak.sh` builds and installs it (it needs `flatpak`,
 `flatpak-builder`, the GNOME 51 runtime and SDK and two SDK extensions, and the network), and
 [flatpak.md](flatpak.md) says what it costs in sandboxing (the app can run commands on the host and use the network),
 what is known to differ, and what to do if it does not build. This guide's own build does not make one.

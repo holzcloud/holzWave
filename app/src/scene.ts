@@ -72,6 +72,8 @@ export async function initScene(): Promise<void> {
   state.metrics = measure();
   window.addEventListener("resize", fit);
   watchDpr();
+  // A finger's header is taller (44 px): the pointer kind can change while the page runs (a tablet that gets a mouse), and the grid follows.
+  if (typeof window.matchMedia === "function") window.matchMedia("(pointer: coarse)").addEventListener("change", fit);
   // The cursor phase follows the preferences, and a key press (heard before any handler) restarts it.
   onPreferenceChange(syncBlink);
   window.addEventListener("keydown", restartBlink, true);
@@ -140,6 +142,11 @@ export function focusCanvas(): void {
   canvas().focus();
 }
 
+/** Whether the primary pointer is coarse (a touch screen): the pane header is then as tall as a finger's target. */
+function coarsePointer(): boolean {
+  return typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
+}
+
 /**
  * Cell size in CSS pixels, snapped so that `cell * dpr` is a whole number of device pixels: the glyph grid the
  * renderers draw, the overlay and the hit tests then all use the same pitch (a fractional cell drifts at dpr 2).
@@ -151,7 +158,7 @@ function measure(): Metrics {
   probe.font = font(0);
   const dpr = window.devicePixelRatio || 1;
   const root = document.documentElement;
-  state.headerPx = headerHeight(parseFloat(getComputedStyle(root).fontSize), dpr, layoutNow());
+  state.headerPx = headerHeight(parseFloat(getComputedStyle(root).fontSize), dpr, layoutNow(), coarsePointer());
   root.style.setProperty("--hw-header", `${state.headerPx}px`);
   const snap = (cssPx: number) => Math.max(1, Math.round(cssPx * dpr)) / dpr;
   return {

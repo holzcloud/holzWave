@@ -4,6 +4,7 @@
 // `this session` by word and dot), the sign-out of another session after `Confirm it is you`, `Sign out everywhere` after a second
 // press, the palette entry `Sign out`, a device or passkey name that is not text, and an account that cannot be read.
 import assert from "node:assert/strict";
+import { shown } from "./lib.mjs";
 import { actionTitles } from "./websession-lib.mjs";
 import { STEP, clean, confirmWith, dialog, fixture, focusedName, homeStub, itemsOf, legends, openAccountDialog, runAction, statusLine, stepUpRoute } from "./account-lib.mjs";
 import { sessionRoute, openMain } from "./websession-lib.mjs";
@@ -38,6 +39,15 @@ export default async function ({ page, url, errors }) {
       "Chrome on Linux | 198.51.100.24 | · 3 h ago | Sign out",
       "Safari on iOS | 192.0.2.9 | · 7 h ago | Sign out",
     ]);
+    // The sessions and `Sign out everywhere` are the first part of the group `Sessions and devices`.
+    assert.deepEqual(
+      await page.evaluate(() => {
+        const section = document.querySelector('.account [data-group="sessions"]').closest("fieldset");
+        const part = section.querySelector('[data-group="sessions"]');
+        return [section.querySelector(":scope > legend").textContent, part.querySelectorAll(".acc-item").length, Array.from(part.querySelectorAll("button")).some((b) => b.textContent.includes("Sign out everywhere"))];
+      }),
+      ["Sessions and devices", 3, true],
+    );
     assert.equal(await page.locator('.account [data-group="sessions"] .acc-this').count(), 1, "`this session` only on the current row");
     assert.equal(await page.locator('.account [data-group="sessions"] .acc-item:first-child button').count(), 0, "no Sign out on this session");
     assert.equal(await page.locator(".account .acc-addr").first().textContent(), "203.0.113.7");
@@ -83,10 +93,10 @@ export default async function ({ page, url, errors }) {
     ]);
     const everywhere = page.locator(".account .acc-end .acc-danger");
     await everywhere.click();
-    assert.equal(await everywhere.textContent(), "Click again to sign out everywhere");
+    assert.equal(await shown(everywhere), "Press again to sign out everywhere");
     assert.equal(server.count("DELETE", "/api/me/sessions"), 0, "the first press only arms the button");
     await page.keyboard.press("Tab");
-    assert.equal(await everywhere.textContent(), "Sign out everywhere", "leaving the button disarms it");
+    assert.equal(await shown(everywhere), "Sign out everywhere", "leaving the button disarms it");
     await everywhere.click();
     await everywhere.click();
     await confirmWith(page, STEP_PW);
@@ -95,6 +105,27 @@ export default async function ({ page, url, errors }) {
     assert.equal(new URL(page.url()).pathname, "/", "the location was replaced by the start page");
     assert.equal(await page.evaluate(() => history.length), 2, "replaced, not pushed: the account page is not a step back");
     assert.deepEqual(server.foreign, []);
+  }
+
+  // ---- `Sign out everywhere` refused: the plain label is back, the button works again, the dialog says why ------------------------------------
+  {
+    const state = { me: fixture() };
+    const server = await openAccountDialog(page, url, state, [
+      homeStub,
+      { method: "DELETE", path: "/api/me/sessions", status: 500, body: { code: "internal" } },
+      stepUpRoute,
+    ]);
+    const everywhere = page.locator(".account .acc-end .acc-danger");
+    await everywhere.click();
+    await everywhere.click();
+    await page.waitForFunction(() => document.querySelector(".account .set-status")?.textContent !== "");
+    assert.equal(await statusLine(page), "Could not reach the server. Try again.");
+    assert.equal(server.count("DELETE", "/api/me/sessions"), 1, "the refused press was one request");
+    assert.equal(await shown(everywhere), "Sign out everywhere", "a refusal shows the plain label");
+    assert.equal(await everywhere.isEnabled(), true, "and the button works again");
+    assert.equal(await everywhere.getAttribute("data-armed"), "false");
+    assert.equal(new URL(page.url()).pathname !== "/", true, "the window did not leave the dialog");
+    await clean(page, server, [], "sign out everywhere refused");
   }
 
   // ---- the palette entry `Sign out`: the request first, then the location, even when the request fails ---------------------------------------
@@ -131,7 +162,7 @@ export default async function ({ page, url, errors }) {
     await clean(page, server, [], "hostile strings");
   }
 
-  // ---- an account that cannot be read: the sentence, and `Close` is all there is ----------------------------------------------------------------
+  // ---- an account that cannot be read: the sentence, and `Close account` is all there is ----------------------------------------------------------------
   {
     const state = { me: fixture() };
     await openMain(page, url, [sessionRoute(), { path: "/api/me", abort: true }]);
@@ -140,7 +171,7 @@ export default async function ({ page, url, errors }) {
     await page.waitForFunction(() => document.querySelector(".account .set-status")?.textContent !== "");
     assert.equal(await statusLine(page), "Could not reach the server. Try again.");
     assert.deepEqual(await legends(page), []);
-    assert.equal(await focusedName(page), "Close");
+    assert.equal(await focusedName(page), "Close account");
     await page.keyboard.press("Escape");
     await dialog(page).waitFor({ state: "detached" });
     // An answer that is not the documented shape is no account either.

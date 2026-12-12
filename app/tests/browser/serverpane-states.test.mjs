@@ -240,7 +240,16 @@ async function phoneCase(page, url) {
     const title = sess.querySelector(".cx-sess-title").getBoundingClientRect();
     const writer = sess.querySelector(".cx-sess-writer").getBoundingClientRect();
     const meta = sess.querySelector(".cx-sess-meta").getBoundingClientRect();
+    const attach = sess.querySelector('[data-key^="attach-"]').getBoundingClientRect();
+    const end = sess.querySelector(".cx-sess-end").getBoundingClientRect();
     return {
+      state: sess.querySelector(".cx-sess-writer").textContent,
+      stateWhole: sess.querySelector(".cx-sess-writer").scrollWidth <= sess.querySelector(".cx-sess-writer").clientWidth + 1,
+      titleWidth: title.width,
+      windows: sess.querySelector(".cx-sess-att").textContent,
+      endAfterAttach: Math.abs(end.top + end.height / 2 - (attach.top + attach.height / 2)) < 4 && end.left >= attach.right - 1 && attach.top >= meta.bottom - 1,
+      endApart: end.left - attach.right >= 11 && getComputedStyle(sess.querySelector(".cx-sess-end")).borderLeftStyle === "solid",
+      inside: end.right <= innerWidth && attach.left >= 0,
       full: Math.round(box.width) === innerWidth && Math.round(box.height) === innerHeight,
       heights,
       firstLine: Math.abs(title.top - writer.top) < 4 && meta.top >= title.bottom - 1,
@@ -249,10 +258,15 @@ async function phoneCase(page, url) {
   });
   assert.ok(sheet.full, "a full-screen sheet");
   for (const h of sheet.heights) assert.ok(h >= 44, `rows and buttons are at least 44 px (${sheet.heights})`);
-  assert.ok(sheet.firstLine, "the title and held or free on the first line, the rest under it");
+  assert.ok(sheet.firstLine, "the state and the title on the first line, the rest under it");
+  assert.equal(sheet.state, "in use", "the held session says in use");
+  assert.ok(sheet.stateWhole && sheet.titleWidth >= 60, `the state word is whole and the title has room (${sheet.titleWidth})`);
+  assert.match(sheet.windows, /^\d+ windows? attached$|^no window attached$/, "the count says what it counts");
+  assert.ok(sheet.endAfterAttach, "End sits after Attach on one line, under the details (the armed words of End leave no room beside the title, 6.37)");
+  assert.ok(sheet.endApart && sheet.inside, "End is set apart by a gap and a hairline and stays on the screen");
   assert.equal(sheet.overflow, false, "nothing overflows");
   // The focus order of the sessions list is the visual order.
-  const order = await page.evaluate(() => Array.from(document.querySelectorAll(".conns .cx-server button")).map((b) => b.textContent));
+  const order = await page.evaluate(() => Array.from(document.querySelectorAll(".conns .cx-server button")).map((b) => (b.classList.contains("arm") ? Array.from(b.children).filter((c) => getComputedStyle(c).visibility !== "hidden").map((c) => c.textContent).join("") : b.textContent)));
   assert.deepEqual(order, ["Sign out", "New session", "Attach", "End"]);
   await page.keyboard.press("Escape");
 }

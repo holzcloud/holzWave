@@ -8,7 +8,7 @@
 
 <br>
 
-[![Status](https://img.shields.io/badge/status-0.0.1--beta4%20in%20development-FF8FB8?style=for-the-badge)](#status)
+[![Status](https://img.shields.io/badge/status-0.0.1%20pre--release-FF8FB8?style=for-the-badge)](#status)
 [![License](https://img.shields.io/github/license/holzcloud/holzwave?style=for-the-badge&color=4B5563)](LICENSE)
 [![Rust](https://img.shields.io/badge/core-Rust-8D3F63?style=for-the-badge&logo=rust&logoColor=white)](docs/architecture.md)
 
@@ -21,18 +21,25 @@ Nextcloud or your own holzWave server, and an AI chat that sees your terminal on
 **completely offline**, on the device, with no account and no key. Website: [holzcloud.ch/holzwave](https://holzcloud.ch/holzwave).
 
 > [!WARNING]
-> **Beta preview.** holzWave is at `0.0.1-beta4`: a preview build. The Windows installer and the macOS app are unsigned (no Authenticode, no
-> Developer ID, no notarisation). The Linux packages can carry a minisign signature, but none of the releases made so far carries one
-> ([what is signed and what is not](docs/signing.md)).
-> The author has run earlier versions on macOS (Apple Silicon) and Windows, and had not tried `0.0.1-beta4` in the built app on any
-> system when this was written. Its packages are built by a workflow on GitHub-hosted runners that had not been run then, and the
-> Windows installer is built there with MSVC for the first time. None of the Linux packages was started on a Linux desktop or on ARM hardware by the author (earlier alphas and betas
-> were run on Linux). The window in the images below is the
+> **Pre-release.** holzWave is at `0.0.1`, and like every `0.0.x` release it is a pre-release. It is unsigned: nothing in
+> it is signed with a key of the author, the Windows installer has no Authenticode signature, the macOS app is signed ad hoc
+> and not notarised, and the Linux packages carry no minisign signature. The only statement behind a file is its build
+> provenance attestation, which names the workflow run and the commit and is not a signature of the author.
+> No release has been signed yet ([what is signed and what is not](docs/signing.md)).
+>
+> The author has run earlier versions on macOS (Apple Silicon) and Windows. The four gates (the Rust tests with the server
+> tests, the page's unit tests, the browser tests in WebKit and Chromium, and the performance guard) passed
+> three times in a row on one commit before the version bump, and once more on the release commit. That was done on one
+> Apple silicon Mac that was not idle, with no test quarantined. It says nothing about another machine, another operating
+> system or the Linux container. The packages are built by the release workflow on GitHub-hosted runners, and what the author
+> opened of them is in the release notes of that release. The Windows installer is built there with MSVC, and nobody has run
+> it. No Linux package of `0.0.1` was started on a Linux desktop or on ARM hardware by the author unless those release notes
+> say so (earlier alphas and betas were run on Linux). The window in the images below is the
 > design for the release; the table [What works today](#what-works-today) says what is built and what is tested.
 > The own window bar of Windows and Linux has never been seen on a real Windows or Linux window.
 >
-> **Where to get it.** Three ways, from `0.0.1-beta4` on: the downloads on the releases page, the Homebrew tap and, for the
-> server, the container image on ghcr.io, all below and in the [installation guide](docs/install.md).
+> **Where to get it.** Three ways: the downloads on the releases page, the Homebrew tap with its stable and its preview
+> cask and, for the server, the container image on ghcr.io, all below and in the [installation guide](docs/install.md).
 > Every other channel (Flathub, the Microsoft Store, Obtainium, F-Droid) is not available: the state of each, with one
 > word, is on the [distribution page](docs/distribution.md), together with the builds that were never run (Linux desktops,
 > Linux aarch64, Windows ARM64, the Flatpak and the Microsoft Store package on any machine, Android).
@@ -41,46 +48,64 @@ Nextcloud or your own holzWave server, and an AI chat that sees your terminal on
 
 Two Homebrew channels from the casks in this repository:
 
+- **Stable** (`holzwave`): the newest plain release. It follows plain versions only, and `0.0.1` is the first version for
+  which it is written.
 - **Preview** (`holzwave@preview`): the newest alpha, beta or plain release.
-- **Stable** (`holzwave`): the newest plain release, from `0.0.1` on. There is none yet.
+
+Both casks tell you that `0.0.1` is a pre-release, as every `0.0.x` release is. Install one of the two (they cannot be
+installed side by side):
 
 ```sh
 brew tap holzcloud/holzwave https://github.com/holzcloud/holzWave
+
+# stable
+brew trust --cask holzcloud/holzwave/holzwave
+brew install --cask holzcloud/holzwave/holzwave
+
+# or preview
 brew trust --cask holzcloud/holzwave/holzwave@preview
 brew install --cask holzcloud/holzwave/holzwave@preview
 ```
 
-`brew trust` is needed once per cask. Or take the DMG from the [releases](https://github.com/holzcloud/holzWave/releases)
-(right-click, Open, once). The cask removes the quarantine attribute so the unsigned app opens. Update with
-`brew upgrade --cask holzcloud/holzwave/holzwave@preview`. The cask of a version is added by a pull request after the release
-is published; until then it still names the previous version. All steps, and what was not tried, are in the
-[installation guide](docs/install.md).
+`brew trust` is needed once per cask. Or take `holzWave_0.0.1_aarch64.dmg` from the
+[releases](https://github.com/holzcloud/holzWave/releases) (right-click, Open, once). The cask removes the quarantine
+attribute so the unsigned app opens. Update with `brew upgrade --cask holzcloud/holzwave/holzwave` (stable) or
+`brew upgrade --cask holzcloud/holzwave/holzwave@preview` (preview). The casks of a version are added by a pull request after
+the release is published; until it is merged, the preview cask still names the previous version and the stable cask is not
+there. All steps, and what was not tried, are in the [installation guide](docs/install.md).
 
 ## Install (Windows and Linux)
 
-Every [release](https://github.com/holzcloud/holzWave/releases) carries the packages, each with a `.sha256` file:
+The [release](https://github.com/holzcloud/holzWave/releases) `0.0.1`, a pre-release, carries the packages, each with a
+`.sha256` file:
 
-- **Windows (x64):** `holzWave_<version>_x64-setup.exe`, per user, unsigned (SmartScreen: More info, Run anyway).
-- **Linux (x86_64 and aarch64):** `.deb`, `.rpm` and `.AppImage` for each; they need glibc 2.39 or newer and WebKitGTK 4.1
-  (Ubuntu 24.04+, Debian 13+, Fedora 40+).
-- **Check a Linux package:** a release that carries `.minisig` files can be checked with
+- **Windows (x64):** `holzWave_0.0.1_x64-setup.exe`, per user, unsigned (SmartScreen: More info, Run anyway).
+- **Linux (x86_64 and aarch64):** `holzWave_0.0.1_amd64.deb`, `holzWave_0.0.1_x86_64.rpm` and `holzWave_0.0.1_x86_64.AppImage`;
+  on aarch64 `holzWave_0.0.1_arm64.deb`, `holzWave_0.0.1_aarch64.rpm` and `holzWave_0.0.1_aarch64.AppImage`. They need glibc
+  2.39 or newer and WebKitGTK 4.1 (Ubuntu 24.04+, Debian 13+, Fedora 40+).
+- **Check a Linux package:** `0.0.1` carries no `.minisig` file. A release that carries them can be checked with
   `minisign -Vm <file> -p holzwave.pub` and `sha256sum -c SHA256SUMS --ignore-missing`, or with `sh scripts/verify-release.sh <directory>`;
-  the steps and the public key are in [docs/signing.md](docs/signing.md). No release has been signed with the real key yet, and nobody has
-  checked a signature on a real distribution; the scripts were tested with stand-ins and once with a throwaway key in a container.
+  the steps are in [docs/signing.md](docs/signing.md). No release has been signed with the real key yet, and nobody has
+  checked a signature on a real distribution; the scripts were tested with stand-ins and with a throwaway key in a container.
 
-From `0.0.1-beta4` on, the release workflow (`.github/workflows/release.yml`, started by hand) builds the Windows installer on a
-GitHub-hosted Windows runner with MSVC, the Linux packages on Ubuntu 24.04 runners (amd64 and arm64, in the repository's build
-container), the macOS DMG on a macOS runner and the server image, and attaches a build provenance attestation to each file. Earlier
-Windows installers were GNU-ABI cross builds made on a Mac, which the author ran; the MSVC installer was never run by the author. The
-Linux packages were not started on a Linux desktop, and the arm64 ones never on ARM hardware. Reports of what breaks are the point of
-the preview. How to install each file and check it is in the [installation guide](docs/install.md).
+The release workflow (`.github/workflows/release.yml`, started by hand) builds the Windows installer on a GitHub-hosted
+Windows runner with MSVC, the Linux packages on Ubuntu 24.04 runners (amd64 and arm64, in the repository's build container),
+the macOS DMG on a macOS runner and the server image, and attaches a build provenance attestation to each file.
+`.github/workflows/linux-packages.yml` stays a manual fallback for the x86_64 Linux packages and is not part of the release
+run. Earlier Windows installers were GNU-ABI cross builds made on a Mac, which the author ran; the MSVC installer was never run
+by the author. No Linux package of `0.0.1` was started on a Linux desktop by the author unless the release notes say so, and
+the arm64 ones were never run on ARM hardware. Reports of what breaks are the point of a pre-release. How to install each file
+and check it is in the [installation guide](docs/install.md).
 
 ## Install (server, Docker or Kubernetes)
 
 The web build runs holzWave in a browser from one container: people sign in, and each person's terminals run as a user of their
-own on the server. From `0.0.1-beta4` on, each release names the image `ghcr.io/holzcloud/holzwave-server:<version>` (linux/amd64
-and linux/arm64, with an attestation); the author has not pulled it from the registry, and its package is private until the
-owner makes it public after the release. You can also build it from this repository. Run it with Docker Compose or with the
+own on the server. The release `0.0.1`, a pre-release, names the image `ghcr.io/holzcloud/holzwave-server:0.0.1` (linux/amd64
+and linux/arm64, with an attestation). The image package is public (an anonymous read of the manifest of `0.0.1-beta4` answered
+200 on 2026-12-11). The server image of `0.0.1` was not pulled or started by the author unless the release notes of that release
+say so; the author pulled the linux/arm64 variant of `0.0.1-beta4` once on a Mac and started it (2026-12-11, an empty Docker
+configuration, a throwaway certificate), and the linux/amd64 variant was not started. You can also build it from this
+repository. Run it with Docker Compose or with the
 Helm chart in `packaging/helm/holzwave`. The steps, the three TLS modes, single sign-on, backup and the sentences the server
 prints when it refuses to start are in the [Server guide](docs/server.md). Built and tested against a test identity provider, virtual authenticators, the container tests and a Pebble certificate authority on the author's machines; not yet run against a real cluster, a real identity provider, hardware authenticators or real networks. A restart ends every pane and every remote session. The server can also be the target of the apps' sync and
 keep terminal sessions for them; both are off until an administrator turns them on.
@@ -127,7 +152,7 @@ The own window frame of Windows and Linux (the page's bar is the window bar, wit
 <tr><th><code>wsh ai</code> request</th><th>Chats in the sidebar</th><th>Changing a file</th></tr>
 <tr>
 <td><img src="docs/design/ai-wsh.png" alt="A wsh ai request waiting for an answer in the window"></td>
-<td><img src="docs/design/ai-sidebar-list.png" alt="The list of stored chats in the sidebar column"></td>
+<td><img src="docs/design/ai-sidebar-list.png" alt="The list of stored chats in the sidebar column, with one delete asked a second time"></td>
 <td><img src="docs/design/ai-write.png" alt="The diff card of a file change with its Undo button"></td>
 </tr>
 </table>
@@ -163,11 +188,11 @@ Drawings of the design for the server as a sync target and for terminal sessions
 
 | The server row and its sessions | The writer label and the states of a remote pane | The sessions on a phone |
 |---|---|---|
-| ![Drawing of the design: the Connections view with the server above the saved connections, its two sessions with Attach and End, and behind it a remote pane whose header says WRITING](docs/design/server-sessions.png) | ![Drawing of the design: the writer label WRITING, WATCHING and FREE as a square and a word with Take over, the eight states of a remote pane, with Not sent shown for a watcher and for a pane whose write right was gone when its connection came back, and the server row in its states](docs/design/server-pane-states.png) | ![Drawing of the design: the phone's sheet with the row Connections…, the sessions sheet of the Connections view, and a remote pane that watches, with the label WATCHING and Take over](docs/design/server-sessions-phone.png) |
+| ![Drawing of the design: the Connections view with the server above the saved connections, its two sessions, each on two lines with in use or free, the title, the details, Attach and End, and behind it a remote pane whose header says WRITING](docs/design/server-sessions.png) | ![Drawing of the design: the writer label WRITING, WATCHING and FREE as a square and a word with Take over, the eight states of a remote pane, with Not sent shown for a watcher, for a pane whose write right was gone when its connection came back and for a first attach whose early keys did not fit](docs/design/server-pane-states.png) | ![Drawing of the design: the phone's sheet with the row Connections…, the sessions sheet of the Connections view with each session wrapped and Attach and End on a line of their own, and a remote pane that watches, with the label WATCHING and Take over](docs/design/server-sessions-phone.png) |
 
 | Signing in to a server | Devices and the two switches | The target of the sync |
 |---|---|---|
-| ![Drawing of the design: the two steps of the sign-in in the app, the page Authorize device of the browser and the states of the sign-in, a certificate that is not accepted and a browser that could not be opened among them](docs/design/device-authorize.png) | ![Drawing of the design: the list of devices of a person and of an administrator, and the group Device access with the switches Sync target and Remote sessions](docs/design/device-lists.png) | ![Drawing of the design: the sync popover with the choice WebDAV or holzWave server, set up and connected](docs/design/sync-transport.png) |
+| ![Drawing of the design: the two steps of the sign-in in the app, the page Authorize device of the browser and the states of the sign-in, a certificate that is not accepted and a browser that could not be opened among them](docs/design/device-authorize.png) | ![Drawing of the design: the list of devices of a person with one revoke asked a second time (Press again to revoke) and the empty list with its next step, the list of an administrator, and the group Device access with the switches Sync target and Remote sessions](docs/design/device-lists.png) | ![Drawing of the design: the sync popover with the choice WebDAV or holzWave server, set up and connected](docs/design/sync-transport.png) |
 
 | Links at rest and under the pointer | The question before a link opens | Pictures in a pane |
 |---|---|---|
@@ -178,7 +203,8 @@ the design rules are in [docs/design.md](docs/design.md).
 
 ## What works today
 
-Built and tested by the author on macOS and Windows, and on Linux up to `0.0.1-beta1` (the `0.0.1-beta2` Linux packages were not started):
+Built. Earlier versions were run by the author on macOS and Windows, and on Linux up to `0.0.1-beta1`; what was and was not run of
+`0.0.1` is in [Status](#status):
 
 | Feature | Status |
 |---|---|
@@ -190,8 +216,8 @@ Built and tested by the author on macOS and Windows, and on Linux up to `0.0.1-b
 | SSH (reconnect, jump host, keychain), WSL and Docker panes, connection manager | built, tested against a test server, not yet against real hosts |
 | File browser, previews (Markdown, text, image, video, audio, PDF) and code editor, local and over SFTP | built, tested against a test server, not yet against real hosts |
 | Encrypted Nextcloud/WebDAV sync (XChaCha20-Poly1305, Argon2id) | built, tested against a test server, not yet against a real Nextcloud |
-| The same encrypted sync through your own holzWave server, one target at a time; apps that sign in to the server as a device through your browser, and the lists to revoke a device | built, off on every server until an administrator turns it on, tested against the real server in one process on the author's Mac; never run on a real phone or a real desktop against a real server over a real network, with a real passkey or single sign-on approving a device, with two real people, or on Android ([Server guide](docs/server.md), [sync](docs/sync.md)) |
-| **Remote sessions:** shells that your holzWave server keeps running, shown in a pane of the desktop app, the Android app or the browser window, with one writer at a time and `Take over` | built, off on every server until an administrator turns it on, tested against the real server in one process and in real browsers against the real server on the author's Mac; never run on a real phone or a real desktop against a real server over a real network, with a real passkey or single sign-on approving a device, behind a real reverse proxy for the device socket, with two real people, on Android (the hand-back from the system browser, the secret vault, Doze and the end of a background app), or across a server restart under a real workload. The one exception was a test run on the author's Mac, all in local containers, that put the server behind Caddy with Keycloak single sign-on and restarted it; the faults it found are fixed, and that run was not repeated after the fixes. A server restart ends every remote session, and so does the server's idle limit (a day by default) with nobody connected; the 64 panes and 8 sockets of a person are shared with the browser window, and in the browser all tabs share a session's pane and its right to write ([Server guide](docs/server.md#remote-sessions)) |
+| The same encrypted sync through your own holzWave server, one target at a time; apps that sign in to the server as a device through your browser, and the lists to revoke a device | built, off on every server until an administrator turns it on, tested against the real server in one process on the author's Mac; the sign-in of a device and its list were also run through a stand-in, not a public proxy or CA, on one computer (9 December 2026, [Server guide](docs/server.md#tls-three-modes)), which does not replace the rest: never run on a real phone or a real desktop against a real server over a real network, with a real passkey or single sign-on approving a device, with two real people, or on Android ([Server guide](docs/server.md), [sync](docs/sync.md)) |
+| **Remote sessions:** shells that your holzWave server keeps running, shown in a pane of the desktop app, the Android app or the browser window, with one writer at a time and `Take over` | built, off on every server until an administrator turns it on, tested against the real server in one process and in real browsers against the real server on the author's Mac; never run on a real phone or a real desktop against a real server over a real network, with a real passkey or single sign-on approving a device, behind a real reverse proxy for the device socket, with two real people, on Android (the hand-back from the system browser, the secret vault, Doze and the end of a background app), or across a server restart under a real workload. What was run is a stand-in, not a public proxy or CA, on one computer on 9 December 2026: Caddy 2 in front of the server image, a certificate authority made for the run, and a Linux build of the app's core as the desktop. Through it a frozen proxy, a stopped server and a restart under load were run, and the pane said what the guide says (the cut was noticed after about 20 seconds, a line typed in a 90-second cut was marked `Not sent`, both desktops and a browser tab ended within 3 seconds of a restart, the next session had a higher number). That run stands in for none of the rows above. A server restart ends every remote session, and so does the server's idle limit (a day by default) with nobody connected; the 64 panes and 8 sockets of a person are shared with the browser window, and in the browser all tabs share a session's pane and its right to write ([Server guide](docs/server.md#remote-sessions)) |
 | `wsh` CLI (`view`, `edit`, `setmeta title`, `ai`, the history hooks) over a private local socket | built; the macOS, Windows and Linux packages made by the release scripts carry it beside the app (not the Flatpak) |
 | `wsh` on a Linux host over SSH (`view`, `edit`, `setmeta title` and `ping`; never the AI or the history) | built, tested against a test server and a real OpenSSH on loopback, not yet on a real Linux host. It needs three things: tick `Use wsh on this host` for the saved connection, choose `Install wsh on this host` in its pane (it uploads the bundled build to `~/.holzwave/bin`), and a server that allows Unix socket forwarding |
 | Sidebar with hosts, history search and widgets (described by a JSON Schema), a `^R` binding for the history | built, tested against test servers |
@@ -210,9 +236,10 @@ Android has no package and no channel yet. It will not be registered with Google
 
 holzWave is built with the help of an AI coding assistant: Claude, made by Anthropic, working inside a planning and review
 workflow under the direction of the owner. The code (Rust, TypeScript and the shell and PowerShell scripts), the tests, the
-documentation and the packaging files were written with that help. The numbers come from the repository's own history: on
-2026-11-06 it held 1,053 commits since 2026-10-10, and 1,051 of them carry a `Co-Authored-By: Claude` trailer. The two that
-do not are a merge commit and a work-in-progress commit. The commits are made under the owner's own identity.
+documentation and the packaging files were written with that help. The numbers come from the repository's own history, which
+begins on 2026-12-06 (earlier work is not in it): on 2026-12-11, at commit `f501782`, it held 155 commits, and 140 of them carry a
+`Co-Authored-By: Claude` trailer. The 15 that do not are the commits that GitHub makes when a pull request is merged, those of
+Dependabot and a few small build and CI commits. The commits are made under the owner's own identity, except those of Dependabot.
 
 The owner reads the results, runs the tests, tries the app on the machines named above and decides what ships. AI-written
 work can hold mistakes that the tests do not find, which is why every page here says what was not run.
@@ -240,12 +267,15 @@ More in [docs/building.md](docs/building.md).
 
 ## Status
 
-Versions go `0.0.1-alpha3`, `0.0.1-beta1`, `0.0.1-beta2`, `0.0.1-beta3`, `0.0.1-beta4` (now), `0.0.1`. `0.0.1-beta2` added the native
-integrations, the web build and libghostty on Ghostty 1.4 (Zig 0.17) with a fix for the scrollback limit. `0.0.1-beta3`
-adds the Android app (run on emulators only), the server as a sync target with remote sessions, pictures and hyperlinks
-in the terminal, and the app's own window frame. `0.0.1-beta4` fixes defects found before the release candidate (SSH host
-keys, frame pacing, paste, sync after an account change, the `wsh` pipe on Windows), adds next and previous tab, puts the licence
-notices in every package, and is the first release built by a workflow on GitHub with the server image on ghcr.io.
+Versions go `0.0.1-alpha3`, `0.0.1-beta1`, `0.0.1-beta2`, `0.0.1-beta3`, `0.0.1-beta4`, `0.0.1` (now, a pre-release like every
+`0.0.x`). `0.0.1-beta2` added the native
+integrations, the web build and libghostty on a newer Ghostty commit (its `build.zig.zon` says `1.3.2-dev`; Zig 0.17) with a fix for the scrollback limit. `0.0.1-beta3`
+added the Android app (run on emulators only), the server as a sync target with remote sessions, pictures and hyperlinks
+in the terminal, and the app's own window frame. `0.0.1-beta4` fixed defects (SSH host
+keys, frame pacing, paste, sync after an account change, the `wsh` pipe on Windows), added next and previous tab, put the licence
+notices in every package, and was the first release built by a workflow on GitHub with the server image on ghcr.io.
+`0.0.1` adds a calmer window, keeps what you type while a server pane attaches, and lets a new sign-in to a server replace the
+earlier device of that installation.
 
 Built: the desktop app (the Windows and Linux versions were run by the author up to `0.0.1-beta1`), SSH, WSL, Docker and
 the connection manager, the file browser, previews and the editor, the encrypted sync and the `wsh` CLI, the system
@@ -256,51 +286,102 @@ and the Android app. Most of it is tested against test servers, fake tools, reco
 
 What has not been run:
 
-- The own window bar of Windows and Linux has never been seen on a real Windows or Linux window, and the Windows 11 snap
-  layouts are not built.
-- Android was run on arm64 emulators only, never on a phone or a tablet.
-- The `0.0.1-beta4` Linux packages were not started on a Linux desktop. The Linux desktops (GNOME, KDE Plasma, Xfce,
-  Cinnamon, MATE, Sway, Hyprland, i3), Linux aarch64 on real hardware, Windows ARM64, the Flatpak and the Microsoft Store
-  package were never run.
-- The AI chat waits for real provider accounts, and the on-device model for other Macs.
-- The native integrations were not run against real clusters and accounts, or on Windows and Linux hardware.
-- The web build was not yet run against a real cluster, a real identity provider, hardware authenticators or real networks.
-- The server sync and the remote sessions were never run on a real phone or desktop over a real network.
-- Pictures and hyperlinks in the terminal were not tried with a real program that sends pictures or links, and no release
-  has been signed yet (Windows and macOS stay unsigned).
+- The author has not tried `0.0.1` in the built app on any system, except where the record at the top of the release notes of
+  that release says so. Everything that record does not name was not done.
+- The Windows installer was never run: nobody has installed, started, upgraded or removed it, and nothing of `0.0.1` was run on
+  Windows (not the shell, not the keychain, not SSH, not the pipe of `wsh`). The steps of
+  [the Windows build guide](docs/build-windows.md) that need a Windows machine were not done with this version.
+- The own window bar of Windows and Linux has never been seen on a real Windows or Linux window (drag, resize edges, double
+  click, buttons, Wayland, `gsettings` inside a Flatpak), and the Windows 11 snap layouts are not built.
+- The Linux desktops (GNOME, KDE Plasma on Wayland and on X11, Xfce, Cinnamon, MATE, Sway, Hyprland, i3) were never tried, and
+  the steps of [the Linux build guide](docs/build-linux.md) that need a Linux desktop were not done with this version. No Linux
+  package of `0.0.1` was started by the author unless the release notes say so.
+- Linux aarch64 on real hardware was never run, and no AppImage of that set was started anywhere. Windows ARM64 was never run,
+  and no package for it is built.
+- Android was run on arm64 emulators only, never on a phone or a tablet. It is not part of `0.0.1`: it shares the code of the
+  desktop app and was not built with this version.
+- The macOS acceptance record has no row ticked, the app was run on no Mac but the author's and on no other version of macOS,
+  and the first macOS window, which the start-up code now builds, has not been looked at by a person.
+- SSH was tested against a test server and a real OpenSSH on loopback, never against a real host on a real network: the host
+  key dialog with a real host and with a changed key, a real `~/.ssh/known_hosts`, a key with a passphrase, a dropped network,
+  a fast flood, the file browser and previews over SFTP, the system monitor and `wsh` on a real Linux host.
+- Sync was never run against a real Nextcloud or a real server over a real network, and neither was the account change.
+- The AI chat was tested against test servers and scripted providers, never against a real provider, and never against the
+  Apple model on a Mac other than the author's.
+- The native integrations were tested against fake tools and recorded fixtures, not run against real clusters and accounts, or
+  on Windows and Linux hardware.
+- The web build was not yet run against a real cluster, a real identity provider, hardware authenticators, real networks or two
+  real people, not behind a real reverse proxy and not with a certificate of a public certificate authority. A stand-in, not a
+  public proxy or CA, on one computer (9 December 2026) carried the device socket and three network cases.
+- The server sync and the remote sessions were never run on a real phone or desktop over a real network, with a real passkey or
+  single sign-on approving a device, or across a server restart under a real workload. The re-sign-in that replaces the earlier
+  device was not run with the real macOS keychain, on Windows or on Android, and what is typed during a first attach was not
+  tried on a really slow link.
+- The server image of `0.0.1` was not pulled or started by the author unless the release notes say so. The linux/amd64 variant
+  was never started, the Helm chart was never installed on a cluster, no run used a public certificate, and the person names in
+  the image were checked by the container test and the stand-in only.
+- Pictures and hyperlinks in the terminal were not tried with a real program that sends pictures or links, with a flood of
+  pictures, or with the memory of many panes measured.
+- A screen reader and a real touch screen were never used. The calmer window was tested in WebKit and Chromium with an emulated
+  coarse pointer and narrow windows, by unit tests and by source guards. Reduced motion, contrast and forced colours were
+  emulated in those two engines and not tried as system settings in a real web view, and neither were the palette with an input
+  method and a click on a link in a real window.
+- Nobody has looked at the re-rendered pictures of the design with their own eyes; four of them were shown pixel-equal to a
+  fresh render of the design page.
+- No signature was checked on a real distribution, because no release has been signed yet (see Limits below). The Flatpak and
+  the Microsoft Store package were never run.
+- The paste guard of a modal layer, a delayed paste with a real busy program, `Ctrl+Tab` and `Ctrl+Shift+Tab`, and the pipe of
+  `wsh` on Windows were never run in the built app on any system. A real control socket that fails to open was not run either.
+- The pacing of the frames on the desktop was not watched with many busy panes in a real window, and the slow-down of a busy
+  SSH pane, the fill of a new sync target and the Kitty keyboard protocol were tested with stand-ins only.
+- The performance guard was measured on one Apple silicon Mac with other work running, and a perf run is trusted only on an
+  idle machine.
 
-Changed in `0.0.1-beta4` (since `0.0.1-beta3`), and not run for real: the author had not tried this version in the built app on any
-system when this was written.
+Limits that stay in `0.0.1`:
 
-- On Windows the pipe that `wsh` talks over has a random name per start, admits only its own user and is checked by `wsh`
-  before it is used. This was compiled for Windows and never run there.
-- A first connection to an SSH host now shows the fingerprint of its host key and asks, and a key that differs from one
-  of the same type in `~/.ssh/known_hosts` is refused even when an earlier version learned it. When a key of another type
-  of that host is already known, the dialog says so and names that type instead of calling the host new. The dialog was
-  tested against a test server and a mock page, never with a real host over a real network.
-- A host key that `0.0.1-beta3` learned without asking stays trusted and is not shown again, unless `~/.ssh/known_hosts`
-  holds a different key of the same type for that host or marks that key as revoked.
-- While a dialog, a question, the palette or the phone's sheet is open, a paste from the clipboard no longer reaches the
-  terminal behind it; a text field of that layer still takes it. This was tested in WebKit and Chromium, not in the built
-  app.
-- A paste into a pane that does not answer within two seconds waits and is pasted when the pane is free. If it is text
-  that could run commands, it is not pasted and a line in the pane says so, because nobody is left to ask. This was not
-  tried with a real busy program.
-- `Next tab` and `Previous tab` are new, in the palette and on `Ctrl+Tab` and `Ctrl+Shift+Tab`; while bound, a program
-  does not receive these keys. The browser build uses `Alt+Shift+]` and `Alt+Shift+[`, which take `M-}` and `M-{` away from
-  shells and Emacs. `Ctrl+Tab` was not tried in the built app on any system.
-- The window says so when the socket that `wsh` talks to did not open. No real failed socket was tried.
-- The desktop paces the frames of its panes. This was not watched with many busy panes in a real window.
-- A slow SSH pane now slows its host down, sync fills a new target after an account change (also another account on the same server), and a program that uses the
-  Kitty keyboard protocol gets the line-editing keys itself. These were tested with stand-ins, not with a real host, a
-  real Nextcloud or a real shell that asks for that protocol.
-- A sync record written by `0.0.1-beta3` does not name its target and is taken to belong to the current one. If a target
-  stayed empty after an account change, turn sync off and connect again.
-- The web build's protection against being locked out of your own name covers guessing from one address only. Many
-  addresses guessing one name (about 18 or more) can take nearly every password attempt, and someone who knows the
-  password has about 2.6 % per day to guess a one-time code from many addresses. The figures are calculated, not measured
-  ([docs/server.md](docs/server.md#sessions-and-limits)). The new sign-in limits were not run behind a real proxy.
-- Android shares this code and was not built with it.
+- It is a pre-release and it is unsigned: nothing in it is signed with a key of the author, the Windows installer has no
+  Authenticode signature, the macOS app is signed ad hoc and not notarised, and the Linux packages carry no minisign signature.
+- A host key that `0.0.1-beta3` learned without asking stays trusted and is not shown again, unless `~/.ssh/known_hosts` holds
+  a different key of the same type for that host or marks that key as revoked.
+- A sync record written by `0.0.1-beta3` does not name its target and is taken to belong to the current one. If a target stayed
+  empty after an account change, turn sync off and connect again.
+- The web build's protection against being locked out of your own name covers guessing from one address only. Many addresses
+  guessing one name (about 18 or more) can take nearly every password attempt, and someone who knows the password has about
+  2.6 % per day to guess a one-time code from many addresses. The figures are calculated, not measured, and the sign-in limits
+  were not run behind a real proxy ([docs/server.md](docs/server.md#sessions-and-limits)).
+- holzWave's own TLS connections use the `ring` provider of `rustls`, which has no post-quantum key exchange (the library marks
+  it deprecated, so every build warns).
+- An image, video or audio file that cannot be decoded shows its type and size and no picture and no sentence that says so; a
+  link that wraps over two lines counts as two and asks again, and the memory of a WebGL texture is not counted against the
+  memory setting.
+- A name without a port in `~/.ssh/known_hosts` says nothing about the host on another port, and `/etc/ssh/ssh_known_hosts` and
+  a `UserKnownHostsFile` are not read; on Windows the `.ssh` folder is looked for under `HOME` before `USERPROFILE` (never run
+  on Windows).
+- A browser pane whose session ended shows the same pane after a reload (never run in a real browser).
+- `server.reattach_ms` of the performance guard measures about 5 % under its limit on the Mac it was recorded on, and one run
+  failed under other work and passed alone. The server's memory baselines were recorded with 33 panes divided by 50. The Linux
+  container does not judge the p99 rows, and one key-to-frame test failed there once without being explained.
+- The title bar's threshold of 60 rem (the plan said 40 rem) has not been accepted by the owner.
+- The phone changes of the calmer window (Android Back, the Connections list first on a phone, the key row) are not built and
+  belong to the Android block after `0.0.1`. There is no Android package, no Intel Mac build and no Windows ARM64 package.
+
+Changed in `0.0.1` (since `0.0.1-beta4`), and not run for real: nothing below was tried in the built app on Windows or Linux, on
+a real touch screen or with a screen reader.
+
+- The window is calmer. One size, `--hw-hit` (28 px, 44 px under a coarse pointer), is the height of the bars and rows that are
+  hit; every button that ends or removes something asks twice the same way (`Press again to delete`, back after 4 seconds);
+  failures are said in fixed sentences and never in a host's own words; the pane header ends with `⋯` (a menu of the pane's
+  actions with their keys) and `×`; the Connections form shows its daily fields first and folds the rest under `ADVANCED`;
+  Settings is a rail of sections and one panel; the account dialog has three groups; the title bar shows glyphs instead of
+  words in a window narrower than 60 rem. This was tested in WebKit and Chromium with emulated touch and narrow windows, by
+  unit tests and by source guards, and the pictures above were rendered again from the design page; the pictures have not been
+  accepted by the owner.
+- A server pane keeps what is typed while it attaches (4 KiB, 30 seconds, in memory) and sends it once; signing in to a server
+  again from the same desktop installation replaces its earlier device after the new sign-in was kept; the server refuses to
+  start when a sign-in provider has no `allowed_domains` and no `allowed_groups` ([docs/server.md](docs/server.md)); in the
+  server image each person's shell has a user name (`u<id>`). The re-sign-in was run through the stand-in only (not a public
+  proxy or CA); the macOS keychain and the macOS certificate check, Windows and Android did not run it.
+- A file dropped on a pane in the browser build is not typed while a dialog is open.
 
 ## Documentation
 
@@ -323,16 +404,16 @@ not under the GPL: see [the brand licence](LICENSES/LicenseRef-holzcloud-Brand.t
 [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) lists the licences and copyright notices of everything holzWave
 ships: the Rust crates, the Ghostty engine and the Zig code compiled into it, SQLite, the page's libraries and fonts and
 the Android libraries. Every package carries it next to LICENSE (how and where: [docs/building.md](docs/building.md),
-Third-party licences). The release workflow of `0.0.1-beta4` checks this in every deb, rpm, AppImage and installer, and the
-app inside the DMG, before it makes a draft; it had not run when this was written, so no built package was seen to carry them. The
+Third-party licences). The release workflow checks this in every deb, rpm, AppImage and installer, and the app inside the
+DMG, before it makes a draft. What a person saw in a built package of `0.0.1` is in the release notes of that release. The
 section says what is still untested.
 
 - [Wave Terminal](https://github.com/wavetermdev/waveterm) for the idea and the interaction model. Please consider
   [sponsoring Wave](https://github.com/sponsors/wavetermdev).
 - [Ghostty](https://github.com/ghostty-org/ghostty) for `libghostty-vt`, and
   [libghostty-rs](https://github.com/Uzaaft/libghostty-rs) for the Rust bindings.
-- [Plus Jakarta Sans](https://fonts.google.com/specimen/Plus+Jakarta+Sans), [Manrope](https://fonts.google.com/specimen/Manrope)
-  and [JetBrains Mono](https://www.jetbrains.com/lp/mono/) (SIL Open Font License 1.1).
+- [Manrope](https://fonts.google.com/specimen/Manrope) and [JetBrains Mono](https://www.jetbrains.com/lp/mono/)
+  (SIL Open Font License 1.1).
 
 Part of the [holzcloud](https://holzcloud.ch) family: [holzBar](https://github.com/holzcloud/holzBar) ·
 [holzkube-manager](https://github.com/holzcloud/holzkube-manager) ·

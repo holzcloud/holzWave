@@ -10,11 +10,12 @@ import { aiFormShown, columnChanged, initAiSidebar, showSidebarForm } from "./ai
 import { call } from "./bridge.js";
 import { connect, connections } from "./connections.js";
 import { paneConns } from "./connstate.js";
-import { el, setText } from "./dom.js";
+import { chipParts, el, setText } from "./dom.js";
 import { mountContextSection } from "./integratecontext.js";
 import { readHits, meta } from "./historystate.js";
 import type { Hit } from "./historystate.js";
 import { openUrl, sayRefusal } from "./links.js";
+import { clearReason, reasonOf, showReason } from "./reasons.js";
 import { fit } from "./scene.js";
 import { state } from "./state.js";
 import { IDLE, hostState, left, mmss, pause, phaseWord, progress, readWidgets, resume, start, tick } from "./sidebarstate.js";
@@ -164,13 +165,19 @@ function noteWidget(box: HTMLElement, def: WidgetDef, saved: string): void {
   area.setAttribute("aria-label", def.title);
   const status = el("span", "sb-hint", box);
   let timer: ReturnType<typeof setTimeout> | undefined;
+  /** A plain word takes the code of an earlier failure away with it. */
+  const say = (text: string): void => {
+    clearReason(status);
+    setText(status, text);
+  };
   area.addEventListener("input", () => {
-    setText(status, "unsaved");
+    say("unsaved");
     clearTimeout(timer);
     timer = setTimeout(() => {
       void call("widget_note_save", { id: def.id, text: area.value }).then(
-        () => setText(status, "saved"),
-        (e) => setText(status, String(e)),
+        () => say("saved"),
+        // The core's text is not shown (docs/design.md 6.37): the note says it was not saved, and keeps its text.
+        (e) => showReason(status, reasonOf(e, "save_failed")),
       );
     }, 600);
   });
@@ -327,7 +334,7 @@ export async function initSidebar(): Promise<void> {
   if (info) {
     button = el("button", "sidebar-btn label");
     button.type = "button";
-    button.textContent = "▥ Sidebar";
+    chipParts(button, "▥", " Sidebar", "Show or hide the sidebar");
     button.setAttribute("aria-pressed", "false");
     button.addEventListener("click", toggleSidebar);
     info.append(button);

@@ -338,6 +338,29 @@ async function sideBySideCase(page, url) {
   assert.ok(g.tab.attn.width <= 3.5 * g.rem, `four marks take about 3.4 rem (${g.tab.attn.width / g.rem} rem)`);
   assert.ok(Math.abs(g.pill.height - g.plainPill) <= 0.5, `the pill keeps its height (${g.pill.height} against ${g.plainPill})`);
 
+  // The × of a tab is a square of the token (docs/design.md 6.1), so a tab's minimum width grows by 1 rem: 5.9 rem without marks, 7.1, 7.9,
+  // 8.7 and 9.4 rem with one to four. The real tab with four marks is at least as wide as the last, so its marks are never clipped.
+  const minimums = await page.evaluate(() =>
+    [null, "1", "2", "3", "4"].map((marks) => {
+      const probe = document.createElement("div");
+      probe.className = "bar-item tab-item";
+      if (marks !== null) probe.setAttribute("data-marks", marks);
+      probe.style.cssText = "position:fixed;left:0;top:0;visibility:hidden";
+      document.body.append(probe);
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+      const rems = parseFloat(getComputedStyle(probe).minWidth) / rem;
+      probe.remove();
+      return Math.round(rems * 100) / 100;
+    }),
+  );
+  assert.deepEqual(minimums, [5.9, 7.1, 7.9, 8.7, 9.4], "the minimum widths of a tab with no mark and with one to four");
+  assert.ok(g.tab.width >= 9.4 * g.rem - 0.5, `a tab with four marks is at least 9.4 rem wide (${g.tab.width / g.rem} rem)`);
+  const close = await page.evaluate(() => {
+    const r = document.querySelectorAll("#bar .tab-item")[1].querySelector(".close").getBoundingClientRect();
+    return [r.width, r.height];
+  });
+  assert.ok(close[0] >= 28 && close[1] >= 28, `the × of a tab is at least 28 by 28 px (${close})`);
+
   // A narrow window: the tab gives way by shortening its name, the marks and the close mark stay whole.
   await page.setViewportSize({ width: 380, height: 640 });
   g = await geometry();

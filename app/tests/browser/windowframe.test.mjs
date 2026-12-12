@@ -551,10 +551,13 @@ async function roundCase(page, url) {
   assert.match(sheet, /frame-left/);
   assert.match(sheet, /\.frame-windows[^{]*\[data-button="close"\]:hover/, "the red close hover is for Windows only");
   assert.doesNotMatch(sheet, /\.os-windows|\.os-linux/, "the facts decide the classes, not the platform name of the page");
-  assert.match(sheet, /max\(28px, calc\(28rem \/ 12\)\)/, "the round hit box floor");
+  assert.match(sheet, /\.frame-round #bar \.bar-window \.wf-btn \{ width: var\(--hw-hit\); height: var\(--hw-hit\); \}/, "the round hit box is the token");
+  assert.doesNotMatch(sheet, /max\(28px/, "the floor is written once, in app.css");
+  // The flat button is as high as the whole title row and reads it from the bar, not a number of its own.
+  assert.match(sheet, /\.wf-btn \{[^}]*height: var\(--hw-title-row\)/, "the flat button is as high as the title row");
 }
 
-/** 46 by 32 px at the base scale, never below 28 by 28 px, and in rem so the UI scale moves them. */
+/** 46 by 32 px at the base scale (as high as the title row, which is the token plus 4 rem/12), never below 28 by 28 px, and in rem so the UI scale moves them. */
 async function sizeCase(page, url) {
   await openWindows(page, url);
   const sizes = () =>
@@ -582,7 +585,7 @@ async function sizeCase(page, url) {
     near(h, 10, "glyph height");
   }
 
-  // 75 %, the smallest the Settings dialog allows: the floor of 28 px holds. 200 %, the largest: the sizes follow the scale.
+  // 75 %, the smallest the Settings dialog allows: the floor of 28 px holds and the title row is 31 px. 200 %, the largest: the sizes follow the scale.
   for (const [pixels, scale] of [[9, 75], [24, 200]]) {
     await page.evaluate((size) => (document.documentElement.style.fontSize = `${size}px`), pixels);
     await settle(page);
@@ -591,7 +594,8 @@ async function sizeCase(page, url) {
     for (const [w, h] of now.buttons) {
       assert.ok(w >= 28 - 0.01 && h >= 28 - 0.01, `${scale} %: no hit box below 28 by 28 px: ${w} by ${h}`);
       near(w, Math.max(28, (46 * pixels) / 12), `${scale} %: width`);
-      near(h, Math.max(28, (32 * pixels) / 12), `${scale} %: height`);
+      // The flat button takes the whole title row, which is the token plus 4 rem/12 (31 px at 75 %, 64 px at 200 %).
+      near(h, Math.max(28, (28 * pixels) / 12) + (4 * pixels) / 12, `${scale} %: height`);
     }
   }
 }

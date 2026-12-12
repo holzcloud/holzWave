@@ -15,7 +15,7 @@
 // code only. Every string is put in with `textContent`; the host's own sentences are bounded first. A timer lives only while the wait
 // does, and every way out (Cancel, Escape, a failure, an approval) clears it. A click outside does nothing, as in the other layers.
 import { call } from "./bridge.js";
-import { el } from "./dom.js";
+import { armed, el } from "./dom.js";
 import {
   ADDRESS_HELP,
   ADDRESS_LABEL,
@@ -27,7 +27,6 @@ import {
   DEVICE_LABEL,
   LOCKED_LINE,
   OPENING,
-  OPEN_FAILED,
   OPEN_AGAIN,
   Pacer,
   SIGN_IN_TITLE,
@@ -36,15 +35,15 @@ import {
   START_AGAIN,
   checkAddress,
   isFailure,
-  plain,
   readPoll,
   readServerView,
   readSignIn,
   refusalOf,
   waitWords,
-  MAX_SENTENCE,
 } from "./serverstate.js";
 import type { ServerView, SignInView, WaitState } from "./serverstate.js";
+import { REASONS, reasonOf } from "./reasons.js";
+import type { ReasonCode } from "./reasons.js";
 import { openLayer } from "./weblayer.js";
 
 /** The style sheets of the dialog: the web dialogs' box, field and buttons, and the rules of this file. */
@@ -282,7 +281,7 @@ async function run(returnTo?: HTMLElement | null): Promise<ServerView | null> {
         }
         const read = readSignIn(answer);
         if (read === null) {
-          fail({ kind: "sentence", text: "" });
+          fail({ kind: "sentence", code: "unknown" });
           return;
         }
         grant = read;
@@ -310,7 +309,7 @@ async function run(returnTo?: HTMLElement | null): Promise<ServerView | null> {
           return;
         }
         const state: WaitState = refused.kind === "state" ? refused.state : "failed";
-        const text = refused.kind === "sentence" ? refused.text : "";
+        const text = refused.kind === "sentence" ? REASONS[refused.code].what : "";
         if (screen === 1) {
           refusal = waitWords(state, text).word;
           screenOne();
@@ -335,7 +334,8 @@ async function run(returnTo?: HTMLElement | null): Promise<ServerView | null> {
           },
           (failure: unknown) => {
             if (mine !== generation || closed) return;
-            openNote = plain(typeof failure === "string" ? failure : "", MAX_SENTENCE) || OPEN_FAILED;
+            // The host's own text is not shown (docs/design.md 6.35, 6.37): the first sentence of the code the table gives the failure.
+            openNote = REASONS[reasonOf(failure)].what;
             drawNote();
           },
         );
@@ -366,7 +366,7 @@ async function run(returnTo?: HTMLElement | null): Promise<ServerView | null> {
             watchLock();
           } else {
             wait = refused.kind === "state" ? refused.state : "failed";
-            sentence = refused.kind === "sentence" ? refused.text : "";
+            sentence = refused.kind === "sentence" ? REASONS[refused.code].what : "";
           }
           draw();
           return;
@@ -495,8 +495,8 @@ async function run(returnTo?: HTMLElement | null): Promise<ServerView | null> {
 
 // ---- Sign out ---------------------------------------------------------------------------------------------------------------------
 
-/** The result of Sign out: the link afterwards, or the sentence that says why it was refused. */
-export type SignOutResult = { ok: true; view: ServerView } | { ok: false; sentence: string };
+/** The result of Sign out: the link afterwards, or the sentence that says why it was refused (and its reason code when it has one, 6.37). */
+export type SignOutResult = { ok: true; view: ServerView } | { ok: false; sentence: string; code?: ReasonCode };
 
 /** Sign this device out of the server: the token goes, the address stays. The host refuses with a fixed sentence while the secrets are locked. */
 export async function signOut(): Promise<SignOutResult> {
@@ -504,15 +504,16 @@ export async function signOut(): Promise<SignOutResult> {
     return { ok: true, view: readServerView(await call<unknown>("server_sign_out")) };
   } catch (failure) {
     const refused = refusalOf(failure);
-    return { ok: false, sentence: refused.kind === "locked" ? LOCKED_LINE : refused.kind === "state" ? waitWords(refused.state).word : refused.text };
+    if (refused.kind === "locked") return { ok: false, sentence: LOCKED_LINE };
+    if (refused.kind === "state") return { ok: false, sentence: waitWords(refused.state).word };
+    return { ok: false, sentence: REASONS[refused.code].what, code: refused.code };
   }
 }
 
 /**
- * Make `button` the `Sign out` of a row: the first press changes its words and its border (`Click again to sign out`), a press or the
- * focus anywhere else in `scope` (the dialog the row is in), or Escape, puts it back (that Escape goes no further, so it does not also
- * close the dialog), and only the second press signs out, in the manner of `Turn off` of the sync
- * popover. `finished` gets the result. It is armed by a press and never by the focus, so the first press never calls the command.
+ * Make `button` the `Sign out` of a row: it asks twice through the shared armed button (docs/design.md 6.37), so the first press changes
+ * its words (`Press again to sign out`) and its border, a press or the focus anywhere else in `scope` (the dialog the row is in), the
+ * timer or Escape puts it back, and only the second press signs out. `finished` gets the result; a refusal is a result, not a failure.
  */
 export function armSignOut(
   button: HTMLButtonElement,
@@ -520,45 +521,7 @@ export function armSignOut(
   signal: AbortSignal,
   finished: (result: SignOutResult) => void,
 ): void {
-  button.type = "button";
-  button.textContent = SIGN_OUT;
-  button.dataset.armed = "false";
-  const off = (): void => {
-    button.dataset.armed = "false";
-    button.textContent = SIGN_OUT;
-  };
-  const away = (e: Event): void => {
-    if (e.target !== button) off();
-  };
-  scope.addEventListener("focusin", away, { signal });
-  scope.addEventListener("pointerdown", away, { signal });
-  // On the document, not the scope: a button that a press did not focus (as in WebKit on a Mac) leaves the key on the page.
-  document.addEventListener(
-    "keydown",
-    (e) => {
-      if (e.key !== "Escape" || button.dataset.armed !== "true") return;
-      // This Escape only puts the button back: the dialog around it stays open.
-      e.preventDefault();
-      e.stopPropagation();
-      off();
-    },
-    { signal, capture: true },
-  );
-  button.addEventListener(
-    "click",
-    () => {
-      if (button.dataset.armed !== "true") {
-        button.dataset.armed = "true";
-        button.textContent = SIGN_OUT_ARMED;
-        return;
-      }
-      off();
-      button.disabled = true;
-      void signOut().then((result) => {
-        button.disabled = false;
-        finished(result);
-      });
-    },
-    { signal },
-  );
+  armed(button, SIGN_OUT, SIGN_OUT_ARMED, scope, signal, async () => {
+    finished(await signOut());
+  });
 }

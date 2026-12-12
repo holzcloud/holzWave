@@ -100,9 +100,15 @@ async function connectingCase(page, url) {
   assert.equal((await values(page))[0], "38%");
 }
 
+/** The two sentences of `host_timeout` (docs/design.md 6.37) after the name: the line says these, never the core's own text. */
+const NO_ANSWER = (name) => `No answer from ${name}. The host did not answer in time. Check that it is running, then try again.`;
+
 async function noAnswerCase(page, url) {
   await open(page, url, [LIVE, { fail: "the connection was lost" }, LIVE]);
-  await page.waitForFunction(() => document.querySelector(".block-monitor .mon-note")?.textContent === "No answer from Talos: the connection was lost", null, { timeout: 4000 });
+  await page.waitForFunction(() => document.querySelector(".block-monitor .mon-note")?.textContent === "No answer from Talos. The host did not answer in time. Check that it is running, then try again.", null, { timeout: 4000 });
+  assert.equal(await note(page).getAttribute("data-reason"), "host_timeout", "the code alone is kept");
+  assert.equal(await note(page).getAttribute("title"), null, "no title");
+  assert.equal(await page.evaluate(() => document.body.textContent.includes("the connection was lost")), false, "nothing of the core's text");
   assert.equal(await note(page).getAttribute("data-tone"), "warn");
   assert.equal(await note(page).getAttribute("data-state"), "no_answer");
   const look = await note(page).evaluate((n) => ({ line: getComputedStyle(n).textDecorationLine, mark: getComputedStyle(n, "::before").content }));
@@ -122,9 +128,10 @@ async function noAnswerCase(page, url) {
   assert.equal((await values(page))[0], "38%");
 
   // A host that never answered has no numbers to keep.
-  await open(page, url, [{ fail: "the host did not answer in time" }]);
+  await open(page, url, [{ fail: "ssh: handshake failed for /home/someone/.ssh/id_ed25519" }]);
   await page.waitForFunction(() => document.querySelector(".block-monitor .mon-note")?.hidden === false);
-  assert.equal(await note(page).textContent(), "No answer from Talos: the host did not answer in time");
+  assert.equal(await note(page).textContent(), NO_ANSWER("Talos"));
+  assert.equal(await page.evaluate(() => document.body.textContent.includes("id_ed25519")), false, "no path of the core's text");
   assert.deepEqual((await values(page)).filter(Boolean), []);
   assert.equal(await page.locator(".block-monitor .mon").getAttribute("data-stale"), null, "nothing to dim");
 }
@@ -147,7 +154,7 @@ async function hostileCase(page, url) {
   const label = "<img src=x onerror=window.__XSS=1>";
   await open(page, url, [{ fail: "<b>bold</b><script>window.__XSS=2</script>" }, { state: "unsupported", system: "<i>x</i>" }], label);
   await page.waitForFunction(() => document.querySelector(".block-monitor .mon-note")?.textContent?.startsWith("No answer"));
-  assert.equal(await note(page).textContent(), `No answer from ${label}: <b>bold</b><script>window.__XSS=2</script>`);
+  assert.equal(await note(page).textContent(), NO_ANSWER(label), "the core's text is not shown, whatever it holds");
   await page.waitForFunction(() => document.querySelector(".block-monitor .mon-note")?.textContent?.startsWith("Not supported"), null, { timeout: 4000 });
   assert.equal(await note(page).textContent(), `Not supported: ${label} does not run Linux (it says ixi).`);
   assert.equal(await page.locator(".block-monitor .mon-note > *").count(), 0, "the note holds text and no element");

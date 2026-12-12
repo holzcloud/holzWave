@@ -19,12 +19,12 @@
 .localnet .localnet-status { min-height: 1.4em; margin: 0; color: var(--hw-warn); overflow-wrap: anywhere; }
 .localnet .localnet-status:empty { display: none; }
 .dlg.localnet button, .settings .set-net button { display: inline-flex; align-items: center; justify-content: center;
-                                                   min-height: max(28px, calc(28rem / 12)); font-size: calc(11rem / 12); }
+                                                   min-height: var(--hw-hit); font-size: calc(11rem / 12); }
 
 /* The group `.set-net`: one read-only row, the name, the dim meta and the state, then one sentence and the buttons. The state is
    words first; a state that needs attention is also underlined (denied) or marked (denied "!", not known "?"). */
 .settings .set-net-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0 .667rem; box-sizing: border-box;
-                         min-height: max(28px, calc(28rem / 12)); }
+                         min-height: var(--hw-hit); }
 .settings .set-net-row:focus-visible { outline: 2px solid var(--hw-ink); outline-offset: 2px; }
 .settings .set-net-name { flex: none; color: var(--hw-ink); }
 .settings .set-net-meta { min-width: 0; color: var(--hw-dim); }
@@ -38,6 +38,8 @@
 .settings .set-net-buttons { display: flex; flex: 1 0 100%; flex-wrap: wrap; gap: .333rem .5rem; }
 .settings .set-net-buttons button { flex: none; }
 .settings .set-net-line { min-height: 1.4em; margin: .333rem 0 0; color: var(--hw-dim); overflow-wrap: anywhere; }
+/* A refusal of the shell is said by its reason code (docs/design.md 6.37): the warn colour; the mark and the underline come from `.dlg [data-reason]`. */
+.settings .set-net-line[data-reason] { color: var(--hw-warn); }
 
 /* ---- forced colours: system colours outline the row; the box and the group keep their borders ---------------------------------- */
 

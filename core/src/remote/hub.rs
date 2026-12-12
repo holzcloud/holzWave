@@ -54,7 +54,9 @@
 //! `next` are dropped (the server applied them) and the rest is sent again in order; the server applies a number once. In
 //! every other case (another epoch, watching, free, the bounds, no try left, the subscription ending) the buffer is dropped and
 //! the subscription is told [`SubEvent::NotSent`], so no key is lost unseen. A first attach has no earlier right to come back
-//! to: what is typed meanwhile is not kept. An acknowledgement that reports a gap makes the hub send the frames after it again,
+//! to, and no epoch to number frames under: the hub refuses what is typed before the first answer, and the link of the pane
+//! ([`super::link`]) keeps those keys itself (4 KiB, 30 seconds) and hands them to the hub once the answer says that the pane
+//! writes. An acknowledgement that reports a gap makes the hub send the frames after it again,
 //! once for each such report.
 
 use std::collections::{HashMap, VecDeque};

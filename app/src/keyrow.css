@@ -11,8 +11,8 @@
    the label and the rose wash) and locked (a filled square before the label as well). */
 
 :root {
-  /* A touch target is at least 44 px (design.md section 6.6): 44 px at the base size, never less when the UI scale is below 100 %. */
-  --key-target: max(44px, calc(44rem / 12));
+  /* A touch target is the one hit floor (design.md section 6): 44 px on the layouts that show this row, never less when the UI scale is below 100 %. */
+  --key-target: var(--hw-hit);
 }
 
 /* The window's height follows the visual viewport while the keyboard is up: phone.css sets it for the phone and tablet.css for the tablet. */

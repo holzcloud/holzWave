@@ -12,6 +12,9 @@ export default async function ({ page, url, errors }) {
   assert.deepEqual(errors, [], "the page reported errors");
 }
 
+/** The two sentences of `sync_failed` (docs/design.md 6.37), word for word. */
+const FAILED = "The sync did not finish. Check the address and your network, then choose Sync now.";
+
 const OFF = { configured: false, endpoint: "", user: "", state: "off", last: null, files: 0, conflicts: 0, error: null, restart: false, removed: 0 };
 const ON = { ...OFF, configured: true, endpoint: "https://cloud.example.org/remote.php/dav/files/holz/holzwave", user: "holz", state: "idle", last: 1760000000, files: 3, conflicts: 1 };
 
@@ -25,6 +28,7 @@ async function open(page, url, first) {
       return structuredClone(window.__SYNC);
     });
     window.__MOCK__.on("sync_off", () => {
+      if (window.__OFF_FAILS) throw window.__OFF_FAILS;
       window.__SYNC = { configured: false, endpoint: "", user: "", state: "off", last: null, files: 0, conflicts: 0, error: null, restart: false };
       return structuredClone(window.__SYNC);
     });
@@ -45,6 +49,7 @@ async function open(page, url, first) {
 async function setupCase(page, url) {
   await open(page, url, OFF);
   assert.equal(await page.locator(".sync-btn").textContent(), "☁ sync off", "the state is a word");
+  await nameIs(page, "Sync: off");
   const titles = await page.evaluate(() => window.__registry.listActions().map((a) => a.title));
   assert.ok(titles.includes("Sync…") && titles.includes("Sync now"));
 
@@ -71,8 +76,12 @@ async function setupCase(page, url) {
   assert.equal(await page.locator("#sy-password").getAttribute("type"), "password", "secrets are not shown");
   await page.locator("#sy-passphrase").fill("short");
   await page.locator(".sy-connect").click();
-  await page.waitForFunction(() => document.querySelector(".sync .set-status")?.textContent.includes("at least 10"));
-  assert.equal(await page.locator(".sync .set-status").getAttribute("data-failed"), "true");
+  // The core's refusal (here a sentence of its own) is not drawn: the fixed sentences of the reason are, with the code alone as `data-reason`.
+  await page.waitForFunction((words) => document.querySelector(".sync .set-status")?.textContent === words, FAILED);
+  assert.equal(await page.locator(".sync .set-status").getAttribute("data-reason"), "sync_failed");
+  assert.equal(await page.locator(".sync .set-status").getAttribute("title"), null);
+  assert.match(await page.locator(".sync .set-status").evaluate((n) => getComputedStyle(n).textDecorationLine), /underline/, "the underline is the second cue");
+  assert.equal(await page.locator(".sync .set-status").evaluate((n) => getComputedStyle(n, "::before").content), '"! "', "and so is the mark");
   assert.equal(await page.locator("#sy-passphrase").inputValue(), "", "the secrets are not filled in again");
 
   await page.locator("#sy-endpoint").fill("https://cloud.example.org/dav");
@@ -82,6 +91,7 @@ async function setupCase(page, url) {
   await page.keyboard.press("Enter");
   await page.waitForFunction(() => document.querySelector(".sync .sy-chip")?.textContent === "connected");
   assert.equal(await page.locator(".sync-btn").textContent(), "☁ synced");
+  await nameIs(page, "Sync: synced");
   const sent = await page.evaluate(() => window.__MOCK__.callsOf("sync_save").at(-1));
   assert.deepEqual(sent, { endpoint: "https://cloud.example.org/dav", user: "holz", password: "app-password", passphrase: "a long passphrase" });
   await page.keyboard.press("Escape");
@@ -91,6 +101,7 @@ async function setupCase(page, url) {
 async function runCase(page, url) {
   await open(page, url, ON);
   assert.equal(await page.locator(".sync-btn").textContent(), "☁ synced");
+  await nameIs(page, "Sync: synced");
   await page.locator(".sync-btn").click();
   await page.waitForSelector(".dlg.sync");
   const rows = await page.locator(".sync .sy-row").evaluateAll((n) => n.map((r) => r.textContent));
@@ -117,23 +128,70 @@ async function runCase(page, url) {
   await page.waitForSelector(".dlg.sync");
   assert.equal(await page.locator(".sync .sy-removed").count(), 0, "gone at zero");
 
-  // A run that fails says why, in words, and the button says error.
-  await page.evaluate(() => { window.__NOW_FAILS = "the passphrase is wrong for this sync folder"; window.__SYNC = { ...window.__SYNC, state: "error", error: "the passphrase is wrong for this sync folder" }; });
+  // A run that fails says why in the fixed sentences of the reason table and the button says error. The core's own words (they may name a
+  // path, a user or a host) are drawn nowhere: not in the popover, not on the button.
+  const says = (words) => page.waitForFunction((w) => document.querySelector(".sync .set-status")?.textContent === w, words);
+  const everywhere = () => page.evaluate(() => [document.body.textContent, ...[...document.querySelectorAll(".dlg.sync *, .sync-btn")].flatMap((n) => [...n.attributes].map((a) => a.value))].join("\n"));
+  const why = "listing the sync folder: the server refused the user name or app password (401) at https://cloud.example.org/remote.php/dav/files/holz/holzwave";
+  await page.evaluate((w) => { window.__NOW_FAILS = w; window.__SYNC = { ...window.__SYNC, state: "error", error: w }; }, why);
   await page.getByRole("button", { name: "Sync now" }).click();
-  await page.waitForFunction(() => document.querySelector(".sync .set-status")?.textContent.includes("passphrase is wrong"));
+  await says(FAILED);
+  assert.equal(await page.locator(".sync .set-status").getAttribute("data-reason"), "sync_failed");
+  assert.equal((await everywhere()).includes("the server refused the user name"), false, "no core text anywhere");
   assert.equal(await page.locator(".sync-btn").textContent(), "☁ sync error");
+  // The button's title and name say the state and never quote the core.
+  await nameIs(page, "Sync: error");
+  assert.equal(await page.locator(".sync-btn").evaluate((n) => n.textContent + n.title + n.getAttribute("aria-label")).then((t) => t.includes("refused")), false, "no core text on the button");
+  assert.match(await page.locator(".sync-btn").evaluate((n) => getComputedStyle(n).textDecorationLine), /underline/, "an error keeps its underline");
+
+  // A sentence of the server that the table knows keeps its own code.
+  await page.evaluate(() => { window.__NOW_FAILS = "The server cannot be reached."; });
+  await page.getByRole("button", { name: "Sync now" }).click();
+  await says("The server cannot be reached. Check the address and your network.");
+  assert.equal(await page.locator(".sync .set-status").getAttribute("data-reason"), "server_unreachable");
+
+  // A popover opened while the last run ended in error says the same, and not the core's text that the status still carries.
+  await page.keyboard.press("Escape");
+  await page.waitForSelector(".dlg.sync", { state: "detached" });
+  await page.locator(".sync-btn").click();
+  await page.waitForSelector(".dlg.sync");
+  await says(FAILED);
+  assert.equal(await page.locator(".sync .set-status").getAttribute("data-reason"), "sync_failed");
+  assert.equal((await everywhere()).includes("the server refused the user name"), false, "no core text anywhere");
 
   await page.evaluate(() => { window.__NOW_FAILS = null; window.__SYNC = { ...window.__SYNC, state: "idle", error: null }; });
   await page.getByRole("button", { name: "Sync now" }).click();
   await page.waitForFunction(() => document.querySelector(".sync .sy-restart"));
   assert.match(await page.locator(".sync .sy-restart").textContent(), /next start/);
+  assert.equal(await page.locator(".sync .set-status").getAttribute("data-reason"), null, "a plain line has no code");
+
+  // A Turn off that fails says why, keeps the sync on and does not say it is off.
+  await page.evaluate(() => { window.__OFF_FAILS = "could not remove the sync secrets from /Users/someone/.local/share/holzwave"; });
+  const stay = page.locator(".sync .sy-off");
+  await stay.click();
+  await stay.click();
+  await says(FAILED);
+  assert.equal(await page.locator(".sync .set-status").getAttribute("data-reason"), "sync_failed");
+  assert.equal(await page.locator(".sync .sy-chip").textContent(), "connected", "the sync is still on");
+  assert.equal(await page.locator(".sync-btn").textContent(), "☁ synced");
+  assert.equal((await everywhere()).includes("someone"), false, "no core text anywhere");
+  assert.equal(await page.locator(".sync .sy-off").isEnabled(), true, "the button is back and can be pressed again");
+  await page.evaluate(() => { window.__OFF_FAILS = null; });
 
   // Turning off needs a second click.
   const off = page.locator(".sync .sy-off");
+  const offBefore = (await page.evaluate(() => window.__MOCK__.callsOf("sync_off"))).length; // the failed one above is one of them
   await off.click();
-  assert.equal((await page.evaluate(() => window.__MOCK__.callsOf("sync_off"))).length, 0);
+  assert.equal((await page.evaluate(() => window.__MOCK__.callsOf("sync_off"))).length, offBefore, "the first press only arms");
   await off.click();
-  await page.waitForFunction(() => window.__MOCK__.callsOf("sync_off").length === 1);
+  await page.waitForFunction((n) => window.__MOCK__.callsOf("sync_off").length === n + 1, offBefore);
   await page.waitForFunction(() => document.querySelector(".sync .sy-chip")?.textContent === "not set up");
   assert.equal(await page.locator(".sync-btn").textContent(), "☁ sync off");
+}
+
+/** The button's title and its accessible name are `Sync: <word>` (docs/design.md 6.2, 6.9): the state in words, never the core's text. */
+async function nameIs(page, words) {
+  await page.waitForFunction((w) => { const b = document.querySelector(".sync-btn"); return b.title === w && b.getAttribute("aria-label") === w; }, words);
+  const now = await page.locator(".sync-btn").evaluate((n) => [n.title, n.getAttribute("aria-label")]);
+  assert.deepEqual(now, [words, words], "title and name of the sync button");
 }

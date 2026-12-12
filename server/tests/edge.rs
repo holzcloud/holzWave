@@ -828,6 +828,18 @@ async fn eventually(within: Duration, mut condition: impl FnMut() -> bool) -> bo
     condition()
 }
 
+/// Whether the server ended the connection of `raw` within `within`: the client's socket is read to its end, and the server's
+/// own count of open connections is asked as well. A server that cuts a flood closes a socket with unread data, and so the
+/// system sends a reset; on a Mac that reset has been seen not to reach a client that only reads, whose socket then stays
+/// open for good (the server's side was gone 150 ms after the flood, the client's side still `ESTABLISHED` seconds later).
+/// The permit that comes back is the server's own word that the connection is over.
+async fn the_server_ended(raw: &mut RawH2, server: &Started, within: Duration) -> bool {
+    tokio::select! {
+        ended = raw.ends_within(within) => ended || server.admission.open_connections() == 0,
+        ended = eventually(within, || server.admission.open_connections() == 0) => ended,
+    }
+}
+
 /// Reads until the peer ends the stream (or fails), for at most `limit`. `None` when it did not end in time; otherwise the
 /// bytes that arrived before the end.
 async fn until_closed<S: AsyncRead + Unpin>(stream: &mut S, limit: Duration) -> Option<Vec<u8>> {
@@ -1215,7 +1227,7 @@ async fn h2_a_flood_of_ping_frames_ends_in_a_disconnect() {
         }
         sent += 1000;
     }
-    let ended = raw.ends_within(Duration::from_secs(8)).await;
+    let ended = the_server_ended(&mut raw, &server, Duration::from_secs(8)).await;
     println!("H2: {sent} PING frames sent without reading; connection ended = {ended} after {:?}", began.elapsed());
     assert!(ended, "the connection did not end");
     let reply = server.get("/login.css", None).await;
@@ -1237,7 +1249,7 @@ async fn h2_a_flood_of_settings_frames_ends_in_a_disconnect() {
         }
         sent += 1000;
     }
-    let ended = raw.ends_within(Duration::from_secs(8)).await;
+    let ended = the_server_ended(&mut raw, &server, Duration::from_secs(8)).await;
     println!("H2: {sent} SETTINGS frames sent without reading; connection ended = {ended} after {:?}", began.elapsed());
     assert!(ended, "the connection did not end");
     assert_eq!(server.get("/login.css", None).await.status, 200);

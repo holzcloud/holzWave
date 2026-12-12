@@ -9,7 +9,6 @@ import { readFileSync } from "node:fs";
 import {
   BUTTON_OPTIONS, FRAME_OPTIONS, GROUP, describeFrameGroup, readFrameView,
 } from "../../dist/framegroupstate.js";
-import { GROUP as HOST_SHELL_GROUP } from "../../dist/hostshellstate.js";
 
 const golden = JSON.parse(readFileSync(new URL("../fixtures/protocol.json", import.meta.url), "utf8"));
 const spec = readFileSync(new URL("../../../docs/design.md", import.meta.url), "utf8");
@@ -171,14 +170,13 @@ test("every word and sentence of the page is in the design record", () => {
   assert.ok(section.includes("a word that is in no table reads as `auto`"), "an unknown word reads as auto");
   assert.ok(section.includes("whenever the stored choice differs from the one the open windows were built with"), "when the status shows");
   assert.ok(section.includes("`role=\"group\"` labelled by its legend"), "the group is a labelled fieldset");
-  assert.ok(section.includes("after Accessibility and the group `Host shell` where that is drawn, and before the buttons"), "the place");
+  assert.ok(section.includes("after Accessibility, before `Host shell` where that is drawn and before `Key bindings…`"), "the place");
 });
 
-// The design record names the sentence for a command that failed with no reason to show (docs/design.md 6.33, the failure line).
-// This group says the same words as the group `Host shell`, so a person reads one sentence for one thing.
-test("the line of a command that failed with no reason is the dialog's one sentence, and the design record says it", () => {
-  assert.equal(GROUP.failed, HOST_SHELL_GROUP.failed);
-  assert.equal(GROUP.failed, "The command failed.");
+// The design record says that a failed command is told by the reason table, not by a sentence of this group (docs/design.md 6.33, the
+// failure line): the group has no sentence for a failure of its own, so a person reads one pair for one thing (system_no_answer, 6.37).
+test("the line of a command that failed is the reason table's, and the design record says so", () => {
+  assert.equal("failed" in GROUP, false, "the group keeps no sentence for a failure");
   const section = spec.slice(spec.indexOf("### 6.33 Window frame"));
   const row = section
     .split("\n")
@@ -187,5 +185,5 @@ test("the line of a command that failed with no reason is the dialog's one sente
     .find((c) => c[0].startsWith("Failure line"));
   assert.ok(row, "the spec has the failure line");
   assert.ok(row[0].includes('role="status"'), "the failure line is a status");
-  assert.equal(row[1].replace(/^`|`$/g, ""), GROUP.failed, "the failure sentence");
+  assert.ok(row[1].includes("`system_no_answer`"), "the code");
 });

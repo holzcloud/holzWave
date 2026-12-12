@@ -7,12 +7,13 @@
 // While it is open it consumes the keys (the key handler stack).
 import { backend, call } from "./bridge.js";
 import { connect, connections, refreshConnections, showOpened } from "./connections.js";
-import { paneOfSession } from "./connstate.js";
+import { advancedSummary, paneOfSession } from "./connstate.js";
 import type { Connection } from "./connstate.js";
 import { state } from "./state.js";
-import { el, loadStyles, setText } from "./dom.js";
+import { armed, armedWords, el, loadStyles, setText } from "./dom.js";
 import { pushKeyHandler } from "./keystack.js";
 import { INTERACTIVE_HINT } from "./loginpromptstate.js";
+import { reasonOf, showReason } from "./reasons.js";
 import { lockedAnswer } from "./vaultstate.js";
 import { buildServerRow, desktopSource, webSource } from "./sessions-ui.js";
 import type { ServerRowHandle } from "./sessions-ui.js";
@@ -85,6 +86,13 @@ async function show(): Promise<void> {
     title.textContent = "Connections";
     const statusLine = el("p", "set-status", box);
     statusLine.setAttribute("role", "status");
+    /** Say a plain line (empty clears it): the line of a failure, its code and the quiet colour go. `quiet` is the locked line. */
+    const say = (text: string, quiet = false): void => {
+      delete statusLine.dataset["reason"];
+      setText(statusLine, text);
+      if (quiet) statusLine.dataset["quiet"] = "true";
+      else delete statusLine.dataset["quiet"];
+    };
 
     // The server is a source of sessions above the saved connections (docs/design.md 6.34). The desktop shows the server it is
     // signed in to; the browser build shows the server it was loaded from as `This server` (6.30), through the same commands.
@@ -93,11 +101,8 @@ async function show(): Promise<void> {
     const shownIn = (session: number): number | null => paneOfSession(session, (state.view?.panes ?? []).map(([id]) => id));
     const source = backend === "tauri" ? desktopSource(call) : webSource(call, location.host);
     const server: ServerRowHandle = buildServerRow(serverSlot, { ...source, shownIn }, {
-      say: (text, quiet) => {
-        setText(statusLine, text);
-        if (quiet) statusLine.dataset["quiet"] = "true";
-        else delete statusLine.dataset["quiet"];
-      },
+      say,
+      reason: (code) => showReason(statusLine, code),
       opened: (view) => {
         finish();
         showOpened(view);
@@ -127,31 +132,35 @@ async function show(): Promise<void> {
       rows.push({ row, kinds });
       return { input, label: l };
     };
-    const choiceRow = (name: string, label: string, kinds: string, options: [string, string][]) => {
-      const row = el("div", "cx-row-choice", form);
+    // A choice is a group of radios. `segmented` draws it as the segmented choice of docs/design.md section 5: the label above, one segment for
+    // each option, the native radio kept inside (visually hidden with `.vh`) so the platform gives one tab stop, the arrows and Space; the
+    // filled or hollow mark, the wash and the underline of the chosen segment are drawn by connections.css from the radio's checked state.
+    const choiceRow = (name: string, label: string, kinds: string, options: [string, string][], segmented = false) => {
+      const row = el("div", segmented ? "cx-row-choice cx-row-seg" : "cx-row-choice", form);
       row.setAttribute("role", "radiogroup");
       row.setAttribute("aria-label", label);
       el("span", "cx-label", row).textContent = label;
+      const group = segmented ? el("div", "cx-seg", row) : row;
+      if (segmented) group.dataset["n"] = String(options.length);
       const radios: HTMLInputElement[] = [];
       for (const [value, text] of options) {
-        const wrap = el("label", "cx-option", row);
-        const radio = el("input", "", wrap);
+        const wrap = el("label", segmented ? "cx-seg-opt" : "cx-option", group);
+        const radio = el("input", segmented ? "vh" : "", wrap);
         radio.type = "radio";
         radio.name = name;
         radio.value = value;
-        el("span", "", wrap).textContent = text;
+        el("span", segmented ? "cx-seg-word" : "", wrap).textContent = text;
         radios.push(radio);
       }
       rows.push({ row, kinds });
       return { row, radios };
     };
 
+    const kind = choiceRow("cx-kind", "Type", "ssh wsl docker", [["ssh", "SSH"], ["wsl", "WSL"], ["docker", "Docker"]], true);
     const name = textRow("cx-name", "Name", "ssh wsl docker");
-    const kind = choiceRow("cx-kind", "Type", "ssh wsl docker", [["ssh", "SSH"], ["wsl", "WSL"], ["docker", "Docker"]]);
     const host = textRow("cx-host", "Host", "ssh wsl docker");
-    const port = textRow("cx-port", "Port", "ssh", "number");
     const user = textRow("cx-user", "User", "ssh");
-    const auth = choiceRow("cx-auth", "Login", "ssh", [["key", "Key file"], ["password", "Password"], ["agent", "Agent"], ["interactive", "Code or password prompt"]]);
+    const auth = choiceRow("cx-auth", "Login", "ssh", [["key", "Key file"], ["password", "Password"], ["agent", "Agent"], ["interactive", "Code or password prompt"]], true);
     const keyPath = textRow("cx-key", "Key file", "ssh");
     const secret = textRow("cx-secret", "Passphrase", "ssh", "password");
     const clearRow = el("div", "cx-row-choice", form);
@@ -161,11 +170,29 @@ async function show(): Promise<void> {
     clear.id = "cx-clear";
     const clearText = el("span", "", clearWrap);
     rows.push({ row: clearRow, kinds: "ssh" });
+    const shell = textRow("cx-shell", "Shell", "docker");
+    // The hint of the chosen login (or of WSL and Docker) closes the rows that belong to the type; the rows below it are the ones that
+    // fold under `ADVANCED`.
+    const hint = el("p", "cx-hint", form);
+    // `ADVANCED` is a disclosure (docs/design.md section 5): a button across the form with the glyph, the word and, while it is closed, a dim
+    // summary of what is under it; the rows are in a region that is `hidden` while it is closed, so they are neither read nor in the tab order.
+    const advToggle = el("button", "cx-adv-toggle", form);
+    advToggle.type = "button";
+    advToggle.setAttribute("aria-expanded", "false");
+    advToggle.setAttribute("aria-controls", "cx-adv");
+    const advGlyph = el("span", "cx-adv-gl", advToggle);
+    advGlyph.setAttribute("aria-hidden", "true");
+    el("span", "label cx-adv-lbl", advToggle).textContent = "ADVANCED";
+    const advSummary = el("span", "cx-adv-sum", advToggle);
+    const adv = el("div", "cx-adv", form);
+    adv.id = "cx-adv";
+    adv.hidden = true;
+    rows.push({ row: advToggle, kinds: "ssh" });
+    const port = textRow("cx-port", "Port", "ssh", "number");
     const jump = choiceRow("cx-jump", "Jump host", "ssh", [["", "None"]]);
     const startup = textRow("cx-startup", "Startup line", "ssh");
     const attempts = textRow("cx-attempts", "Reconnects", "ssh", "number");
     const delay = textRow("cx-delay", "Seconds between", "ssh", "number");
-    const shell = textRow("cx-shell", "Shell", "docker");
     const wshRow = el("div", "cx-row-choice", form);
     const wshWrap = el("label", "cx-option", wshRow);
     const wsh = el("input", "", wshWrap);
@@ -178,13 +205,15 @@ async function show(): Promise<void> {
     wshNote.id = "cx-wsh-note";
     wshNote.textContent = WSH_NOTE;
     rows.push({ row: wshNote, kinds: "ssh" });
-    const hint = el("p", "cx-hint", form);
+    // The rows from Port to the note of wsh are the ones under `ADVANCED`, in the order they were made.
+    adv.append(port.input.parentElement!, jump.row, startup.input.parentElement!, attempts.input.parentElement!, delay.input.parentElement!, wshRow, wshNote);
 
     // ---- the state of the dialog ----
 
     /** The connection the form shows; `blank` for one that is not saved. */
     let current: Connection = blankConnection();
-    let armed = false;
+    /** Takes the question of the Delete button back; `fill()` calls it when another profile comes into the form. */
+    let dropDelete: () => void = () => {};
 
     const kindValue = (): Connection["kind"] => (kind.radios.find((r) => r.checked)?.value ?? "ssh") as Connection["kind"];
     const authValue = (): Connection["auth"] => {
@@ -207,9 +236,44 @@ async function show(): Promise<void> {
       shownAuth = next;
     };
 
+    /** The region under `ADVANCED` is open: the person opened it, and the type of the form has the rows (SSH only). */
+    let advOpen = false;
+    const saidAdvanced = (): string =>
+      advancedSummary({
+        port: Number.parseInt(port.input.value, 10) || 22,
+        jump: jumpName(),
+        attempts: Number.parseInt(attempts.input.value, 10) || 0,
+        delay: Number.parseInt(delay.input.value, 10) || 0,
+        startup: startup.input.value,
+        wsh: wsh.checked,
+      });
+    /** The saved name of the chosen jump connection, or null for `None`. Taken from the saved list, never from the page's own text. */
+    const jumpName = (): string | null => {
+      const id = jump.radios.find((r) => r.checked)?.value ?? "";
+      return id === "" ? null : (connections().find((c) => c.id === id)?.name ?? null);
+    };
+    const drawAdvanced = (): void => {
+      const text = saidAdvanced();
+      setText(advSummary, text);
+      advToggle.title = text;
+      advToggle.setAttribute("aria-expanded", String(advOpen));
+      setText(advGlyph, advOpen ? "\u25be" : "\u25b8");
+      advSummary.hidden = advOpen;
+      adv.hidden = !advOpen || kindValue() !== "ssh";
+    };
+    advToggle.addEventListener("click", () => {
+      advOpen = !advOpen;
+      drawAdvanced();
+    });
+    for (const input of [port.input, startup.input, attempts.input, delay.input]) input.addEventListener("input", drawAdvanced);
+    wsh.addEventListener("change", drawAdvanced);
+    // The jump host radios are made again with every connection shown; one listener on the row serves them all.
+    jump.row.addEventListener("change", drawAdvanced);
+
     const syncRows = (): void => {
       const k = kindValue();
       for (const { row, kinds } of rows) row.hidden = !kinds.split(" ").includes(k);
+      drawAdvanced();
       setText(host.label, hostLabel(k));
       const login = authValue();
       const password = login === "password";
@@ -238,9 +302,13 @@ async function show(): Promise<void> {
       );
     };
 
-    const fill = (c: Connection): void => {
+    // `keepAdvanced`: the same connection shown again after a save keeps `ADVANCED` as the person left it; any other fill closes it.
+    const fill = (c: Connection, keepAdvanced = false): void => {
+      // Delete asks about the profile that was shown when it was armed; another profile in the form takes the question back, so that the
+      // second press never deletes a profile that the person has not been asked about.
+      if (c.id !== current.id) dropDelete();
       current = c;
-      armed = false;
+      if (!keepAdvanced) advOpen = false;
       for (const r of kind.radios) r.checked = r.value === c.kind;
       for (const r of auth.radios) r.checked = r.value === c.auth;
       name.input.value = c.name;
@@ -325,7 +393,7 @@ async function show(): Promise<void> {
     del.type = "button";
     const save = el("button", "", actions);
     save.type = "button";
-    save.textContent = "Save";
+    save.textContent = "Save connection";
     const open = el("button", "dlg-ok", actions);
     open.type = "button";
     open.textContent = "Connect";
@@ -333,10 +401,11 @@ async function show(): Promise<void> {
     close.type = "button";
     close.textContent = "Close";
 
+    // `Delete` asks twice through the shared armed button (docs/design.md 6.37). The dialog is drawn once, so one signal serves it; a
+    // press on the list or in the form takes the button back, as does a new profile in the form.
+    const drawn = new AbortController();
     const renderButtons = (): void => {
       del.disabled = current.id === "";
-      del.dataset.armed = armed ? "true" : "false";
-      del.textContent = armed ? "Click again to delete" : "Delete";
     };
 
     // An agent or an interactive login has no secret: whatever was typed before the login was chosen is not sent.
@@ -351,50 +420,50 @@ async function show(): Promise<void> {
 
     /** Save the form; resolves to the saved connection, or null after showing why not. */
     const doSave = async (): Promise<Connection | null> => {
-      setText(statusLine, "");
-      delete statusLine.dataset["quiet"];
+      say("");
       try {
         const saved = await call<Connection>("connection_save", { profile: read(), secret: secretChange() });
         await refreshConnections();
         const found = connections().find((c) => c.id === saved.id) ?? null;
-        if (found) fill(found);
-        setText(statusLine, "Saved.");
+        if (found) fill(found, true);
+        say("Saved.");
         return found;
       } catch (e) {
-        setText(statusLine, String(e));
+        // A refusal of the host holds a name or a path and is never drawn: the place says that the change was not made.
+        showReason(statusLine, reasonOf(e, "save_failed"));
         return null;
       }
     };
 
     save.addEventListener("click", () => void doSave());
-    del.addEventListener("click", () => {
-      if (!armed) {
-        armed = true;
-        renderButtons();
-        return;
-      }
-      void (async () => {
-        try {
-          await call("connection_delete", { id: current.id });
-          await refreshConnections();
-          fill(connections()[0] ?? blankConnection());
-          setText(statusLine, "Deleted.");
-        } catch (e) {
-          setText(statusLine, String(e));
-        }
-      })();
-    });
+    dropDelete = armed(
+      del,
+      "Delete",
+      armedWords("Delete"),
+      box,
+      drawn.signal,
+      async () => {
+        await call("connection_delete", { id: current.id });
+        await refreshConnections();
+        fill(connections()[0] ?? blankConnection());
+        say("Deleted.");
+      },
+      {
+        armedName: () => `${armedWords("Delete")} ${current.name}`,
+        released: renderButtons,
+        onError: (e) => showReason(statusLine, reasonOf(e, "save_failed")),
+      },
+    );
     open.addEventListener("click", () => {
       void (async () => {
         const target = await doSave();
         if (!target) return;
-        delete statusLine.dataset["quiet"];
+        say("");
         const reason = await connect(target.id);
-        if (reason) {
-          setText(statusLine, reason);
-          // The secrets are locked: the quiet line, not the warn colour of a refusal (docs/design.md 6.6).
-          if (reason === lockedAnswer("connect")) statusLine.dataset["quiet"] = "true";
-        } else finish();
+        if (reason === null) finish();
+        // The secrets are locked: the quiet line, not the warn colour of a refusal (docs/design.md 6.6).
+        else if (reason === "secrets_locked") say(lockedAnswer("connect"), true);
+        else showReason(statusLine, reason);
       })();
     });
 
@@ -402,6 +471,7 @@ async function show(): Promise<void> {
 
     let pop: () => void = () => {};
     const finish = (): void => {
+      drawn.abort();
       server.dispose();
       pop();
       backdrop.remove();
@@ -419,10 +489,19 @@ async function show(): Promise<void> {
       });
     }
 
-    const stops = (): HTMLElement[] =>
-      Array.from(box.querySelectorAll<HTMLElement>("input, button")).filter(
+    // The keyboard stops of the dialog. A group of radios is one stop, as the platform has it: the chosen radio, or the first one while
+    // none is chosen; the arrows move inside the group.
+    const stops = (): HTMLElement[] => {
+      const all = Array.from(box.querySelectorAll<HTMLElement>("input, button")).filter(
         (n) => !(n as HTMLInputElement).disabled && n.offsetParent !== null,
       );
+      const radio = (n: HTMLElement): n is HTMLInputElement => n instanceof HTMLInputElement && n.type === "radio";
+      return all.filter((n) => {
+        if (!radio(n)) return true;
+        const group = all.filter((m): m is HTMLInputElement => radio(m) && m.name === n.name);
+        return n === (group.find((m) => m.checked) ?? group[0]);
+      });
+    };
     pop = pushKeyHandler((e) => {
       if (e.key === "Escape") {
         e.preventDefault();

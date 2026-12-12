@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { APP_DIR, callsOf, currentBackend, emit } from "./lib.mjs";
+import { headerPx } from "./mouse-lib.mjs";
 
 export default async function ({ page, url }) {
   await barCase(page, url);
@@ -13,12 +14,18 @@ export default async function ({ page, url }) {
   await renameCase(page, url);
   await platformCase(page, url);
   await statusCase(page, url);
+  await statusSizeCase(page, url);
+  await statusGivesWayCase(page, url);
+  await narrowSyncCase(page, url);
+  await narrowChipsCase(page, url);
+  await barSizeCase(page, url);
   await rendererCase(page, url);
   await hostileCase(page, url);
   await tokenCase(page, url);
   await headerCase(page, url);
   await headerStateCase(page, url);
   await headerTextCase(page, url);
+  await longTitleCase(page, url);
   await gridCase(page, url);
   await scaleCase(page, url);
   await clockCase(page, url); // it installs a fake clock that stays on the page
@@ -42,7 +49,6 @@ const INFO = { version: "0.0.1-alpha1", os: "linux", hostname: "woodbox" };
 
 const PAD = 6; // CSS px between a pane's edge and its grid (geometry.ts)
 const ROW_PX = 18; // one cell row: ceil(14 px font * 1.25)
-const HEADER = 24; // CSS px of a pane's header strip at the base font size
 const ROSE = "rgb(255, 143, 184)";
 
 /** The canvas box in page pixels. */
@@ -65,8 +71,8 @@ const heads = (page) =>
         focused: n.classList.contains("focused"),
         line: n.classList.contains("focus-line"),
         exited: n.classList.contains("exited"),
-        lineColour: s.borderTopColor,
-        lineWidth: s.borderTopWidth,
+        lineColour: getComputedStyle(n, "::before").backgroundColor,
+        lineWidth: getComputedStyle(n, "::before").height,
         events: s.pointerEvents,
         title: n.querySelector(".ph-title")?.textContent,
         ctx: n.querySelector(".ph-ctx")?.textContent,
@@ -562,6 +568,9 @@ async function statusCase(page, url) {
   assert.deepEqual(await order(), ORDER);
   assert.deepEqual(await texts(page, "#status .seg.mode"), [""], "no copy mode, no mode text");
   assert.deepEqual(await texts(page, "#status .seg.notice"), [""], "nothing refused, no notice");
+  // The strip says nothing the app does not draw: no tab count, no git branch, no sync state (the sync state is the title-bar button).
+  const shown = (await texts(page, "#status .seg")).join(" | ");
+  assert.doesNotMatch(shown, /\btabs?\b|⎇|git|synced|sync/i, `the status line draws a segment the app has no source for: ${shown}`);
 
   // A workspace that appears and one that goes: the pills of the title bar follow the view, the strip does not change.
   const three = { ...BAR_VIEW, workspaces: [...BAR_VIEW.workspaces, { name: "gamma", active: false }] };
@@ -580,6 +589,310 @@ async function statusCase(page, url) {
   await page.evaluate(() => window.__MOCK__.reset());
   await emit(page, "layout", await page.evaluate(() => window.__MOCK__.view()));
   assert.deepEqual(await texts(page, "#status .seg.panes"), ["2 panes"]);
+}
+
+/** Set the root font size (the UI scale: 9 px is 75 %, 12 px 100 %, 24 px 200 %) and read the boxes of the bar and the status line. */
+async function barBoxes(page, px) {
+  return page.evaluate((size) => {
+    document.documentElement.style.fontSize = `${size}px`;
+    const box = (selector) => document.querySelector(selector).getBoundingClientRect();
+    const probe = document.createElement("div");
+    probe.style.cssText = "position:fixed;left:0;top:0;width:1px;height:var(--hw-hit);visibility:hidden";
+    document.body.append(probe);
+    const hit = probe.getBoundingClientRect().height;
+    probe.remove();
+    const bar = box("#bar");
+    const tabs = box("#bar .bar-tabs");
+    // Every control of the bar that is drawn: a pill, a tab, a x, a plus, a chip. A box under the token in either direction is named.
+    const small = [];
+    for (const n of document.querySelectorAll("#bar button, #bar .ws-item, #bar .tab-item")) {
+      const r = n.getBoundingClientRect();
+      if (r.width === 0 && r.height === 0) continue;
+      if (r.height < hit - 0.5 || r.width < hit - 0.5) small.push(`${n.tagName.toLowerCase()}.${n.className} ${Math.round(r.width * 10) / 10} by ${Math.round(r.height * 10) / 10}`);
+    }
+    return {
+      hit,
+      title: tabs.top - bar.top,
+      tabs: tabs.height,
+      bar: bar.height,
+      status: box("#status").height,
+      pill: box("#bar .ws-item").height,
+      pillTop: box("#bar .ws-item").top - bar.top,
+      tab: box("#bar .tab-item").height,
+      small,
+    };
+  }, px);
+}
+
+/**
+ * The status line is `--hw-hit` high (docs/design.md section 6, "Size tokens for touch"): 28 px at 100 %, never under 28 px (75 %, where the
+ * `rem` form alone would give 21 px), and it grows with the root at 200 %.
+ */
+async function statusSizeCase(page, url) {
+  await open(page, url);
+  await showView(page, BAR_VIEW);
+  for (const [px, hit, label] of [[12, 28, "100 %"], [9, 28, "75 %"], [24, 56, "200 %"]]) {
+    const now = await barBoxes(page, px);
+    assert.deepEqual([now.hit, now.status], [hit, hit], `${label}: the status line is as high as the token`);
+  }
+  await barBoxes(page, 12);
+}
+
+/**
+ * The bar is derived from the hit floor: the title row is `--hw-hit` + 4 rem/12 (32 px at 100 %), the tab row `--hw-hit` under its hairline
+ * (29 px), and a pill, tab, x, plus and chip of the bar is at least `--hw-hit` by `--hw-hit`. At 75 % the token holds at 28 px, so the rows
+ * never get shorter than the controls in them (the title row is 31 px: the token plus 3 px); at 200 % they grow with the root.
+ */
+async function barSizeCase(page, url) {
+  await open(page, url);
+  await showView(page, BAR_VIEW);
+  await page.waitForSelector("#bar .sidebar-btn");
+
+  const base = await barBoxes(page, 12);
+  assert.deepEqual([base.hit, base.title, base.tabs, base.bar], [28, 32, 29, 62], "100 %: title row 32 px, tab row 29 px, bar 62 px");
+  assert.equal(base.pill, 30, "the pill's content is 28 px high with its hairline outside");
+  assert.equal(base.pillTop, 1, "and it is centred in the 32 px row");
+  assert.equal(base.tab, 28, "a tab is as high as the token");
+  assert.deepEqual(base.small, [], "100 %: every control of the bar is at least 28 by 28 px");
+
+  const small = await barBoxes(page, 9);
+  assert.deepEqual([small.hit, small.title, small.tabs, small.bar], [28, 31, 29, 61], "75 %: the token holds at 28 px, the title row is the token plus 3 px");
+  assert.deepEqual(small.small, [], "75 %: no control of the bar is under 28 by 28 px");
+
+  const large = await barBoxes(page, 24);
+  assert.deepEqual([large.hit, large.title, large.tabs, large.bar], [56, 64, 57, 122], "200 %: the rows grow with the root");
+  assert.deepEqual(large.small, [], "200 %: no control of the bar is under the token");
+  await barBoxes(page, 12);
+
+  // A hovered chip underlines its word besides the wash (docs/design.md 6.2, the second cue of hover).
+  for (const chip of [".sidebar-btn", ".ai-btn"]) {
+    const at = page.locator(`#bar ${chip}`);
+    assert.doesNotMatch(await at.evaluate((n) => getComputedStyle(n).textDecorationLine), /underline/, `${chip}: not underlined at rest`);
+    await at.hover();
+    assert.match(await at.evaluate((n) => getComputedStyle(n).textDecorationLine), /underline/, `${chip}: the word is underlined under the pointer`);
+  }
+  await page.mouse.move(600, 400);
+}
+
+/** The strip gives way from the right (docs/design.md 6.2): under 40 rem of its own width no renderer, under 30 rem no encoding either. */
+async function statusGivesWayCase(page, url) {
+  await open(page, url);
+  await showView(page, BAR_VIEW);
+  const shown = () =>
+    page.evaluate(() => {
+      const strip = document.getElementById("status");
+      const visible = (cls) => getComputedStyle(document.querySelector(`#status .seg.${cls}`)).display !== "none";
+      return {
+        width: strip.getBoundingClientRect().width,
+        rem: parseFloat(getComputedStyle(document.documentElement).fontSize),
+        kind: getComputedStyle(strip).containerType,
+        panes: visible("panes"), renderer: visible("renderer"), encoding: visible("encoding"), version: visible("version"),
+        // The right group starts at the first segment that is shown after the left ones and keeps `margin-left: auto`.
+        auto: [...strip.querySelectorAll(".seg")].filter((n) => getComputedStyle(n).display !== "none" && getComputedStyle(n).marginLeft !== "0px").map((n) => n.className.replace("seg label ", "")),
+      };
+    });
+  await page.setViewportSize({ width: 1000, height: 640 });
+  let now = await shown();
+  assert.equal(now.kind, "inline-size", "the strip is a size container");
+  assert.deepEqual([now.panes, now.renderer, now.encoding, now.version], [true, true, true, true], "wide: every segment is drawn");
+
+  await page.setViewportSize({ width: 450, height: 640 });
+  now = await shown();
+  assert.ok(now.width < 40 * now.rem && now.width >= 30 * now.rem, `the strip is between 30 and 40 rem (${now.width} px)`);
+  assert.deepEqual([now.panes, now.renderer, now.encoding, now.version], [true, false, true, true], "under 40 rem the renderer goes first");
+  assert.deepEqual(now.auto, ["encoding"], "the encoding starts the right group");
+
+  await page.setViewportSize({ width: 340, height: 640 });
+  now = await shown();
+  assert.ok(now.width < 30 * now.rem, `the strip is under 30 rem (${now.width} px)`);
+  assert.deepEqual([now.panes, now.renderer, now.encoding, now.version], [true, false, false, true], "under 30 rem the encoding goes too; the pane count stays");
+  assert.deepEqual(now.auto, ["version"], "the version starts the right group");
+
+  // The rule is a container query in rem: a larger UI scale gives way earlier. 40 rem is 960 px at 200 %, so 900 px is under it.
+  await page.setViewportSize({ width: 900, height: 640 });
+  await page.evaluate(() => (document.documentElement.style.fontSize = "24px"));
+  now = await shown();
+  assert.deepEqual([now.renderer, now.encoding], [false, true], `at 200 % the strip of ${now.width} px is under 40 rem`);
+  await page.setViewportSize({ width: 1280, height: 800 });
+}
+
+/** What the core says when a sync run fails: text that may quote a path or a host, and must never reach an attribute of the bar. */
+const RAW_ERROR = "the passphrase is wrong for /Users/someone/secret-folder on cloud.example.org";
+
+/** Everything a narrow-bar case reads of one chip of the title bar: what is drawn, how big, and what a screen reader hears. */
+const chipOf = (page, selector) =>
+  page.evaluate((sel) => {
+    const chip = document.querySelector(`#bar ${sel}`);
+    const r = chip.getBoundingClientRect();
+    const word = chip.querySelector(".chip-word");
+    const glyph = chip.querySelector(".chip-glyph");
+    return {
+      width: r.width, height: r.height,
+      text: chip.textContent,
+      word: word ? getComputedStyle(word).display : null,
+      glyph: glyph ? glyph.textContent : null,
+      mark: glyph ? getComputedStyle(glyph, "::after").content : null,
+      label: chip.getAttribute("aria-label"), title: chip.getAttribute("title"),
+      deco: getComputedStyle(chip).textDecorationLine,
+      // `--hw-hit` is `max(28px, 28rem / 12)` under a fine pointer (app.css).
+      hit: Math.max(28, (28 * parseFloat(getComputedStyle(document.documentElement).fontSize)) / 12),
+      bar: getComputedStyle(document.getElementById("bar")).containerType,
+    };
+  }, selector);
+
+/**
+ * The narrow-window rule of the title bar (docs/design.md 6.2): the bar is a size container and under 60 rem of its own width the
+ * sync chip shows only its glyph, with the state's mark and its underline on an error, at the size of the token, and its words stay
+ * as its name and its title. The core's own error text is never an attribute. The rule counts rem, so a larger UI scale gives way
+ * at a wider window.
+ */
+async function narrowSyncCase(page, url) {
+  // The stub plays a core whose last run failed with a text that quotes a path and a host (the poll asks again every five seconds).
+  await page.addInitScript((raw) => window.__MOCK__.on("sync_status", () => ({
+    configured: true, transport: "webdav", endpoint: "https://cloud.example.org/dav", user: "holz", state: "error",
+    last: 1760000000, files: 3, conflicts: 0, error: raw, restart: false, removed: 0,
+  })), RAW_ERROR);
+  await open(page, url);
+  await showView(page, BAR_VIEW);
+  await page.waitForSelector("#bar .sync-btn .chip-word");
+  const scale = (px) => page.evaluate((size) => (document.documentElement.style.fontSize = `${size}px`), px);
+
+  await page.setViewportSize({ width: 1000, height: 640 });
+  let chip = await chipOf(page, ".sync-btn");
+  assert.equal(chip.bar, "inline-size", "the bar is a size container");
+  assert.notEqual(chip.word, "none", "wide: the word is drawn");
+  assert.equal(chip.text, "\u2601 sync error", "wide: the chip reads as it always did");
+  assert.match(chip.mark, /^(none|normal)$/, "wide: the cloud has no mark of its own, the word says the state");
+
+  await page.setViewportSize({ width: 600, height: 640 });
+  chip = await chipOf(page, ".sync-btn");
+  assert.equal(chip.word, "none", "600 px at 100 % (50 rem): the word is not drawn");
+  assert.equal(chip.mark, '"!"', "the cloud takes the mark of an error");
+  assert.match(chip.deco, /underline/, "and the underline stays the second cue of an error");
+  assert.ok(chip.width >= chip.hit - 0.5 && chip.height >= chip.hit - 0.5, `the chip keeps the token (${chip.width} by ${chip.height}, token ${chip.hit})`);
+  assert.equal(chip.label, "Sync: error", "its words are its name");
+  assert.equal(chip.title, "Sync: error", "and its title");
+  assert.ok(!chip.title.includes("secret-folder") && !chip.label.includes("secret-folder"), "the core's error text is never an attribute of the bar");
+
+  // 60 rem is the edge: 12 px per rem at 100 %, and a container query counts the content box of the bar, which is 16 px (the bar's side
+  // padding) narrower than the window.
+  await page.setViewportSize({ width: 737, height: 640 });
+  assert.notEqual((await chipOf(page, ".sync-btn")).word, "none", "just over 60 rem: the words are back");
+  await page.setViewportSize({ width: 735, height: 640 });
+  assert.equal((await chipOf(page, ".sync-btn")).word, "none", "just under 60 rem: glyph only");
+
+  // The rule counts rem: 900 px is 75 rem at 100 % and 37.5 rem at 200 %.
+  await page.setViewportSize({ width: 900, height: 640 });
+  assert.notEqual((await chipOf(page, ".sync-btn")).word, "none", "900 px at 100 %: the word");
+  await scale(24);
+  chip = await chipOf(page, ".sync-btn");
+  assert.equal(chip.word, "none", "900 px at 200 %: glyph only, the rule follows the scale");
+  assert.ok(chip.width >= 56 - 0.5 && chip.height >= 56 - 0.5, `at 200 % the chip is at least the token, 56 px (${chip.width} by ${chip.height})`);
+  assert.equal(chip.title, "Sync: error");
+  await scale(12);
+  await page.setViewportSize({ width: 1280, height: 800 });
+}
+
+/**
+ * The whole right group in the narrow bar (docs/design.md 6.2): the host name and the clock are not drawn and the three chips show only
+ * `☁ ✦ ▥`, each at the size of the token with its words as its name and title; the bar does not overflow where the spec says the glyph
+ * form fits (two workspaces and the three window buttons of a Windows window from 467 px at 100 %); and a pressed chip has the rose look
+ * of the spec (the AI chat or the sidebar is on screen) without changing its size.
+ */
+async function narrowChipsCase(page, url) {
+  await open(page, url, { ...INFO, os: "windows" }, WINDOWS_FRAME);
+  await showView(page, BAR_VIEW);
+  await page.waitForSelector("#bar .sidebar-btn .chip-word");
+  const right = () =>
+    page.evaluate(() => {
+      const shown = (sel) => getComputedStyle(document.querySelector(sel)).display !== "none";
+      const bar = document.getElementById("bar");
+      const win = document.querySelector("#bar .wf-btn:last-child, #bar [class*=window-button]:last-child");
+      return {
+        host: shown("#bar .host"), clock: shown("#bar .clock"),
+        // The words that are on screen: what `innerText` gives of the right group, without the space between the chips.
+        text: document.querySelector("#bar .bar-info").innerText.replace(/\s+/g, ""),
+        overflow: Math.max(0, bar.scrollWidth - bar.clientWidth),
+        pills: document.querySelector("#bar .bar-workspaces").scrollWidth - document.querySelector("#bar .bar-workspaces").clientWidth,
+        winRight: win ? win.getBoundingClientRect().right : null,
+        width: window.innerWidth,
+      };
+    });
+
+  await page.setViewportSize({ width: 1000, height: 640 });
+  let now = await right();
+  assert.deepEqual([now.host, now.clock], [true, true], "wide: the host name and the clock are drawn");
+  assert.match(now.text, /woodbox.*AI.*Sidebar/i, `wide: the words of the chips are drawn (${now.text})`);
+
+  for (const name of [".ai-btn", ".sidebar-btn"]) {
+    const chip = await chipOf(page, name);
+    assert.notEqual(chip.word, "none", `${name}: the word is drawn when wide`);
+  }
+
+  await page.setViewportSize({ width: 600, height: 640 });
+  now = await right();
+  assert.deepEqual([now.host, now.clock], [false, false], "600 px: neither the host name nor the clock is drawn");
+  assert.equal(now.text, "\u2601\u2726\u25a5", "600 px: the right group is the three glyphs and nothing else");
+  const names = { ".sync-btn": null, ".ai-btn": "AI chat", ".sidebar-btn": "Show or hide the sidebar" };
+  for (const [sel, name] of Object.entries(names)) {
+    const chip = await chipOf(page, sel);
+    assert.equal(chip.word, "none", `${sel}: the word is not drawn`);
+    assert.ok(chip.width >= chip.hit - 0.5 && chip.height >= chip.hit - 0.5, `${sel}: at least the token (${chip.width} by ${chip.height})`);
+    assert.equal(chip.height, chip.hit, `${sel}: and as high as the token, not higher (the transparent border is taken out of the line)`);
+    if (name !== null) assert.deepEqual([chip.label, chip.title], [name, name], `${sel}: its words are its name and title`);
+  }
+
+  // A pressed chip: the rose wash and the rose border of the spec, ink text, and the same box as at rest.
+  const before = await chipOf(page, ".sidebar-btn");
+  await page.locator("#bar .sidebar-btn").click();
+  await page.waitForFunction(() => document.querySelector("#bar .sidebar-btn").getAttribute("aria-pressed") === "true");
+  await page.mouse.move(600, 400);
+  // The chips ease their colours (chat.css, sidebar.css, unless motion is reduced): wait until the wash has arrived.
+  await page.waitForFunction(() => {
+    const node = document.createElement("span");
+    node.style.backgroundColor = "var(--hw-rose-wash)";
+    node.style.color = "var(--hw-ink)";
+    document.body.append(node);
+    const [wash, ink] = [getComputedStyle(node).backgroundColor, getComputedStyle(node).color];
+    node.remove();
+    const style = getComputedStyle(document.querySelector("#bar .sidebar-btn"));
+    return style.backgroundColor === wash && style.color === ink;
+  });
+  const pressed = await page.evaluate(() => {
+    const chip = document.querySelector("#bar .sidebar-btn");
+    const probe = (token, prop) => {
+      const node = document.createElement("span");
+      node.style[prop] = `var(${token})`;
+      document.body.append(node);
+      const value = getComputedStyle(node)[prop];
+      node.remove();
+      return value;
+    };
+    const style = getComputedStyle(chip);
+    const r = chip.getBoundingClientRect();
+    return {
+      background: style.backgroundColor, wash: probe("--hw-rose-wash", "backgroundColor"),
+      border: style.borderTopColor, width: style.borderTopWidth, rose: probe("--hw-rose", "color"),
+      color: style.color, ink: probe("--hw-ink", "color"), box: [r.width, r.height],
+    };
+  });
+  assert.equal(pressed.background, pressed.wash, "pressed: the rose wash");
+  assert.deepEqual([pressed.border, pressed.width], [pressed.rose, "1px"], "pressed: the rose border, a shape and not only a colour");
+  assert.equal(pressed.color, pressed.ink, "pressed: ink text");
+  assert.deepEqual(pressed.box, [before.width, before.height], "pressed: the chip keeps its size");
+  await page.locator("#bar .sidebar-btn").click();
+  await page.mouse.move(600, 400);
+
+  // The glyph form fits where the spec says it does: two pills and the window buttons down to a window of 483 px at 100 % (measured in
+  // Chromium; 500 px here leaves a few pixels for the other engine's text), and the window buttons stay in the window below that.
+  for (const w of [640, 560, 500, 480]) {
+    await page.setViewportSize({ width: w, height: 640 });
+    now = await right();
+    assert.equal(now.overflow, 0, `${w} px at 100 %: the bar does not overflow`);
+    if (w >= 500) assert.equal(now.pills, 0, `${w} px at 100 %: both workspace pills are whole`);
+    assert.ok(now.winRight === null || now.winRight <= w + 0.5, `${w} px at 100 %: the window buttons are inside the window (${now.winRight})`);
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
 }
 
 async function rendererCase(page, url) {
@@ -671,6 +984,7 @@ async function tokenCase(page, url) {
 async function headerCase(page, url) {
   await open(page, url);
   const c = await canvasBox(page);
+  const HEADER = await headerPx(page);
   const strips = await heads(page);
   assert.deepEqual(strips.map((h) => h.pane), ["1", "2"], "one header per visible pane, in layout order");
   for (const h of strips) {
@@ -771,6 +1085,7 @@ async function headerTextCase(page, url) {
   assert.equal(await page.locator("#overlay img, #overlay b").count(), 0, "a title was parsed as markup");
   assert.equal(await page.evaluate(() => window.__pwned), undefined);
   const [h1, h2] = await heads(page);
+  const HEADER = await headerPx(page);
   assert.equal(h1.title, bad);
   assert.equal(h1.ctx, `/srv/${bad}`);
   assert.equal(h2.height, HEADER, "a huge title does not make the strip grow");
@@ -794,15 +1109,53 @@ async function headerTextCase(page, url) {
   }
 }
 
+/**
+ * A program sets the pane title through an escape sequence, so a title of any length must not cover the header's other parts: at UI
+ * scale 75 % and 200 % a 200-character title is cut with an ellipsis, and its box, the context's and the × never overlap.
+ */
+async function longTitleCase(page, url) {
+  await open(page, url);
+  await emit(page, "title", { pane: 2, title: "T".repeat(200) });
+  await emit(page, "cwd", { pane: 2, cwd: "/home/holz/src/app" });
+  for (const [px, scale] of [[9, "75 %"], [24, "200 %"]]) {
+    await page.evaluate((size) => {
+      document.documentElement.style.fontSize = `${size}px`;
+      window.dispatchEvent(new Event("resize"));
+    }, px);
+    await page.waitForFunction((size) => parseFloat(getComputedStyle(document.documentElement).fontSize) === size, px);
+    await page.waitForFunction(() => document.querySelectorAll("#overlay .panehead").length === 2);
+    const look = await page.evaluate(() => {
+      const strip = document.querySelectorAll("#overlay .panehead")[1];
+      const box = (sel) => {
+        const n = strip.querySelector(sel);
+        const r = n.getBoundingClientRect();
+        return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, cut: n.scrollWidth > n.clientWidth, ellipsis: getComputedStyle(n).textOverflow };
+      };
+      const r = strip.getBoundingClientRect();
+      return { strip: { left: r.left, right: r.right, top: r.top, bottom: r.bottom }, title: box(".ph-title"), ctx: box(".ph-ctx"), close: box(".ph-close") };
+    });
+    assert.ok(look.title.cut && look.title.ellipsis === "ellipsis", `UI scale ${scale}: the title is cut with an ellipsis`);
+    assert.ok(look.title.right <= look.ctx.left + 0.5, `UI scale ${scale}: the title ends before the context (${look.title.right} / ${look.ctx.left})`);
+    assert.ok(look.ctx.right <= look.close.left + 0.5, `UI scale ${scale}: the context ends before the ×`);
+    assert.ok(look.close.right <= look.strip.right + 0.5 && look.close.left >= look.strip.left, `UI scale ${scale}: the × is inside the strip`);
+    assert.ok(look.close.top >= look.strip.top - 0.5 && look.close.bottom <= look.strip.bottom + 0.5, `UI scale ${scale}: the × is inside the strip's height`);
+  }
+}
+
 /** The core is told grids that start below the header, and the pane's first row is drawn there. */
 async function gridCase(page, url) {
   await open(page, url);
   const c = await canvasBox(page);
+  const HEADER = await headerPx(page);
   const started = (await callsOf(page, "start_pane")).sort((a, b) => a.pane - b.pane);
   const rows = Math.floor((c.height - HEADER - PAD) / ROW_PX);
   assert.deepEqual(started.map((s) => s.rows), [rows, rows], "the grid is sized below the header");
 
-  // Row 0 of pane 1 is drawn right under the header: a coloured run shows there and not above it.
+  await firstRowCase(page, HEADER);
+}
+
+/** Row 0 of pane 1 is drawn right under the header: a coloured run shows there and not above it. */
+async function firstRowCase(page, HEADER) {
   const RED = 0xff0000;
   await page.evaluate(
     ([red]) =>
@@ -839,13 +1192,15 @@ async function gridCase(page, url) {
 /** The UI scale is the root font size: the header, the bar and the grid below the header follow it. */
 async function scaleCase(page, url) {
   await open(page, url);
-  const scaled = async (px) => {
+  // `resized` is false where the grid keeps its rows (the floor holds the header and the rows do not change): then the header is awaited instead.
+  const scaled = async (px, resized = true) => {
     const before = (await callsOf(page, "resize")).length;
     await page.evaluate((size) => {
       document.documentElement.style.fontSize = `${size}px`;
       window.dispatchEvent(new Event("resize"));
     }, px);
-    await page.waitForFunction((n) => window.__MOCK__.callsOf("resize").length >= n + 2, before, { timeout: 5000 });
+    if (resized) await page.waitForFunction((n) => window.__MOCK__.callsOf("resize").length >= n + 2, before, { timeout: 5000 });
+    else await page.waitForTimeout(150);
     return page.evaluate(() => ({
       token: getComputedStyle(document.documentElement).getPropertyValue("--hw-header").trim(),
       head: document.querySelector("#overlay .panehead")?.getBoundingClientRect().height,
@@ -857,16 +1212,30 @@ async function scaleCase(page, url) {
   };
 
   const big = await scaled(18); // UI scale 150 %
-  assert.equal(big.token, "36px");
-  assert.equal(big.head, 36, "the header follows the root font size");
-  assert.equal(big.bar, 93, "the bar follows it too");
-  assert.equal(big.status, 36);
-  const rows = Math.floor((big.canvas - 36 - PAD) / ROW_PX);
+  assert.equal(big.token, "42px");
+  assert.equal(big.head, 42, "the header follows the root font size");
+  // The bar and the status line are derived from the hit floor (`--hw-hit`, 42 px here): the title row is the token plus 4 rem/12 (48 px),
+  // the tab row the token plus its hairline (43 px) and the bar's own hairline below them is 1 px.
+  assert.equal(big.bar, 92, "the bar follows it too");
+  assert.equal(big.status, 42, "the status line is as high as the token");
+  const rows = Math.floor((big.canvas - 42 - PAD) / ROW_PX);
   assert.deepEqual(big.resizes.map((r) => r.rows), [rows, rows], "the resize payload is the grid below the header");
 
   const odd = await scaled(13);
-  assert.equal(odd.token, "26px", "24/12 of 13 px, snapped to a device pixel");
-  assert.equal(odd.head, 26);
-  const rows13 = Math.floor((odd.canvas - 26 - PAD) / ROW_PX);
+  assert.equal(odd.token, "30px", "28/12 of 13 px, snapped to a device pixel");
+  assert.equal(odd.head, 30);
+  const rows13 = Math.floor((odd.canvas - 30 - PAD) / ROW_PX);
   assert.deepEqual(odd.resizes.map((r) => r.rows), [rows13, rows13]);
+
+  const small = await scaled(9, false); // UI scale 75 %: the rem form alone would give 21 px, the floor holds
+  assert.equal(small.token, "28px", "the header never goes under the hit floor");
+  assert.equal(small.head, 28);
+  await firstRowCase(page, 28); // the grid starts right under it
+
+  const twice = await scaled(24); // UI scale 200 %
+  assert.equal(twice.token, "56px");
+  assert.equal(twice.head, 56);
+  const rows24 = Math.floor((twice.canvas - 56 - PAD) / ROW_PX);
+  assert.deepEqual(twice.resizes.map((r) => r.rows), [rows24, rows24], "the grid starts below the header at 200 %");
+  await firstRowCase(page, 56);
 }

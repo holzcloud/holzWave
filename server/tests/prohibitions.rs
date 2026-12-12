@@ -1116,6 +1116,12 @@ impl Rig {
                 parts.set("authorization", &format!("Bearer {token}"));
                 plain(parts, 204, Watch { person: Some((user, signed)), ..Watch::default() })
             }
+            ("POST", "/api/device/me/kept") => {
+                let (user, signed, _, token) = self.device_of_a_member().await;
+                let mut parts = self.page(None, "POST", row.path, None);
+                parts.set("authorization", &format!("Bearer {token}"));
+                plain(parts, 204, Watch { person: Some((user, signed)), ..Watch::default() })
+            }
             // ---- the server as a sync target: a device with the sync switch on ----
             ("POST", "/sync/v1/ensure/{dir}") => {
                 self.sync_on().await;
@@ -2113,11 +2119,8 @@ fn listeners_the_process_tree_listens_on_the_configured_address_and_the_health_s
 /// fails the test.
 const TOOLFREE: &str = "HOLZWAVE_SECURITY_TOOLFREE";
 
-/// What is wrong with a Dockerfile text: the rules of the runtime contract that can be read from the text. Comment lines are
-/// not instructions and are ignored.
-fn dockerfile_problems(text: &str) -> Vec<String> {
-    let mut problems = Vec::new();
-    // Join continuation lines and drop comments.
+/// The instructions of a Dockerfile text, one per line: continuation lines joined, comment lines dropped.
+fn dockerfile_joined(text: &str) -> String {
     let mut joined = String::new();
     for line in text.lines() {
         let trimmed = line.trim();
@@ -2132,6 +2135,14 @@ fn dockerfile_problems(text: &str) -> Vec<String> {
             joined.push('\n');
         }
     }
+    joined
+}
+
+/// What is wrong with a Dockerfile text: the rules of the runtime contract that can be read from the text. Comment lines are
+/// not instructions and are ignored.
+fn dockerfile_problems(text: &str) -> Vec<String> {
+    let mut problems = Vec::new();
+    let joined = dockerfile_joined(text);
     let lines: Vec<&str> = joined.lines().filter(|l| !l.trim().is_empty()).collect();
     let froms: Vec<usize> = lines.iter().enumerate().filter(|(_, l)| l.to_ascii_uppercase().starts_with("FROM ")).map(|(i, _)| i).collect();
     let Some(&last_from) = froms.last() else {
@@ -2218,6 +2229,114 @@ fn negative_control_deploy_each_rule_of_the_dockerfile_guard_reports_its_own_mis
     }
     // A comment that names a forbidden option is not an instruction.
     assert!(dockerfile_problems(&format!("{good}\n# Do not add no-new-privileges or --privileged here\n")).is_empty(), "comments are ignored");
+}
+
+/// What is wrong with the way the runtime stage of a Dockerfile text gives the person user ids a name: the two build-arg
+/// defaults must be the range the workers use, and the one RUN that writes the entries must write them the way the spawn helper
+/// names its users (`u<uid>`, group id equal to the user id, home `/data/homes/<uid>`), into the two files, with the range
+/// refusals and nothing that loads a library or writes a shadow entry. Comments are not instructions and are ignored.
+fn person_names_problems(text: &str) -> Vec<String> {
+    use holzwave_server::limits::{WORKER_UID_MAX, WORKER_UID_MIN};
+    use holzwave_spawn_helper::validate::{DEFAULT_MAX, DEFAULT_MIN};
+
+    let mut problems = Vec::new();
+    let joined = dockerfile_joined(text);
+    let lines: Vec<&str> = joined.lines().filter(|l| !l.trim().is_empty()).collect();
+    let Some(last_from) = lines.iter().rposition(|l| l.to_ascii_uppercase().starts_with("FROM ")) else {
+        return vec!["no FROM instruction".to_owned()];
+    };
+    let stage = &lines[last_from..];
+    for (name, want) in [("PERSON_UID_MIN", WORKER_UID_MIN), ("PERSON_UID_MAX", WORKER_UID_MAX)] {
+        let defaults: Vec<&&str> = stage.iter().filter(|l| l.starts_with(&format!("ARG {name}="))).collect();
+        match defaults.as_slice() {
+            [one] => {
+                let value = one.trim_start_matches(&format!("ARG {name}="));
+                if value != want.to_string() {
+                    problems.push(format!("ARG {name} defaults to {value}, the workers' range has {want}"));
+                }
+            }
+            other => problems.push(format!("{} ARG {name} lines in the runtime stage where exactly one is wanted", other.len())),
+        }
+    }
+    if (WORKER_UID_MIN, WORKER_UID_MAX) != (DEFAULT_MIN, DEFAULT_MAX) {
+        problems.push(format!(
+            "the server's range {WORKER_UID_MIN} to {WORKER_UID_MAX} is not the helper's default {DEFAULT_MIN} to {DEFAULT_MAX}"
+        ));
+    }
+    let writers: Vec<usize> = stage.iter().enumerate().filter(|(_, l)| l.contains(">> /etc/passwd")).map(|(i, _)| i).collect();
+    let [at] = writers.as_slice() else {
+        problems.push(format!("{} instructions append to /etc/passwd where exactly one is wanted", writers.len()));
+        return problems;
+    };
+    let run = stage[*at];
+    if !run.to_ascii_uppercase().starts_with("RUN ") {
+        problems.push("the instruction that writes /etc/passwd is not a RUN".to_owned());
+    }
+    for (needle, why) in [
+        ("u%d:x:%d:%d::/data/homes/%d:/bin/bash", "the passwd line is not name u<uid>, password x, group id equal to the user id, home /data/homes/<uid>, /bin/bash"),
+        ("u%d:x:%d:\\n", "the group line is not name u<uid>, password x, group id equal to the user id"),
+        (">> /etc/group", "no group lines are appended to /etc/group"),
+        ("$PERSON_UID_MIN", "the RUN does not read PERSON_UID_MIN"),
+        ("$PERSON_UID_MAX", "the RUN does not read PERSON_UID_MAX"),
+        ("is below 1000", "the RUN does not refuse a minimum below 1000"),
+        ("is above PERSON_UID_MAX", "the RUN does not refuse a reversed range"),
+        ("holds 10001", "the RUN does not refuse a range that holds the id of the server"),
+        ("getent passwd", "the RUN does not check with getent that an entry resolves"),
+    ] {
+        if !run.contains(needle) {
+            problems.push(format!("{why} (missing `{needle}`)"));
+        }
+    }
+    for (name, line) in [("PERSON_UID_MIN", "ARG PERSON_UID_MIN="), ("PERSON_UID_MAX", "ARG PERSON_UID_MAX=")] {
+        match stage.iter().position(|l| l.starts_with(line)) {
+            Some(arg) if arg < *at => {}
+            _ => problems.push(format!("ARG {name} does not come before the RUN that writes the entries")),
+        }
+    }
+    for forbidden in ["LD_PRELOAD", "nss_wrapper", "libnss-wrapper", "NSS_WRAPPER", "/etc/shadow", "/etc/gshadow"] {
+        if stage.iter().any(|l| l.contains(forbidden)) {
+            problems.push(format!("the runtime stage names {forbidden}: the names are plain lines in root's files, with no wrapper and no shadow entry"));
+        }
+    }
+    problems
+}
+
+#[test]
+fn deploy_the_image_names_the_person_user_ids_of_the_workers_range() {
+    let text = read(&repo_root().join("packaging/docker/Dockerfile"));
+    let problems = person_names_problems(&text);
+    assert!(problems.is_empty(), "the Dockerfile: {problems:?}");
+    println!(
+        "Deploy (person names): build-arg defaults {} and {} equal the workers' range and the helper's default; one RUN writes u<uid> passwd and group lines, refuses a bad range, loads no library",
+        holzwave_server::limits::WORKER_UID_MIN,
+        holzwave_server::limits::WORKER_UID_MAX
+    );
+}
+
+#[test]
+fn negative_control_deploy_each_rule_of_the_person_names_guard_reports_its_own_mistake() {
+    let good = read(&repo_root().join("packaging/docker/Dockerfile"));
+    assert!(person_names_problems(&good).is_empty(), "the real file passes");
+    let mutations: [(&str, Box<dyn Fn(&str) -> String>, &str); 10] = [
+        ("first default moved", Box::new(|t| t.replace("ARG PERSON_UID_MIN=20000", "ARG PERSON_UID_MIN=20001")), "PERSON_UID_MIN defaults to 20001"),
+        ("last default moved", Box::new(|t| t.replace("ARG PERSON_UID_MAX=29999", "ARG PERSON_UID_MAX=29998")), "PERSON_UID_MAX defaults to 29998"),
+        ("no first default", Box::new(|t| t.replace("ARG PERSON_UID_MIN=20000", "")), "0 ARG PERSON_UID_MIN"),
+        ("another name", Box::new(|t| t.replace("printf \"u%d:x:%d:%d::", "printf \"w%d:x:%d:%d::")), "passwd line"),
+        ("another home", Box::new(|t| t.replace("::/data/homes/%d:/bin/bash", "::/home/%d:/bin/bash")), "passwd line"),
+        ("no refusal below 1000", Box::new(|t| t.replace("is below 1000", "is small")), "below 1000"),
+        ("no refusal of the server's id", Box::new(|t| t.replace("holds 10001", "holds the server")), "id of the server"),
+        ("a preloaded library", Box::new(|t| format!("{t}\nENV LD_PRELOAD=/usr/lib/libnss_wrapper.so\n")), "LD_PRELOAD"),
+        ("a shadow entry", Box::new(|t| format!("{t}\nRUN echo x >> /etc/shadow\n")), "/etc/shadow"),
+        ("a second writer", Box::new(|t| format!("{t}\nRUN echo u1:x:1:1::/:/bin/sh >> /etc/passwd\n")), "instructions append"),
+    ];
+    for (name, mutate, needle) in mutations {
+        let mutated = mutate(&good);
+        assert_ne!(mutated, good, "{name}: the mutation no longer finds the text it changes");
+        let problems = person_names_problems(&mutated);
+        assert!(problems.iter().any(|p| p.contains(needle)), "{name}: reported {problems:?}, wanted a problem naming {needle:?}");
+    }
+    // A comment that names a forbidden thing is not an instruction.
+    assert!(person_names_problems(&format!("{good}\n# not LD_PRELOAD, not nss_wrapper, no /etc/shadow\n")).is_empty(), "comments are ignored");
 }
 
 /// Runs a program in the repository root with `input` on standard input: exit code, standard output and standard error.

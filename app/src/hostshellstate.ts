@@ -43,13 +43,11 @@ export function readHostShell(raw: unknown): HostShellView | null {
 
 // ---- the page's own words (docs/design.md section 6.32) -----------------------------------------------------------------
 
-/** The group `Host shell`: its legend, the name of the row, the dim meta and the line of a command that failed. */
+/** The group `Host shell`: its legend, the name of the row, the dim meta. A failed command is said by the reason table (reasons.ts). */
 export const GROUP = {
   legend: "Host shell",
   name: "Run panes on the host",
   meta: "Flatpak",
-  /** The line when a command failed with no reason to show. */
-  failed: "The command failed.",
 } as const;
 
 /** How one state is shown: the word, the tone, the cues besides the colour, the advice and whether the box can be pressed. */

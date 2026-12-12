@@ -564,7 +564,10 @@ fn resolve_device(app: &App, hash: &TokenHash) -> DeviceOutcome {
         match app.store.write(|tx| tx.device_touch(device.id, now, idle)) {
             Ok(true) => {
                 device.last_seen = now;
-                device.expires_at = now.saturating_add(idle);
+                // An unconfirmed device keeps the end it was made with (the store did not move it).
+                if device.confirmed {
+                    device.expires_at = now.saturating_add(idle);
+                }
             }
             Ok(false) => {}
             Err(_) => return DeviceOutcome::Busy,

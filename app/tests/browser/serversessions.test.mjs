@@ -5,10 +5,17 @@
 // the host; nothing here talks to a real server. Both builds draw the row: the desktop the server it is signed in to, with the states
 // of its link and the sign-in (which is the desktop's alone), the browser `This server` (6.30), which its own sign-in reaches.
 import assert from "node:assert/strict";
-import { currentBackend } from "./lib.mjs";
+import { currentBackend, shown } from "./lib.mjs";
 import { ADDRESS, ROWS, SIGNED_IN, linkCalls, open, openDialog, rowButtons, sessionCalls, sessionTitles, status } from "./serversessions-lib.mjs";
 
 export const backends = ["tauri", "ws"];
+
+/** The words of every button of a locator, each by the label that is shown (a button that asks twice holds two). */
+const shownAll = async (buttons) => {
+  const out = [];
+  for (let i = 0; i < (await buttons.count()); i++) out.push(await shown(buttons.nth(i)));
+  return out;
+};
 
 export default async function ({ page, url, errors }) {
   page.setDefaultTimeout(5000);
@@ -94,16 +101,16 @@ async function statesCase(page, url) {
   // Sign out asks with a second press.
   const signOut = page.locator(".conns .cx-srv-acts button").first();
   await signOut.click();
-  assert.equal(await signOut.textContent(), "Click again to sign out");
+  assert.equal(await shown(signOut), "Press again to sign out");
   assert.equal((await linkCalls(page, "server_sign_out")).length, 0, "the first press signs nothing out");
   // Work elsewhere in the dialog puts it back, also outside the group `Server`.
-  await page.locator(".conns .cx-form input").first().click();
-  assert.equal(await signOut.textContent(), "Sign out", "a press in the saved connections disarms it");
+  await page.locator("#cx-name").click();
+  assert.equal(await shown(signOut), "Sign out", "a press in the saved connections disarms it");
   // Escape puts it back and goes no further: the dialog stays open.
   await signOut.click();
-  assert.equal(await signOut.textContent(), "Click again to sign out");
+  assert.equal(await shown(signOut), "Press again to sign out");
   await page.keyboard.press("Escape");
-  assert.equal(await signOut.textContent(), "Sign out", "Escape disarms");
+  assert.equal(await shown(signOut), "Sign out", "Escape disarms");
   assert.ok(await page.locator(".dlg.conns").isVisible(), "the Escape that disarms does not close the dialog");
   await signOut.click();
   await signOut.click();
@@ -248,6 +255,52 @@ async function freshCase(page, url) {
   await page.keyboard.press("Escape");
 }
 
+/**
+ * A session row reads on two lines (6.34): the state, the title, `Attach` and, set apart by a gap and a hairline, `End` on the first;
+ * under the title, dim and in order, the directory, the size, `since` and the windows attached on the second; the buttons sit in the
+ * middle of both lines.
+ */
+async function twoLines(row) {
+  const boxes = await row.evaluate((r) => {
+    const box = (sel) => {
+      const b = r.querySelector(sel).getBoundingClientRect();
+      return { left: b.left, right: b.right, top: b.top, bottom: b.bottom };
+    };
+    const end = r.querySelector(".cx-sess-end");
+    const endCss = getComputedStyle(end);
+    const attach = r.querySelector('[data-key^="attach-"]').getBoundingClientRect();
+    return {
+      writer: box(".cx-sess-writer"),
+      title: box(".cx-sess-title"),
+      meta: box(".cx-sess-meta"),
+      parts: [".cx-sess-dir", ".cx-sess-size", ".cx-sess-start", ".cx-sess-att"].map((s) => box(s)),
+      attach: { left: attach.left, right: attach.right, top: attach.top, bottom: attach.bottom },
+      end: box(".cx-sess-end"),
+      row: r.getBoundingClientRect().toJSON(),
+      rule: { width: endCss.borderLeftWidth, style: endCss.borderLeftStyle, gap: parseFloat(endCss.marginLeft) },
+      metaColor: getComputedStyle(r.querySelector(".cx-sess-meta")).color,
+      titleColor: getComputedStyle(r.querySelector(".cx-sess-title")).color,
+      order: [...r.children].map((c) => c.className),
+    };
+  });
+  const same = (a, b) => Math.abs(a - b) < 6;
+  assert.ok(boxes.writer.right <= boxes.title.left + 1, "the state comes before the title");
+  assert.ok(same(boxes.writer.top, boxes.title.top) && boxes.attach.left > boxes.title.left, "state, title and Attach share the first line");
+  assert.ok(boxes.attach.right <= boxes.end.left + 1, "End comes after Attach");
+  assert.ok(boxes.end.left - boxes.attach.right >= 11, `End is set apart by a gap of 12 px (${boxes.end.left - boxes.attach.right})`);
+  assert.deepEqual([boxes.rule.width, boxes.rule.style], ["1px", "solid"], "and by a hairline");
+  assert.ok(boxes.meta.top >= boxes.title.bottom - 1 && same(boxes.meta.left, boxes.title.left), "the details sit under the title");
+  // In reading order: to the right on the same line, or on a line below (the details wrap when the dialog is narrow).
+  for (let i = 1; i < boxes.parts.length; i++) {
+    const [a, b] = [boxes.parts[i - 1], boxes.parts[i]];
+    assert.ok(b.left >= a.right - 1 || b.top >= a.bottom - 1, "directory, size, since, windows in order");
+  }
+  assert.notEqual(boxes.metaColor, boxes.titleColor, "the second line is dim");
+  const middle = (boxes.end.top + boxes.end.bottom) / 2;
+  assert.ok(Math.abs(middle - (boxes.row.top + boxes.row.bottom) / 2) < 6, "the buttons sit in the middle of both lines");
+  assert.ok(boxes.row.height >= 40, `a row is at least 3.5 rem high (${boxes.row.height})`);
+}
+
 async function listCase(page, url) {
   const hostile = { id: 9, title: "<img src=x onerror=window.__PWNED=1>", cwd: "/srv/x", cols: 100, rows: 30, started: 1_700_000_300, attached: 2, held: true };
   await open(page, url, { rows: [ROWS[1], ROWS[0], hostile] });
@@ -257,14 +310,18 @@ async function listCase(page, url) {
   const first = page.locator(".conns .cx-sess").first();
   assert.equal(await first.locator(".cx-sess-dir").textContent(), "~/holzWave");
   assert.equal(await first.locator(".cx-sess-size").textContent(), "120×40");
-  assert.match(await first.locator(".cx-sess-start").textContent(), /^(\d\d:\d\d|[A-Z][a-z]{2} \d\d:\d\d|\d{4}-\d\d-\d\d)$/);
-  assert.equal(await first.locator(".cx-sess-att").textContent(), "1 attached");
-  assert.equal(await first.locator(".cx-sess-writer").textContent(), "held");
+  assert.match(await first.locator(".cx-sess-start").textContent(), /^since (\d\d:\d\d|[A-Z][a-z]{2} \d\d:\d\d|\d{4}-\d\d-\d\d)$/);
+  assert.equal(await first.locator(".cx-sess-att").textContent(), "1 window attached");
+  assert.equal(await first.locator(".cx-sess-writer").textContent(), "in use");
   assert.equal(await first.locator(".cx-sq").getAttribute("data-shape"), "filled");
   const second = page.locator(".conns .cx-sess").nth(1);
   assert.equal(await second.locator(".cx-sess-writer").textContent(), "free");
   assert.equal(await second.locator(".cx-sq").evaluate((n) => getComputedStyle(n).borderTopStyle), "dashed", "free is a dashed square");
-  assert.deepEqual(await first.locator("button").allTextContents(), ["Attach", "End"]);
+  assert.equal(await second.locator(".cx-sess-att").textContent(), "no window attached");
+  assert.equal(await page.locator(".conns .cx-sess").nth(2).locator(".cx-sess-att").textContent(), "2 windows attached", "attachments, not windows");
+  await twoLines(first);
+  assert.deepEqual(await first.locator("button").evaluateAll((all) => all.map((b) => b.getAttribute("aria-label"))), ["Attach cargo build", "End cargo build"], "named for their session");
+  assert.deepEqual(await shownAll(first.locator("button")), ["Attach", "End"]);
   assert.equal(await page.locator(".conns .cx-help").textContent(),
     "A session keeps running on the server with no window open. It ends when the server restarts or after the idle limit of the server with nobody connected.");
   // A hostile title is text: no element was made from it and nothing ran.
@@ -294,12 +351,12 @@ async function actionsCase(page, url) {
   // End asks with a second press; the row leaves after the list is read again.
   await openDialog(page);
   await page.waitForFunction(() => document.querySelectorAll(".conns .cx-sess").length === 3);
-  const end = page.locator('.conns .cx-sess[data-session="4"] button', { hasText: /End|Click again to end/ });
+  const end = page.locator('.conns .cx-sess[data-session="4"] [data-key="end-4"]');
   await end.click();
-  assert.equal(await end.textContent(), "Click again to end");
+  assert.equal(await shown(end), "Press again to end");
   assert.equal((await sessionCalls(page, "server_session_end")).length, 0);
-  await page.locator(".conns .cx-form input").first().click();
-  assert.equal(await end.textContent(), "End", "a press in the saved connections disarms End");
+  await page.locator("#cx-name").click();
+  assert.equal(await shown(end), "End", "a press in the saved connections disarms End");
   // From the keyboard: the focus is on End when its row leaves.
   await end.focus();
   await page.keyboard.press("Enter");
@@ -311,18 +368,40 @@ async function actionsCase(page, url) {
   assert.ok(await page.locator(".dlg.conns").isVisible(), "ending a session keeps the dialog open");
 }
 
+/**
+ * A refused command is said in the two sentences of its reason code (docs/design.md 6.37) and `data-reason` carries the code alone: a
+ * sentence the host is known to say gives its code, anything else, a text with markup or a path among it, gives `unknown`, and none of
+ * the host's own text reaches the page.
+ */
 async function refusalCase(page, url) {
-  const sentence = "The server has no room for another session.";
-  await open(page, url, { fails: { server_session_new: sentence, server_session_open: "<b>" + "x".repeat(400) } });
+  const limit = "The server has as many sessions open as it allows.";
+  const gone = "That session is not on the server any more.";
+  const odd = "<b>" + "x".repeat(400) + " /Users/holz/.ssh/id_ed25519";
+  await open(page, url, { fails: { server_session_new: limit, server_session_open: odd, server_session_end: gone } });
   await openDialog(page);
   await page.waitForSelector(".conns .cx-sess");
+  const line = page.locator(".conns .set-status");
+  const reason = async (code, words) => {
+    await page.waitForFunction((c) => document.querySelector(".conns .set-status")?.dataset.reason === c, code);
+    assert.equal(await line.textContent(), words, `the sentences of ${code}`);
+    assert.equal(await line.getAttribute("title"), null, "no title");
+    const cue = await line.evaluate((n) => ({ mark: getComputedStyle(n, "::before").content, underline: getComputedStyle(n).textDecorationLine }));
+    assert.ok(cue.mark.includes("!") && cue.underline.includes("underline"), `${code}: the mark and the underline besides the colour`);
+  };
   await page.locator(".conns .cx-srv-acts button", { hasText: "New session" }).click();
-  await page.waitForFunction((s) => document.querySelector(".conns .set-status")?.textContent === s, sentence);
+  await reason("server_limit", "The server has reached a limit. End a session or a device you do not need, then try again.");
   assert.ok(await page.locator(".dlg.conns").isVisible(), "a refusal changes nothing");
+
   await page.locator(".conns .cx-sess").first().locator("button", { hasText: "Attach" }).click();
-  await page.waitForFunction(() => document.querySelector(".conns .set-status")?.textContent.startsWith("<b>"));
-  const shown = await status(page);
-  assert.equal(shown.length, 200, "a long refusal is bounded");
+  await reason("unknown", "Something went wrong. Try again. If it happens again, restart holzWave.");
   assert.equal(await page.locator(".conns .set-status b").count(), 0, "a refusal is text");
+  const html = await page.evaluate(() => document.querySelector(".dlg.conns").outerHTML);
+  for (const part of ["<b>", "xxxx", "Users", "id_ed25519"]) assert.equal(html.includes(part), false, `the dialog does not hold ${part}`);
+
+  const end = page.locator('.conns .cx-sess[data-session="4"] [data-key="end-4"]');
+  await end.click();
+  await end.click();
+  await reason("session_gone", "That session is no longer there. Pick another one or make a new session.");
+  assert.equal(await shown(end), "End", "a refused End shows the plain label again");
   await page.keyboard.press("Escape");
 }

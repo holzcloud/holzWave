@@ -171,7 +171,13 @@ async function signInCase(page, url) {
   assert.equal(await page.locator(".sync .sy-change").count(), 0, "so is the sentence under it");
   assert.equal(await page.locator("#sy-passphrase").count(), 0);
   assert.equal(await page.locator(".sync-btn").textContent(), "☁ synced");
-  assert.deepEqual(await page.locator(".sync .dlg-actions button").allTextContents(), ["Close", "Turn off", "Sync now"]);
+  // `Turn off` asks twice and holds two labels (docs/design.md 6.37): each button is read by the label that is shown.
+  assert.deepEqual(
+    await page.locator(".sync .dlg-actions button").evaluateAll((all) =>
+      all.map((b) => (b.classList.contains("arm") ? Array.from(b.children).filter((c) => getComputedStyle(c).visibility !== "hidden").map((c) => c.textContent).join("") : b.textContent)),
+    ),
+    ["Close", "Turn off", "Sync now"],
+  );
   await closePopover(page);
 }
 
@@ -223,9 +229,13 @@ async function refusedCase(page, url) {
   await page.waitForFunction(() => document.querySelector("#sy-target")?.textContent === "signed in");
   await page.locator("#sy-passphrase").fill("not the passphrase");
   await page.locator(".sy-connect").click();
-  await page.waitForFunction(() => document.querySelector(".sync .set-status")?.textContent?.includes("passphrase is wrong"));
-  assert.equal(await page.locator(".sync .set-status").textContent(), "The passphrase is wrong for this sync target.");
-  assert.equal(await page.locator(".sync .set-status").getAttribute("data-failed"), "true");
+  // The core's own sentence is not drawn: the fixed sentences of `sync_failed` are (docs/design.md 6.37).
+  await page.waitForFunction(() => document.querySelector(".sync .set-status")?.textContent?.includes("The sync did not finish."));
+  assert.equal(
+    await page.locator(".sync .set-status").textContent(),
+    "The sync did not finish. Check the address and your network, then choose Sync now.",
+  );
+  assert.equal(await page.locator(".sync .set-status").getAttribute("data-reason"), "sync_failed");
   assert.equal(await checked(page), "server", "the choice stays");
   assert.equal(await page.locator("#sy-passphrase").inputValue(), "", "a secret is not put back");
   assert.equal(await page.locator(".sync .sy-chip").textContent(), "not set up");
@@ -240,7 +250,9 @@ async function refusedCase(page, url) {
   });
   await page.locator("#sy-passphrase").fill("a long passphrase");
   await page.locator(".sy-connect").click();
-  await page.waitForFunction(() => document.querySelector(".sync .set-status")?.textContent?.includes("ended this sign-in"));
+  // The host's sentence is one of the table's (`signed_out`): its code is told, and the sentence is the table's.
+  await page.waitForFunction(() => document.querySelector(".sync .set-status")?.textContent === "You are not signed in to the server. Choose Sign in….");
+  assert.equal(await page.locator(".sync .set-status").getAttribute("data-reason"), "signed_out");
   await page.waitForFunction(() => document.querySelector("#sy-target .sy-link"));
   assert.equal(await target(page), "not signed inSign in…");
   assert.equal(await page.locator(".sy-connect").isDisabled(), true);
@@ -260,7 +272,8 @@ async function refusedCase(page, url) {
   await page.locator("#sy-password").fill("app-password");
   await page.locator("#sy-passphrase").fill("a long passphrase");
   await page.locator(".sy-connect").click();
-  await page.waitForFunction(() => document.querySelector(".sync .set-status")?.textContent === "The server refused the request.");
+  await page.waitForFunction(() => document.querySelector(".sync .set-status")?.textContent === "The sync did not finish. Check the address and your network, then choose Sync now.");
+  assert.equal(await page.locator(".sync .set-status").getAttribute("data-reason"), "sync_failed");
   assert.equal(await page.locator("#sy-endpoint").inputValue(), "https://cloud.example.org/dav");
   assert.equal(await page.locator("#sy-user").inputValue(), "holz");
   assert.equal(await page.locator("#sy-password").inputValue(), "");
@@ -289,6 +302,9 @@ async function connectedCase(page, url) {
   await open(page, url, { sync: { ...SERVER_ON, state: "signed_out" }, view: { state: "signed_out", url: GOOD } });
   assert.equal(await page.locator(".sync-btn").textContent(), "☁ sync error");
   assert.equal(await page.locator(".sync-btn").getAttribute("data-state"), "signed_out");
+  // The glyph form of the bar says it in words: the chip's name tells a sign-in from a failed run, though both draw `☁!`.
+  assert.equal(await page.locator(".sync-btn").getAttribute("title"), "Sync: signed out");
+  assert.equal(await page.locator(".sync-btn").getAttribute("aria-label"), "Sync: signed out");
   await openPopover(page);
   assert.equal(await page.locator(".sync .sy-chip").textContent(), "not signed in");
   assert.equal(await page.locator(".sync .sy-sub").first().textContent(), `${HOST} · not signed in`);
@@ -369,9 +385,10 @@ async function accessibilityCase(page, url) {
   await closePopover(page);
 
   const css = readFileSync(join(APP_DIR, "dist", "sync.css"), "utf8");
-  const coarse = css.slice(css.indexOf("@media (pointer: coarse)"), css.indexOf("@media (forced-colors"));
-  assert.ok(coarse.includes(".sy-option") && coarse.includes(".sy-link"));
-  assert.match(coarse, /min-height: max\(44px, calc\(44rem \/ 12\)\)/);
+  // The floors read the one token (44 px under a coarse pointer, 28 px otherwise); the sheet writes no pixel floor of its own.
+  assert.match(css, /\.sync \.sy-option \{[^}]*min-height: var\(--hw-hit\)/);
+  assert.match(css, /\.sync \.sy-link \{[^}]*min-height: var\(--hw-hit\)/);
+  assert.equal(/max\((28|44)px/.test(css), false, "no pixel floor");
   assert.equal(/#[0-9a-fA-F]{3,8}\b/.test(css), false, "no literal colour");
   const code = readFileSync(join(APP_DIR, "dist", "sync.js"), "utf8");
   assert.equal(/innerHTML|outerHTML|insertAdjacentHTML/.test(code), false);

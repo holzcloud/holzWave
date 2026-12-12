@@ -3259,10 +3259,11 @@ const PLAN_LABEL_SKIPPED_DIRS: [&str; 7] = ["target", "node_modules", ".build", 
 
 /// A label that is allowed in a file, as `(file, label, reason)`. An entry names a true false positive; it is never a way
 /// to get a leaked label past the scan.
-/// The two entries are byte ranges of a Range header test. The range is written in two pieces so that this file holds no label.
-const PLAN_LABEL_ALLOWED: [(&str, &str, &str); 2] = [
+/// The three entries are byte ranges of a Range header test. The range is written in two pieces so that this file holds no label.
+const PLAN_LABEL_ALLOWED: [(&str, &str, &str); 3] = [
     ("host/src/ranges.rs", concat!("1", "2-19"), "a byte range of a Range header test, not a label"),
     ("server/tests/files.rs", concat!("1", "2-19"), "a byte range of a Range header test, not a label"),
+    ("app/src-tauri/src/files_protocol.rs", concat!("1", "6-19"), "a byte range of a Range header test, not a label"),
 ];
 
 /// The labels of the private planning tree in `text`, as one-based line numbers and the label text. Four shapes: a plan id
@@ -3330,6 +3331,10 @@ fn plan_label_phases() -> Vec<(String, String)> {
         (String::from("1") + "4", String::from("1") + "4-" + "eigener" + "-fensterrahmen"),
         (String::from("1") + "2", String::from("1") + "2-" + "server" + "-sync-and-remote-sessions"),
         (String::from("1") + "5", String::from("1") + "5-" + "defects" + "-before-the-release-candidate"),
+        (String::from("1") + "6", String::from("1") + "6-" + "server" + "-sessions-and-sign-in-polish"),
+        (String::from("2") + "0", String::from("2") + "0-" + "calmer" + "-ui"),
+        (String::from("1") + "7", String::from("1") + "7-" + "planning" + "-and-document-alignment"),
+        (String::from("1") + "8", String::from("1") + "8-" + "release" + "-engineering"),
     ]
 }
 
@@ -3379,11 +3384,13 @@ fn no_public_file_carries_a_plan_label() {
 #[test]
 fn the_plan_label_scan_sees_ids_threat_ids_phase_names_and_spike_names_and_skips_dates_and_longer_numbers() {
     // Every sample is built from pieces, so that this file holds no label itself. Each row runs for every phase.
-    assert_eq!(plan_label_phases().len(), 8, "the phases whose labels stay out of the public tree");
+    assert_eq!(plan_label_phases().len(), 12, "the phases whose labels stay out of the public tree");
     let second_name = String::from("native") + "-integrationen";
     let last_name = String::from("eigener") + "-fensterrahmen";
     let server_name = String::from("server") + "-sync-and-remote-sessions";
     let defects_name = String::from("defects") + "-before-the-release-candidate";
+    let sessions_name = String::from("server") + "-sessions-and-sign-in-polish";
+    let calmer_name = String::from("calmer") + "-ui";
     for (phase, name) in [
         (String::from("0") + "7", "extras"),
         (String::from("0") + "8", second_name.as_str()),
@@ -3393,6 +3400,8 @@ fn the_plan_label_scan_sees_ids_threat_ids_phase_names_and_spike_names_and_skips
         (String::from("1") + "4", last_name.as_str()),
         (String::from("1") + "2", server_name.as_str()),
         (String::from("1") + "5", defects_name.as_str()),
+        (String::from("1") + "6", sessions_name.as_str()),
+        (String::from("2") + "0", calmer_name.as_str()),
     ] {
         let id = format!("{phase}-{}", 12);
         let hit = |text: &str| plan_label_hits(text).into_iter().map(|(_, label)| label).collect::<Vec<_>>();
@@ -3415,7 +3424,7 @@ fn the_plan_label_scan_sees_ids_threat_ids_phase_names_and_spike_names_and_skips
         assert_eq!(hit(&format!("the folder {directory}/")), [directory.clone()], "the phase directory ({phase})");
         assert_eq!(plan_label_hits(&format!("one\ntwo {id}\nthree")), [(2, id)], "the line number is one-based ({phase})");
     }
-    // The shapes of the first phase and the spike labels are unchanged: only these eight phases, nothing in between.
+    // The shapes of the first phase and the spike labels are unchanged: only these twelve phases, nothing in between.
     let other = String::from("0") + "9";
     assert!(plan_label_hits(&format!("{other}-12 and T-{other}-1 and {other}-extras")).is_empty(), "a phase that is no label");
     let hit = |text: &str| plan_label_hits(text).into_iter().map(|(_, label)| label).collect::<Vec<_>>();
@@ -3432,16 +3441,37 @@ fn the_plan_label_scan_sees_ids_threat_ids_phase_names_and_spike_names_and_skips
     // A line that holds labels of both phases reports both.
     let both = format!("{}-01 and {}-02", String::from("0") + "7", String::from("0") + "8");
     assert_eq!(hit(&both).len(), 2, "two phases on one line");
-    let eight = format!(
-        "{both} and {}-03 and {}-04 and {}-05 and {}-06 and {}-07 and {}-08",
+    let nine = format!(
+        "{both} and {}-03 and {}-04 and {}-05 and {}-06 and {}-07 and {}-08 and {}-09 and {}-10",
         String::from("1") + "1",
         String::from("1") + "0",
         String::from("1") + "3",
         String::from("1") + "4",
         String::from("1") + "2",
-        String::from("1") + "5"
+        String::from("1") + "5",
+        String::from("1") + "6",
+        String::from("2") + "0"
     );
-    assert_eq!(hit(&eight).len(), 8, "all eight phases on one line");
+    assert_eq!(hit(&nine).len(), 10, "ten phases on one line");
+}
+
+#[test]
+fn the_plan_label_scan_knows_the_alignment_and_release_phases() {
+    // Built from pieces, so that this file holds no label. The two newest phases are in the guard.
+    let hit = |text: &str| plan_label_hits(text).into_iter().map(|(_, label)| label).collect::<Vec<_>>();
+    for (phase, name) in [
+        (String::from("1") + "7", String::from("planning") + "-and-document-alignment"),
+        (String::from("1") + "8", String::from("release") + "-engineering"),
+    ] {
+        let id = format!("{phase}-01");
+        assert_eq!(hit(&format!("see ({id})")), [id.clone()], "a plan id ({phase})");
+        let threat = format!("T-{phase}-01");
+        assert_eq!(hit(&format!("a bound ({threat})")), [format!("T-{phase}-0")], "a threat id ({phase})");
+        let directory = format!("{phase}-{name}");
+        assert_eq!(hit(&format!("the folder {directory}/")), [directory.clone()], "the phase directory ({phase})");
+        assert!(hit(&format!("released on 2026-{phase}-17")).is_empty() && hit("released on 2026-12-17").is_empty(), "a date ({phase})");
+        assert!(hit(&format!("{phase}-123")).is_empty(), "a longer number ({phase})");
+    }
 }
 
 // ---- the planning and the local tooling stay private -----------------------------------------------------
@@ -4499,4 +4529,96 @@ fn no_tracked_text_carries_a_planning_id() {
         }
     }
     assert!(found.is_empty(), "ids of the private planning documents in the public tree:\n{}", found.join("\n"));
+}
+
+// ---- the gate script ---------------------------------------------------------------------------------------------------
+
+/// The text of one shell function of `scripts/all-gates.sh`, from its `name() {` line to the closing brace at the margin.
+fn gate_function<'a>(script: &'a str, name: &str) -> &'a str {
+    let head = format!("\n{name}() {{\n");
+    let start = script.find(&head).unwrap_or_else(|| panic!("scripts/all-gates.sh has no function {name}")) + head.len();
+    let length = script[start..].find("\n}\n").unwrap_or_else(|| panic!("the function {name} is not closed"));
+    &script[start..start + length]
+}
+
+#[test]
+fn the_gate_script_runs_the_four_gates_in_the_fixed_order() {
+    let script = read("scripts/all-gates.sh");
+    assert!(script.starts_with("#!/bin/sh\n"), "the script is POSIX sh");
+    assert!(script.contains("\nGATES=\"cargo unit browser perf\"\n"), "the gate list and its order");
+    assert!(script.contains("\nfor gate in $run_list; do\n"), "the gates run one after the other, in the list's order");
+    // The functions are defined in the order of the list, and each holds exactly its command.
+    let order: Vec<usize> =
+        ["gate_cargo", "gate_unit", "gate_browser", "gate_perf"].iter().map(|f| script.find(&format!("\n{f}() {{\n")).unwrap()).collect();
+    assert!(order.windows(2).all(|w| w[0] < w[1]), "the gate functions follow the order of the list: {order:?}");
+    let cargo = gate_function(&script, "gate_cargo");
+    let workspace = cargo.find("    cargo test --workspace --locked --offline --no-fail-fast || first=$?\n").expect("the workspace run");
+    let server = cargo
+        .find("    cargo test --locked --offline --no-fail-fast -p holzwave-server --features in-process-workers || second=$?\n")
+        .expect("the server run with its feature: without it 27 of the 29 server test files run no test");
+    assert!(workspace < server, "the workspace run comes first");
+    assert!(cargo.contains(". scripts/env.sh"), "cargo runs with the pinned toolchain");
+    assert_eq!(gate_function(&script, "gate_unit"), "    cd app\n    npm test");
+    assert_eq!(gate_function(&script, "gate_browser"), "    cd app\n    npm run test:browser");
+    assert_eq!(gate_function(&script, "gate_perf"), "    sh scripts/perf-check.sh all");
+    // A gate whose command exited 0 but printed no count line is a failed gate, and a failing gate does not stop the others.
+    assert!(script.contains("exit status 0 but no count line"), "a gate that ran nothing does not pass");
+    assert!(script.contains("( \"gate_$gate\" ) > \"$log\" 2>&1 || code=$?"), "a failed gate is recorded and the next one runs");
+}
+
+#[test]
+fn the_gate_script_refuses_a_dirty_tree_and_counts_only_full_clean_runs() {
+    let script = read("scripts/all-gates.sh");
+    for flag in ["--list)", "--only)", "--allow-dirty)"] {
+        assert!(script.contains(&format!("        {flag}")), "the flag {flag}");
+    }
+    let refusal = script.find("if [ \"$allow_dirty\" = no ] && [ -n \"$(git status --porcelain)\" ]; then\n").expect("the dirty-tree refusal");
+    let refusal_tail = &script[refusal..];
+    assert!(refusal_tail[..refusal_tail.find("\nfi\n").unwrap()].contains("    exit 2"), "a dirty tree ends with status 2");
+    assert!(refusal < script.find("\nstamp=$(date").unwrap(), "the refusal comes before anything is written");
+    // Exactly one place writes the series log, and only for a full run on a clean tree.
+    assert_eq!(script.matches(">> \"$root/target/all-gates/series.log\"").count(), 1, "one writer of the series log");
+    let guard = "if [ -z \"$only\" ] && [ \"$allow_dirty\" = no ]; then\n    printf '%s %s %s %ss gates=4\\n'";
+    assert!(script.contains(guard), "the series line is written only without --only and without --allow-dirty, in the form that ends gates=4");
+    // The commit that ran is the commit of the line: HEAD and the tree are checked again after the gates.
+    assert!(script.contains("HEAD moved during the run"), "HEAD is read again at the end");
+    assert!(script.contains("the tree changed during the run"), "the tree is read again at the end");
+    assert!(script.contains("[ \"$result\" = ok ] || exit 1"), "a failed gate is exit status 1");
+    // The machine is sampled while the gates run, so a failure that came with a foreign process can be told from one that did not.
+    assert!(script.contains("sample_load >> \"$out/load.log\""), "the load of the machine is kept next to the logs");
+    assert!(script.contains("busy_samples \"$gate_start\""), "a failed gate's section shows the busiest samples of its minutes");
+}
+
+#[cfg(unix)]
+#[test]
+fn the_gate_script_lists_its_gates_and_rejects_what_it_does_not_know() {
+    let run = |args: &[&str]| {
+        std::process::Command::new("/bin/sh").arg(root().join("scripts/all-gates.sh")).args(args).output().expect("sh runs")
+    };
+    let listed = run(&["--list"]);
+    assert_eq!(listed.status.code(), Some(0));
+    assert_eq!(String::from_utf8_lossy(&listed.stdout), "cargo\nunit\nbrowser\nperf\n");
+    for bad in [&["--bogus"][..], &["--only"], &["--only", "nothing"]] {
+        let out = run(bad);
+        assert_eq!(out.status.code(), Some(2), "{bad:?} is a usage error");
+        assert!(String::from_utf8_lossy(&out.stderr).contains("usage:"), "{bad:?} prints the usage");
+    }
+}
+
+#[test]
+fn every_start_of_a_child_with_pipes_goes_through_the_spawn_gate() {
+    // A child that is being started holds a copy of every open file until its program is loaded; the gate keeps another run's
+    // pipes from being created in that time. The two runners that give a child pipes, and the helper that kills a group, take it.
+    let exec = read("core/src/exec.rs");
+    assert!(exec.contains("pub(crate) fn spawn_gate()"), "the gate is defined once, in exec.rs");
+    assert_eq!(
+        exec.matches("let _gate = spawn_gate();\n").count(),
+        2,
+        "the command runner and the helper that kills a group start their child under the gate"
+    );
+    let run = read("core/src/integrate/run.rs");
+    assert!(
+        run.contains("let spawned = {\n                let _gate = spawn_gate();\n                command.spawn()\n            };"),
+        "the integration runner starts its child under the gate"
+    );
 }

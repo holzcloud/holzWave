@@ -47,7 +47,7 @@ export async function openAccountDialog(page, url, state, table = [], suffix = "
   const server = await openMain(page, url, [sessionRoute(), meRoute(state), ...table, devicesRoute(state)], suffix);
   await runAction(page, "account.open");
   await page.getByRole("dialog", { name: "Account", exact: true }).waitFor();
-  await page.waitForSelector(".acc-group");
+  await page.waitForSelector(".acc-section");
   return server;
 }
 
@@ -57,17 +57,24 @@ export const runAction = (page, id) => page.evaluate(async (a) => (await import(
 export const dialog = (page) => page.getByRole("dialog", { name: "Account", exact: true });
 export const layer = (page) => page.getByRole("dialog", { name: "Confirm it is you" });
 export const statusLine = (page) => page.locator(".account .set-status").textContent();
-export const legends = (page) => page.evaluate(() => Array.from(document.querySelectorAll(".account .acc-group > legend")).map((l) => l.textContent));
+/** The legends of the groups of the dialog that are drawn: `Sign-in`, `Saved passwords` and `Sessions and devices` (docs/design.md 6.29). */
+export const legends = (page) => page.evaluate(() => Array.from(document.querySelectorAll(".account .acc-section:not([hidden]) > legend")).map((l) => l.textContent));
 /** The row of a group: its name, its state word and its button. */
 export const rowOf = (page, id) =>
   page.evaluate((g) => {
     const row = document.querySelector(`.account [data-group="${g}"] .acc-row`);
     if (!row || row.hidden) return null;
-    return { name: row.querySelector(".acc-name")?.textContent, state: row.querySelector(".acc-state")?.textContent ?? null, button: row.querySelector("button")?.textContent ?? null };
+    const b = row.querySelector("button");
+    const words = (c) => (c.classList.contains("arm") ? Array.from(c.children).filter((x) => getComputedStyle(x).visibility !== "hidden").map((x) => x.textContent).join("") : c.textContent);
+    return { name: row.querySelector(".acc-name")?.textContent, state: row.querySelector(".acc-state")?.textContent ?? null, button: b ? words(b) : null };
   }, id);
 /** The words of the rows of a list under a group (passkeys, sessions). */
 export const itemsOf = (page, id) =>
-  page.evaluate((g) => Array.from(document.querySelectorAll(`.account [data-group="${g}"] .acc-item`)).map((li) => Array.from(li.children).map((c) => c.textContent).join(" | ")), id);
+  page.evaluate((g) => {
+    // A button that asks twice holds two labels: it is read by the one that is shown (docs/design.md 6.37).
+    const words = (c) => (c.classList.contains("arm") ? Array.from(c.children).filter((x) => getComputedStyle(x).visibility !== "hidden").map((x) => x.textContent).join("") : c.textContent);
+    return Array.from(document.querySelectorAll(`.account [data-group="${g}"] .acc-item`)).map((li) => Array.from(li.children).map(words).join(" | "));
+  }, id);
 
 /** Confirm it is you, in the layer, with `password`. */
 export async function confirmWith(page, password) {

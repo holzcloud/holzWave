@@ -4,6 +4,8 @@
 // bars that show it. Pure functions, so node tests them. The monitor of another computer says what is going on in
 // words (`noteWords`); every word that comes from the core or from a host is cleaned and cut here and is only ever put
 // on the screen as text.
+import { REASONS, sentenceOf } from "./reasons.js";
+import type { ReasonCode } from "./reasons.js";
 
 export interface MonProc {
   pid: number;
@@ -86,7 +88,6 @@ export function readReading(raw: unknown): MonReading | null {
 export type MonNoteKind = "connecting" | "no_answer" | "unsupported";
 
 const LABEL_MAX = 64;
-const DETAIL_MAX = 200;
 
 /** `text` without control characters and cut to `max` characters, with an ellipsis when it was cut. */
 function plain(text: string, max: number): string {
@@ -95,17 +96,17 @@ function plain(text: string, max: number): string {
 }
 
 /**
- * The words of the line above the bars. `label` is the connection's name and `detail` the reason (for `no_answer`) or the
- * host's system word (for `unsupported`); both are bounded and stripped of control characters, and neither is ever
- * markup: the caller sets the text with `textContent`. The tone is the second cue's partner: a `warn` line is also
- * underlined and marked with `!` by the stylesheet.
+ * The words of the line above the bars. `label` is the connection's name and `detail` the reason code of the failure (for
+ * `no_answer`: the two sentences of the code, docs/design.md 6.37, never the core's own text) or the host's system word (for
+ * `unsupported`); both are bounded and stripped of control characters, and neither is ever markup: the caller sets the text
+ * with `textContent`. The tone is the second cue's partner: a `warn` line is also underlined and marked with `!` by the stylesheet.
  */
 export function noteWords(kind: MonNoteKind, label: string, detail: string): { text: string; tone: "plain" | "warn" } {
   const name = plain(label, LABEL_MAX);
   if (kind === "connecting") return { text: `Connecting to ${name} …`, tone: "plain" };
   if (kind === "no_answer") {
-    const reason = plain(detail, DETAIL_MAX);
-    return { text: reason ? `No answer from ${name}: ${reason}` : `No answer from ${name}.`, tone: "warn" };
+    // A text that is no code of the table says nothing more than that there was no answer: it is never shown.
+    return { text: Object.hasOwn(REASONS, detail) ? `No answer from ${name}. ${sentenceOf(detail as ReasonCode)}` : `No answer from ${name}.`, tone: "warn" };
   }
   const system = cleanSystem(detail);
   return {

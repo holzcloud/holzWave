@@ -7,12 +7,12 @@
 // has no listener any more.
 import assert from "node:assert/strict";
 import { callsOf, currentBackend, emit } from "./lib.mjs";
+import { headerPx } from "./mouse-lib.mjs";
 
 const PANE_1_BG = 0x6b2fa0;
 const PANE_2_BG = 0x2a6fdb;
 const GREEN = 0x00c040;
 const PAD = 6; // CSS px between a pane's edge and its grid (geometry.ts)
-const HEADER = 20; // CSS px of a pane's header strip at the base font size (state.headerPx); the grid starts below it
 
 const MODES = { alt: false, bracketed_paste: false, mouse: false };
 
@@ -104,6 +104,7 @@ async function drawCase(page, url, query) {
   const start = (await callsOf(page, "start_pane"))[0];
   const cw = start.cell_w; // dpr 1: device px are CSS px
   const ch = start.cell_h;
+  const HEADER = await headerPx(page); // the grid starts below the pane's header strip
   const size = await page.evaluate(() => {
     const c = document.getElementById("term");
     return { w: c.clientWidth, h: c.clientHeight };
@@ -270,6 +271,7 @@ async function hiddenAckCase(page, url) {
   assert.equal(await seqOf(page, 1), 3, "the frames of a hidden pane are applied to its mirror");
 
   const start = (await callsOf(page, "start_pane"))[0];
+  const HEADER = await headerPx(page);
   const [pixel] = await paint(page, [["layout", first]], [[PAD + 2.5 * start.cell_w, HEADER + 0.5 * start.cell_h]]);
   assert.equal(hex(pixel), hex(GREEN), "the tab that is shown again draws what arrived while it was hidden");
   await acksAre([{ pane: 1, seq: 3 }], "showing a pane acknowledges the last frame it applied, and only for that pane");

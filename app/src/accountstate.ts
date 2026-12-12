@@ -154,9 +154,18 @@ export function usedText(lastUsedMs: number | null, nowMs: number): string {
   return seconds < 86_400 ? "used today" : `used ${agoText(seconds)}`;
 }
 
-/** One group of the dialog: its legend, the name and the state of its row, and what its button does. */
+/** The three groups of the dialog (docs/design.md 6.29): how a person signs in, what holds their saved passwords, where they are signed in. */
+export type Section = "signin" | "saved" | "sessions";
+
+/** The legend of each group, in the order of the dialog. `sessions` holds the sessions and, after them, the devices. */
+export const SECTION_LEGENDS: Readonly<Record<Section, string>> = { signin: "Sign-in", saved: "Saved passwords", sessions: "Sessions and devices" };
+
+/** One row of the dialog: the group it is drawn in, its name for a reader of the screen, the name and the state of its row, and what its button does. */
 export interface Group {
   id: "password" | "totp" | "passkeys" | "passphrase" | "recovery";
+  /** The group of the dialog that holds this row. */
+  section: Section;
+  /** What the row was called when it was a group of its own, before the groups became rows of three. */
   legend: string;
   name: string;
   /** The state as a word at the right of the row: its own cue next to the colour. */
@@ -171,11 +180,12 @@ export interface Group {
  */
 export function groupStates(me: Me): Group[] {
   const out: Group[] = [];
-  if (me.password) out.push({ id: "password", legend: "Password", name: "Password", state: "set", tone: "ok", button: { label: "Change", action: "change" } });
-  if (me.totp) out.push({ id: "totp", legend: "Authenticator", name: "Authenticator app", state: "set", tone: "ok", button: { label: "Replace", action: "change" } });
+  if (me.password) out.push({ id: "password", section: "signin", legend: "Password", name: "Password", state: "set", tone: "ok", button: { label: "Change", action: "change" } });
+  if (me.totp) out.push({ id: "totp", section: "signin", legend: "Authenticator", name: "Authenticator app", state: "set", tone: "ok", button: { label: "Replace", action: "change" } });
   const n = me.passkeys.length;
   out.push({
     id: "passkeys",
+    section: "signin",
     legend: "Passkeys",
     name: n === 0 ? "No passkeys" : n === 1 ? "1 passkey" : `${n} passkeys`,
     state: n === 0 ? "none" : "saved",
@@ -185,6 +195,7 @@ export function groupStates(me: Me): Group[] {
   const locked = me.secrets.state === "locked";
   out.push({
     id: "passphrase",
+    section: "saved",
     legend: "Unlock passphrase",
     name: "Passphrase",
     state: me.secrets.passphrase ? "set" : "not set",
@@ -193,6 +204,7 @@ export function groupStates(me: Me): Group[] {
   });
   out.push({
     id: "recovery",
+    section: "saved",
     legend: "Recovery code",
     name: "Recovery code",
     state: me.secrets.recovery ? "saved" : "none",

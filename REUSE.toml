@@ -98,6 +98,15 @@ SPDX-License-Identifier = "MIT"
 # Vendored licence file.
 [[annotations]]
 path = [
+    "packaging/notices/vendor/dalek-cryptography-curve25519-dalek-*/**",
+]
+precedence = "override"
+SPDX-FileCopyrightText = ["2016-2021 isis agora lovecruft", "2016-2021 Henry de Valence", "2012 The Go Authors"]
+SPDX-License-Identifier = "BSD-3-Clause"
+
+# Vendored licence file.
+[[annotations]]
+path = [
     "packaging/notices/vendor/dropbox-rust-alloc-no-stdlib-*/*",
 ]
 precedence = "override"

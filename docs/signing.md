@@ -5,11 +5,15 @@
 # What is signed, and how to check it
 
 > [!IMPORTANT]
-> **Status.** The signing scripts exist and were tested with stand-ins, and once with a real minisign and a throwaway
+> **Status.** The signing scripts exist and were tested with stand-ins, and with a real minisign and a throwaway
 > key in a container. **No release has been signed yet**: the real key does not exist, so
-> `packaging/minisign/holzwave.pub` is not in the repository, and every release made so far (including `0.0.1-beta2`)
-> has no signature file. The page says what a signed Linux release will carry, how to check it, and what is not signed at
-> all. The list of what has not been tried is at the end ([Untested](#untested)).
+> `packaging/minisign/holzwave.pub` is not in the repository, and none of the releases made so far carries a signature file.
+> That holds for `0.0.1`, the version of this tree and a pre-release: nothing in it is signed with a key of the author, the
+> Windows installer has no Authenticode signature, the macOS app is signed ad hoc and not notarised, and the Linux packages
+> carry no minisign signature. The only statement behind a file is its build provenance attestation, which names the workflow
+> run and the commit and is not a signature of the author ([below](#build-provenance-which-is-not-a-signature)). The page says
+> what a signed Linux release will carry, how to check it, and what is not signed at all. The list of what has not been tried
+> is at the end ([Untested](#untested)).
 
 ## What is signed
 
@@ -36,8 +40,11 @@ It says that the file is the one that run produced. It does not say that the cod
 build downloaded was clean: the AppImage tools, for example, are not pinned. No key of the author stands behind it, so it
 replaces no signature: Windows and macOS do not trust a file because it has one, and a Linux package is not minisign-signed by it.
 The workflow checks the attestations of the files itself, offline, before it makes the draft; it does not check the one of the
-image, which the owner checks by hand after the run (see [building.md](building.md#the-release-run)). None of this was seen on a
-real release when this was written.
+image, which the owner checks by hand after the run (see [the release checklist](release-checklist.md#5-read-the-draft)). On 2026-12-11 the author read
+the attestations of `0.0.1-beta4` with `gh attestation verify`: the disk image, the Windows installer and the amd64 `.deb` online,
+and the disk image and one `.rpm` against the downloaded `attestation.jsonl`, each with exit status 0, and the image earlier that
+day; each names the workflow `release.yml`, the one run that made the release and its commit. The other packages were not read
+one by one.
 
 ## Why Windows and macOS are not signed
 
@@ -157,8 +164,8 @@ can no longer be trusted by its signature alone; say so in the notes of that rel
 - **The hardened runtime** is not switched on for the macOS app (`hardenedRuntime` is false in `tauri.conf.json`). With an ad hoc
   signature, WebKit, the Swift bridges and the programs in the panes it has not been tried.
 - **A signed apt or rpm repository** is not done; there is no repository.
-- **Signing in the release workflow** is not done: it builds on GitHub and holds no key. The files of `0.0.1-beta4` carry no
-  signature of the author's key, only the attestation above; a signature would be made by the owner on the owner's machine.
+- **Signing in the release workflow** is not done: it builds on GitHub and holds no key. The files of `0.0.1-beta4` and of
+  `0.0.1` carry no signature of the author's key, only the attestation above; a signature would be made by the owner on the owner's machine.
 
 ## Untested
 
@@ -168,13 +175,14 @@ This is what has not been tried. It is listed here so that no reader assumes it 
 - No user has checked a signature on a real distribution; the commands above were run only in a container of the author's, with a
   throwaway key.
 - The signing scripts were tested with stand-ins for the secret store and for minisign. The real round trip (a key pair with a
-  password, signing, verifying, a changed byte, a wrong key) ran once with minisign 0.12 and a throwaway key in a Linux container.
+  password, signing, verifying, a changed byte, a wrong key) ran with minisign and a throwaway key in a Linux container: with
+  minisign 0.12 in November, and again on 2026-12-11 with 24 checks after the 216 of the stand-ins (`sh scripts/test-release-signing.sh`).
   It did not run on the owner's Mac, and the real macOS keychain lookup (`security find-generic-password`) and the real
   `secret-tool` lookup have not been called by the tests.
 - The packages that the container build makes have not been signed.
-- The aarch64 packages were built and inspected in a native arm64 container on an Apple Silicon Mac and were never started on
-  real ARM Linux hardware. The container cannot start the AppImage, so no aarch64 AppImage was started at all.
-- The signing of the aarch64 set was tested with stand-ins and once with minisign 0.12 and a throwaway key in a Linux container,
+- The aarch64 packages were built and inspected in a native arm64 container on an Apple Silicon Mac (those of the release workflow
+  on an arm64 runner of GitHub) and were never started on real ARM Linux hardware. The container cannot start the AppImage, so no aarch64 AppImage was started at all.
+- The signing of the aarch64 set was tested with stand-ins and with minisign and a throwaway key in a Linux container (November and 2026-12-11),
   for both architectures in one folder. No aarch64 file has been signed with the real key, because the key has not been created.
 - No Azure Artifact Signing run was made, and no Windows certificate of any kind was tried.
 - How Windows SmartScreen treats a signed installer has not been seen, because no signed installer exists.
@@ -182,5 +190,7 @@ This is what has not been tried. It is listed here so that no reader assumes it 
 - Whether macOS keeps the Local Network answer when an update replaces the app has not been tried. The identifier stays the same,
   but the designated requirement of an ad hoc signature is the code hash, which changes with every build, so macOS may still ask
   again or block.
-- The fixed identifiers were checked with `codesign -dv` and `scripts/bundle-check-macos.sh` on one local build on 2026-11-24. No
-  release has been made with them yet, and the sign step of the release script has not run in a real release.
+- The fixed identifiers were checked with `codesign -dv` and `scripts/bundle-check-macos.sh` on one local build on 2026-11-24, and
+  with `codesign -dv` on the app inside the `0.0.1-beta4` disk image on 2026-12-11: ad hoc, `ch.holzcloud.holzwave` for the app and
+  `ch.holzcloud.holzwave.wsh` for `wsh`, and `spctl` rejects the app. The author did not install or start that app, so the Local
+  Network permission with this identifier has not been seen on a release.

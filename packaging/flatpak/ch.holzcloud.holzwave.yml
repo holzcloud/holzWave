@@ -33,9 +33,9 @@ finish-args:
   - --socket=fallback-x11
   - --share=ipc
   # The network, for the app itself: a pane that runs in the sandbox has it too, and a pane that runs on the host has the host's
-  # network anyway. The SSH connections you start, the sync you set up and the AI chat (when you send a message to a provider
-  # you set up) need it, and a model server on this computer is reached through it. Nothing connects at launch on a fresh
-  # install. Flatpak has no narrower network permission (no rule per host or per port), so the sandbox does not limit what is
+  # network anyway. The SSH connections you start, the sync you set up, a holzWave server you sign in to and the AI chat (when
+  # you send a message to a provider you set up) need it, and a model server on this computer is reached through it. Nothing
+  # connects at launch on a fresh install.Flatpak has no narrower network permission (no rule per host or per port), so the sandbox does not limit what is
   # contacted: the app's own rules do (saved addresses only, Local only, consent per pane). docs/flatpak.md lists when
   # holzWave connects and how to take this away again: flatpak override --user --unshare=network ch.holzcloud.holzwave
   - --share=network

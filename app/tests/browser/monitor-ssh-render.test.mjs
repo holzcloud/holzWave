@@ -36,19 +36,21 @@ async function noteBox(page) {
 }
 
 async function narrowCase(page, url) {
+  // The line is the name and the two sentences of the code, whatever the core said; the core's long text is not shown.
   const reason = "the connection was lost while the host was busy and nothing came back from it ".repeat(3).slice(0, 200);
   await page.setViewportSize({ width: 390, height: 780 });
   await open(page, url, [{ fail: reason }]);
   const narrow = await noteBox(page);
-  assert.ok(narrow.height > narrow.line * 1.5, `the 200-character reason wraps (${narrow.height} px high, line ${narrow.line})`);
+  assert.ok(narrow.height > narrow.line * 1.5, `the two sentences wrap (${narrow.height} px high, line ${narrow.line})`);
   assert.ok(narrow.right <= narrow.width, "the line stays inside the window");
   assert.ok(narrow.scrollWidth <= narrow.clientWidth, "the monitor does not scroll sideways");
-  assert.ok((await note(page).textContent()).includes(reason.slice(0, 40)));
+  assert.equal(await note(page).textContent(), "No answer from Talos. The host did not answer in time. Check that it is running, then try again.");
+  assert.equal((await note(page).textContent()).includes(reason.slice(0, 40)), false, "nothing of the core's text");
 
   await page.setViewportSize({ width: 1000, height: 640 });
   await open(page, url, [{ fail: "the host did not answer in time" }]);
   const wide = await noteBox(page);
-  assert.ok(wide.height <= wide.line * 2 + 1, `a short reason takes at most two lines on a wide window (${wide.height} px)`);
+  assert.ok(wide.height <= wide.line * 3 + 1, `the two sentences take at most three lines on a wide window (${wide.height} px)`);
 }
 
 async function modesCase(page, url) {

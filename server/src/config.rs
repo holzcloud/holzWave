@@ -513,12 +513,13 @@ pub struct Oidc {
     /// The file that holds the client secret; the secret is never a value in this file.
     pub client_secret_file: PathBuf,
     /// The domains that admit a new identity: a verified e-mail address at one of them is enough. The two lists are joined by OR: a new
-    /// identity is admitted when its verified e-mail domain is in this list or it is in one of `allowed_groups`. With both lists empty
-    /// no new identity is admitted (the server says so at start). An identity linked earlier keeps signing in whatever the lists say.
+    /// identity is admitted when its verified e-mail domain is in this list or it is in one of `allowed_groups`. At least one of the two
+    /// lists is required: with both empty the server refuses to start. To admit nobody new, list a domain that ends in `.invalid`, which
+    /// no verified address has. An identity linked earlier keeps signing in whatever the lists say.
     #[serde(default)]
     pub allowed_domains: Vec<String>,
     /// The groups that admit a new identity: being a member of one of them is enough. Joined with `allowed_domains` by OR; see there for
-    /// the two empty lists and for identities that are already linked.
+    /// the rule that one list is required and for identities that are already linked.
     #[serde(default)]
     pub allowed_groups: Vec<String>,
     /// The claim that holds the groups; `groups` when not given.
@@ -1077,6 +1078,13 @@ fn check_auth(auth: &Auth, probe: &dyn Probe) -> Result<(), Refusal> {
             return Err(Refusal::new(format!(
                 "auth.oidc {id:?}: the client secret file {} cannot be read; check client_secret_file",
                 shown(&provider.client_secret_file)
+            )));
+        }
+        // Security: a provider whose two lists are both empty admits nobody new and its sign-in button leads to a refusal, which is a
+        // mistake to learn about at start and not from a denied person. A domain that ends in `.invalid` freezes new accounts on purpose.
+        if provider.allowed_domains.is_empty() && provider.allowed_groups.is_empty() {
+            return Err(Refusal::new(format!(
+                "auth.oidc {id:?}: allowed_domains and allowed_groups are both empty; set at least one of them (to admit nobody new, list a domain that ends in .invalid)"
             )));
         }
     }

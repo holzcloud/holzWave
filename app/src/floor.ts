@@ -40,6 +40,7 @@
     "forced-color-adjust: none",
     "accent-color: auto",
     "selector(:has(a))",
+    "container-type: inline-size",
     "height: 1dvh",
     "color: color-mix(in srgb, currentcolor, transparent)",
   ];

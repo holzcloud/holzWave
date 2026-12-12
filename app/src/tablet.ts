@@ -14,7 +14,7 @@ export function dividerHit(layout: Layout): number {
   return layout === "tablet" ? TABLET_DIVIDER_HIT : DIVIDER_HIT;
 }
 
-/** The pane header's height in root font sizes: 44 px at the base size on the tablet, 24 px everywhere else. */
+/** The pane header's height in root font sizes: 44 px at the base size on the tablet, 28 px everywhere else. */
 export function headerRem(layout: Layout): number {
   return layout === "tablet" ? TABLET_HEADER_REM : HEADER_REM;
 }

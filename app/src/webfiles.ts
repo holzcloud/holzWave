@@ -27,7 +27,7 @@ import type { FileRef } from "./blocks.js";
 import { el, loadStyles } from "./dom.js";
 import { paneBlocks } from "./blockstate.js";
 import { paneAt, paneRect } from "./geometry.js";
-import { focusInput, pasteText } from "./keyboard.js";
+import { focusInput, pasteBlocked, pasteText } from "./keyboard.js";
 import { pushKeyHandler } from "./keystack.js";
 import { onOverlayRender } from "./overlay.js";
 import { state } from "./state.js";
@@ -54,6 +54,8 @@ interface Batch {
   over: number;
   folders: number;
   elsewhere?: string;
+  /** A layer covered the terminal when a path was to be typed: the file is stored and the path is not typed. */
+  covered?: boolean;
 }
 
 const fresh = (): Batch => ({ ok: 0, failed: [], over: 0, folders: 0 });
@@ -235,6 +237,11 @@ function take(list: { file: File; directory: boolean }[], pane: number, target: 
 /** Hand the stored path to the pane that took the file: type it, add it to the message, or show the file in the list. */
 async function deliver(job: Job, path: string): Promise<void> {
   if (job.target === "shell") {
+    // The upload took time: a dialog, a question or the palette may have opened since the drop, and a path typed now would reach the terminal behind it.
+    if (pasteBlocked()) {
+      batch.covered = true;
+      return;
+    }
     await pasteText(job.pane, (job.drop.typed > 0 ? " " : "") + shellQuote(path));
     job.drop.typed++;
     focusInput();

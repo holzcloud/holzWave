@@ -44,14 +44,14 @@ use crate::auth::throttle::scoped_key;
 use crate::clock::{from_unix, rfc3339};
 use crate::device::{
     DeviceToken, GRANT_CAP_RETRY, GRANT_FAILURES, GRANT_TTL, GrantCode, MAX_PENDING, MAX_PENDING_PER_ADDR, MAX_PENDING_PER_NET,
-    MAX_POLL_INTERVAL, PLATFORMS, POLL_INTERVAL, PollVerdict, UserCode, poll_verdict,
+    MAX_POLL_INTERVAL, PLATFORMS, POLL_INTERVAL, PollVerdict, UNCONFIRMED_DEVICE_TTL, UserCode, poll_verdict,
 };
 use crate::http::app::App;
 use crate::http::features::{Changed, Feature};
 use crate::http::router::{Access, Admin, ApiError, ApiJson, Authed, ClientAddr, DeviceAuthed, Part};
 use crate::log::{self, Level};
 use crate::proxy::key_of;
-use crate::store::{AccountId, Device, Grant, NewDevice, NewGrant, StoreError};
+use crate::store::{AccountId, Device, Grant, NewDevice, NewGrant, StoreError, hash_token};
 
 use super::routes_auth::{Object, Refusal, answer, blocking};
 use super::routes_me::{no_content, present};
@@ -262,6 +262,27 @@ struct StartBody {
     name: Option<Value>,
     #[serde(default, deserialize_with = "present")]
     platform: Option<Value>,
+    /// The value that names the installation, when the app sends one. Only its SHA-256 is kept.
+    #[serde(default, deserialize_with = "present")]
+    install: Option<Value>,
+}
+
+/// The length of the value that names an installation: 64 characters, the lowercase hex of a SHA-256.
+const INSTALL_LEN: usize = 64;
+
+/// The hash to keep for an `install` member: nothing when the member is absent, the SHA-256 of its ASCII bytes when it is
+/// exactly 64 characters of `0-9a-f`, and a refusal that names `install` for anything else (a number, `null`, an empty text, a
+/// text of another length, capital letters).
+fn install_hash(member: Option<Value>) -> Result<Option<crate::store::TokenHash>, Refusal> {
+    match member {
+        None => Ok(None),
+        Some(Value::String(text))
+            if text.len() == INSTALL_LEN && text.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) =>
+        {
+            Ok(Some(hash_token(text.as_bytes())))
+        }
+        Some(_) => Err(bad("install")),
+    }
 }
 
 /// What the start of a grant came to.
@@ -287,6 +308,7 @@ async fn code_route(
         Some(Value::String(platform)) if PLATFORMS.contains(&platform.as_str()) => platform,
         _ => return Err(bad("platform")),
     };
+    let install = install_hash(body.install)?;
     let worker = app.clone();
     // The address is counted as the throttle counts it (an IPv6 address by its /64), so that one subscriber cannot open a grant
     // from every address of its own network. It is also the address the person is shown.
@@ -309,6 +331,7 @@ async fn code_route(
                     now,
                     expires_at: now.saturating_add(GRANT_TTL),
                     addr: counted,
+                    install_hash: install,
                 };
                 match tx.grant_create(&new) {
                     Ok(_) => return Ok(Started::Made(device_code, user_code)),
@@ -367,7 +390,9 @@ enum Polled {
 }
 
 /// One poll, in one transaction: the verdict by arithmetic on the stored times, the poll noted, and on approval the device and its
-/// token made and the grant deleted. The 21st device of an account is not made and the grant stays pending.
+/// token made and the grant deleted. A device that would be the 21st of an account is not made and the grant stays pending, except
+/// that a sign-in naming an installation may be the one device more while the account's other devices are under the cap (the
+/// slack of a re-sign-in whose app has not yet kept the new token).
 fn poll_once(app: &App, client: IpAddr, hash: &crate::store::TokenHash, now: i64) -> Result<Polled, StoreError> {
     let idle = secs(app.devices.idle);
     app.store.write(|tx| {
@@ -396,7 +421,11 @@ fn poll_once(app: &App, client: IpAddr, hash: &crate::store::TokenHash, now: i64
                 let Some(account) = grant.approved_by else {
                     return Ok(Polled::State("pending", Some(grant.poll_interval)));
                 };
-                if tx.devices_of(account, now)?.len() >= crate::device::MAX_DEVICES_PER_ACCOUNT {
+                // The devices of other installations fill the cap, or the one row of slack that a re-sign-in has until its app
+                // keeps the new token is used already. `devices_of` stops at the cap, so it cannot show that row.
+                let counts = tx.device_counts(account, grant.install_hash.as_ref(), now)?;
+                let others = counts.all.saturating_sub(counts.same_installation);
+                if others >= crate::device::MAX_DEVICES_PER_ACCOUNT || counts.all > crate::device::MAX_DEVICES_PER_ACCOUNT {
                     tx.grant_poll_mark(grant.id, now, false)?;
                     return Ok(Polled::State("too_many", Some(grant.poll_interval)));
                 }
@@ -410,8 +439,10 @@ fn poll_once(app: &App, client: IpAddr, hash: &crate::store::TokenHash, now: i64
                     name: &taken.name,
                     platform: &taken.platform,
                     now,
-                    expires_at: now.saturating_add(idle),
+                    // A device that names its installation lives ten minutes from this poll until its app confirms it.
+                    expires_at: now.saturating_add(if taken.install_hash.is_some() { UNCONFIRMED_DEVICE_TTL.min(idle) } else { idle }),
                     addr: client,
+                    install_hash: taken.install_hash,
                 })?;
                 Ok(Polled::Approved(Box::new((token, device))))
             }
@@ -699,9 +730,45 @@ async fn me_end_route(Extension(app): Extension<Arc<App>>, who: DeviceAuthed) ->
     if ended { Ok(no_content(Vec::new())) } else { Err(Refusal(ApiError::Invalid)) }
 }
 
+/// What the app says once it has kept the token of its new sign-in: the device is confirmed (it gets the idle time of the server
+/// in place of the ten minutes of an unconfirmed one) and the older devices of the same account that were made for the same
+/// installation are ended, each through the function every other revocation uses. The account, the installation and the
+/// newest id come from the authenticated device and from nowhere in the request; with no installation hash nothing matches.
+fn replace_older(app: &App, account: AccountId, id: i64, client: IpAddr) -> Result<(), ApiError> {
+    let now = app.clock.unix();
+    let idle = secs(app.devices.idle);
+    // One transaction: the device is confirmed and its older devices of the same installation go, or neither happens.
+    let replaced = app
+        .store
+        .write(|tx| {
+            tx.device_confirm(id, now, idle)?;
+            tx.devices_replace_older(account, id)
+        })
+        .map_err(|_| ApiError::Busy)?;
+    for gone in replaced {
+        let event = Event::new(Action::DeviceRevoke, Outcome::Ok, Actor::Account(account), Some(client))
+            .target(account)
+            .detail(DetailKey::Device, DetailValue::Number(gone))
+            .detail(DetailKey::Reason, DetailValue::Text("replaced"));
+        record(app, &event, "device_revoke.audit_failed");
+        app.session_manager.announce_device(gone);
+    }
+    Ok(())
+}
+
+/// `POST /api/device/me/kept`: the app has kept the token it was given, so the earlier devices of the same installation can go.
+/// It reads no body and answers 204 whether or not anything was replaced, so a repeated call is harmless.
+async fn me_kept_route(Extension(app): Extension<Arc<App>>, who: DeviceAuthed) -> Result<Response, Refusal> {
+    let (account, id, client) = (who.account.id, who.device.id, who.client);
+    blocking(move || replace_older(&app, account, id, client)).await?.map_err(Refusal)?;
+    Ok(no_content(Vec::new()))
+}
+
 /// The routes of the device features, as parts for [`crate::http::router::build`].
 pub fn parts() -> Vec<Part> {
-    let device = Router::new().route("/api/device/me", get(me_route).delete(me_end_route));
+    let device = Router::new()
+        .route("/api/device/me", get(me_route).delete(me_end_route))
+        .route("/api/device/me/kept", post(me_kept_route));
     let open = Router::new().route("/api/device/code", post(code_route)).route("/api/device/token", post(token_route));
     let person = Router::new()
         .route("/api/device/lookup", post(lookup_route))

@@ -16,16 +16,7 @@ import { call } from "./bridge.js";
 import { el, loadStyles, setText } from "./dom.js";
 import { GROUP, describeHostShell, readHostShell } from "./hostshellstate.js";
 import type { StateRow } from "./hostshellstate.js";
-
-/** The longest reason of the shell that is shown, in characters. */
-const MAX_REASON = 240;
-
-/** The reason of a refused command as a line of text: control characters are blanks and the length is bounded. */
-function reasonOf(failure: unknown): string {
-  const raw = typeof failure === "string" ? failure : failure instanceof Error ? failure.message : "";
-  const clean = raw.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ").trim().slice(0, MAX_REASON);
-  return clean === "" ? GROUP.failed : clean;
-}
+import { clearReason, reasonOf, showReason } from "./reasons.js";
 
 /**
  * Ask the shell for the view once and, when the group applies, build it in `parent` before `before` (the end when null).
@@ -125,7 +116,7 @@ function build(parent: Element, before: Element | null, first: StateRow, give: (
       busy = false;
       set.removeAttribute("aria-busy");
       box.checked = shown.checked;
-      setText(line, reasonOf(failure));
+      showReason(line, reasonOf(failure, "system_no_answer"));
       return;
     }
     if (disposed || mine !== generation) return;
@@ -138,10 +129,11 @@ function build(parent: Element, before: Element | null, first: StateRow, give: (
     }
     if (view === null) {
       box.checked = shown.checked;
-      setText(line, GROUP.failed);
+      showReason(line, "system_no_answer");
       return;
     }
     draw(describeHostShell(view));
+    clearReason(line);
     setText(line, "");
   };
 

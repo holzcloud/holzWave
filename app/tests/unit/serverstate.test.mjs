@@ -19,7 +19,6 @@ import {
   DEVICE_LABEL,
   LOCKED_LINE,
   OPENING,
-  OPEN_FAILED,
   OPEN_AGAIN,
   Pacer,
   SIGN_IN_LINK,
@@ -53,7 +52,7 @@ const CANARY = "hwd_" + "A".repeat(43);
 
 test("every word of the dialog is a word of the record", () => {
   const words = [
-    SIGN_IN_TITLE, ADDRESS_LABEL, ADDRESS_HELP, ADDRESS_REFUSED, DEVICE_LABEL, CONTINUE, CANCEL, OPENING, OPEN_FAILED, COMPARE, OPEN_AGAIN, START_AGAIN,
+    SIGN_IN_TITLE, ADDRESS_LABEL, ADDRESS_HELP, ADDRESS_REFUSED, DEVICE_LABEL, CONTINUE, CANCEL, OPENING, COMPARE, OPEN_AGAIN, START_AGAIN,
     CLOSE, ...Object.values(WAIT_WORDS).map((w) => w.word),
   ];
   for (const word of words) assert.ok(section.includes("`" + word + "`"), `the record has no word ${word}`);
@@ -66,7 +65,6 @@ test("the five sentences of the plan are exactly the record's", () => {
   assert.equal(ADDRESS_LABEL, "Server address");
   assert.equal(ADDRESS_REFUSED, "Use an address that starts with https://.");
   assert.equal(OPENING, "Opening your browser…");
-  assert.equal(OPEN_FAILED, "The link could not be opened.");
   assert.equal(COMPARE, "Enter this code only if you started this here.");
   assert.equal(WAIT_WORDS.approved.word, "Signed in");
   assert.equal(WAIT_WORDS.denied.word, "The request was denied.");
@@ -219,12 +217,23 @@ test("http is accepted for a loopback host only", () => {
 test("a refusal of the host that names a state of the record is read as that state", () => {
   assert.deepEqual(refusalOf("The server cannot be reached."), { kind: "state", state: "unreachable" });
   assert.deepEqual(refusalOf("This feature is off on the server."), { kind: "state", state: "off" });
+  assert.deepEqual(refusalOf("Too many devices or requests. Try again later."), { kind: "state", state: "too_many" });
   assert.deepEqual(refusalOf("secrets are locked"), { kind: "locked" });
   assert.deepEqual(refusalOf("Locked: unlock to connect"), { kind: "locked" });
-  assert.deepEqual(refusalOf("The sign-in could not be saved in the keychain."), { kind: "sentence", text: "The sign-in could not be saved in the keychain." });
   assert.deepEqual(refusalOf(new Error("The server cannot be reached.")), { kind: "state", state: "unreachable" });
-  for (const odd of [null, undefined, 3, {}, ""]) assert.deepEqual(refusalOf(odd), { kind: "sentence", text: "The sign-in failed." });
-  assert.equal(refusalOf("x".repeat(900)).text.length, 200);
+});
+
+test("any other refusal carries a reason code and never the host's text (docs/design.md 6.37)", () => {
+  // The sentences of the sessions are codes, not states of the sign-in.
+  assert.deepEqual(refusalOf("The server has as many sessions open as it allows."), { kind: "sentence", code: "server_limit" });
+  assert.deepEqual(refusalOf("The server ended this sign-in. Sign in again."), { kind: "sentence", code: "signed_out" });
+  // What the page does not know is `unknown`, and the sentence is not kept: only the code is in the answer.
+  const keychain = refusalOf("The sign-in could not be saved in the keychain.");
+  assert.deepEqual(keychain, { kind: "sentence", code: "unknown" });
+  assert.deepEqual(Object.keys(keychain).sort(), ["code", "kind"]);
+  for (const odd of [null, undefined, 3, {}, "", "x".repeat(900), "/Users/holz/.ssh/id_ed25519"]) {
+    assert.deepEqual(refusalOf(odd), { kind: "sentence", code: "unknown" }, String(odd).slice(0, 12));
+  }
 });
 
 // ---- the pace ----------------------------------------------------------------------------------------------------------------------

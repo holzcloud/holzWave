@@ -7,6 +7,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { OTHER_PROFILE, PROFILE, VIEW_CHAT_ONLY, boot, calls, chatBlock, openAi, openDialog, setDevice } from "./ai-lib.mjs";
+import { touchScreen } from "./lib.mjs";
 
 export default async function ({ page, url, errors }) {
   page.setDefaultTimeout(5000);
@@ -252,6 +253,7 @@ const topOf = (page, selector) => page.locator(selector).first().evaluate((n) =>
 
 async function narrowCase(page, url) {
   await sized(page, url, { width: 390, height: 780 }, { state: "available", advice: "none" });
+  await touchScreen(page);
 
   // The picker row of the model is a 44 px target on a phone.
   await page.waitForFunction(() => document.querySelector(".chat-chip")?.tagName === "BUTTON");

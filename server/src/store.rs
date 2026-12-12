@@ -29,7 +29,7 @@ use sha2::{Digest, Sha256};
 pub const APPLICATION_ID: i64 = 0x6877_5356;
 
 /// The schema version this code writes and the newest one it reads.
-pub const SCHEMA_VERSION: i64 = 3;
+pub const SCHEMA_VERSION: i64 = 4;
 
 /// How long a statement waits for another writer before it fails with a busy error.
 pub const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
@@ -403,7 +403,7 @@ CREATE INDEX unlock_methods_by_account ON unlock_methods (account_id);
 ";
 
 /// The migrations, indexed by the version they start from: entry `n` takes a database at version `n` to `n + 1`.
-const MIGRATIONS: [fn(&Connection) -> rusqlite::Result<()>; SCHEMA_VERSION as usize] = [migrate_to_1, migrate_to_2, migrate_to_3];
+const MIGRATIONS: [fn(&Connection) -> rusqlite::Result<()>; SCHEMA_VERSION as usize] = [migrate_to_1, migrate_to_2, migrate_to_3, migrate_to_4];
 
 fn migrate_to_1(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch(SCHEMA_V1)?;
@@ -463,6 +463,23 @@ CREATE TABLE sync_blobs (
 /// Version 3 adds the tables of device sign-in, the feature switches and the sync blobs. Nothing that exists is changed.
 fn migrate_to_3(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch(SCHEMA_V3)
+}
+
+/// The statements that make schema version 4: the name of an installation on a device and on the grant it came from, and
+/// whether the app has kept the token of a device. Both `install_hash` columns are nullable and hold the SHA-256 of what the
+/// app sent, never the value itself; `confirmed` is 1 for every row that exists and for every device made without an install
+/// hash. The index serves the count and the replace, which both look at one account's devices of one installation.
+const SCHEMA_V4: &str = "
+ALTER TABLE devices ADD COLUMN install_hash BLOB CHECK (install_hash IS NULL OR length(install_hash) = 32);
+ALTER TABLE devices ADD COLUMN confirmed INTEGER NOT NULL DEFAULT 1 CHECK (confirmed IN (0, 1));
+ALTER TABLE device_grants ADD COLUMN install_hash BLOB CHECK (install_hash IS NULL OR length(install_hash) = 32);
+CREATE INDEX devices_by_install ON devices (account_id, install_hash);
+";
+
+/// Version 4 adds the installation hash and the confirmation flag. Every row is kept and none gets a value: an old device is
+/// confirmed and matches no installation.
+fn migrate_to_4(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch(SCHEMA_V4)
 }
 
 /// Looks at the identity of an open database with queries that write nothing. A database that is empty and carries no
@@ -1975,10 +1992,16 @@ pub struct NewDevice<'a> {
     pub platform: &'a str,
     /// Unix seconds of the creation.
     pub now: i64,
-    /// Unix seconds after which the token no longer works unless the device is seen again.
+    /// Unix seconds after which the token no longer works unless the device is seen again. For a device with an install hash
+    /// the caller gives the short life of [`crate::device::UNCONFIRMED_DEVICE_TTL`]: the device is made unconfirmed, and a
+    /// use never moves this time (see [`Tx::device_touch`]); only [`Tx::device_confirm`] does.
     pub expires_at: i64,
     /// The client address.
     pub addr: std::net::IpAddr,
+    /// The SHA-256 of the value that names the installation the device was made for, when the app sent one. Only a device
+    /// with a hash can replace the older devices of its installation, and only one with a hash may be the account's one device
+    /// beyond [`crate::device::MAX_DEVICES_PER_ACCOUNT`]. A device with a hash is made unconfirmed, one without is confirmed.
+    pub install_hash: Option<TokenHash>,
 }
 
 /// One device. It never carries the hash of its token.
@@ -2000,9 +2023,23 @@ pub struct Device {
     pub expires_at: i64,
     /// The client address when the device was made, as text.
     pub addr: String,
+    /// Whether the app has kept the token, or the device was made without an installation hash and never needed to say so. An
+    /// unconfirmed device ends at the `expires_at` it was made with whatever it does; see
+    /// [`crate::device::UNCONFIRMED_DEVICE_TTL`].
+    pub confirmed: bool,
 }
 
-const DEVICE_COLUMNS: &str = "d.id, d.account_id, d.name, d.platform, d.created_at, d.last_seen, d.expires_at, d.addr";
+/// How many live devices an account has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DeviceCounts {
+    /// All of them whose token has not expired, confirmed or not.
+    pub all: usize,
+    /// The part of them that was made for one installation.
+    pub same_installation: usize,
+}
+
+const DEVICE_COLUMNS: &str =
+    "d.id, d.account_id, d.name, d.platform, d.created_at, d.last_seen, d.expires_at, d.addr, d.confirmed";
 
 fn device_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Device> {
     Ok(Device {
@@ -2014,6 +2051,7 @@ fn device_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Device> {
         last_seen: row.get(5)?,
         expires_at: row.get(6)?,
         addr: row.get(7)?,
+        confirmed: row.get::<_, i64>(8)? != 0,
     })
 }
 
@@ -2035,16 +2073,29 @@ impl Tx<'_> {
             params![new.account_id.0, new.now],
             |r| r.get(0),
         )?;
-        if usize::try_from(open).unwrap_or(usize::MAX) >= crate::device::MAX_DEVICES_PER_ACCOUNT {
+        // A device that names its installation may be the one more that a re-sign-in has until its app keeps the token; the
+        // caller decides when that is allowed, the store only bounds it.
+        let room = crate::device::MAX_DEVICES_PER_ACCOUNT + usize::from(new.install_hash.is_some());
+        if usize::try_from(open).unwrap_or(usize::MAX) >= room {
             return Err(StoreError::DeviceLimit);
         }
         let addr = new.addr.to_string();
         self.conn
             .prepare_cached(
-                "INSERT INTO devices (account_id, token_hash, name, platform, created_at, last_seen, expires_at, addr) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7)",
+                "INSERT INTO devices (account_id, token_hash, name, platform, created_at, last_seen, expires_at, addr, \
+                 install_hash, confirmed) VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, ?8, ?9)",
             )?
-            .execute(params![new.account_id.0, &new.token_hash[..], name, platform, new.now, new.expires_at, addr])?;
+            .execute(params![
+                new.account_id.0,
+                &new.token_hash[..],
+                name,
+                platform,
+                new.now,
+                new.expires_at,
+                addr,
+                new.install_hash.as_ref().map(|hash| &hash[..]),
+                new.install_hash.is_none()
+            ])?;
         Ok(Device {
             id: self.conn.last_insert_rowid(),
             account_id: new.account_id,
@@ -2054,6 +2105,7 @@ impl Tx<'_> {
             last_seen: new.now,
             expires_at: new.expires_at,
             addr,
+            confirmed: new.install_hash.is_none(),
         })
     }
 
@@ -2068,6 +2120,33 @@ impl Tx<'_> {
         Ok(optional(stmt.query_row(params![&token_hash[..], now], device_from_row))?)
     }
 
+    /// How many devices `account` has that have not expired (an unconfirmed device counts only until its short life ends), and how many of those were made for the installation whose hash is
+    /// `install` (none when it is `None`: a device without a hash belongs to no installation).
+    pub fn device_counts(&self, account: AccountId, install: Option<&TokenHash>, now: i64) -> Result<DeviceCounts> {
+        let (all, same): (i64, i64) = self.conn.query_row(
+            "SELECT count(*), coalesce(sum(install_hash = ?3), 0) FROM devices WHERE account_id = ?1 AND expires_at > ?2",
+            params![account.0, now, install.map(|hash| &hash[..])],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        Ok(DeviceCounts {
+            all: usize::try_from(all).unwrap_or(usize::MAX),
+            same_installation: usize::try_from(same).unwrap_or(usize::MAX),
+        })
+    }
+
+    /// Ends the devices that a device of `account` replaces: those of the same account whose installation hash equals the
+    /// hash of the device `id` and whose id is lower, in one statement; answers their ids, lowest first. A device without a
+    /// hash, a device of another account, a device of another installation, a newer device and the device itself never match.
+    pub fn devices_replace_older(&self, account: AccountId, id: i64) -> Result<Vec<i64>> {
+        let mut stmt = self.conn.prepare_cached(
+            "DELETE FROM devices WHERE account_id = ?1 AND id < ?2 AND install_hash IS NOT NULL \
+             AND install_hash = (SELECT install_hash FROM devices WHERE id = ?2 AND account_id = ?1) RETURNING id",
+        )?;
+        let mut ids = stmt.query_map(params![account.0, id], |r| r.get::<_, i64>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        ids.sort_unstable();
+        Ok(ids)
+    }
+
     /// Ends the device `id` of the account `account`, in one statement that matches both; answers whether one went. Another
     /// account's device never matches.
     pub fn device_revoke(&self, account: AccountId, id: i64) -> Result<bool> {
@@ -2080,17 +2159,31 @@ impl Tx<'_> {
 }
 
 impl Tx<'_> {
-    /// Writes the activity of a device: `last_seen` becomes `now` and `expires_at` becomes `now + idle`, but only when the
-    /// last write is at least [`crate::device::TOUCH_INTERVAL`] seconds old and the token has not expired. A call inside the
-    /// interval, for a token that expired or for an unknown device changes nothing and answers `false`.
+    /// Writes the activity of a device: `last_seen` becomes `now`, and for a confirmed device `expires_at` becomes
+    /// `now + idle`, but only when the last write is at least [`crate::device::TOUCH_INTERVAL`] seconds old and the token has
+    /// not expired. An unconfirmed device keeps its `expires_at`: a use never turns the short life of a sign-in that its app has
+    /// not kept into a long one. A call inside the interval, for a token that expired or for an unknown device changes nothing
+    /// and answers `false`.
     pub fn device_touch(&self, id: i64, now: i64, idle: i64) -> Result<bool> {
         let changed = self
             .conn
             .prepare_cached(
-                "UPDATE devices SET last_seen = ?2, expires_at = ?2 + ?3 \
+                "UPDATE devices SET last_seen = ?2, expires_at = CASE WHEN confirmed = 1 THEN ?2 + ?3 ELSE expires_at END \
                  WHERE id = ?1 AND ?2 - last_seen >= ?4 AND expires_at > ?2",
             )?
             .execute(params![id, now, idle, crate::device::TOUCH_INTERVAL])?;
+        Ok(changed == 1)
+    }
+
+    /// Confirms a device whose token has not expired: it is seen now and lives `idle` seconds from now, as a device that was
+    /// confirmed from the start. Safe to say again. Answers whether a live device was changed; an expired or unknown one is not.
+    pub fn device_confirm(&self, id: i64, now: i64, idle: i64) -> Result<bool> {
+        let changed = self
+            .conn
+            .prepare_cached(
+                "UPDATE devices SET confirmed = 1, last_seen = ?2, expires_at = ?2 + ?3 WHERE id = ?1 AND expires_at > ?2",
+            )?
+            .execute(params![id, now, idle])?;
         Ok(changed == 1)
     }
 
@@ -2140,7 +2233,7 @@ impl Tx<'_> {
         self.conn
             .prepare_cached(
                 "INSERT INTO device_grants (device_code_hash, user_code_hash, name, platform, addr, created_at, expires_at, \
-                 poll_interval) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                 poll_interval, install_hash) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             )?
             .execute(params![
                 &new.device_code_hash[..],
@@ -2150,7 +2243,8 @@ impl Tx<'_> {
                 addr,
                 new.now,
                 new.expires_at,
-                crate::device::POLL_INTERVAL
+                crate::device::POLL_INTERVAL,
+                new.install_hash.as_ref().map(|hash| &hash[..])
             ])?;
         Ok(Grant {
             id: self.conn.last_insert_rowid(),
@@ -2163,6 +2257,7 @@ impl Tx<'_> {
             poll_interval: crate::device::POLL_INTERVAL,
             approved_by: None,
             denied: false,
+            install_hash: new.install_hash,
         })
     }
 
@@ -2311,10 +2406,14 @@ pub struct NewGrant<'a> {
     pub expires_at: i64,
     /// The client address.
     pub addr: std::net::IpAddr,
+    /// The SHA-256 of the value that names the installation asking, when the app sent one; the device made from the grant
+    /// carries it.
+    pub install_hash: Option<TokenHash>,
 }
 
-/// One device grant. It carries neither code, only what the person is asked to approve.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// One device grant. It carries neither code, only what the person is asked to approve. Its `Debug` text does not print the
+/// installation hash, only whether there is one.
+#[derive(Clone, PartialEq, Eq)]
 pub struct Grant {
     /// The id of the row.
     pub id: i64,
@@ -2336,6 +2435,26 @@ pub struct Grant {
     pub approved_by: Option<AccountId>,
     /// Whether a person refused.
     pub denied: bool,
+    /// The SHA-256 of the installation value the app sent with the start, if it sent one.
+    pub install_hash: Option<TokenHash>,
+}
+
+impl fmt::Debug for Grant {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Grant")
+            .field("id", &self.id)
+            .field("name", &self.name)
+            .field("platform", &self.platform)
+            .field("addr", &self.addr)
+            .field("created_at", &self.created_at)
+            .field("expires_at", &self.expires_at)
+            .field("last_poll", &self.last_poll)
+            .field("poll_interval", &self.poll_interval)
+            .field("approved_by", &self.approved_by)
+            .field("denied", &self.denied)
+            .field("names_an_installation", &self.install_hash.is_some())
+            .finish()
+    }
 }
 
 /// How many grants are open.
@@ -2351,7 +2470,7 @@ pub struct GrantCounts {
 }
 
 const GRANT_COLUMNS: &str =
-    "id, name, platform, addr, created_at, expires_at, last_poll, poll_interval, approved_account_id, denied";
+    "id, name, platform, addr, created_at, expires_at, last_poll, poll_interval, approved_account_id, denied, install_hash";
 
 fn grant_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Grant> {
     let approved: Option<i64> = row.get(8)?;
@@ -2366,6 +2485,7 @@ fn grant_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Grant> {
         poll_interval: row.get(7)?,
         approved_by: approved.map(AccountId),
         denied: row.get::<_, i64>(9)? != 0,
+        install_hash: row.get::<_, Option<Vec<u8>>>(10)?.and_then(|bytes| TokenHash::try_from(bytes.as_slice()).ok()),
     })
 }
 

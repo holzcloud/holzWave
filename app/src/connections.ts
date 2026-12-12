@@ -8,11 +8,11 @@ import { openBlock } from "./blocks.js";
 import { call } from "./bridge.js";
 import { focusInput } from "./keyboard.js";
 import { state } from "./state.js";
-import { isLockedFailure, lockedAnswer } from "./vaultstate.js";
+import { REASONS, reasonOf } from "./reasons.js";
+import type { ReasonCode } from "./reasons.js";
 import { connSummary, opensHere, paneConns, readConnections, readPaneConns, setPaneConns } from "./connstate.js";
 import { setTakeoverHandler } from "./panehead.js";
 import { addSheetRow } from "./phone.js";
-import { MAX_SENTENCE, plain } from "./serverstate.js";
 import { showNotice } from "./status.js";
 import type { Connection } from "./connstate.js";
 import type { View } from "./types.js";
@@ -76,15 +76,17 @@ export async function refreshConnections(): Promise<readonly Connection[]> {
   return saved;
 }
 
-/** Open connection `id` in a new tab. Resolves to null on success and to the core's reason on failure. */
-export async function connect(id: string): Promise<string | null> {
+/**
+ * Open connection `id` in a new tab. Resolves to null on success and to the code of the failure otherwise (docs/design.md 6.37): the
+ * dialog says the code's sentences, and `secrets_locked` is its quiet line (6.6). The host's own text is not passed on.
+ */
+export async function connect(id: string): Promise<ReasonCode | null> {
   try {
     applyView(await call<View>("connect", { id }));
     focusInput();
     return null;
   } catch (e) {
-    // The secrets are locked and the unlock was left: the quiet line of docs/design.md 6.6, not the host's sentence.
-    return isLockedFailure(e) ? lockedAnswer("connect") : String(e);
+    return reasonOf(e);
   }
 }
 
@@ -140,11 +142,11 @@ export async function initConnections(
     },
   });
   // `Take over` of a pane that shows a session of a server: the host moves the write right and every pane's label changes with the next
-  // poll, which is asked for at once. A refusal is the host's fixed sentence in the status line, bounded and plain.
+  // poll, which is asked for at once. A refusal is the first sentence of its reason code in the status line (docs/design.md 6.37).
   setTakeoverHandler((pane) => {
     void call<unknown>("pane_takeover", { pane }).then(
       () => pollConnections(),
-      (failure: unknown) => showNotice(plain(failure instanceof Error ? failure.message : String(failure), MAX_SENTENCE)),
+      (failure: unknown) => showNotice(REASONS[reasonOf(failure)].what),
     );
   });
   await refreshConnections();

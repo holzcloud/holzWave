@@ -5,7 +5,7 @@
 // the button and its warn line.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { APP_DIR } from "./lib.mjs";
+import { APP_DIR, touchScreen } from "./lib.mjs";
 import { VIEW_P1, boot, openSide, runAction, scriptReply, sendSide, setPrivacy, settle } from "./ai-lib.mjs";
 
 const REPLY = '<p>Use this:</p><pre><code>find . -type f -size +1G</code></pre><pre><code>echo ‮evil</code></pre><p>Done.</p>';
@@ -43,6 +43,7 @@ const box = (page, selector) =>
 
 async function narrowCase(page, url) {
   await columnWithReply(page, url, { width: 390, height: 780 });
+  await touchScreen(page);
   const fontSize = await page.locator("#sidebar textarea.chat-input").evaluate((n) => parseFloat(getComputedStyle(n).fontSize));
   assert.ok(fontSize >= 16, `the prepared message is ${fontSize} px`);
   assert.ok((await page.locator("#sidebar textarea.chat-input").inputValue()).startsWith("Explain the error"));

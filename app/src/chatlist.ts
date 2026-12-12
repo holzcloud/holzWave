@@ -121,9 +121,18 @@ export function ageWords(updated: number, now: number): string {
   return ago(updated, now);
 }
 
-/** The words of the delete button of a row: the mark, and after the first press the question. */
-export function armWords(armed: boolean): string {
-  return armed ? "Delete?" : "×";
+/** The most characters of a chat's title in the name of its delete button. */
+const NAME_TITLE = 40;
+
+/**
+ * The accessible name of the delete button of a row (docs/design.md 6.18 and 6.37): `Delete chat <title>` and, armed, `Press again to
+ * delete chat <title>`. The title is cut to 40 characters (by code point, so a pair is never split) and `…`. It is text for an attribute and
+ * nothing else; the caller sets it through `setAttribute`.
+ */
+export function deleteName(title: string, armed = false): string {
+  const points = Array.from(title);
+  const cut = points.length > NAME_TITLE ? `${points.slice(0, NAME_TITLE).join("")}…` : title;
+  return `${armed ? "Press again to delete chat" : "Delete chat"} ${cut}`;
 }
 
 /** The sentences the list says itself (the core's refusals are said in its own words). */

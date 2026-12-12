@@ -5,6 +5,7 @@
 // no diff and sends ids only; a mock that plays the core is held to the golden of the core (tests/fixtures/ai_write_card.json).
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { touchScreen } from "./lib.mjs";
 import {
   FILE_NEW, FILE_OLD, OTHER_PROFILE, PROFILE, TOOL_FILE, TOOL_PATH, VIEW3, VIEW_P1, addRows, boot, calls, changeFile, chars, chatBlock,
   decisionCalls, diffOf, fileText, openAi, openCard, payloadOf, reloadKeeping, scriptTool, scriptWrite, seedFile, sendText, tickClock, undoCalls,
@@ -786,6 +787,7 @@ async function narrowCase(page, url) {
   // A phone: every target of the card and of the row is at least 44 px, the strip is at most 60 % of the window and scrolls, the
   // diff box is at most 16 rem high, scrolls inside and wraps its rows, and the composer stays on the screen.
   await openSized(page, url, { width: 390, height: 780 });
+  await touchScreen(page);
   let card = await askForBigWrite(page);
   let t = await measureWrite(page);
   assert.equal(t.buttons.length, 2);

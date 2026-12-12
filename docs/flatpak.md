@@ -97,7 +97,7 @@ same, and the AppStream description lists them too; a test compares this table w
 | `--socket=wayland` | Showing the window on a Wayland session | As any graphical app |
 | `--socket=fallback-x11` | Showing the window on an X11 session, or when Wayland is not there | As any graphical app |
 | `--share=ipc` | Shared memory with the X server (X11 only) | As any graphical app |
-| `--share=network` | The SSH connections you start, the sync you set up, the AI chat when you send a message, a model server on this computer | The sandbox no longer limits what the app contacts: Flatpak has no rule per host or port. The app's own rules do (see [What connects, and when](#what-connects-and-when)) |
+| `--share=network` | The SSH connections you start, the sync you set up, a holzWave server you sign in to, the AI chat when you send a message, a model server on this computer | The sandbox no longer limits what the app contacts: Flatpak has no rule per host or port. The app's own rules do (see [What connects, and when](#what-connects-and-when)) |
 | `--device=dri` | GPU rendering for the web view | Access to the graphics devices, as any graphical app |
 | `--filesystem=home` | `~`, the directories of panes and "reveal in the file manager" mean what they mean on the host, also in a sandbox pane | The app and a sandbox pane can read and write your home folder. The host permission below already allows everything this one does |
 | `--talk-name=org.freedesktop.Flatpak` | Running a command on the host (`flatpak-spawn --host`) for a host pane | **Removes the sandbox for this app**, see below |
@@ -131,24 +131,29 @@ fallbacks, and [If it does not ship](#if-it-does-not-ship) says what moves out o
 
 ## What connects, and when
 
-The app has the network (`--share=network`). holzWave has no telemetry, no account, no update check and no crash report,
-in a Flatpak as everywhere else, and `core/tests/project_policy.rs` pins the dependency and source rules behind that.
-The permission only lets the connections below happen. Unverified in a Flatpak, like the rest of this page.
+The app has the network (`--share=network`). holzWave has no telemetry, no account with its publisher, no update check
+and no crash report, in a Flatpak as everywhere else, and `core/tests/project_policy.rs` pins the dependency and source
+rules behind that. The permission only lets the connections below happen. Unverified in a Flatpak, like the rest of this
+page.
 
-**At launch.** On a fresh install nothing connects when the app starts, and nothing connects while it sits idle. Two
+**At launch.** On a fresh install nothing connects when the app starts, and nothing connects while it sits idle. Three
 things can connect early once you have set them up:
 
 - the sync: its first run is about ten seconds after the start, then it runs every five minutes, to the folder address
-  you saved. It does nothing while sync is off;
-- a Files or Monitor block on a saved SSH connection that was open when you quit: a restart opens the same views, and a
-  block connects when it is drawn.
+  you saved or to the holzWave server you signed in to. It does nothing while sync is off;
+- a pane of a saved SSH connection (a shell, a Files block or a Monitor block) that was open when you quit: a restart
+  opens the same views, and each connects when it is drawn;
+- a pane that showed a session of a holzWave server when you quit: a restart attaches it to that session again.
 
 **Afterwards, only what you start.** What connects, when, and to where:
 
 - **A saved SSH connection:** when you open it as a pane, a Files block or a Monitor block, and again after a lost
   connection, as often as the connection's `reconnect_attempts` says. It goes to the host and port of the connection,
   and of its `jump` host.
-- **The sync:** after you set it up (see above) and when you press Sync now. It goes to the address you saved.
+- **The sync:** after you set it up (see above) and when you press Sync now. It goes to the address you saved, or to the
+  holzWave server you signed in to.
+- **A holzWave server:** when you sign in to it, when you open the Connections view or the sync popover with that server
+  as the target, and while a pane shows one of its sessions. It goes to the address you named.
 - **The AI chat:** only when a message is sent, or when `wsh ai` sends one (after you answer its card). Opening the
   chat, the providers dialog or the picker connects to nothing. It goes to the address of the provider you set up. With
   `Local only` on, the app refuses a provider that is not on this computer, before any connection. Terminal text leaves
@@ -162,8 +167,8 @@ only, `ai_local_only`, consent per pane, the HTTPS rules of the AI client, no so
 app hold them. The Flatpak does not.
 
 **Taking the permission away.**
-`flatpak override --user --unshare=network ch.holzcloud.holzwave` removes it: then SSH, the sync, the AI chat and a
-model server on this computer cannot connect, and the rest of the app works.
+`flatpak override --user --unshare=network ch.holzcloud.holzwave` removes it: then SSH, the sync, a holzWave server, the
+AI chat and a model server on this computer cannot connect, and the rest of the app works.
 `flatpak override --user --reset ch.holzcloud.holzwave` undoes it.
 `flatpak info --show-permissions ch.holzcloud.holzwave` shows what the install has.
 

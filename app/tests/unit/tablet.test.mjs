@@ -17,11 +17,11 @@ test("the divider's touch area is 24 px on the tablet and the desktop's number e
   assert.equal(DIVIDER_HIT, 8);
 });
 
-test("the pane header is 44 px at the base size on the tablet and the desktop's 24 px elsewhere", () => {
+test("the pane header is 44 px at the base size on the tablet and the desktop's 28 px elsewhere", () => {
   assert.equal(headerRem("tablet"), 44 / 12);
   assert.equal(headerRem("desktop"), HEADER_REM);
   assert.equal(headerRem("phone"), HEADER_REM);
-  assert.equal(HEADER_REM, 24 / 12);
+  assert.equal(HEADER_REM, 28 / 12);
 });
 
 test("headerHeight follows the layout and is unchanged without one", () => {
@@ -32,14 +32,15 @@ test("headerHeight follows the layout and is unchanged without one", () => {
   assert.equal(headerHeight(13.25, 2, "tablet"), 48.5, "snapped to a half CSS pixel at 2x");
   // The same table the geometry test holds, with the layout left out and with the other two layouts.
   for (const layout of [undefined, "desktop", "phone"]) {
-    assert.equal(headerHeight(12, 1, layout), 24);
-    assert.equal(headerHeight(18, 1, layout), 36);
-    assert.equal(headerHeight(24, 1, layout), 48);
-    assert.equal(headerHeight(13.3, 1, layout), 27);
-    assert.equal(headerHeight(13.25, 2, layout), 26.5);
-    assert.equal(headerHeight(12, 2, layout), 24);
-    assert.equal(headerHeight(Number.NaN, 1, layout), 24);
-    assert.equal(headerHeight(0, 1, layout), 24);
+    assert.equal(headerHeight(12, 1, layout), 28);
+    assert.equal(headerHeight(9, 1, layout), 28, "never under the hit floor");
+    assert.equal(headerHeight(18, 1, layout), 42);
+    assert.equal(headerHeight(24, 1, layout), 56);
+    assert.equal(headerHeight(13.3, 1, layout), 31);
+    assert.equal(headerHeight(13.25, 2, layout), 31);
+    assert.equal(headerHeight(12, 2, layout), 28);
+    assert.equal(headerHeight(Number.NaN, 1, layout), 28);
+    assert.equal(headerHeight(0, 1, layout), 28);
   }
   assert.equal(headerHeight(Number.NaN, 1, "tablet"), 44, "a root size that is not a size counts as the base size");
 });

@@ -533,7 +533,7 @@ mod spawn {
     use std::time::{Duration, Instant};
 
     use super::{Env, RunCancel, RunEnd, RunError, RunLimits, RunResult, STDERR_KEPT};
-    use crate::exec::{exit_code, isolate, kill_tree, stop};
+    use crate::exec::{exit_code, isolate, kill_tree, spawn_gate, stop};
 
     /// How often the run looks at the program, its time limit, its output cap and the switch.
     const POLL: Duration = Duration::from_millis(10);
@@ -561,7 +561,10 @@ mod spawn {
                 command.env(name, value.as_str());
             }
             isolate(&mut command);
-            let spawned = command.spawn();
+            let spawned = {
+                let _gate = spawn_gate();
+                command.spawn()
+            };
             drop(command);
             drop(env);
             let mut child = spawned.map_err(|_| RunError::CannotStart)?;

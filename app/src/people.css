@@ -13,7 +13,7 @@
 .dlg.people .ppl-head { display: flex; align-items: center; gap: .667rem; margin: 0 0 .5rem; }
 .dlg.people .ppl-head .set-title { flex: 1 1 auto; margin: 0; }
 .dlg.people .set-status { min-height: 1.4em; color: var(--hw-ink-2); }
-.dlg.people button { min-height: 1.75rem; }
+.dlg.people button { min-height: var(--hw-hit); }
 .dlg.people button:disabled { color: var(--hw-dim); cursor: default; background: none; }
 .dlg.people :is(button, input):focus-visible { outline: 2px solid var(--hw-rose); outline-offset: 2px; }
 
@@ -31,16 +31,16 @@
 .dlg.people .ppl-state[data-tone="warn"] .ppl-word { text-decoration: underline; }
 .dlg.people .ppl-row.ppl-open { background: var(--hw-rose-wash); }
 .dlg.people .ppl-act { position: relative; width: 1%; text-align: right; }
-.dlg.people .ppl-more { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; min-width: 2rem; min-height: 1.75rem; padding: 0 .5rem;
+.dlg.people .ppl-more { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; min-width: var(--hw-hit); min-height: var(--hw-hit); padding: 0 .5rem;
                         font-size: 1rem; letter-spacing: 0; text-transform: none; color: var(--hw-ink-2); border: 1px solid var(--hw-line); border-radius: .5rem; }
 .dlg.people .ppl-more:hover { color: var(--hw-ink); background: var(--hw-rose-wash); }
 .dlg.people .ppl-more[aria-expanded="true"] { color: var(--hw-ink); border-color: var(--hw-rose); }
-.dlg.people .ppl-invite { box-sizing: border-box; display: inline-flex; align-items: center; min-height: 1.75rem; padding: 0 1rem; font-size: 1rem; letter-spacing: 0;
+.dlg.people .ppl-invite { box-sizing: border-box; display: inline-flex; align-items: center; min-height: var(--hw-hit); padding: 0 1rem; font-size: 1rem; letter-spacing: 0;
                           text-transform: none; border-radius: .667rem; }
 /* The menu is a floating layer: the hairline, the radius and the one shadow. A held back entry is dim, and the reason is text under the entries. */
 .dlg.people .ppl-menu { position: absolute; z-index: 1; top: 100%; right: 0; box-sizing: border-box; min-width: 14rem; padding: .25rem 0; text-align: left;
                         background: var(--hw-ground-2); border: 1px solid var(--hw-line); border-radius: .5rem; box-shadow: 0 .833rem 2.667rem rgb(0 0 0 / .5); }
-.dlg.people .ppl-item { box-sizing: border-box; display: block; width: 100%; min-height: 1.75rem; padding: .333rem .833rem; font-size: 1rem; letter-spacing: 0;
+.dlg.people .ppl-item { box-sizing: border-box; display: block; width: 100%; min-height: var(--hw-hit); padding: .333rem .833rem; font-size: 1rem; letter-spacing: 0;
                         text-transform: none; text-align: left; white-space: nowrap; color: var(--hw-ink); border: 0; border-radius: 0; }
 .dlg.people .ppl-item:hover, .dlg.people .ppl-item:focus-visible { background: var(--hw-rose-wash); }
 .dlg.people .ppl-item:focus-visible { outline: 2px solid var(--hw-rose); outline-offset: -2px; }
@@ -52,17 +52,17 @@
 
 /* The invitation: the choices, then the link shown once in a bordered block of mono text, cut with an ellipsis. */
 .dlg.people-invite .ppl-roles { min-width: 0; margin: 0 0 .667rem; padding: 0; border: 0; }
-.dlg.people-invite .ppl-option { display: flex; align-items: center; gap: .5rem; min-height: 2rem; cursor: pointer; color: var(--hw-ink); }
+.dlg.people-invite .ppl-option { display: flex; align-items: center; gap: .5rem; min-width: var(--hw-hit); min-height: var(--hw-hit); cursor: pointer; color: var(--hw-ink); }
 .dlg.people-invite .ppl-option input { width: 1rem; height: 1rem; margin: 0; accent-color: var(--hw-rose); }
 .dlg.people-invite .ppl-options { display: flex; flex-wrap: wrap; gap: 0 1rem; }
 .dlg.people-invite input:focus-visible { outline: 2px solid var(--hw-rose); outline-offset: 2px; }
 .dlg.people-invite .ppl-link-note { margin: 0 0 .833rem; color: var(--hw-ink-2); overflow-wrap: anywhere; }
 .dlg.people-invite .ppl-linkfield { display: flex; flex-direction: column; gap: .333rem; min-width: 0; margin: 0 0 .667rem; }
 .dlg.people-invite .ppl-linkrow { display: flex; align-items: center; gap: .667rem; min-width: 0; }
-.dlg.people-invite .ppl-link-box { box-sizing: border-box; display: flex; align-items: center; flex: 1 1 auto; min-width: 0; min-height: 2rem; padding: 0 .667rem;
+.dlg.people-invite .ppl-link-box { box-sizing: border-box; display: flex; align-items: center; flex: 1 1 auto; min-width: 0; min-height: var(--hw-hit); padding: 0 .667rem;
                                    color: var(--hw-ink); background: var(--hw-ground); border: 1px solid var(--hw-line); border-radius: .333rem; }
 .dlg.people-invite .ppl-link-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: all; }
-.dlg.people-invite button, .dlg.people-ask button { min-height: 1.75rem; }
+.dlg.people-invite button, .dlg.people-ask button { min-height: var(--hw-hit); }
 
 /* The question of Delete and Reset secrets: the words, then Cancel and the action in the danger style. Rose is not used. */
 .dlg.people-ask .ppl-ask-text { margin: 0 0 .833rem; color: var(--hw-ink-2); overflow-wrap: anywhere; }

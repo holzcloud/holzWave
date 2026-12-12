@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { APP_DIR, callsOf, currentBackend, emit } from "./lib.mjs";
+import { headerPx } from "./mouse-lib.mjs";
 
 const golden = JSON.parse(readFileSync(join(APP_DIR, "tests/fixtures/protocol.json"), "utf8"));
 /** The settings view of the core, with `over` laid over its settings. */
@@ -26,7 +27,6 @@ const GREEN = 0x00ff00;
 const BLUE = 0x0000ff;
 const YELLOW = 0xffff00;
 const PAD = 6; // CSS px between a pane's edge and its grid (geometry.ts)
-const HEADER = 20; // CSS px of a pane's header strip at the base font size
 
 const MODES = { alt: false, bracketed_paste: false, mouse: false };
 
@@ -67,7 +67,8 @@ async function open(page, url) {
   await page.waitForFunction(() => window.__MOCK__.callsOf("start_pane").length >= 2);
   await page.waitForFunction(() => window.__MOCK__.callsOf("request_full").length >= 2);
   const start = (await callsOf(page, "start_pane"))[0];
-  return { cw: start.cell_w, ch: start.cell_h }; // dpr 1: device px are CSS px
+  // dpr 1: device px are CSS px; `header` is the height of a pane's header strip, the grid starts below it
+  return { cw: start.cell_w, ch: start.cell_h, header: await headerPx(page) };
 }
 
 /**
@@ -175,7 +176,7 @@ export default async function ({ page, url, errors }) {
 /** A frame with one placement: the page asks once, the picture appears at its cells, a new generation replaces it. */
 async function tracerCase(page, url) {
   const c = await open(page, url);
-  const cell = (col, row) => [PAD + (col + 0.5) * c.cw, HEADER + (row + 0.5) * c.ch];
+  const cell = (col, row) => [PAD + (col + 0.5) * c.cw, c.header + (row + 0.5) * c.ch];
   await script(page, {
     "1:7:1": strip(c, [RED, GREEN]),
     "1:7:2": strip(c, [BLUE, BLUE]),
@@ -219,7 +220,7 @@ async function tracerCase(page, url) {
 /** The three layers and the order the spec gives, by readback. */
 async function layersCase(page, url) {
   const c = await open(page, url);
-  const cell = (col, row) => [PAD + (col + 0.5) * c.cw, HEADER + (row + 0.5) * c.ch];
+  const cell = (col, row) => [PAD + (col + 0.5) * c.cw, c.header + (row + 0.5) * c.ch];
   await script(page, { "1:20:1": strip(c, [RED, GREEN, BLUE, YELLOW]) });
   // Row 1: column 2 has a cell background the program set, 3 and 5 are blank, 4 is a full block in white.
   const row = {
@@ -260,7 +261,7 @@ async function layersCase(page, url) {
 /** A picture never paints outside the grid's box or over the header; one wholly outside is not even asked for. */
 async function clipCase(page, url) {
   const c = await open(page, url);
-  const cell = (col, row) => [PAD + (col + 0.5) * c.cw, HEADER + (row + 0.5) * c.ch];
+  const cell = (col, row) => [PAD + (col + 0.5) * c.cw, c.header + (row + 0.5) * c.ch];
   await script(page, {
     "1:30:1": strip(c, [RED, GREEN, BLUE, YELLOW]),
     "1:31:1": solid(1, 1, RED),
@@ -274,7 +275,7 @@ async function clipCase(page, url) {
     // Wholly outside the 20 columns.
     placement(c, { image: 32, col: 30, row: 1, cols: 2, rows: 1, src: [0, 0, 1, 1] }),
   ];
-  const headerPoint = [PAD + 5.5 * c.cw, HEADER - c.ch / 2];
+  const headerPoint = [PAD + 5.5 * c.cw, c.header - c.ch / 2];
   const points = [cell(18, 2), cell(19, 2), cell(20, 2), cell(21, 2), cell(5, 0), headerPoint, cell(30, 1)];
   const got = await settle(page, [["frame", fullFrame(1, { images: list })]], points, (g) => g[0] === RED && g[4] === RED);
   colours(got, [RED, GREEN, PANE_1_BG, PANE_1_BG, RED, PANE_1_BG, PANE_1_BG], "clipped to the grid's box, never over the header");
@@ -285,7 +286,7 @@ async function clipCase(page, url) {
 /** What the core sends is not trusted: bad placements are skipped, a lying header is refused once, a new generation is tried. */
 async function hostileCase(page, url) {
   const c = await open(page, url);
-  const cell = (col, row) => [PAD + (col + 0.5) * c.cw, HEADER + (row + 0.5) * c.ch];
+  const cell = (col, row) => [PAD + (col + 0.5) * c.cw, c.header + (row + 0.5) * c.ch];
   await script(page, {
     "1:40:1": { ...solid(1, 1, RED), total: 8 }, // says 8 bytes for a 1 by 1 picture
     "1:40:2": solid(1, 1, GREEN),
@@ -327,7 +328,7 @@ async function hostileCase(page, url) {
 /** Half-transparent pixels blend as straight alpha: 50 % white over the pane colour. */
 async function alphaCase(page, url) {
   const c = await open(page, url);
-  const cell = (col, row) => [PAD + (col + 0.5) * c.cw, HEADER + (row + 0.5) * c.ch];
+  const cell = (col, row) => [PAD + (col + 0.5) * c.cw, c.header + (row + 0.5) * c.ch];
   await script(page, { "1:50:1": pic(1, 1, [[255, 255, 255, 128]]) });
   const list = [placement(c, { image: 50, col: 3, row: 1, cols: 1, rows: 1, src: [0, 0, 1, 1] })];
   const [got] = await settle(page, [["frame", fullFrame(1, { images: list })]], [cell(3, 1)], (g) => g[0] !== PANE_1_BG);
@@ -340,7 +341,7 @@ async function alphaCase(page, url) {
 
 /** A pane without pictures never touches drawImage and never asks for pixels. */
 async function textOnlyCase(page, url) {
-  await open(page, url);
+  const c = await open(page, url);
   await script(page, {});
   await page.evaluate(() => {
     const proto = CanvasRenderingContext2D.prototype;
@@ -353,7 +354,7 @@ async function textOnlyCase(page, url) {
   });
   const text = { y: 0, runs: [["hello world", 11, WHITE, PANE_1_BG, 0], [" ".repeat(9), 9, WHITE, PANE_1_BG, 0]] };
   for (let seq = 1; seq <= 5; seq++) {
-    await settle(page, [["frame", seq === 1 ? fullFrame(1, { changed: [text] }) : frame(seq, { changed: [text] })]], [[PAD + 2, HEADER + 2]], () => true);
+    await settle(page, [["frame", seq === 1 ? fullFrame(1, { changed: [text] }) : frame(seq, { changed: [text] })]], [[PAD + 2, c.header + 2]], () => true);
   }
   assert.equal(await page.evaluate(() => window.__DRAWS__), 0, "a text-only pane never calls drawImage");
   assert.equal((await callsOf(page, "image_data")).length, 0, "a text-only pane never asks for pixels");
@@ -382,7 +383,7 @@ async function reportsAre(page, n) {
 /** The setting `image_memory_mib` 0 turns pictures off in the page; 64 turns them on with the next frame. */
 async function memoryCase(page, url) {
   const c = await openWith(page, url, settingsView());
-  const cell = (col, row) => [PAD + (col + 0.5) * c.cw, HEADER + (row + 0.5) * c.ch];
+  const cell = (col, row) => [PAD + (col + 0.5) * c.cw, c.header + (row + 0.5) * c.ch];
   await script(page, { "1:60:1": strip(c, [RED, GREEN]) });
   const list = [placement(c, { image: 60, col: 2, row: 1, cols: 2, rows: 1, src: [0, 0, 2 * c.cw, c.ch] })];
   const points = [cell(2, 1), cell(3, 1)];
@@ -449,7 +450,7 @@ async function refusedCase(page, url) {
   assert.equal((await reports(page)).length >= 1, true, "the page asked");
   await script(page, { "1:61:1": strip(c, [RED]) });
   const list = [placement(c, { image: 61, col: 2, row: 1, cols: 1, rows: 1, src: [0, 0, c.cw, c.ch] })];
-  const [got] = await settle(page, [["frame", fullFrame(1, { images: list })]], [[PAD + 2.5 * c.cw, HEADER + 1.5 * c.ch]], (g) => g[0] === RED);
+  const [got] = await settle(page, [["frame", fullFrame(1, { images: list })]], [[PAD + 2.5 * c.cw, c.header + 1.5 * c.ch]], (g) => g[0] === RED);
   assert.equal(hex(got), hex(RED), "pictures still work, and no page error was reported");
   await page.addInitScript(() => window.__MOCK__.on("set_image_animation", null));
 }
@@ -491,7 +492,7 @@ const scriptSolidBig = (page, key, w, h, rgb) =>
  */
 async function failedPullReconnectCase(page, url) {
   const c = await open(page, url);
-  const cell = (col, row) => [PAD + (col + 0.5) * c.cw, HEADER + (row + 0.5) * c.ch];
+  const cell = (col, row) => [PAD + (col + 0.5) * c.cw, c.header + (row + 0.5) * c.ch];
   await script(page, {
     "1:81:1": { ...solid(1, 1, RED), total: 8 }, // refused: says 8 bytes for a 1 by 1 picture
     "1:82:1": solid(1, 1, GREEN), // the control: nothing wrong with it
@@ -534,7 +535,7 @@ async function failedPullReconnectCase(page, url) {
  */
 async function failedPullClosedBitmapCase(page, url) {
   const c = await openWith(page, url, settingsView({ image_memory_mib: 1 }));
-  const cell = (col, row) => [PAD + (col + 0.5) * c.cw, HEADER + (row + 0.5) * c.ch];
+  const cell = (col, row) => [PAD + (col + 0.5) * c.cw, c.header + (row + 0.5) * c.ch];
   await script(page, {});
   await scriptSolidBig(page, "1:90:1", 512, 300, RED);
   await scriptSolidBig(page, "1:92:1", 512, 300, BLUE);

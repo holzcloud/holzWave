@@ -43,8 +43,8 @@ of a generator script that was itself written with AI help is a question for the
    yourself. Flathub's submission page is the source for the exact steps; it may have changed.
 7. **Explain each permission, in your own words.** The reviewers read the permissions separately from the build. Topics, not
    sentences: why a terminal needs the host (a sandbox sees none of the person's tools; the setting is off by default and never
-   synced; no integration runs in a Flatpak); why the home folder; why the network (SSH, sync and the AI chat only when the
-   person starts them, nothing at launch, no telemetry); why the SSH agent socket; why the Secret Service name; and what is
+   synced; no integration runs in a Flatpak); why the home folder; why the network (SSH, sync, a holzWave server and the AI
+   chat only once the person starts or sets them up, nothing at launch on a fresh install, no telemetry); why the SSH agent socket; why the Secret Service name; and what is
    untested (the rows above). The table in [flatpak.md](flatpak.md) lists the same nine permissions and their cost; the
    explanation in the pull request is the owner's.
 8. **Read the linter's warning for the host permission.** Flathub's linter has an entry for the permission to talk to the

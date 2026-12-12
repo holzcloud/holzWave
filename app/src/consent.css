@@ -43,7 +43,7 @@
 
 /* The kinds to attach and the items that would go out: native checkboxes, the rose only as their accent. */
 .consent-kinds { display: flex; flex-direction: column; min-width: 0; margin: 0 0 .333rem; padding: 0; border: 0; }
-.consent-kind, .consent-row { display: flex; align-items: center; gap: .5rem; box-sizing: border-box; min-height: max(28px, calc(28rem / 12));
+.consent-kind, .consent-row { display: flex; align-items: center; gap: .5rem; box-sizing: border-box; min-height: var(--hw-hit);
                               cursor: pointer; font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 1rem; }
 .consent-kind input, .consent-row input { flex: none; margin: 0; accent-color: var(--hw-rose); }
 .consent-kind input:focus-visible, .consent-row input:focus-visible { outline: 2px solid var(--hw-rose); outline-offset: 2px; }
@@ -60,7 +60,7 @@
 /* The buttons: hairline, mono, uppercase; the two actions that go on are solid. */
 .consent-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .333rem; }
 .chat-consent button { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
-                       min-height: max(28px, calc(28rem / 12)); padding: 0 .833rem; border: 1px solid var(--hw-line);
+                       min-height: var(--hw-hit); padding: 0 .833rem; border: 1px solid var(--hw-line);
                        border-radius: .333rem; background: none; color: var(--hw-ink); cursor: pointer;
                        font-family: "JetBrains Mono", ui-monospace, monospace; font-size: calc(11rem / 12); letter-spacing: .1em;
                        text-transform: uppercase; }
@@ -76,14 +76,14 @@
 
 /* The toggle of the composer and the chip of the bar, in the style of `Providers…`. */
 .chat-composer .chat-ctx { display: inline-flex; align-items: center; flex: none; box-sizing: border-box;
-                           min-height: max(28px, calc(28rem / 12)); padding: 0 .667rem; border: 1px solid var(--hw-line);
+                           min-height: var(--hw-hit); padding: 0 .667rem; border: 1px solid var(--hw-line);
                            border-radius: 62.5rem; background: none; color: var(--hw-ink); cursor: pointer;
                            font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 1rem; letter-spacing: normal;
                            text-transform: none; white-space: nowrap; }
 .chat-composer .chat-ctx:hover { border-color: var(--hw-rose); background: none; color: var(--hw-ink); }
 .chat-composer .chat-ctx[aria-pressed="true"] { background: var(--hw-rose-wash); border-color: var(--hw-rose); }
 .chat-composer .chat-ctx:focus-visible { outline: 2px solid var(--hw-ink); outline-offset: 2px; }
-.chat-bar .chat-local { display: inline-flex; align-items: center; box-sizing: border-box; min-height: max(28px, calc(28rem / 12));
+.chat-bar .chat-local { display: inline-flex; align-items: center; box-sizing: border-box; min-height: var(--hw-hit);
                         padding: 0 .5rem; border: 1px solid var(--hw-ok); border-radius: 62.5rem; background: none;
                         color: var(--hw-ok); cursor: pointer; font-family: "JetBrains Mono", ui-monospace, monospace;
                         font-size: calc(11rem / 12); letter-spacing: normal; text-transform: none; white-space: nowrap; }
@@ -98,12 +98,9 @@
 
 /* ---- narrow screens: 640 px and narrower ------------------------------------------------------------------------- */
 
-/* The card is part of the screen: every target is at least 44 px, the strip is at most 60 % of the height and scrolls. */
+/* The card is part of the screen: every target reads `--hw-hit` (44 px on a touch screen), the strip is at most 60 % of the height and scrolls. */
 @media (max-width: 640px) {
-  .chat-composer .chat-ctx, .chat-bar .chat-local, .chat-consent button, .consent-kind, .consent-row, .consent-item {
-    min-height: max(44px, calc(44rem / 12));
-  }
-  .chat-consent button { min-width: max(44px, calc(44rem / 12)); }
+  .chat-consent button { min-width: var(--hw-hit); }
   .chat-cards { max-height: 60%; }
   .consent-kind, .consent-row { padding: 0 .167rem; }
   .consent-actions { gap: .667rem; }

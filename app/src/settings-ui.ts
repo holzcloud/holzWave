@@ -3,7 +3,9 @@
 // The settings dialog: one modal with a labelled control per setting. It renders from `state.settings` only, which
 // is the last view the core sent; a control that changes asks the core through `api.change` and shows whatever the
 // core answered, so a clamped number appears clamped and a refused value goes back to the last good one. Every
-// string (a theme name, a reason, a warning) goes in with `textContent`. While it is open it consumes the keys
+// string (a theme name, a reason) goes in with `textContent`. The core's own text is never drawn: a refused value or a problem with the
+// settings files is said by the fixed sentences of a reason code (docs/design.md 6.37), and a warning about the files, which may quote a
+// path or a line of a person's own file, is not read at all. While it is open it consumes the keys
 // (the key handler stack): nothing reaches the terminal behind it.
 //
 // A choice (theme, cursor blink, motion, contrast) is a group of radio buttons, not a `<select>`: WebKit builds
@@ -16,16 +18,18 @@ import { pushKeyHandler } from "./keystack.js";
 import { mountFrameGroup } from "./framegroup.js";
 import { mountHostShellGroup } from "./hostshell.js";
 import { mountLocalNetworkGroup } from "./localnet.js";
-import { FONT_SIZE_RANGE, SCROLLBACK_RANGE, UI_SCALE_RANGE, typedInteger } from "./settings-model.js";
+import { clearReason, showReason } from "./reasons.js";
+import type { ReasonCode } from "./reasons.js";
+import { FONT_SIZE_RANGE, SCROLLBACK_RANGE, UI_SCALE_RANGE, themeLabel, typedInteger } from "./settings-model.js";
 import type { SettingsValues } from "./settings-model.js";
 import { state } from "./state.js";
 
 /** What the dialog needs from `settings.ts` (injected: the dialog never imports the module that opens it). */
 export interface SettingsApi {
-  /** Ask the core to set `key` to `value()`; resolves to null on success and to the core's reason on failure. */
-  change(key: string, value: () => unknown): Promise<string | null>;
+  /** Ask the core to set `key` to `value()`; resolves to null on success and to the code of the reason on failure. */
+  change(key: string, value: () => unknown): Promise<ReasonCode | null>;
   /** Ask the core to look at the files now; resolves like `change`. */
-  reload(): Promise<string | null>;
+  reload(): Promise<ReasonCode | null>;
   /** Call `fn` whenever a new view was accepted; the returned function stops it. */
   watch(fn: () => void): () => void;
   /** The person asked for the key binding editor: called as the dialog closes, which then opens the editor. */
@@ -76,6 +80,9 @@ export const EFFECTS_HINT =
   "Optional effects of the drawing, off by default. Both stay off while reduced motion is in effect, from the system " +
   "or from the Motion setting below.";
 
+/** The rows of the Settings rail, in order (docs/design.md 6.38); only the groups a platform draws get one. */
+const SECTIONS = ["Appearance", "Terminal", "Accessibility", "Window frame", "Host shell", "Local network", "Security", "Notifications"];
+
 const CURSOR_BLINK = [["system", "System"], ["on", "On"], ["off", "Off"]] as const;
 const MOTION = [["system", "System"], ["reduce", "Reduce"], ["full", "Full"]] as const;
 const CONTRAST = [["system", "System"], ["normal", "Normal"], ["high", "High"]] as const;
@@ -102,8 +109,133 @@ async function show(api: SettingsApi): Promise<void> {
     title.textContent = "Settings";
     const statusLine = el("p", "set-status", box);
     statusLine.setAttribute("role", "status");
+    /** Say a plain line (empty clears it): the code and the mark of an earlier failure go with it. */
+    const say = (text: string): void => {
+      clearReason(statusLine);
+      setText(statusLine, text);
+    };
+    /** Say what a request answered: nothing for success, the sentences of the code for a failure. */
+    const sayResult = (reason: ReasonCode | null, ok = ""): void => {
+      if (reason === null) say(ok);
+      else showReason(statusLine, reason);
+    };
     const warnings = el("ul", "set-warnings", box);
     const warningNodes: HTMLLIElement[] = [];
+    // The rail and the panels side by side (docs/design.md 6.38): one tab per group, one group shown.
+    const body = el("div", "set-body", box);
+    // The rail holds the tablist (a row for each group that has a panel), a hairline and the two rows that open a dialog: those are buttons
+    // outside the tablist, because they own no panel and are never chosen.
+    const rail = el("div", "set-rail", body);
+    const tabs = el("div", "set-tabs", rail);
+    tabs.setAttribute("role", "tablist");
+    tabs.setAttribute("aria-orientation", "vertical");
+    tabs.setAttribute("aria-label", "Settings sections");
+    el("div", "set-sep", rail).setAttribute("role", "separator");
+    const links = el("div", "set-links", rail);
+    /** A row of the rail that opens a dialog: a button with the look of a row, never chosen. The trailing `…` says that a dialog opens. */
+    const linkRow = (text: string): HTMLButtonElement => {
+      const b = el("button", "set-link", links);
+      b.type = "button";
+      el("span", "set-tab-name", b).textContent = text;
+      return b;
+    };
+    const bindings = linkRow("Key bindings…");
+    const providers = linkRow("AI providers…");
+    const panels = el("div", "set-panels", body);
+
+    /** One rail row and the panel it shows. */
+    interface Section {
+      tab: HTMLButtonElement;
+      panel: HTMLDivElement;
+      name: string;
+    }
+    const sections: Section[] = [];
+    let chosen: Section | null = null;
+    let sectionCount = 0;
+    /** The place of a row in the rail: the order of docs/design.md 6.38, the same on every platform. A name that is not listed comes last. */
+    const rankOf = (name: string): number => {
+      const at = SECTIONS.indexOf(name);
+      return at < 0 ? SECTIONS.length : at;
+    };
+    /** Choose a row: its panel shows and every other hides; the roving tab stop follows. `focus` moves the keyboard to the row. */
+    const choose = (section: Section, focus = false): void => {
+      chosen = section;
+      for (const s of sections) {
+        const on = s === section;
+        s.tab.setAttribute("aria-selected", String(on));
+        if (on) s.tab.setAttribute("aria-current", "true");
+        else s.tab.removeAttribute("aria-current");
+        s.tab.tabIndex = on ? 0 : -1;
+        s.panel.hidden = !on;
+      }
+      if (focus) section.tab.focus();
+    };
+    /** Give a group its row and its panel, in its place in the order. The first row that exists is chosen. */
+    const addSection = (name: string, set: HTMLFieldSetElement): Section => {
+      sectionCount += 1;
+      const tab = el("button", "set-tab");
+      tab.type = "button";
+      tab.id = `set-tab-${sectionCount}`;
+      tab.setAttribute("role", "tab");
+      tab.setAttribute("aria-controls", `set-panel-${sectionCount}`);
+      el("span", "set-tab-name", tab).textContent = name;
+      const panel = el("div", "set-panel");
+      panel.id = `set-panel-${sectionCount}`;
+      panel.setAttribute("role", "tabpanel");
+      panel.setAttribute("aria-labelledby", tab.id);
+      panel.append(set);
+      const section: Section = { tab, panel, name };
+      const next = sections.find((s) => rankOf(s.name) > rankOf(name));
+      if (next) {
+        tabs.insertBefore(tab, next.tab);
+        panels.insertBefore(panel, next.panel);
+        sections.splice(sections.indexOf(next), 0, section);
+      } else {
+        tabs.append(tab);
+        panels.append(panel);
+        sections.push(section);
+      }
+      tab.addEventListener("click", () => choose(section));
+      if (chosen === null) choose(section);
+      else {
+        tab.setAttribute("aria-selected", "false");
+        tab.tabIndex = -1;
+        panel.hidden = true;
+      }
+      return section;
+    };
+    /** Take a row and its panel away. When it was the chosen one, `Appearance` is chosen, and the keyboard stays on the rail if it was there. */
+    const removeSection = (section: Section): void => {
+      const at = sections.indexOf(section);
+      if (at < 0) return;
+      // The keyboard goes to the chosen row when it was in the group or on its row, or when the group took its focus with it as it left.
+      const hadFocus =
+        section.panel.contains(document.activeElement) || document.activeElement === section.tab || !box.contains(document.activeElement);
+      sections.splice(at, 1);
+      section.tab.remove();
+      section.panel.remove();
+      if (chosen === section) {
+        const home = sections.find((s) => s.name === "Appearance") ?? sections[0];
+        if (home) choose(home, hadFocus);
+      }
+    };
+    // A group that a platform mounts is appended to `panels` by its own module, now or after an answer from the host. It gets its row and its panel in its
+    // place in the order when it draws and loses both when it leaves, so the dialog never waits for it.
+    const adopted = new Map<HTMLFieldSetElement, Section>();
+    const syncPlatformGroups = (): void => {
+      for (const node of Array.from(panels.children)) {
+        if (node instanceof HTMLFieldSetElement && node.classList.contains("set-group") && !adopted.has(node)) {
+          adopted.set(node, addSection(node.querySelector(":scope > legend")?.textContent ?? "", node));
+        }
+      }
+      for (const [set, section] of adopted) {
+        if (set.isConnected) continue;
+        adopted.delete(set);
+        removeSection(section);
+      }
+    };
+    const watchGroups = new MutationObserver(syncPlatformGroups);
+    watchGroups.observe(panels, { childList: true, subtree: true });
 
     const controls: Control[] = [];
     const byNode = new Map<Element, Control>();
@@ -113,7 +245,7 @@ async function show(api: SettingsApi): Promise<void> {
       const typed = c.read();
       const current = state.settings?.settings[c.key];
       if (typed === null) {
-        setText(statusLine, "Enter a whole number.");
+        say("Enter a whole number.");
         render();
         return;
       }
@@ -123,10 +255,10 @@ async function show(api: SettingsApi): Promise<void> {
         return;
       }
       c.pending = typed;
-      setText(statusLine, "");
+      say("");
       const reason = await api.change(c.key, () => typed);
       c.pending = undefined;
-      setText(statusLine, reason ?? "");
+      sayResult(reason);
       render();
     };
 
@@ -146,8 +278,9 @@ async function show(api: SettingsApi): Promise<void> {
     };
 
     const group = (legend: string): HTMLFieldSetElement => {
-      const set = el("fieldset", "set-group", box);
+      const set = el("fieldset", "set-group");
       el("legend", "", set).textContent = legend;
+      addSection(legend, set);
       return set;
     };
     const rowOf = (parent: Element, id: string, text: string): HTMLDivElement => {
@@ -269,42 +402,31 @@ async function show(api: SettingsApi): Promise<void> {
     const reload = el("button", "", actions);
     reload.type = "button";
     reload.textContent = "Reload from file";
-    const bindings = el("button", "", actions);
-    bindings.type = "button";
-    bindings.textContent = "Key bindings";
-    const providers = el("button", "", actions);
-    providers.type = "button";
-    providers.textContent = "AI providers";
     const close = el("button", "dlg-ok", actions);
     close.type = "button";
-    close.textContent = "Close";
-    // The group sits after Accessibility and before the buttons; it reads the permission itself and leaves when the system has none.
-    const removeNetwork = state.os === "macos" ? mountLocalNetworkGroup(box, actions) : null;
-    // The group `Host shell` is for a Flatpak: Linux in the desktop app only. It asks the shell and draws nothing when this is not a Flatpak (docs/design.md 6.32).
-    // The group `Window frame` is for Windows and Linux in the desktop app (docs/design.md 6.33). Its place is one slot before the buttons, so the order is Accessibility, Host shell where that applies, Window frame, then the buttons whichever answer of the shell arrives first: the host shell group is mounted before the slot, the frame group inside it.
-    let frameSlot: HTMLElement | null = null;
-    if ((state.os === "windows" || state.os === "linux") && backend === "tauri") {
-      frameSlot = el("div", "set-fr-slot");
-      box.insertBefore(frameSlot, actions);
-    }
-    const removeHostShell =
-      state.os === "linux" && backend === "tauri" ? mountHostShellGroup(box, frameSlot ?? actions) : null;
-    const removeFrame = frameSlot !== null ? mountFrameGroup(frameSlot, state.os) : null;
-    // The group `Security` is for Android: the one switch of the vault's protection (docs/design.md 6.6). Its module is loaded on demand, so no other platform fetches it.
+    close.textContent = "Close settings";
+    // The groups of a platform are mounted into the panels container; each one gets its row of the rail when it draws (docs/design.md 6.38).
+    // `Local network` is macOS: it reads the permission itself and leaves when the system has none (6.24).
+    const removeNetwork = state.os === "macos" ? mountLocalNetworkGroup(panels, null) : null;
+    // `Host shell` is for a Flatpak: Linux in the desktop app only. It asks the shell and draws nothing when this is not a Flatpak (6.32).
+    const removeHostShell = state.os === "linux" && backend === "tauri" ? mountHostShellGroup(panels, null) : null;
+    // `Window frame` is for Windows and Linux in the desktop app (6.33). Whichever answer arrives first, the rail keeps the order of 6.38.
+    const removeFrame = (state.os === "windows" || state.os === "linux") && backend === "tauri" ? mountFrameGroup(panels, state.os) : null;
+    // `Security` is for Android: the one switch of the vault's protection (6.6). Its module is loaded on demand, so no other platform fetches it.
     let removeSecurity: (() => void) | null = null;
     if (state.os === "android") {
       void import("./vault.js")
         .then((m) => {
-          if (!done) removeSecurity = m.mountSecurityGroup(box, actions);
+          if (!done) removeSecurity = m.mountSecurityGroup(panels, null);
         })
         .catch(() => {});
     }
-    // The browser build has a group for notifications in the same place. Its module is loaded on demand, so the desktop never loads it.
+    // The browser build has a group for notifications. Its module is loaded on demand, so the desktop never loads it.
     let removeNotify: (() => void) | null = null;
     if (state.os === "web") {
       void import("./webnotice.js")
         .then((m) => {
-          if (!done) removeNotify = m.mountNotificationsGroup(box, actions);
+          if (!done) removeNotify = m.mountNotificationsGroup(panels, null);
         })
         .catch(() => {});
     }
@@ -317,24 +439,29 @@ async function show(api: SettingsApi): Promise<void> {
     function render(): void {
       const view = state.settings;
       if (!view) {
-        setText(statusLine, "The settings are not available.");
+        say("The settings are not available.");
         return;
       }
       // The theme list is the core's; a name the core keeps but cannot find stays selectable as what it is.
+      // The radio's value is the stored id; only its words come from `themeLabel` (docs/design.md 6.38).
       const known = view.themes.map((t) => t.name);
-      const names = known.includes(view.settings.theme) ? known : [...known, view.settings.theme];
-      if (names.join("\n") !== themeNames) {
-        themeNames = names.join("\n");
-        theme.setOptions(
-          names.map((name) => [name, known.includes(name) ? name : `${name} (not found, aubergine is used)`] as const),
-        );
+      const shown = view.themes.map((t) => [t.name, themeLabel(t.name, t.builtin)] as const);
+      const options = known.includes(view.settings.theme)
+        ? shown
+        : [...shown, [view.settings.theme, `${view.settings.theme} (not found, aubergine is used)`] as const];
+      const key = options.map(([id, label]) => `${id}\t${label}`).join("\n");
+      if (key !== themeNames) {
+        themeNames = key;
+        theme.setOptions(options);
       }
       for (const c of controls) {
         if (c.dirty) continue;
         c.write(view.settings[c.key]);
       }
-      fitNodes(warnings, warningNodes, view.warnings.length, () => el("li"));
-      view.warnings.forEach((w, i) => setText(warningNodes[i]!, w));
+      // Every problem with the settings files is one fixed pair. The warnings are only counted to know whether there is one: their text
+      // quotes a person's own files, so it is never read into the page (docs/design.md 6.37, no exception).
+      fitNodes(warnings, warningNodes, view.warnings.length > 0 ? 1 : 0, () => el("li"));
+      if (warningNodes[0] !== undefined && warningNodes[0].dataset["reason"] !== "files_unreadable") showReason(warningNodes[0], "files_unreadable");
     }
     render();
 
@@ -351,6 +478,8 @@ async function show(api: SettingsApi): Promise<void> {
       removeFrame?.();
       removeNotify?.();
       removeSecurity?.();
+      watchGroups.disconnect();
+      unsize();
       stop();
       pop();
       backdrop.remove();
@@ -371,7 +500,7 @@ async function show(api: SettingsApi): Promise<void> {
       reload.disabled = true;
       void api.reload().then((reason) => {
         reload.disabled = false;
-        setText(statusLine, reason ?? "Settings reloaded from the files.");
+        sayResult(reason, "Settings reloaded from the files.");
         render();
       });
     });
@@ -379,11 +508,14 @@ async function show(api: SettingsApi): Promise<void> {
       if (e.target === backdrop) finish();
     });
 
-    /** The controls Tab visits: every field and button, one radio per group (the chosen one). */
+    /** The controls Tab visits: the chosen row of the rail, every field and button of the shown panel and the footer, one radio per group (the chosen one). */
     const tabStops = (): HTMLElement[] => {
       const groups = new Set<string>();
       return Array.from(box.querySelectorAll<HTMLElement>("input, button")).filter((n) => {
         if ((n as HTMLInputElement).disabled) return false;
+        // A group that is not the chosen row is not on the screen; the rail is one stop, on the chosen row.
+        if (n.closest("[hidden]") !== null) return false;
+        if (n.getAttribute("role") === "tab" && n.getAttribute("aria-selected") !== "true") return false;
         if (!(n instanceof HTMLInputElement) || n.type !== "radio") return true;
         if (groups.has(n.name)) return false;
         const chosen = Array.from(box.querySelectorAll<HTMLInputElement>(`input[type="radio"]`)).find(
@@ -409,6 +541,12 @@ async function show(api: SettingsApi): Promise<void> {
       items[next]!.focus();
     };
 
+    // The rail is a column beside the panel or, in a narrow box, a row above it (settings.css decides); the keys follow what is drawn.
+    const narrow = (): boolean => getComputedStyle(body).flexDirection === "column";
+    const sizing = new ResizeObserver(() => tabs.setAttribute("aria-orientation", narrow() ? "horizontal" : "vertical"));
+    sizing.observe(box);
+    const unsize = (): void => sizing.disconnect();
+
     pop = pushKeyHandler((e) => {
       if (e.key === "Escape") {
         e.preventDefault();
@@ -416,6 +554,20 @@ async function show(api: SettingsApi): Promise<void> {
       } else if (e.key === "Tab") {
         e.preventDefault();
         trap(e);
+      } else if (
+        e.target instanceof HTMLElement && e.target.getAttribute("role") === "tab" &&
+        !e.altKey && !e.ctrlKey && !e.metaKey &&
+        (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Home" || e.key === "End" || ((e.key === "ArrowRight" || e.key === "ArrowLeft") && narrow()))
+      ) {
+        // The rail: Up and Down (and Right and Left when the rail is a row) choose the next or the previous row (the last goes to the first and back),
+        // Home and End the first and the last.
+        e.preventDefault();
+        const at = sections.findIndex((x) => x.tab === e.target);
+        const last = sections.length - 1;
+        const forward = e.key === "ArrowDown" || e.key === "ArrowRight";
+        const to = e.key === "Home" ? 0 : e.key === "End" ? last : forward ? (at >= last ? 0 : at + 1) : at <= 0 ? last : at - 1;
+        const section = sections[to];
+        if (section) choose(section, true);
       } else if (e.key === "Enter" && e.target instanceof HTMLInputElement && e.target.type === "number") {
         // Enter commits a typed number; a button or a checkbox keeps its own Enter.
         e.preventDefault();
@@ -427,6 +579,7 @@ async function show(api: SettingsApi): Promise<void> {
       return true;
     });
 
-    controls[0]?.focus();
+    // The dialog opens on its first row.
+    sections[0]?.tab.focus();
   });
 }

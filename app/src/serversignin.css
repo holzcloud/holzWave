@@ -13,7 +13,7 @@
 .dlg.settings.server-signin { width: min(24rem, calc(100vw - 4rem)); }
 .dlg.server-signin [hidden] { display: none !important; }
 .dlg.server-signin .set-title { outline: none; }
-.dlg.settings.server-signin :is(button, .web-input) { min-height: max(28px, calc(28rem / 12)); }
+.dlg.settings.server-signin :is(button, .web-input) { min-height: var(--hw-hit); }
 .dlg.server-signin .ss-help { margin: 0 0 .5rem; color: var(--hw-dim); overflow-wrap: anywhere; }
 
 /* The read-only rows: the name of this device, and the server the request goes to. */
@@ -41,10 +41,6 @@
 .dlg.server-signin .dlg-actions { align-items: center; margin-top: .833rem; }
 .dlg.server-signin .ss-locked { margin: 0 auto 0 0; color: var(--hw-dim); overflow-wrap: anywhere; }
 .dlg.server-signin .web-err { margin: 0 0 .5rem; }
-
-@media (pointer: coarse) {
-  .dlg.settings.server-signin :is(button, .web-input) { min-height: max(44px, calc(44rem / 12)); }
-}
 
 @media (forced-colors: active) {
   .dlg.server-signin .ss-code { border-color: CanvasText; }

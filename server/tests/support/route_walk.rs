@@ -141,6 +141,9 @@ pub fn table() -> Vec<Row> {
         row!("POST", "/api/device/approve", Fresh, true, INVALID, 204, Some("device.approve")),
         row!("POST", "/api/device/deny", Fresh, true, INVALID, 204, Some("device.deny")),
         row!("DELETE", "/api/device/me", Device, true, INVALID, 204, Some("device.revoke")),
+        // The app says it kept the token of its new sign-in. A device made without an installation value (the matrix's) replaces
+        // nothing, so the correct call answers 204 and writes no line.
+        row!("POST", "/api/device/me/kept", Device, true, INVALID, 204, None),
         // The server as a sync target: four routes of a device, under the gate of the sync switch. The blob path is one wildcard:
         // the handler reads it raw and holds it to three shapes. A correct write is 201 (a new file) or 200 (a replaced one).
         row!("POST", "/sync/v1/ensure/{dir}", Device, true, INVALID, 204, None),

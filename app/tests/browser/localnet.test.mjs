@@ -195,7 +195,10 @@ async function decideCase(page, url) {
   assert.deepEqual(await netCalls(page, "local_network_answer"), [{ allow: true }]);
 }
 
-/** A refused Allow keeps the notice open and says the core's reason; the next Allow can still work. */
+/** The two sentences of `system_no_answer` (docs/design.md 6.37): the notice and the group say these, never the shell's own words. */
+const NO_ANSWER = "The system did not answer. Try again. If it keeps failing, restart holzWave.";
+
+/** A refused Allow keeps the notice open and says its reason by the code, not the shell's text; the next Allow can still work. */
 async function failedAllowCase(page, url) {
   await open(page, url, { view: DUE });
   await notice(page).waitFor();
@@ -204,7 +207,17 @@ async function failedAllowCase(page, url) {
   await waitCalls(page, "local_network_answer", 1);
   await page.waitForFunction(() => document.querySelector(".localnet-status")?.textContent !== "");
   assert.equal(await notice(page).count(), 1, "the notice stays");
-  assert.equal(await page.locator(".localnet-status").textContent(), "cannot save local_network.json: no space left");
+  assert.equal(await page.locator(".localnet-status").textContent(), NO_ANSWER, "the two fixed sentences of the code");
+  const look = await page.locator(".localnet-status").evaluate((n) => ({
+    reason: n.getAttribute("data-reason"), title: n.getAttribute("title"),
+    mark: getComputedStyle(n, "::before").content, decoration: getComputedStyle(n).textDecorationLine,
+    everything: [document.body.textContent, ...[...document.querySelectorAll(".localnet, .localnet *")].flatMap((m) => [...m.attributes].map((a) => a.value))].join("\n"),
+  }));
+  assert.equal(look.reason, "system_no_answer", "the code alone is kept");
+  assert.equal(look.title, null, "no title");
+  assert.equal(look.mark, '"! "', "the mark is the second cue");
+  assert.match(look.decoration, /underline/, "and so is the underline");
+  for (const part of ["local_network.json", "no space left"]) assert.equal(look.everything.includes(part), false, `nothing of the shell's text (${part}) in the notice`);
   assert.equal(await activeMatches(page, ".localnet-allow"), true, "the keyboard stays in the notice");
   await page.evaluate(() => window.__MOCK__.localNetwork.answerFails(null));
   await page.locator(".localnet-allow").click();
@@ -255,6 +268,13 @@ async function openSettings(page) {
   await settings(page).waitFor();
 }
 
+/** The group is in a panel of its own: wait until it is drawn, then choose its row of the rail (docs/design.md 6.38). */
+async function showGroup(page) {
+  await group(page).waitFor({ state: "attached" });
+  await settings(page).getByRole("tab", { name: "Local network", exact: true }).click();
+  await group(page).waitFor();
+}
+
 async function closeSettings(page) {
   await page.keyboard.press("Escape");
   await settings(page).waitFor({ state: "detached" });
@@ -264,6 +284,7 @@ async function closeSettings(page) {
 async function groupOn(page, url, state, extra = {}) {
   await open(page, url, { view: { state }, ...extra });
   await openSettings(page);
+  await showGroup(page);
   await page.waitForFunction(() => document.querySelector(".set-net-state")?.textContent !== "");
 }
 
@@ -288,6 +309,11 @@ async function groupCase(page, url) {
     assert.equal(shape.role, "group");
     assert.equal(shape.label, "Local network");
     assert.equal(shape.beforeActions, true, `${state}: before the buttons of the dialog`);
+    assert.deepEqual(
+      await settings(page).getByRole("tab").allTextContents(),
+      ["Appearance", "Terminal", "Accessibility", "Local network"],
+      `${state}: the row of the group is the last of the rail`,
+    );
     assert.equal(await text(page, ".set-net-name"), "Access");
     assert.equal(await text(page, ".set-net-meta"), "Privacy & Security");
     const r = row(page);
@@ -315,7 +341,7 @@ async function groupCase(page, url) {
   // Until the first answer the group says `Checking…` and shows no state word.
   await open(page, url, { view: { state: "allowed" }, hold: true });
   await openSettings(page);
-  await group(page).waitFor();
+  await showGroup(page);
   assert.equal(await text(page, ".set-net-line"), "Checking…");
   assert.equal(await page.locator(".set-net-line").getAttribute("role"), "status");
   assert.equal(await text(page, ".set-net-state"), "");
@@ -335,9 +361,24 @@ async function buttonsCase(page, url) {
   assert.equal(await text(page, ".set-net-line"), "");
   await page.evaluate(() => window.__MOCK__.localNetwork.openFails("cannot open System Settings: no such program"));
   await page.locator(".set-net-open").click();
-  await page.waitForFunction(() => document.querySelector(".set-net-line")?.textContent === "cannot open System Settings: no such program");
+  await page.waitForFunction((t) => document.querySelector(".set-net-line")?.textContent === t, NO_ANSWER);
+  const net = await page.locator(".set-net-line").evaluate((n) => ({
+    reason: n.getAttribute("data-reason"), title: n.getAttribute("title"),
+    mark: getComputedStyle(n, "::before").content, decoration: getComputedStyle(n).textDecorationLine,
+    everything: [document.body.textContent, ...[...document.querySelectorAll(".settings, .settings *")].flatMap((m) => [...m.attributes].map((a) => a.value))].join("\n"),
+  }));
+  assert.equal(net.reason, "system_no_answer", "the code alone is kept");
+  assert.equal(net.title, null, "no title");
+  assert.equal(net.mark, '"! "', "the mark is the second cue");
+  assert.match(net.decoration, /underline/, "and so is the underline");
+  assert.equal(net.everything.includes("no such program"), false, "nothing of the shell's text in the dialog");
   assert.equal((await netCalls(page, "local_network_open_settings")).length, 2);
   assert.equal(await group(page).count(), 1, "the group stays");
+  // A press that works takes the line and its code away.
+  await page.evaluate(() => window.__MOCK__.localNetwork.openFails(null));
+  await page.locator(".set-net-open").click();
+  await page.waitForFunction(() => document.querySelector(".set-net-line")?.textContent === "");
+  assert.equal(await page.locator(".set-net-line").getAttribute("data-reason"), null, "the code goes with the line");
 
   // Allow (state not asked yet): one answer with allow true, the line says what the record says, the state is the shell's.
   await groupOn(page, url, "not_asked", { afterAllow: "unknown" });
@@ -442,12 +483,14 @@ async function accessibilityCase(page, url) {
 
   await page.evaluate(() => document.documentElement.classList.add("contrast-high"));
   const high = await page.evaluate(() => ({
-    border: getComputedStyle(document.querySelector("fieldset.set-net")).borderTopStyle,
+    border: getComputedStyle(document.querySelector(".set-rail")).borderRightStyle,
+    own: getComputedStyle(document.querySelector("fieldset.set-net")).borderTopStyle,
     mark: getComputedStyle(document.querySelector(".set-net-state"), "::before").content,
     line: getComputedStyle(document.querySelector(".set-net-state")).textDecorationLine,
     word: document.querySelector(".set-net-state").textContent,
   }));
-  assert.equal(high.border, "solid");
+  assert.equal(high.border, "solid", "contrast-high: the hairline of the rail stays (the panel is the box of the group)");
+  assert.equal(high.own, "none", "the group has no box of its own");
   assert.match(high.mark, /!/);
   assert.equal(high.line, "underline");
   assert.equal(high.word, "denied");
@@ -460,14 +503,14 @@ async function accessibilityCase(page, url) {
       const s = getComputedStyle(r);
       return {
         outline: s.outlineStyle, width: s.outlineWidth,
-        border: getComputedStyle(document.querySelector("fieldset.set-net")).borderTopStyle,
+        border: getComputedStyle(document.querySelector(".set-rail")).borderRightStyle,
         mark: getComputedStyle(document.querySelector(".set-net-state"), "::before").content,
         word: document.querySelector(".set-net-state").textContent,
       };
     });
     assert.equal(forced.outline, "solid", "the row has a system-colour outline");
     assert.equal(forced.width, "2px");
-    assert.equal(forced.border, "solid");
+    assert.equal(forced.border, "solid", "the hairline of the rail stays");
     assert.match(forced.mark, /!/);
     assert.equal(forced.word, "denied");
   } finally {

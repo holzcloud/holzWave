@@ -1,0 +1,152 @@
+// SPDX-FileCopyrightText: 2026 holzcloud.ch
+// SPDX-License-Identifier: GPL-3.0-only
+// Shared by hit.test.mjs and hit-web.test.mjs (not a test itself: the runner only runs *.test.mjs). The hit floor (docs/design.md section 6,
+// "Size tokens for touch"): one token, `--hw-hit`, defined once in app.css, is the smallest height a control may have. These helpers
+// measure boxes in the real page, in both engines, and read no CSS text for a surface: a surface is opened, every control under it is
+// measured, and a control below the floor fails the test with its name and size. Every surface is measured with a mouse (28 px, at UI
+// scale 100 % and 75 %) and with a finger (44 px, a page with a touch screen).
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { APP_DIR, DIST_DIR, newPage, touchScreen } from "./lib.mjs";
+
+export const golden = JSON.parse(readFileSync(join(APP_DIR, "tests/fixtures/protocol.json"), "utf8"));
+
+const notes = new Set();
+/** One line on the run's output, once per message: a gap the run has is said, never silent. */
+export function note(message) {
+  if (notes.has(message)) return;
+  notes.add(message);
+  console.log(`NOTE hit: ${message}`);
+}
+
+/** Everything the person aims at; a surface whose rows are not at the floor yet passes a narrower list (`BUTTONS`) and says why. */
+export const CONTROLS = 'button, [role="button"], [role="radio"], [role="menuitem"], input, a[href]';
+export const BUTTONS = 'button, [role="button"]';
+
+/**
+ * What the page measures under `rootSelector`: every visible `button`, `[role=button]`, `[role=radio]`, `[role=menuitem]`,
+ * `input` and `a[href]` whose box is under `h` CSS px in either direction. Returns `{ what, w, h }` for each, so a failure
+ * says which control. Documented exceptions, none of them a control the person has to aim at on its own:
+ *  - a native checkbox or radio whose `label` carries the hit (the label is the target, the box inside it is the drawn mark);
+ *  - the 8 px divider between panes (its hit area is its own rule, `.divider`, and it is not matched by the list above);
+ *  - an inline link inside a sentence (`display: inline`: its line is the sentence's line, as in a paragraph of text);
+ *  - an element that is not shown (`display: none`, `visibility: hidden`, a zero box).
+ */
+export function boxesBelow(page, rootSelector, h, kinds = CONTROLS) {
+  return page.evaluate(
+    ([root, floor, sel]) => {
+      const below = [];
+      const describe = (el) => {
+        const name = el.getAttribute("aria-label") || el.textContent?.trim().slice(0, 24) || el.getAttribute("name") || el.id || "";
+        return `${el.tagName.toLowerCase()}${el.className && typeof el.className === "string" ? "." + el.className.trim().replace(/\s+/g, ".") : ""} "${name}"`;
+      };
+      for (const el of document.querySelectorAll(`${root} :is(${sel})`)) {
+        const style = getComputedStyle(el);
+        if (style.display === "none" || style.visibility === "hidden") continue;
+        const box = el.getBoundingClientRect();
+        if (box.width === 0 && box.height === 0) continue;
+        if (el.tagName === "A" && style.display === "inline") continue;
+        if (el.tagName === "INPUT" && (el.type === "checkbox" || el.type === "radio" || el.type === "hidden")) {
+          const labels = [...(el.labels ?? [])];
+          const carried = labels.some((l) => {
+            const b = l.getBoundingClientRect();
+            return b.height >= floor - 0.5 && b.width >= floor - 0.5;
+          });
+          if (carried) continue;
+        }
+        if (box.height < floor - 0.5 || box.width < floor - 0.5) {
+          // A wide control that is only narrow because its text is short still has to be tall; a control that is as tall as
+          // the floor and a little narrower is a glyph button and is measured in the other direction by its own surface.
+          below.push({ what: describe(el), w: Math.round(box.width * 10) / 10, h: Math.round(box.height * 10) / 10 });
+        }
+      }
+      return below;
+    },
+    [rootSelector, h, kinds],
+  );
+}
+
+/** The token as CSS px: a probe element takes `height: var(--hw-hit)` and the page resolves `max()` and `calc()`. */
+export const hitPx = (page) =>
+  page.evaluate(() => {
+    const probe = document.createElement("div");
+    probe.style.cssText = "position:fixed;left:0;top:0;width:1px;height:var(--hw-hit);visibility:hidden";
+    document.body.append(probe);
+    const px = probe.getBoundingClientRect().height;
+    probe.remove();
+    return px;
+  });
+
+export const rootSize = (page) => page.evaluate(() => getComputedStyle(document.documentElement).fontSize);
+
+/**
+ * The answers every surface needs: the system is Linux on purpose (the macOS dialog adds a local-network button that stretches the whole
+ * button row, which would hide a short button) and the settings view carries the UI scale `scale` in percent.
+ */
+export async function mockSettings(page, scale) {
+  const view = structuredClone(golden.settings_view);
+  view.settings.ui_scale = scale;
+  await page.addInitScript((i) => window.__MOCK__.on("app_info", () => i), { version: "0.0.1-alpha1", os: "linux", hostname: "woodbox" });
+  await page.addInitScript((v) => {
+    window.__MOCK__.on("get_settings", () => structuredClone(v));
+    window.__MOCK__.on("reload_settings", () => structuredClone(v));
+    window.__MOCK__.on("set_setting", () => structuredClone(v));
+  }, view);
+}
+
+/** Open the page against the stub with the answers a settings dialog needs; `scale` is the UI scale in percent. */
+export async function open(page, url, scale) {
+  await mockSettings(page, scale);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(`${url}index.html?renderer=canvas`);
+  await page.waitForSelector(".divider");
+  await page.waitForFunction(() => window.__MOCK__.callsOf("start_pane").length >= 2);
+}
+
+export const runAction = (page, id) =>
+  page.evaluate(async (a) => (await import(new URL("actions.js", location.href).href)).runAction(a), id);
+
+/** The engine of this run says it has a coarse pointer for a page with a touch screen, or it does not. */
+const coarseMatches = (page) => page.evaluate(() => matchMedia("(pointer: coarse)").matches);
+
+/**
+ * One surface at one UI scale with a mouse (`touch` false: the token is 28 px) or with a finger (`touch` true: a page with a touch screen;
+ * the token is 44 px). An engine that reports no coarse pointer for a touch screen is said in a `NOTE`: the 44 px rule is then read from
+ * app.css and the surface is measured with the token set as a coarse pointer sets it.
+ */
+async function measureSurface(browser, engine, url, surface, scale, touch) {
+  const { page, errors } = await newPage(browser, { viewport: { width: 1280, height: 800 }, hasTouch: touch });
+  const where = `${surface.name} at ${scale} % ${touch ? "with a finger" : "with a mouse"}`;
+  try {
+    page.setDefaultTimeout(5000);
+    const root = await surface.open(page, url, scale);
+    await page.waitForFunction((px) => getComputedStyle(document.documentElement).fontSize === px, `${(12 * scale) / 100}px`);
+    assert.equal(await rootSize(page), `${(12 * scale) / 100}px`, `the root font size follows the UI scale ${scale} %`);
+    if (touch && !(await coarseMatches(page))) {
+      note(`${engine} reports no coarse pointer for a page with a touch screen: the 44 px floor is read from the rule in app.css and measured with the token set as a coarse pointer sets it`);
+      const css = readFileSync(join(DIST_DIR, "app.css"), "utf8");
+      assert.match(css, /@media \(pointer: coarse\) \{ :root \{ --hw-hit: max\(44px, calc\(44rem \/ 12\)\); \} \}/, "app.css raises the token to 44 px under a coarse pointer");
+      await touchScreen(page);
+    }
+    const h = await hitPx(page);
+    assert.equal(h, touch ? 44 : 28, `the token is ${touch ? 44 : 28} px: ${where}`);
+    assert.deepEqual(await boxesBelow(page, root, h, surface.kinds), [], `a control is under ${h} px: ${where}`);
+    await surface.after?.(page, h, scale);
+    assert.deepEqual(errors, [], `the page reported errors: ${where}`);
+  } finally {
+    await page.close().catch(() => {});
+  }
+}
+
+/** Every surface of the list, with a mouse and with a finger, at UI scale 100 % and 75 %. */
+export async function measureSurfaces(page, url, surfaces) {
+  const browser = page.context().browser();
+  const engine = browser.browserType().name();
+  for (const surface of surfaces) {
+    for (const scale of [100, 75]) {
+      await measureSurface(browser, engine, url, surface, scale, false);
+      await measureSurface(browser, engine, url, surface, scale, true);
+    }
+  }
+}

@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PROFILE, VIEW_CHAT_ONLY, boot, chatBlock } from "./ai-lib.mjs";
-import { APP_DIR } from "./lib.mjs";
+import { APP_DIR, touchScreen } from "./lib.mjs";
 
 /** The corpus fixture the core's test writes (core/tests/ai_xss_golden.rs): cases, the allowed elements and the forbidden lists. */
 export function loadCorpus() {
@@ -523,6 +523,8 @@ export const TARGET_EXEMPT = [
 export async function measure(page, spec) {
   const exempt = TARGET_EXEMPT.map((e) => ({ selector: e.selector, narrowOnly: e.narrowOnly === true }));
   assert.ok(TARGET_EXEMPT.every((e) => typeof e.reason === "string" && e.reason.length > 20), "every exemption names its reason");
+  // The phone window is a phone: a touch screen, so the hit token is the 44 px of a coarse pointer (a narrow window with a mouse keeps 28 px).
+  if (spec.narrow === true) await touchScreen(page);
   return page.evaluate(
     ({ selectors, scope, min, narrow, exemptions }) => {
       const lines = [];

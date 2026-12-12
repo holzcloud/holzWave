@@ -123,7 +123,7 @@ fn the_page_and_the_listing_name_the_anti_feature_and_the_registration_limit() {
             assert!(text.contains(fact), "{name} does not say `{fact}`");
         }
     }
-    assert!(page.contains("up to 20 devices"), "{PAGE} lost the device limit of a free account");
+    assert!(page.contains("up to 50 devices"), "{PAGE} lost the device limit of a free account");
 }
 
 /// Whether `text` holds a SHA-256 digest: 64 hex digits, alone or as 32 colon-separated pairs.

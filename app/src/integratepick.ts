@@ -9,6 +9,13 @@ import { el } from "./dom.js";
 import { PICK_VERBS, pickerEntries, readFault, readRunAnswer, stateWords } from "./integratestate.js";
 import type { SelectKind, ToolId } from "./integratestate.js";
 
+export interface PickerAction {
+  label: string;
+  /** The longer sentence of the entry, its `title`. */
+  title: string;
+  run(): void;
+}
+
 export interface PickerOptions {
   tool: ToolId;
   kind: SelectKind;
@@ -23,6 +30,8 @@ export interface PickerOptions {
   choose(key: string): void;
   /** `Escape` was pressed inside the list. The caller closes it and gives the keyboard back. */
   escape(): void;
+  /** Entries after the values and a hairline, before `Make default…` (the Context section's `Shell`): plain, with no mark. */
+  actions?: readonly PickerAction[];
   /** The last entry, `Make default…`: given when the tool has a Local verb for this kind of value and a value is selected. */
   makeDefault?(): void;
 }
@@ -105,17 +114,24 @@ export function openPicker(o: PickerOptions): Picker {
           if (entry.detail !== "") el("span", "ig-opt-detail", opt).textContent = entry.detail;
           opt.addEventListener("click", () => o.choose(entry.key));
         }
-        if (o.makeDefault !== undefined) {
-          const make = o.makeDefault.bind(o);
-          const opt = el("button", "ig-opt ig-opt-default", node);
+        // The entries that are not values come after one hairline, without a mark.
+        let ruled = false;
+        const extra = (cls: string, label: string, title: string, run: () => void): void => {
+          const opt = el("button", `ig-opt ${cls}${ruled ? "" : " ig-opt-rule"}`, node);
+          ruled = true;
           opt.type = "button";
           opt.dataset.field = "";
-          opt.title = "Asks for confirmation";
+          opt.title = title;
           opt.setAttribute("role", "option");
           opt.setAttribute("aria-selected", "false");
           el("span", "ig-mark", opt);
-          el("span", "ig-opt-label", opt).textContent = "Make default…";
-          opt.addEventListener("click", () => make());
+          el("span", "ig-opt-label", opt).textContent = label;
+          opt.addEventListener("click", () => run());
+        };
+        for (const a of o.actions ?? []) extra("ig-opt-action", a.label, a.title, () => a.run());
+        if (o.makeDefault !== undefined) {
+          const make = o.makeDefault.bind(o);
+          extra("ig-opt-default", "Make default…", "Asks for confirmation", () => make());
         }
         const options = Array.from(node.querySelectorAll<HTMLElement>(".ig-opt"));
         (options.find((x) => x.getAttribute("aria-selected") === "true") ?? options[0])?.focus({ preventScroll: true });

@@ -6,7 +6,7 @@
 // page and no backdrop.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { APP_DIR } from "./lib.mjs";
+import { APP_DIR, touchScreen } from "./lib.mjs";
 import { ASK, LOCAL_ASK, askCard, boot, emitAsk } from "./ai-lib.mjs";
 
 export default async function ({ engine, page, url, errors }) {
@@ -34,6 +34,12 @@ const style = (page, selector, prop) => page.locator(selector).first().evaluate(
 
 async function narrowCase(page, url) {
   await withCard(page, url, { width: 390, height: 780 });
+  // A narrow window with a mouse is a desktop: the buttons keep the token's 28 px. A touch screen raises the token to 44 px.
+  for (const selector of ["button.ask-no", "button.ask-yes"]) {
+    const target = await box(page, `section.ask ${selector}`);
+    assert.ok(Math.abs(target.h - 28) <= 0.5, `${selector} is ${target.h} px high with a mouse at 390 px`);
+  }
+  await touchScreen(page);
   const card = await box(page, "section.ask");
   assert.ok(Math.abs(card.w - 390) <= 1, `the sheet spans the width: ${card.w}`);
   assert.ok(Math.abs(card.bottom - 780) <= 1.5, `the sheet sits at the bottom edge: ${card.bottom}`);

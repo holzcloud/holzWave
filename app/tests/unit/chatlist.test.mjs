@@ -5,7 +5,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { LIST_NOTES, ageWords, armWords, headTitle, listRows, readChatList } from "../../dist/chatlist.js";
+import { LIST_NOTES, ageWords, deleteName, headTitle, listRows, readChatList } from "../../dist/chatlist.js";
 
 const GOLDEN = JSON.parse(readFileSync(new URL("../fixtures/ai_chats.json", import.meta.url), "utf8"));
 const MEMBERS = ["created", "id", "model", "profile", "title", "updated"];
@@ -134,12 +134,25 @@ test("the words of the list are fixed sentences", () => {
   assert.equal(headTitle(""), "new chat");
   assert.equal(headTitle("  Why  is\u202e x\n"), "Why is x");
   assert.equal(headTitle("\u202e\n"), "new chat");
-  assert.equal(armWords(false), "×");
-  assert.equal(armWords(true), "Delete?");
   assert.deepEqual({ ...LIST_NOTES }, {
     deleted: "Chat deleted.", otherTab: "That chat is open in another tab.", unreadable: "The list was not understood.",
   });
-  for (const word of [...Object.values(LIST_NOTES), armWords(true), armWords(false), headTitle("")]) {
+  for (const word of [...Object.values(LIST_NOTES), deleteName("x"), deleteName("x", true), headTitle("")]) {
     assert.equal(/:\/\/|[<>&"]/.test(word), false, word);
   }
+});
+
+test("the delete button of a row is named with its chat, the title cut to 40 characters", () => {
+  assert.equal(deleteName("Deploy"), "Delete chat Deploy");
+  assert.equal(deleteName("Deploy", true), "Press again to delete chat Deploy");
+  assert.ok(deleteName("Deploy", true).startsWith("Press again to delete chat "));
+  // A title of 60 characters is cut to 40 and `…`.
+  const long = "abcdefghij".repeat(6);
+  assert.equal(deleteName(long), `Delete chat ${long.slice(0, 40)}…`);
+  assert.equal(deleteName(long, true), `Press again to delete chat ${long.slice(0, 40)}…`);
+  // 40 characters stay whole; the cut counts code points, so a pair is never split.
+  assert.equal(deleteName("x".repeat(40)), `Delete chat ${"x".repeat(40)}`);
+  const pairs = "\u{1F600}".repeat(41);
+  assert.equal(deleteName(pairs), `Delete chat ${"\u{1F600}".repeat(40)}…`);
+  assert.equal(Array.from(deleteName(pairs).slice("Delete chat ".length)).length, 41);
 });

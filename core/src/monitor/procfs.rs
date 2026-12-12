@@ -429,7 +429,8 @@ mod tests {
         let snapshot = derive(Some(&before), &now);
         assert_eq!(snapshot.mem_used, 0, "available above total is no used memory");
         assert_eq!(snapshot.procs.iter().find(|p| p.pid == 5).map(|p| p.mem), Some(u64::MAX));
-        assert!(snapshot.net_rx <= u64::MAX && snapshot.cpu <= 100.0);
+        assert!(snapshot.net_rx > 0, "a counter that jumped to the top of its range is a rate, not a wrap to nothing");
+        assert!(snapshot.cpu <= 100.0);
         // The same total twice: nothing to divide by.
         let mut same = base_raw();
         same.uptime = 200.0;

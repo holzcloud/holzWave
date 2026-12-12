@@ -13,7 +13,7 @@
    keep it apart from a plain line. The sheet's two rows are the sheet's own rows (phone.css); the one-line box that asks for the
    path to copy out is the palette's own box (palette.css) with a prompt before its field. */
 
-:root { --handover-target: max(44px, calc(44rem / 12)); }
+:root { --handover-target: var(--hw-hit); } /* the one hit floor (app.css); the hand-over exists on Android only, where it is 44 px */
 
 /* ---- the line after a copy ---------------------------------------------------------------------------- */
 

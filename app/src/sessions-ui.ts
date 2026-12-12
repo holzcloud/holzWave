@@ -8,7 +8,9 @@
 // `textContent`.
 import { armed, el, setText } from "./dom.js";
 import { armSignOut, openServerSignIn } from "./serversignin.js";
-import { LOCKED_LINE, MAX_SENTENCE, SIGN_IN_LINK, SIGN_OUT, plain, readServerView } from "./serverstate.js";
+import { reasonOf } from "./reasons.js";
+import type { ReasonCode } from "./reasons.js";
+import { LOCKED_LINE, SIGN_IN_LINK, SIGN_OUT, readServerView } from "./serverstate.js";
 import type { ServerView } from "./serverstate.js";
 import {
   ATTACH,
@@ -56,6 +58,8 @@ export interface ServerSource {
 export interface RowHooks {
   /** Say a sentence in the dialog's status line (empty clears it); `quiet` for the locked line. */
   say(text: string, quiet?: boolean): void;
+  /** Say a refusal in the dialog's status line in the two sentences of its reason code (docs/design.md 6.37). */
+  reason(code: ReasonCode): void;
   /** A session was opened or made: show the view, close the dialog, focus the pane. */
   opened(view: View): void;
 }
@@ -65,11 +69,11 @@ export interface ServerRowHandle {
   dispose(): void;
 }
 
-/** A refusal as the status line shows it: the locked line for a locked store, else the host's sentence, bounded and plain. */
-function refusal(failure: unknown): { text: string; quiet: boolean } {
-  if (isLockedFailure(failure)) return { text: LOCKED_LINE, quiet: true };
-  const text = plain(failure instanceof Error ? failure.message : String(failure), MAX_SENTENCE);
-  return { text, quiet: false };
+/** Say a refusal in the dialog: the locked line for a locked store, else the sentences of the failure's reason code, never its own text. */
+function sayRefusal(hooks: RowHooks, failure: unknown): void {
+  const code = reasonOf(failure);
+  if (code === "secrets_locked") hooks.say(LOCKED_LINE, true);
+  else hooks.reason(code);
 }
 
 /** The source of the desktop: the host's commands. */
@@ -151,8 +155,7 @@ export function buildServerRow(parent: HTMLElement, source: ServerSource, hooks:
     try {
       await work();
     } catch (failure) {
-      const { text, quiet } = refusal(failure);
-      hooks.say(text, quiet);
+      sayRefusal(hooks, failure);
     } finally {
       busy = false;
     }
@@ -204,7 +207,8 @@ export function buildServerRow(parent: HTMLElement, source: ServerSource, hooks:
             sessions = [];
             listFailed = false;
             draw();
-          } else hooks.say(result.sentence);
+          } else if (result.code !== undefined) hooks.reason(result.code);
+          else hooks.say(result.sentence);
         });
       } else if (text === SIGN_IN_LINK) {
         const b = button(acts, text);
@@ -243,18 +247,19 @@ export function buildServerRow(parent: HTMLElement, source: ServerSource, hooks:
         const item = el("div", "cx-sess", list);
         item.setAttribute("role", "listitem");
         item.dataset.session = String(s.id);
-        el("span", "cx-sess-title", item).textContent = words.title;
-        // The directory, the size, the start and the attached count: columns of the row on the desktop, one wrapped line on a phone.
-        const meta = el("span", "cx-sess-meta", item);
-        el("span", "cx-sess-dir", meta).textContent = words.dir;
-        el("span", "cx-sess-size", meta).textContent = words.size;
-        el("span", "cx-sess-start", meta).textContent = words.start;
-        el("span", "cx-sess-att", meta).textContent = words.attached;
+        // First line: the state (a square and a word), the title, then the buttons; second line, dim, under the title: the directory,
+        // the size, `since` and the start, and how many windows are attached (docs/design.md 6.34). Every part is set as text.
         const writer = el("span", "cx-sess-writer", item);
         const sq = el("span", "cx-sq", writer);
         sq.setAttribute("aria-hidden", "true");
         sq.dataset.shape = s.held ? "filled" : "dashed";
-        el("span", "", writer).textContent = words.writer;
+        el("span", "", writer).textContent = words.state;
+        el("span", "cx-sess-title", item).textContent = words.title;
+        const meta = el("span", "cx-sess-meta", item);
+        el("span", "cx-sess-dir", meta).textContent = words.dir;
+        el("span", "cx-sess-size", meta).textContent = words.size;
+        el("span", "cx-sess-start", meta).textContent = words.since;
+        el("span", "cx-sess-att", meta).textContent = words.windows;
         const buttons = el("span", "cx-sess-acts", item);
         const attach = button(buttons, ATTACH);
         attach.dataset.key = `attach-${s.id}`;
@@ -268,15 +273,23 @@ export function buildServerRow(parent: HTMLElement, source: ServerSource, hooks:
             }),
           { signal: drawn.signal },
         );
-        const end = el("button", "cx-sv-btn", buttons);
+        // `End` is set apart from `Attach` by a gap and a hairline: it is the one button of the row that cannot be undone.
+        const endBox = el("span", "cx-sess-end", buttons);
+        const end = el("button", "cx-sv-btn", endBox);
         end.dataset.key = `end-${s.id}`;
-        armed(end, END, END_ARMED, scope, drawn.signal, () =>
-          act(async () => {
-            await source.end(s.id);
-            await refresh();
-          }),
+        armed(
+          end,
+          END,
+          END_ARMED,
+          scope,
+          drawn.signal,
+          () =>
+            act(async () => {
+              await source.end(s.id);
+              await refresh();
+            }),
+          { name: `${END} ${words.title}`, armedName: `${END_ARMED} ${words.title}` },
         );
-        end.setAttribute("aria-label", `${END} ${words.title}`);
       });
     }
     if (focused !== undefined) {

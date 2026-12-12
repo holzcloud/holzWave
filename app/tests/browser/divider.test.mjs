@@ -6,12 +6,12 @@
 // replaces nothing.
 import assert from "node:assert/strict";
 import { callsOf, emit } from "./lib.mjs";
+import { headerPx } from "./mouse-lib.mjs";
 
 const MOVES = 20;
 const STEP_PX = 10;
 const PAD = 6; // CSS px between a pane's edge and its grid (geometry.ts)
 const ROW_PX = 18; // one cell row: ceil(14 px font * 1.25)
-const HEADER = 20; // CSS px of a pane's header strip at the base font size (state.headerPx); the grid starts below it
 
 /** Resolve after the next animation frame, so the page gets its one frame between two pointer moves. */
 const frame = (page) => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => done())));
@@ -181,6 +181,7 @@ async function selectionCase(page, url) {
 
   // A gesture on the pane changes no element: the answer to it is a frame, not a local selection.
   const x = canvas.left + canvas.width / 2 + PAD + 20;
+  const HEADER = await headerPx(page); // the grid starts below the pane's header strip
   const rowY = (r) => canvas.top + HEADER + r * ROW_PX + ROW_PX / 2;
   await page.mouse.move(x, rowY(0));
   await page.mouse.down();

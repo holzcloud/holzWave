@@ -169,8 +169,11 @@ async fn reattach_the_new_socket_gets_a_full_frame_first_and_the_live_frames_aft
     page_reconnects(&mut b, &[pane]).await;
     wait_for_number(&mut b, pane, 80).await;
     let frames = b.frames_of(pane);
-    assert_eq!(frames[0]["full"], json!(true), "the first frame is a full one");
-    assert!(frames.len() > 5, "live frames followed ({})", frames.len());
+    // The counting program goes on while the page asks, so live frames can reach the new socket before the answer to
+    // `request_full`; the page ignores a pane's non-full frames until its full one is there (the request_full rule), so
+    // the full frame must be there and the live ones must follow it, in order.
+    let first_full = frames.iter().position(|f| f["full"] == json!(true)).expect("the answer to request_full is a full frame");
+    assert!(frames.len() - first_full > 5, "live frames followed the full one ({} in all, the full one at {first_full})", frames.len());
     strictly_increasing(&frames).unwrap_or_else(|d| panic!("{d}"));
     let kinds: Vec<&str> = frames.iter().take(6).map(|f| if f["full"] == json!(true) { "full" } else { "partial" }).collect();
     println!("reattach: the frames B saw, by kind: {kinds:?} ... {} frames in all, seq {} to {}", frames.len(), frames[0]["seq"], frames[frames.len() - 1]["seq"]);

@@ -72,21 +72,31 @@ linux/arm64, with a build provenance attestation. The tag is the version of the 
 chart refuses one.
 
 ```sh
-docker pull ghcr.io/holzcloud/holzwave-server:<version>
-gh attestation verify oci://ghcr.io/holzcloud/holzwave-server:<version> --repo holzcloud/holzWave
+docker pull ghcr.io/holzcloud/holzwave-server:0.0.1
+gh attestation verify oci://ghcr.io/holzcloud/holzwave-server:0.0.1 --repo holzcloud/holzWave
 ```
 
 The attestation says which workflow run, on which commit, built the image. It does not say that the code is safe, and it does
 not say that everything the build downloaded was clean. The image was built and tested on a Docker host from this Dockerfile
-(`sh scripts/web-container-test.sh image`); the author has not pulled it from the registry, and has not run it on a cluster.
-The package may be private until the owner of the project makes it public after the release is published; if the pull is
-refused, that has not happened yet.
+(`sh scripts/web-container-test.sh image`). The image of `0.0.1` was not pulled or started by the author unless the release
+notes of that release say so. The author pulled the linux/arm64 variant of `0.0.1-beta4` from the registry once
+(2026-12-11, on a Mac, with an empty Docker configuration), made a key with it and started the server with a throwaway
+certificate: it listened, its health check passed and it answered over HTTP/2. The linux/amd64 variant was not started, and
+nothing was run on a cluster, with a real identity provider, with a real certificate or on a real network. The package of
+`0.0.1-beta4` is public (an anonymous read of its manifest answered 200 on 2026-12-11). A package with a new name starts
+private and the maintainer changes its visibility once; if a pull is refused (`denied` or `unauthorized`), that has not
+happened yet for that tag, and you build the image yourself (below).
 
 Building the image yourself stays supported and is the way to run a change of your own:
 
 ```sh
 docker build -f packaging/docker/Dockerfile -t holzwave-server .
 ```
+
+If you moved the range of the people's user ids (`workers.uid_min` and `workers.uid_max`) away from 20000 to 29999, add the two
+build arguments `--build-arg PERSON_UID_MIN=<first> --build-arg PERSON_UID_MAX=<last>` with the same two numbers: the image has
+a name for every id of its range, and a shell of a person whose id is outside it shows a placeholder name (see the limits at
+the end of this guide).
 
 Wherever this guide says `holzwave-server`, the image you pulled has the longer name `ghcr.io/holzcloud/holzwave-server:<version>`.
 
@@ -117,7 +127,7 @@ and adds exactly four (CHOWN, KILL, SETGID, SETUID), keeps the data in a named v
 2. `cp server.files.example.json server.json`, and set `public_url` in it to your address.
 3. Make a folder `tls` with your certificate chain as `tls.crt` and the private key as `tls.key`, both owned by user 10001
    (`chown 10001:10001 tls/tls.crt tls/tls.key`), the key with mode 0600. The folder is read-only inside the container.
-4. `docker compose build`, or, with the published image, nothing to build: `export HOLZWAVE_IMAGE=ghcr.io/holzcloud/holzwave-server:<version>`
+4. `docker compose build`, or, with the published image, nothing to build: `export HOLZWAVE_IMAGE=ghcr.io/holzcloud/holzwave-server:0.0.1`
    and `docker compose pull`.
 5. `docker compose --profile setup run --rm keygen` makes the key in its own volume. Copy it out and keep it, as above.
 6. `docker compose up -d --wait` starts the server and waits for its health check (add `--no-build` with the published image,
@@ -203,10 +213,27 @@ The server speaks TLS 1.3 only, with HTTP/2 for the page and HTTP/1.1 for the We
 - `proxy`: the server listens for plain HTTP from the addresses in `tls.trusted_proxies` only, and a reverse proxy or ingress
   controller ends TLS. The server believes `X-Forwarded-For` and `X-Forwarded-Proto` from those addresses and from no one else,
   and the proxy must pass the WebSocket upgrades for `/ws` (the page) and `/ws/device` (the apps' remote sessions) and keep
-  them open. No real proxy of yours was tried. The device socket was run through a proxy once: Caddy 2 on one computer, with a private
-  certificate authority, which found the two faults described under "The device socket" (a network that goes silent, and a
-  proxy that answers for a server that is gone). After the fix it was tested against a scripted server only: never again
-  through a proxy, never over a real network and never with a certificate of a public authority.
+  them open. **No real proxy of yours was tried.** On 9 December 2026 the device socket and three network cases were run through
+  a stand-in, not a public proxy or CA: `sh scripts/server-standin.sh up` builds the server image from the committed tree and puts
+  Caddy 2 in front of it on one computer, on Docker's network, with a certificate authority that is made for the run, may name
+  one host only and is thrown away with it; `sh scripts/server-standin.sh drive <row>` runs the app's own core as a headless
+  desktop on Linux (no window, the secrets in memory, the platform's certificate check of Linux) against it, and `sh
+  scripts/server-standin.sh selftest` shows that each control works through the proxy. The rows `frozen-proxy`, `server-gone`,
+  `restart-under-load` and `phase-checks` all found what this guide says. The proxy was frozen (connections open, nothing
+  answered): the pane said `Reconnecting…` after 19.7 and 16.7 seconds; a line typed during a 26-second cut arrived once and the pane
+  wrote again without `Take over`; after a 90-second cut the line typed during it did not arrive, the header said `Not sent`, the
+  pane said `Server unreachable. Press Enter to try again.` once, Enter attached it again as `FREE`, and `Take over` gave it the
+  right back. The server was stopped behind the proxy (Caddy answers 502, and was told to answer 503 and 504): the pane said
+  `Reconnecting…` and after 15 seconds `Server unreachable. Press Enter to try again.` once (also after Enter while the server
+  was still gone), never the refusal and never an end; when the server was back, Enter ended the pane with `That session is not
+  on the server any more.` and status 255, as a stop ends every session; the start of a sign-in said `The server cannot be
+  reached.` for 502, 503 and 504 and `Too many devices or requests. Try again later.` for 429. The container was restarted
+  under two desktops and a browser tab on one session: both desktops said `Reconnecting…` and then the sentence with status 255
+  within 3 seconds of the restart returning, no pane became a shell, both lists were empty, the tab said `Session ended` 1.4
+  seconds after the restart returned, without a reload, and the next session had a higher number than every earlier one. **Never tried:** a real
+  proxy of yours (nginx, Traefik, the ingress of a cluster, whose timeouts may differ from Caddy's), a certificate of a public
+  authority, a real network that drops, delays or reorders packets, two real computers, and the certificate check of macOS or
+  Windows. The stand-in needs Docker, Chromium and some minutes the first time; everything it makes is removed with `down`.
 
 ## Sign-in methods and single sign-on
 
@@ -222,8 +249,9 @@ Switch on at least one of `auth.passkey`, `auth.password_totp` and `auth.oidc`; 
   2. Put the client secret in a file the server user can read (one line, no other text) and mount it. The secret is never a value in the
      configuration.
   3. Add an entry under `auth.oidc` (the example `server/oidc.json` in [config.md](config.md#examples)), and set `allowed_domains`
-     or `allowed_groups`: either list admits a new person, and with both empty nobody new gets in (the server warns at start).
-     People who are already linked keep signing in whatever the lists say.
+     or `allowed_groups`. One list is required: either list admits a new person, and with both empty the server refuses to start.
+     To admit nobody new, list a domain that ends in `.invalid`, a name that RFC 2606 reserves and no verified address has. People
+     who are already linked keep signing in whatever the lists say.
   4. Restart the server and look for the provider's button on the sign-in page.
 
   The first sign-in makes a member account, matched later by the issuer and the subject of the ID token and never by the e-mail
@@ -341,6 +369,29 @@ an authenticator app.
 4. The app asks the server every 5 seconds whether the request was decided. A request lives 10 minutes. After the approval the
    next answer carries the device token, once; the app puts it into the OS keychain (the account `server:token`) and keeps the
    address, a device id and the name of the device in `server_link.json`, a file of this computer that is never synced.
+   Beside it the app keeps `server_install.json`: a random 256-bit number, made once for this installation and never synced.
+   It identifies the installation and authenticates nothing, so it is a file only the person can read (mode 0600 on Linux and
+   macOS, the per-user folder's access list on Windows) and not a keychain entry. With each start the app sends a value derived
+   from it for that server alone (a SHA-256 over a fixed label, the server's address and the number), so two servers cannot
+   tell from the sign-ins that they come from one computer; the number itself never leaves the computer. A file that is
+   missing, damaged or too big is made again, which only makes this installation a new one to the servers; a file the app
+   cannot read or write (a read-only folder) makes it sign in without the value, and nothing is replaced then.
+   Only after the app has written the new sign-in to the keychain and to `server_link.json` does it confirm with the new
+   token (`POST /api/device/me/kept`), and only then does the server replace the earlier device of this installation (see
+   below). What follows from that order:
+   - A sign-in the app does not keep (cancelled while the answer was on its way, or refused by the keychain) is never
+     confirmed, so the earlier sign-in keeps working and the unused new device is ended, best effort.
+   - The app ends its earlier device itself only after the server has confirmed, or has answered 404 because it is of an
+     older version and does not know the confirmation. A server of this version has replaced it already by then.
+   - If the confirmation does not reach the server (the network is down, the server fails), the earlier device stays, and the
+     app tries the confirmation again with each refresh while it runs. A new sign-in that is never confirmed ends on the server
+     10 minutes after the approval; the app then shows it signed out. The waiting confirmation is only in memory, and
+     `Cancel` of a later sign-in, `Sign out` and a newer sign-in drop it: if a later sign-in is cancelled before the earlier
+     one was confirmed, the earlier sign-in ends on the server after those 10 minutes and the app shows it signed out.
+   - Copying the data directory (a cloned virtual machine) makes the two copies one installation, and each sign-in of one
+     signs the other out.
+   - An older server that refuses the value (it answers 400 to a start with a member it does not know) is asked once more
+     without it, and nothing is replaced there.
 
 The token is `hwd_` and 43 characters (256 random bits); the request's own code is the same length with `hwg_`. The server keeps
 only the SHA-256 of each, never the token, writes neither to a log or an audit line, and no answer except that one delivery holds
@@ -350,10 +401,31 @@ ten minutes (a code that was never issued and one that expired give the same ans
 address within ten minutes lock that address for ten minutes; at most 5 open requests come from one address (an IPv6 address
 counts by its /64), 20 from one IPv6 /48 and 1000 from everywhere, and the next start is refused (429, with a hint to try again
 in a minute) until older ones run out; a person has at most 20 devices, and an approved request past that waits, answered `too_many`, until a device is revoked or the request
-runs out.
+runs out (one more is allowed for a moment when it is a sign-in of the same installation, see below).
 
-A device token ends after `devices.idle` (90 days by default) without a request; every request renews it, and the time it was last
-seen is written at most once a minute. In the browser, the Account dialog lists the person's devices (name, platform, last seen)
+**The same installation.** With each start the app sends a value that names its installation for this server (64 lowercase hex
+characters); the server keeps only a SHA-256 of it, with the request and with the device made from it, and logs and audits
+neither. Approving a request makes the new device and replaces nothing. Such a device lives 10 minutes until the app confirms it,
+counted from the poll that delivered the token, and a request with the token does not extend that. Once the app has kept the
+new sign-in it says so with its new token (`POST /api/device/me/kept`, no body, answered 204). That gives the device the normal
+idle time, and only then are the person's earlier devices of the same installation replaced: deleted, their open sockets closed
+(code 4401), and one `device.revoke` line with the reason `replaced` written for each. A sign-in that the app does not keep
+(cancelled while the answer was on its way) replaces nothing, so the installation stays signed in as it was, and its
+unconfirmed device ends after the 10 minutes and stops counting against the cap of 20. Another person's devices, the devices of
+another installation, devices made without the value and newer devices are never touched, and a start without the value
+replaces nothing and is not bounded this way (an app of an older release). A re-sign-in of the same installation is not held
+back by the cap of 20, so for the moment between the approval and the app's confirmation a person can have one device more than
+the cap; a second such sign-in in that moment waits as any request past the cap does. What ran: the server side, in one process
+against the real router and store (`server/tests/device_grant.rs`, `device_store.rs`, `store.rs`, `remote_sessions.rs`) with a
+database of the older schema migrated; the app's side (the file, the value, the start with it and the plain start after a
+400, the confirmation, the cases in which it is not sent and the retry) with a scripted server (the unit tests of the
+desktop host and of `core/src/server_signin.rs`) and the real client at the real server in one process
+(`server/tests/device_client.rs`), with an in-memory stand-in for the keychain. What did not run: the macOS keychain and a
+cancel in the real window, Windows, a real network, and Android: the same code is built into the Android app, which this
+change neither built nor ran.
+
+A device token ends after `devices.idle` (90 days by default) without a request; every request renews it (that of a device that
+the app has not confirmed yet excepted, see above), and the time it was last seen is written at most once a minute. In the browser, the Account dialog lists the person's devices (name, platform, last seen)
 with `Revoke`, and the People dialog lists the devices of everybody with their owner for an administrator. A revocation asks
 for a second click and a recent sign-in, deletes the device and closes its open sockets at once (code 4401); the app learns
 at its next request that it is no longer signed in. `Sign out` in the app asks the server to end that device's sign-in, removes
@@ -482,7 +554,8 @@ keeps no input for this: a frame that is not applied is dropped, not stored. The
 reconnects: at most 64 KiB of typed bytes and nothing older than 30 seconds per pane, wiped when it is dropped and never written to a file or a
 log. A frame the server reports as a gap is sent again, once for each report. When the connection is made again and the answer to the new
 `attach` says that the pane writes with the same `epoch`, the app drops the frames below the `next` of the answer and sends the others in order; in
-any other case (another epoch, a pane that only watches, a right that ran out) it drops them and the pane says `Not sent`. It is bounded: 4 KiB for a request, 64 KiB of bytes in a frame, 32 requests waiting
+any other case (another epoch, a pane that only watches, a right that ran out) it drops them and the pane says `Not sent`. A first attach has no
+earlier right to come back to, so the server's hub does not keep keys for it; the app's link keeps them itself, as described below. It is bounded: 4 KiB for a request, 64 KiB of bytes in a frame, 32 requests waiting
 for an answer and 16 sessions attached at once, with the rate, silence and violation limits of the `limits` section that the
 page's socket has. A person reaches only their own sessions: another person's session answers `not_found` exactly as one that
 never existed. The close codes: 4401 the token was revoked or ran out or the account ended (at once when it is announced, and
@@ -498,7 +571,12 @@ twice the ping time and the 10 seconds of its beat) treats it as broken too. The
 `Reconnecting…`, then `Server unreachable. Press Enter to try again.` when the tries are used, once for the failure however often Enter is pressed
 on a server that still does not answer. A pane that writes keeps what it types while it
 attaches again or reconnects, and what the server did not acknowledge before the connection broke, and sends it once when the same writer is
-back (see above for the bounds). A pane that watches, a pane nobody writes in, a first attach and a pane with no try left keep nothing, and a
+back (see above for the bounds). A first attach keeps what is typed while it is on its way: at most 4 KiB for at most 30 seconds, in memory
+only, set to zero when it is dropped, and sent once, in order, before any later key, when the server answers the attach with a pane that writes.
+A write that does not fit whole in what is left is not kept, and nothing typed after it either, so what is sent is always the start of what was
+typed. If the 4 KiB were full, the pane comes back watching or free, the 30 seconds pass, the tries are used, the server says the session is not
+there or refuses the token, those keys are not sent and the header says `Attaching… · Not sent`; closing the pane drops them without a word. A
+pane that watches, a pane nobody writes in and a pane with no try left keep nothing, and a
 kept key that cannot be sent in the end (the right moved, the 30 seconds or the 64 KiB passed) is dropped: the header says `Not sent` from the
 first such key until the pane sends typed bytes again. On its side the server
 closes a socket that was silent for `limits.ws_silence` with the close code 1001. When the app is back within the 30 seconds, the pane
@@ -520,7 +598,8 @@ an app:
 - When its session ends, the pane stays and its header says `Session ended · exit N` until you close it; it never becomes a
   shell of the worker. The pane lives in the worker, so a reload shows the same pane. A server restart ends the worker's panes
   with the sessions, so the window comes back without them. The header state is tested on the page; a reload after a session
-  ended and a restart with a browser tab open were never run in a real browser.
+  ended was never run in a real browser, and a restart with a browser tab open ran once in headless Chromium behind the stand-in
+  described under the `proxy` mode, never in a browser that a person uses.
 
 The worker renders a browser pane of a session with an engine of its own beside the session's, so such a session costs two
 engines in the worker; that cost was not measured.
@@ -535,9 +614,9 @@ panes (`server/tests/session_local.rs`, `server/tests/session_web.rs`) and a rea
 real network, a real reverse proxy in front of the device socket after the two faults it found were fixed (the one run, through
 Caddy 2 on one computer with a private certificate authority, is described under the `proxy` mode), two real people, Android
 with the hand-back from its system browser and its secret vault, Android's Doze or the end of a background app, and a server restart under a real workload. That session numbers go on
-across a restart was tested with the real server restarted inside one test process (`server/tests/remote_sessions.rs`); the
-restart in Docker on one computer that found numbers starting at 1 again was not repeated after the change, and a restart under
-a real workload over a real network was never run.
+across a restart was tested with the real server restarted inside one test process (`server/tests/remote_sessions.rs`) and again
+with the container restarted in Docker on one computer behind the stand-in (the next session had a higher number than every earlier
+one); a restart under a real workload over a real network was never run.
 
 ## The audit log
 
@@ -545,7 +624,8 @@ The server writes one JSON line per security event to `/data/server/audit/audit-
 append-only): a sign-in and its failure and lock, a sign-out and an expired session, an account created, invited,
 redeemed, disabled, enabled, deleted or given another role, a credential added or changed, a recovery code used or replaced,
 the reset, unlock and lock of the secret store, a device approved (`device.approve`), denied (`device.deny`) or revoked
-(`device.revoke`, with the number of the device; also when a device ends its own sign-in), and a change of a switch of the
+(`device.revoke`, with the number of the device; also when a device ends its own sign-in, and with the reason `replaced` for a
+device that a newer sign-in of the same installation took the place of), and a change of a switch of the
 device features (`device_access.change`, with the switch and its new value). The sync target and the remote sessions write no
 line per request. A line holds the time, the action, the result, the actor and the target
 as account numbers, the address and a few typed details. Nothing a person types can enter a line. The server does not rotate or
@@ -597,10 +677,11 @@ A reverse proxy in front of the server may compress the page files; the WebSocke
   person's worker ends after `workers.idle_timeout` with no tab and no app attached.
 - The device features (the sync target, remote sessions and the sign-in of apps) were never run on a real phone or a real
   desktop against a real server over a real network, with a real passkey or single sign-on approving a device, behind a real
-  reverse proxy in front of the device socket (it was run once through Caddy 2 on one computer before two faults were fixed,
-  and never since), with two real people, on Android (with the hand-back from the system browser, the secret vault, Doze and
-  the end of a background app), or across a server restart under a real workload. Everything was run against the real server
-  in one process, over the loopback address, on the author's Mac.
+  reverse proxy in front of the device socket (it was run through a stand-in, not a public proxy or CA, on one computer: Caddy 2,
+  a private certificate authority and Docker's network, with a Linux build of the app's core as the desktop; see the `proxy`
+  mode), with two real people, on Android (with the hand-back from the system browser, the secret vault, Doze and the end of a
+  background app), or across a server restart under a real workload. Everything else was run against the real server in one
+  process, over the loopback address, on the author's Mac.
 - A device token is not bound to the device: whoever holds it can use it until it is revoked or has been unused for
   `devices.idle`. Approving a device can be phished (see [Device sign-in and devices](#device-sign-in-and-devices)).
 - A browser tab left open keeps the right to write of a session shown in its window until somebody presses `Take over`, and
@@ -611,14 +692,25 @@ A reverse proxy in front of the server may compress the page files; the WebSocke
 - One container serves one trust domain. People share the container's network and process view, so a person can see the
   processes of the others and reach the same network; `/tmp` is one directory for all of them (a person's own temporary files
   are in their home). Run a separate container for people who must be kept apart.
-- A person's user id has no entry in the container's `passwd` file, so a shell may show a placeholder name in its prompt
-  (bash prints `I have no name!`).
+- The image has a name for every user id of the default person range: `u20000` to `u29999` (group and user id are the same
+  number, the home is `/data/homes/<id>`), so the prompt, `id` and `whoami` agree. The entries are written into the image when
+  it is built, so nothing is written or run at start and a read-only root file system and any orchestrator work. They hold no
+  password (the file has no shadow line, so they are not logins) and nothing else that is secret. If `workers.uid_min` and
+  `workers.uid_max` are outside that range, build the image again with
+  `--build-arg PERSON_UID_MIN=<first> --build-arg PERSON_UID_MAX=<last>`, the same two numbers as in the configuration; the
+  build refuses a minimum below 1000, a range the wrong way round, a range with more than 100000 ids, a range that holds 10001
+  (the server's own id) or the id of another entry of the image. A person whose id has no entry gets a placeholder name:
+  bash prints `I have no name!` and `whoami` fails. `getent passwd` lists the 10000 names, and they show in `ls -l` of the files
+  in the shared `/tmp`. Every program that looks a name up reads these files from the top, which costs about a millisecond for
+  10000 names.
 - The audit files are not rotated.
 - The namespace needs the Pod Security level `baseline`, and `allowPrivilegeEscalation: false` stops the server from starting.
 - A program's clipboard escape sequence does nothing in the browser, as on the desktop. Download works for images, video, audio
   and PDF files, and a refused download says why (secrets locked, file not found, not allowed to read it, another kind of file).
   Upload takes a file dropped on a shell pane, on a chat pane (the path goes into the message) and on a file browser (the
-  file is selected when the list shows the upload folder). The refusal for a saved SSH or SFTP connection was not tried over a
+  file is selected when the list shows the upload folder). While a dialog, a question or the palette is open, the path of a
+  file dropped on a shell pane is not typed into the terminal behind it: the file stays stored and the line says `Not typed
+  into the terminal: a dialog was open.` (tested in WebKit and Chromium against the real server). The refusal for a saved SSH or SFTP connection was not tried over a
   real SSH login.
 - The dependency lock of the project holds two generations of the `rsa` crate: one comes with the SSH client and one with the OpenID
   Connect library.
@@ -653,6 +745,7 @@ for the file you named.
 | `no sign-in method is on; turn on auth.passkey or auth.password_totp, or add a provider to auth.oidc (the server never runs without sign-in)` | Switch a method on. |
 | `auth.oidc "<id>": the client secret file <path> cannot be read; check client_secret_file` | Mount the file with the client secret where `client_secret_file` says. |
 | `auth.oidc "<id>": issuer must be an https address` | Use the `https://` issuer address of the provider. |
+| `auth.oidc "<id>": allowed_domains and allowed_groups are both empty; set at least one of them (to admit nobody new, list a domain that ends in .invalid)` | List at least one domain or group. To admit nobody new while people linked earlier keep signing in, list a domain that ends in `.invalid`, which no verified address has. |
 | `workers.uid_min 0 is below 1000, which could name a system account; use a range of 1000 or more` | Use a range of 1000 or more; the default is 20000 to 29999. |
 | `the worker range 10000..10002 contains the user id the server itself runs as (10001); choose a range without it` | Move the range away from the user id of the server (10001 in the image). |
 | `limits.max_connections is 0 but must be between 1 and 65536` | The shape is the same for every limit, session time and worker setting: the key, your value and both bounds. Use a value inside them ([config.md](config.md#the-server-configuration) lists the bounds). |

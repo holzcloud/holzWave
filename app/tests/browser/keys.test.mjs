@@ -5,6 +5,7 @@
 // stack still sees keys first. Every case reads the commands the page sent.
 import assert from "node:assert/strict";
 import { callsOf } from "./lib.mjs";
+import { headerPx } from "./mouse-lib.mjs";
 
 /** Open the app against the stub and wait until the layout is on screen and every pane was started. */
 async function open(page, url) {
@@ -96,7 +97,6 @@ async function bracketCase(page, url) {
 
 const PAD = 6; // CSS px between a pane's edge and its grid (geometry.ts)
 const ROW_PX = 18; // one cell row: ceil(14 px font * 1.25)
-const HEADER = 24; // CSS px of a pane's header strip at the base font size (state.headerPx); the grid starts below it
 
 /** One frame message for `pane` with the cursor at (x, y) in a 60 x 4 grid. */
 const frame = (pane, seq, x, y) => ({
@@ -430,6 +430,7 @@ async function commitCase(page, url) {
 /** While a composition is active the textarea sits at the cursor cell of the focused pane. */
 async function placementCase(page, url) {
   await open(page, url);
+  const HEADER = await headerPx(page); // the grid starts below the pane's header strip
   await page.evaluate(() => {
     document.getElementById("ime").dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true, data: "" }));
   });

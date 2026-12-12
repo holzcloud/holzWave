@@ -6,6 +6,7 @@
 // here, so node tests it on the compiled file. Nothing here carries a secret: the host's rows have none, and the reader copies only
 // the members it names, one by one, so a member a newer host adds never reaches the page.
 import { shortenHome } from "./labels.js";
+import { sameFailure } from "./reasons.js";
 import { NOT_SIGNED_IN, SIGNED_IN, SIGNING_IN, SIGN_IN_LINK, SIGN_OUT, UNREACHABLE, plain } from "./serverstate.js";
 import type { LinkState, ServerView } from "./serverstate.js";
 
@@ -16,9 +17,9 @@ export const SERVER_LEGEND = "Server";
 export const NEW_SESSION = "New session";
 export const ATTACH = "Attach";
 export const END = "End";
-export const END_ARMED = "Click again to end";
+export const END_ARMED = "Press again to end";
 export const FREE_WORD = "free";
-export const HELD_WORD = "held";
+export const IN_USE_WORD = "in use";
 /** The row while the server has remote sessions off. */
 export const REMOTE_OFF = "Remote sessions are off on this server.";
 /** The name of the row in the browser build: the server the page was loaded from (design.md 6.30). */
@@ -43,9 +44,13 @@ export const STATE_DOTS: Readonly<Record<LinkState, "in" | "out" | "wait" | "dow
   unreachable: "down",
 };
 
-/** `N attached`. */
-export function attachedText(n: number): string {
-  return `${n} attached`;
+/**
+ * How many windows show a session: `no window attached`, `1 window attached`, `N windows attached`. The number is what the server
+ * counts, attachments, so one window that shows a session in two panes counts two (docs/design.md 6.34).
+ */
+export function windowsText(n: number): string {
+  if (n === 0) return "no window attached";
+  return n === 1 ? "1 window attached" : `${n} windows attached`;
 }
 
 /** The title of a session that set none: `Session N`, N its place in the list, oldest first, from 1. */
@@ -89,6 +94,12 @@ export function startText(startedSecs: number, now: Date): string {
   if (days === 0) return clock;
   if (days > 0 && days < 7) return `${DAYS[at.getDay()]} ${clock}`;
   return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`;
+}
+
+/** The start of a session with its word before it: `since 14:02`, `since Mon 14:02`, `since 2026-11-03`. */
+export function sinceText(startedSecs: number, now: Date): string {
+  const at = startText(startedSecs, now);
+  return at === "" ? "" : `since ${at}`;
 }
 
 /** A directory of the server with the home prefix as `~`: the server's platform is not known, so both conventions are tried. */
@@ -160,22 +171,23 @@ export function readSessions(raw: unknown): SessionRow[] | null {
 /** The words of one session row, in the order of the record. */
 export interface RowWords {
   title: string;
+  /** The state word of the first line: `in use` when somebody writes, `free` when nobody does. */
+  state: typeof FREE_WORD | typeof IN_USE_WORD;
   dir: string;
   size: string;
-  start: string;
-  attached: string;
-  writer: typeof FREE_WORD | typeof HELD_WORD;
+  since: string;
+  windows: string;
 }
 
 /** The words of the row at `place` (from 1) of the list. */
 export function rowWords(row: SessionRow, place: number, now: Date): RowWords {
   return {
     title: row.title === "" ? untitled(place) : row.title,
+    state: row.held ? IN_USE_WORD : FREE_WORD,
     dir: dirText(row.cwd),
     size: sizeText(row.cols, row.rows),
-    start: startText(row.started, now),
-    attached: attachedText(row.attached),
-    writer: row.held ? HELD_WORD : FREE_WORD,
+    since: sinceText(row.started, now),
+    windows: windowsText(row.attached),
   };
 }
 
@@ -249,8 +261,7 @@ export function webView(remoteOn: boolean): ServerView {
 
 /** Whether a refusal is the host's sentence for remote sessions that are off: only that exact sentence says so. */
 export function isRemoteOff(failure: unknown): boolean {
-  const text = failure instanceof Error ? failure.message : typeof failure === "string" ? failure : "";
-  return text === REMOTE_OFF;
+  return sameFailure(failure, REMOTE_OFF);
 }
 
 /** The name of the server in the row: its host, from the address. Empty without one. */

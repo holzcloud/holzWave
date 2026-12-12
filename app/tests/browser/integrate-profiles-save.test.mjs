@@ -3,6 +3,7 @@
 // Saving and refusing (design.md 6.27): the object a save sends, the core's sentence shown as it is, the status line and the
 // question before a dialog with unsaved changes is closed.
 import assert from "node:assert/strict";
+import { shown } from "./lib.mjs";
 import { CANARY, HOSTILE, PROD, STAGING, callsOf, countOf, openDialog, openPage } from "./integrate-profiles-lib.mjs";
 
 export default async function ({ page, url, errors }) {
@@ -128,26 +129,52 @@ async function closeCase(page, url) {
   await page.locator("#ip-name").fill("Staging EU");
   await page.waitForFunction(() => document.querySelector(".ip-status")?.textContent === "unsaved");
 
-  // Escape asks first; nothing closes. The button says what the next press does.
+  // Escape asks first; nothing closes. The button says what the next press does, in words and in its cues.
+  const close = page.locator(".aiset-close");
+  assert.equal(await shown(close), "Close");
+  const width = (await close.boundingBox()).width;
   await page.keyboard.press("Escape");
-  await page.waitForFunction(() => document.querySelector(".aiset-close")?.textContent === "Discard changes?");
+  await page.waitForFunction(() => document.querySelector(".aiset-close")?.getAttribute("data-armed") === "true");
+  assert.equal(await shown(close), "Press again to discard changes");
+  assert.equal(await close.getAttribute("aria-label"), "Press again to discard changes");
+  assert.equal((await close.boundingBox()).width, width, "arming moves nothing");
   assert.equal(await page.locator(".dlg.ip-box").count(), 1);
   assert.equal(await page.locator(".ip-status").textContent(), "Unsaved changes. Close again to discard them.");
-  assert.equal(await page.locator(".aiset-close").getAttribute("data-armed"), "true");
 
   // Any other action takes the question back.
   await page.locator("#ip-name").press("End");
   await page.keyboard.type("x");
-  await page.waitForFunction(() => document.querySelector(".aiset-close")?.textContent === "Close");
+  await page.waitForFunction(() => document.querySelector(".aiset-close")?.getAttribute("data-armed") === "false");
+  assert.equal(await shown(close), "Close");
   assert.equal(await page.locator(".ip-status").textContent(), "unsaved");
 
-  // The button asks the same way, and the second press closes without saving anything.
-  await page.locator(".aiset-close").click();
-  assert.equal(await page.locator(".aiset-close").textContent(), "Discard changes?");
+  // A press on the backdrop asks the same question, without any click of the page's own. The field that was typed in commits on its blur
+  // (a `change` takes the question back as any edit does), so the focus leaves it first.
+  await page.locator(".ip-box .set-title").click();
+  await page.locator(".dlg-backdrop").click({ position: { x: 4, y: 4 } });
+  await page.waitForFunction(() => document.querySelector(".aiset-close")?.getAttribute("data-armed") === "true");
   assert.equal(await page.locator(".dlg.ip-box").count(), 1);
-  await page.locator(".aiset-close").click();
+  assert.equal(await page.locator(".ip-status").textContent(), "Unsaved changes. Close again to discard them.");
+  await page.locator("#ip-name").press("End");
+  await page.keyboard.type("y");
+  await page.waitForFunction(() => document.querySelector(".aiset-close")?.getAttribute("data-armed") === "false");
+
+  // The button asks the same way, and the second press closes without saving anything.
+  await close.click();
+  assert.equal(await shown(close), "Press again to discard changes");
+  assert.equal(await page.locator(".dlg.ip-box").count(), 1);
+  await close.click();
   await page.waitForSelector(".dlg.ip-box", { state: "detached" });
   await page.waitForFunction(() => document.activeElement?.id === "ime");
+  assert.equal(await countOf(page, "integration_profile_save"), 0, "closing saved nothing");
+
+  // Escape asks and the next Escape discards (6.27); the button's own timer takes the question back after 4 seconds.
+  await openDialog(page);
+  await page.locator("#ip-name").fill("Staging EU");
+  await page.keyboard.press("Escape");
+  assert.equal(await shown(close), "Press again to discard changes");
+  await page.keyboard.press("Escape");
+  await page.waitForSelector(".dlg.ip-box", { state: "detached" });
   assert.equal(await countOf(page, "integration_profile_save"), 0, "closing saved nothing");
 
   // A saved dialog closes without a question.

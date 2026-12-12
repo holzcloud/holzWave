@@ -6,7 +6,7 @@
 /* The connection manager (connections-ui.ts): a list of saved connections on the left, the form of the chosen one
    on the right. Loaded after dialogs.css and settings.css, whose box and rows it reuses. Every colour is a `--hw-*`
    token and every size is in rem. The state of a connection is words (a tag after the name), never colour alone. */
-.dlg.conns { width: min(52rem, calc(100vw - 4rem)); font-size: 1rem; line-height: 1.4; }
+.dlg.conns { width: min(55rem, calc(100vw - 4rem)); font-size: 1rem; line-height: 1.4; }
 .conns .set-title { margin: 0 0 .667rem; font-size: 1rem; font-weight: 700; line-height: 1.3; }
 .conns .set-status { min-height: 1.4em; margin: 0 0 .5rem; color: var(--hw-warn); overflow-wrap: anywhere; }
 .conns .cx-body { display: grid; grid-template-columns: 14rem minmax(0, 1fr); gap: .833rem; min-height: 18rem; }
@@ -25,17 +25,66 @@
 .conns .cx-form { min-width: 0; display: flex; flex-direction: column; gap: .167rem; }
 .conns .cx-form .set-row label { flex: 0 0 9rem; }
 .conns .cx-form input[type="text"], .conns .cx-form input[type="password"], .conns .cx-form input[type="number"] {
-  box-sizing: border-box; flex: 1 1 auto; min-width: 0; margin: 0; padding: .25rem .5rem; font: inherit;
+  box-sizing: border-box; flex: 1 1 auto; min-width: 0; min-height: var(--hw-hit); margin: 0; padding: .25rem .5rem; font: inherit;
   color: var(--hw-ink); background: var(--hw-ground); border: 1px solid var(--hw-line); border-radius: .333rem; }
 .conns .cx-form input[type="number"] { flex: 0 0 6rem; }
 .conns .cx-form input:focus-visible { outline: 2px solid var(--hw-ink); outline-offset: 2px; }
 .conns .cx-form input[type="radio"], .conns .cx-form input[type="checkbox"] { width: 1rem; height: 1rem; margin: 0;
                                                                              accent-color: var(--hw-rose); }
-.conns .cx-row-choice { display: flex; align-items: center; gap: .667rem; min-height: 2rem; flex-wrap: wrap; }
+.conns .cx-row-choice { display: flex; align-items: center; gap: .667rem; min-height: var(--hw-hit); flex-wrap: wrap; }
 .conns .cx-row-choice > .cx-label { flex: 0 0 9rem; color: var(--hw-ink-2); }
-.conns .cx-option { display: flex; align-items: center; gap: .417rem; cursor: pointer; }
+.conns .cx-option { display: flex; align-items: center; gap: .417rem; min-width: var(--hw-hit); min-height: var(--hw-hit); cursor: pointer; }
 .conns .cx-hint { margin: 0; color: var(--hw-dim); }
+
+/* The segmented choice (docs/design.md section 5): the label above, the options as segments with hairlines between them. The native radio
+   inside each segment is hidden with `.vh` (app.css), so the platform keeps one tab stop, the arrows and Space and the state is the
+   radio's checked state. The chosen segment has three cues that are not colour alone: the filled mark `●` (the others `○`), the rose
+   wash and a 2 px underline under its words; under forced colours it also has a 2 px outline. The hairline is `--hw-line`, which the
+   `contrast-high` class turns to `--hw-ink-3`. Nothing moves, so there is no transition to remove under `motion-reduce`. */
+.conns .cx-form .cx-row-seg { flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: .167rem; min-height: 0; }
+.conns .cx-form .cx-row-seg > .cx-label { flex: none; }
+.conns .cx-seg { display: flex; box-sizing: border-box; min-width: 0; border: 1px solid var(--hw-line); border-radius: calc(4rem / 12);
+                 overflow: hidden; }
+.conns .cx-seg-opt { position: relative; box-sizing: border-box; flex: 1 1 auto; display: flex; align-items: center;
+                     gap: .5rem; min-width: 0; min-height: var(--hw-hit); padding: 0 calc(8rem / 12); cursor: pointer;
+                     overflow-wrap: anywhere; color: var(--hw-ink-2); }
+.conns .cx-seg-opt + .cx-seg-opt { border-left: 1px solid var(--hw-line); }
+.conns .cx-seg-opt::before { content: "\25CB"; content: "\25CB" / ""; flex: none; }
+.conns .cx-seg-opt:has(> input:checked)::before { content: "\25CF"; content: "\25CF" / ""; }
+.conns .cx-seg-opt:hover { background: var(--hw-rose-wash); color: var(--hw-ink); }
+.conns .cx-seg-opt:has(> input:checked) { background: var(--hw-rose-wash); color: var(--hw-ink); }
+.conns .cx-seg-opt:has(> input:checked) > .cx-seg-word { text-decoration: underline; text-decoration-thickness: 2px;
+                                                          text-decoration-color: var(--hw-rose); text-underline-offset: calc(5rem / 12); }
+.conns .cx-seg-opt:has(> input:focus-visible) { outline: 2px solid var(--hw-ink); outline-offset: -2px; }
+/* The hidden radio: `.vh` is out of the layout; this keeps the 1 rem radio size of the form from winning over it. */
+.conns .cx-form .cx-seg-opt > input.vh { width: 1px; height: 1px; margin: -1px; }
+/* Four options that do not fit one row (a form column narrower than 38 rem) are two rows of two equal columns. */
+.conns .cx-form { container: cx-form / inline-size; }
+.conns .cx-seg[data-n="4"] { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.conns .cx-seg[data-n="4"] > .cx-seg-opt + .cx-seg-opt { border-left: 0; }
+.conns .cx-seg[data-n="4"] > .cx-seg-opt:nth-child(even) { border-left: 1px solid var(--hw-line); }
+.conns .cx-seg[data-n="4"] > .cx-seg-opt:nth-child(n+3) { border-top: 1px solid var(--hw-line); }
+@container cx-form (min-width: 38rem) {
+  .conns .cx-seg[data-n="4"] { display: flex; }
+  .conns .cx-seg[data-n="4"] > .cx-seg-opt + .cx-seg-opt { border-left: 1px solid var(--hw-line); }
+  .conns .cx-seg[data-n="4"] > .cx-seg-opt:nth-child(n+3) { border-top: 0; }
+}
+/* The disclosure `ADVANCED` (docs/design.md section 5, 6.8): a button across the form, `--hw-hit` high, with the glyph, the word in a `.label`
+   and, while it is closed, a dim one-line summary (one line, an ellipsis; its whole text is the button's title). The rows are in
+   `.cx-adv`, `hidden` while it is closed. It opens at once: nothing moves, so there is no transition to remove under `motion-reduce`.
+   The colour is `--hw-dim`, which `contrast-high` raises; the keyboard ring is the dialog's 2 px ring (`Highlight` under forced colours). */
+.conns .cx-adv-toggle { box-sizing: border-box; width: 100%; justify-content: flex-start; gap: .5rem; min-height: var(--hw-hit); padding: 0 calc(4rem / 12);
+                        border: 0; border-radius: calc(4rem / 12); color: var(--hw-dim); font-size: 1rem; letter-spacing: 0; text-transform: none;
+                        text-align: left; }
+.conns .cx-adv-toggle:focus-visible { color: var(--hw-ink); }
+.conns .cx-adv-gl { flex: none; width: 1rem; text-align: center; }
+.conns .cx-adv-lbl { flex: none; }
+.conns .cx-adv-sum { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(11rem / 12); }
+.conns .cx-adv { display: flex; flex-direction: column; gap: .167rem; min-width: 0; }
 .conns [hidden] { display: none; }
+/* A button keeps its label whole: a row too narrow for the words (`Save connection`, the armed Delete) wraps onto a second line (6.37). */
+.conns .dlg-actions { flex-wrap: wrap; }
+.conns .dlg-actions button { white-space: nowrap; }
 .conns .dlg-actions button:disabled { opacity: .5; cursor: default; }
 .conns .dlg-actions .cx-danger[data-armed="true"] { color: var(--hw-danger); border-color: var(--hw-danger); }
 @media (max-width: 640px) { .conns .cx-body { grid-template-columns: minmax(0, 1fr); } }
@@ -66,28 +115,35 @@
 .conns .cx-quiet { color: var(--hw-dim); }
 .conns .cx-help { margin: .167rem 0 .5rem; color: var(--hw-dim); overflow-wrap: anywhere; }
 .conns .cx-sessions { display: flex; flex-direction: column; }
-.conns .cx-sess { display: grid; grid-template-columns: minmax(6rem, 1.4fr) minmax(6rem, 1.6fr) 4.5rem 5.5rem 6.5rem 4.5rem auto;
-                  align-items: center; gap: 0 .667rem; min-height: max(36px, calc(36rem / 12)); padding: 0 .333rem;
+/* A session row is two lines (docs/design.md 6.34): the state, the title and the buttons on the first, the dim details under the title on
+   the second; the buttons sit in the middle of both lines, and `End` is set apart from `Attach` by a gap and a hairline. */
+.conns .cx-sess { display: grid; grid-template-columns: 5rem minmax(0, 1fr) auto; grid-template-areas: "writer title acts" ". meta acts";
+                  align-items: center; gap: 0 .667rem; min-height: max(3.5rem, var(--hw-hit)); padding: .25rem .333rem;
                   border-top: 1px solid var(--hw-line); }
-.conns .cx-sess-meta { display: contents; }
-.conns .cx-sess > span:not(.cx-sess-meta), .conns .cx-sess-meta > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.conns .cx-sess-title { color: var(--hw-ink); }
-.conns .cx-sess-dir { color: var(--hw-ink-2); }
-.conns .cx-sess-size, .conns .cx-sess-start, .conns .cx-sess-att { color: var(--hw-dim); }
-.conns .cx-sess-writer { display: inline-flex; align-items: center; gap: .417rem; color: var(--hw-ink-2); }
+.conns .cx-sess-title, .conns .cx-sess-meta > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conns .cx-sess-writer { grid-area: writer; display: inline-flex; align-items: center; gap: .417rem; color: var(--hw-ink-2); }
+.conns .cx-sess-title { grid-area: title; color: var(--hw-ink); }
+.conns .cx-sess-meta { grid-area: meta; display: flex; flex-wrap: wrap; gap: 0 .5rem; min-width: 0; color: var(--hw-dim); }
+.conns .cx-sess-meta > span { flex: none; max-width: 100%; }
+.conns .cx-sess-meta > span + span::before { content: "\00b7\00a0"; }
+.conns .cx-sess-acts { grid-area: acts; margin-left: 0; gap: 0; }
+.conns .cx-sess-end { display: inline-flex; margin-left: 1rem; padding-left: 1rem; border-left: 1px solid var(--hw-line); }
 .conns .cx-sq { box-sizing: border-box; flex: none; width: .583rem; height: .583rem; border: 1px solid currentColor; }
 .conns .cx-sq[data-shape="filled"] { background: currentColor; }
 .conns .cx-sq[data-shape="dashed"] { border-style: dashed; }
-.conns .cx-server .cx-sv-btn { min-height: max(28px, calc(28rem / 12)); display: inline-flex; align-items: center; justify-content: center;
+.conns .cx-server .cx-sv-btn { min-height: var(--hw-hit); display: inline-flex; align-items: center; justify-content: center;
                                white-space: nowrap; }
+.conns .cx-server .cx-sv-btn.arm { display: inline-grid; }
 .conns .cx-server .cx-sv-btn[data-armed="true"] { color: var(--hw-danger); border-color: var(--hw-danger); }
 .conns .cx-server .cx-sv-btn:disabled { opacity: .5; cursor: default; }
 
 @media (pointer: coarse) {
-  .conns .cx-server .cx-sv-btn, .conns .cx-srv, .conns .cx-sess { min-height: max(44px, calc(44rem / 12)); }
+  .conns .cx-srv, .conns .cx-sess { min-height: var(--hw-hit); }
 }
 
 @media (forced-colors: active) {
+  .conns .cx-seg-opt:has(> input:checked) { outline: 2px solid Highlight; outline-offset: -2px; }
+  .conns .cx-seg-opt:has(> input:checked:focus-visible) { outline-color: CanvasText; }
   .conns .cx-server { border-color: CanvasText; }
   .conns .cx-dot { border-color: CanvasText; }
   .conns .cx-dot[data-s="in"] { background: CanvasText; }
@@ -98,17 +154,18 @@
 }
 
 /* A phone: the dialog is a full-screen sheet, every row and button of the server is at least 44 px high, and a session row says the
-   title and `free` or `held` on its first line and wraps the rest on the lines under it (docs/design.md 6.34). */
+   state, title and buttons on its first line and wraps the rest on the lines under it (docs/design.md 6.34). */
 :root.layout-phone .dlg-backdrop:has(> .dlg.conns) { align-items: stretch; justify-content: stretch; }
 :root.layout-phone .dlg.conns { width: 100vw; max-width: 100vw; height: 100%; max-height: 100%; border-radius: 0; border: 0;
                                 padding: calc(var(--hw-inset-top, 0px) + .833rem) .833rem .833rem; }
 :root.layout-phone .conns .cx-server .cx-sv-btn, :root.layout-phone .conns .cx-srv, :root.layout-phone .conns .cx-sess {
-  min-height: var(--phone-target, 44px); }
-:root.layout-phone .conns .cx-sess { grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "title writer acts" "meta meta meta";
-                                     padding: .333rem .333rem; }
-:root.layout-phone .conns .cx-sess-title { grid-area: title; }
-:root.layout-phone .conns .cx-sess-writer { grid-area: writer; }
-:root.layout-phone .conns .cx-sess-acts { grid-area: acts; }
-:root.layout-phone .conns .cx-sess-meta { grid-area: meta; display: flex; flex-wrap: wrap; gap: 0 .5rem; color: var(--hw-dim); }
-:root.layout-phone .conns .cx-sess-meta > span + span::before { content: "· "; }
+  min-height: var(--hw-hit); }
+/* The phone keeps the words: the state and the title on the first line, the details wrapped under them. `End` holds the width of its
+   armed words (6.37), so the two buttons do not fit beside a title on 360 px: the row wraps and they sit on a line of their own, `End`
+   after `Attach`, set apart as on the desktop. */
+:root.layout-phone .conns .cx-sess { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "writer title" "meta meta" "acts acts";
+                                     padding: .333rem .333rem; row-gap: .167rem; }
+:root.layout-phone .conns .cx-sess-acts { justify-self: end; }
+:root.layout-phone .conns .cx-sess-meta > span { overflow: visible; white-space: normal; overflow-wrap: anywhere; }
+:root.layout-phone .conns .cx-sess-end { min-height: var(--hw-hit); }
 :root.layout-phone .conns .cx-body { grid-template-columns: minmax(0, 1fr); }

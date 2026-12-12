@@ -13,6 +13,8 @@
   --rose:#FF8FB8; --rose-deep:#C23B72; --wash:rgba(255,143,184,.14); --sel:rgba(255,143,184,.35);
   --wood:#C98B4F; --ok:#8CC271; --warn:#E8C15C; --danger:#EC8272; --info:#8FB8D8; --cyan:#7FD1C7;
   --mono:'JetBrains Mono',ui-monospace,Menlo,Consolas,monospace; --sans:'Manrope',system-ui,sans-serif;
+  /* The one hit floor (docs/design.md section 6, Size tokens for touch): the least height and width of a small control. 28 px at 100 %; the phone and tablet views draw their own 44 px. */
+  --hit:28px;
   color-scheme:dark;
 }
 *{box-sizing:border-box}
@@ -33,7 +35,7 @@ p.lead{margin:6px 0 0;color:var(--ink2);max-width:70ch}
 #fit{width:100%;border:1px solid var(--edge);border-radius:10px;overflow:hidden;background:var(--ground)}
 #stage{width:1120px;height:680px;transform-origin:0 0;position:relative}
 
-/* ---------- Fenster ---------- */
+/* ---------- Window ---------- */
 .m{position:absolute;inset:0;display:flex;flex-direction:column;font:400 12px/1.55 var(--mono);color:var(--ink);background:var(--ground);overflow:hidden}
 .m *{min-width:0}
 .dim{color:var(--ink3)}.up{color:var(--ink2)}.ro{color:var(--rose)}.ok{color:var(--ok)}.wa{color:var(--warn)}.er{color:var(--danger)}.in{color:var(--info)}.cy{color:var(--cyan)}.wd{color:var(--wood)}
@@ -54,8 +56,8 @@ p.lead{margin:6px 0 0;color:var(--ink2);max-width:70ch}
 .fw{display:flex;align-items:center;flex:none;--g:10px}
 .fw.round{--g:8px;gap:6px;padding:0 8px}
 .fw-b{position:relative;display:flex;align-items:center;justify-content:center;box-sizing:border-box;flex:none;color:var(--ink3)}
-.fw.flat .fw-b{width:46px;height:32px}
-.fw.round .fw-b{width:28px;height:28px}
+.fw.flat .fw-b{width:46px;height:calc(var(--hit) + 4px)}
+.fw.round .fw-b{width:var(--hit);height:var(--hit)}
 .fw.round .fw-b::before{content:"";position:absolute;left:2px;top:2px;width:24px;height:24px;box-sizing:border-box;border:1px solid var(--edge);border-radius:50%}
 .fw-b.hov{background:var(--wash);color:var(--ink)}
 .fw.round .fw-b.hov{background:none}.fw.round .fw-b.hov::before{background:var(--wash)}
@@ -78,25 +80,66 @@ p.lead{margin:6px 0 0;color:var(--ink2);max-width:70ch}
 .fr-states{display:grid;grid-template-columns:repeat(3,1fr);gap:8px 20px}
 .fr-strip{display:flex;align-items:center;justify-content:flex-end;height:34px;background:var(--ground2);border:1px solid var(--edge)}
 .fr-cue{margin:2px 0 0;color:var(--ink3);font:400 10.5px/1.35 var(--mono)}
-.fs-page{flex:1;min-height:0;display:flex;justify-content:center;gap:20px;padding:16px 20px;background:var(--ground)}
-.fs-cell{display:flex;flex-direction:column;gap:4px;width:520px}.fs-cell .cap{margin:0}
-.fs-dlg{flex:1;min-height:0;display:flex;flex-direction:column;padding:14px 20px 14px;border:1px solid var(--edge);border-radius:24px;background:var(--ground2);box-shadow:0 18px 48px rgba(0,0,0,.6)}
+.fs-page{flex:1;min-height:0;display:flex;justify-content:center;align-items:center;gap:16px;padding:16px 20px;background:var(--ground)}
+.fs-cell{display:flex;flex-direction:column;gap:4px;width:528px}.fs-cell .cap{margin:0}
 .fs-row{display:flex;align-items:center;gap:10px;min-height:28px;font:400 12px/1.4 var(--mono)}
-.fs-name{color:var(--ink)}.fs-meta{color:var(--ink3)}.fs-row .seg{margin-left:auto}
+.fs-name{color:var(--ink)}.fs-meta{color:var(--ink3)}
 .fs-adv{margin:2px 0 4px;color:var(--ink3);font:400 10.5px/1.35 var(--mono)}
 .fs-status{min-height:15px;margin:2px 0 0;color:var(--ink2);font:400 10.5px/1.35 var(--mono)}
+/* The Settings dialog (docs/design.md 6.38): a rail of 12 rem and one panel, 44 rem wide and 34 rem high. Every size here is the app's rem at 12 px. The chosen row is `.it.on` (the wash and
+   the 2 px bar); the two rows with a trailing ellipsis open a dialog and are never chosen. Under 40 rem (`.nw`) the rail is a wrapping row of buttons and the bar is an underline. */
+.st-dlg{box-sizing:border-box;display:flex;flex-direction:column;width:528px;height:408px;overflow:hidden;font:400 12px/1.4 var(--mono);color:var(--ink)}
+.st-t{flex:none;margin:0;padding:12px 12px 0;font-size:12px;font-weight:700;line-height:1.3}
+.st-sl{flex:none;min-height:17px;margin:0;padding:4px 12px 0;color:var(--warn)}
+.st-body{flex:1;min-height:0;display:flex}
+.st-rail{flex:none;box-sizing:border-box;width:144px;display:flex;flex-direction:column;padding:4px 0;border-right:1px solid var(--edge);overflow:hidden}
+.st-rail .it{box-sizing:border-box;min-height:var(--hit);align-items:center;padding:0 12px}
+.st-rail .st-ac .it{color:var(--ink2)}
+.st-hr{flex:none;height:0;margin:4px 0;border-top:1px solid var(--edge)}
+.st-panel{flex:1;min-width:0;box-sizing:border-box;padding:12px;overflow:hidden}
+.st-g{min-width:0}
+.st-g>.lbl{display:block;padding:0 0 4px;color:var(--ink3)}
+.st-ch{margin:0 0 4px}.st-ch>.st-n{color:var(--ink2)}.st-ch .fs-row{min-height:0}
+.st-o{display:flex;flex-wrap:wrap;gap:0 12px}
+.st-op{display:flex;align-items:center;gap:6px;min-width:var(--hit);min-height:var(--hit)}
+.st-rd{flex:none;box-sizing:border-box;width:12px;height:12px;border:1px solid var(--ink3);border-radius:50%}
+.st-rd.on{border-color:var(--rose)}.st-rd.on::after{content:"";display:block;width:6px;height:6px;margin:2px;border-radius:50%;background:var(--rose)}
+.st-nr{display:flex;align-items:center;gap:8px;min-height:var(--hit)}
+.st-nr .l{flex:0 0 144px;color:var(--ink2)}
+.st-in{box-sizing:border-box;display:flex;align-items:center;width:84px;min-height:var(--hit);padding:0 6px;border:1px solid var(--edge);border-radius:4px;background:var(--ground)}
+.st-u{color:var(--ink3)}
+.st-foot{flex:none;display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;padding:8px 12px;border-top:1px solid var(--edge)}
+.st-foot .btn{white-space:nowrap}
+.st-page{flex:1;min-height:0;display:flex;justify-content:center;align-items:center;gap:16px;padding:16px 20px;background:var(--ground)}
+.st-cell{display:flex;flex-direction:column;gap:4px;width:528px}.st-cell .cap{margin:0}
+.st-dlg.nw{width:360px}
+.st-dlg.nw .st-body{flex-direction:column}
+.st-dlg.nw .st-rail{width:auto;flex-direction:row;flex-wrap:wrap;align-items:center;gap:4px;padding:6px 12px;border-right:0;border-bottom:1px solid var(--edge)}
+.st-dlg.nw .st-tl,.st-dlg.nw .st-ac{display:contents}
+.st-dlg.nw .st-rail .it{padding:0 10px;border:1px solid var(--edge);border-radius:4px}
+.st-dlg.nw .st-rail .it.on{box-shadow:inset 0 -2px var(--rose)}
+.st-dlg.nw .st-hr{height:var(--hit);margin:0 4px;border-top:0;border-left:1px solid var(--edge)}
 [data-os=mac] .rwc{display:none}[data-os=win] .lwc,[data-os=lin] .lwc{display:none}
-.titlebar{height:32px;background:var(--ground2);border-bottom:1px solid var(--edge);flex:none;gap:4px}
+.titlebar{height:calc(var(--hit) + 4px);background:var(--ground2);border-bottom:1px solid var(--edge);flex:none;gap:4px}
 .ws{height:22px;padding:0 11px;border-radius:999px;border:1px solid var(--edge);color:var(--ink3);font-weight:700;display:flex;align-items:center;gap:6px;white-space:nowrap}
 .ws .n{font-weight:400;font-size:10px;opacity:.8}
 .ws.on{background:var(--rose-deep);border-color:var(--rose-deep);color:#fff}
 .ws.plus{border-style:dashed}
-.tbtn{height:22px;padding:0 9px;border-radius:6px;display:flex;align-items:center;gap:6px;color:var(--ink2);white-space:nowrap}
+/* In the bar a pill's content box is the floor high with its 1 px border outside it (30 px in the 32 px row); its × is a square of the floor. */
+.titlebar .ws{box-sizing:content-box;height:var(--hit)}
+.titlebar .ws.plus{min-width:var(--hit);justify-content:center}
+.ws .x{width:var(--hit);height:var(--hit);display:flex;align-items:center;justify-content:center;margin:0 -11px 0 -2px;font-weight:400;opacity:.7}
+.tbtn{height:var(--hit);min-width:var(--hit);padding:0 9px;border-radius:6px;display:flex;align-items:center;justify-content:center;gap:6px;color:var(--ink2);white-space:nowrap}
+.tb-info{display:flex;align-items:center;white-space:nowrap;color:var(--ink3);padding:0 9px}
+/* The narrow window (docs/design.md 6.2): the app does this with a container query on the bar at 60 rem of its width; the page uses a class so that the view can show it. The host and the clock are not drawn, the chips keep their glyphs and the floor, and their words are the accessible name and the title. */
+.m.narrow{inset:0 280px;outline:1px solid var(--edge)}
+.narrow .tb-info,.narrow .tbtn .w,.narrow .ph .ctx,.narrow .status .rd{display:none}
+.narrow .status .en{margin-left:auto}
 .tbtn:hover,.tbtn.on{background:var(--wash);color:var(--rose)}
-.tabrow{height:28px;background:var(--pane);border-bottom:1px solid var(--edge);flex:none}
+.tabrow{height:calc(var(--hit) + 1px);background:var(--pane);border-bottom:1px solid var(--edge);flex:none}
 .tab{height:100%;padding:0 12px;display:flex;align-items:center;gap:7px;color:var(--ink3);border-right:1px solid var(--edge);white-space:nowrap}
 .tab.on{color:var(--ink);background:var(--wash);box-shadow:inset 0 -2px var(--rose)}
-.tab .x{opacity:.5;margin-left:4px}
+.tab .x{width:var(--hit);height:var(--hit);display:flex;align-items:center;justify-content:center;margin:0 -12px 0 -3px;opacity:.5}
 .attn{display:inline-flex;align-items:center;gap:3px;padding:0 3px;font-weight:700;white-space:nowrap}
 .attn .mk.ask{color:var(--info)}.attn .mk.bell{color:var(--warn)}.attn .mk.fail{color:var(--danger)}.attn .mk.done{color:var(--ok)}
 .attn-card{position:absolute;left:236px;top:84px;width:560px;padding:12px 16px;border-radius:8px;display:flex;flex-direction:column;gap:5px}
@@ -109,22 +152,30 @@ p.lead{margin:6px 0 0;color:var(--ink2);max-width:70ch}
 .body{display:flex;flex:1;min-height:0}
 .area{display:grid;grid-template-columns:1.25fr 1fr;grid-template-rows:1.25fr 1fr;flex:1;min-width:0;background:var(--edge);gap:1px}
 .pane{background:var(--pane);display:flex;flex-direction:column;position:relative;min-height:0}
-.ph{height:24px;padding:0 10px;gap:8px;border-bottom:1px solid var(--edge);flex:none;display:flex;align-items:center}
+.ph{height:var(--hit);padding:0 0 0 10px;gap:8px;border-bottom:1px solid var(--edge);flex:none;display:flex;align-items:center}
 .pane.f .ph{box-shadow:inset 0 1px var(--rose)}
 .dot{width:7px;height:7px;border-radius:50%;background:var(--ok);flex:none}
 .dot.wa{background:var(--warn)}.dot.in{background:var(--info)}.dot.er{background:var(--danger)}
 .ph .ctx{margin-left:auto;color:var(--ink3);white-space:nowrap}
-.ph .act{color:var(--ink3);letter-spacing:.2em;opacity:.7}
+.ph-b{align-self:flex-start;flex:none;width:var(--hit);height:var(--hit);display:flex;align-items:center;justify-content:center;color:var(--ink3)}
+.ph-b.on{background:var(--wash);color:var(--ink)}
+/* The pane menu (docs/design.md section 5, Pane menu): a floating layer under the header's `⋯`, right-aligned with it. */
+.pn-menu{position:absolute;z-index:7;right:var(--hit);top:var(--hit);width:max-content;min-width:192px;padding:4px 0;border-radius:8px}
+.pn-menu .it{min-height:var(--hit);align-items:center;padding:0 12px}
+.pn-menu .it .ch{color:var(--ink3);font-size:10px}
+.pn-menu .it.off{color:var(--ink3)}
+.pn-menu .pn-rule{height:1px;background:var(--edge);margin:4px 0}
 .chip{border:1px solid var(--edge);border-radius:999px;padding:0 8px;font-size:10px;color:var(--ink2);white-space:nowrap}
 .chip.k{color:var(--cyan);border-color:rgba(127,209,199,.4)}.chip.w{color:var(--warn);border-color:rgba(232,193,92,.4)}
 .term{padding:8px 10px;flex:1;min-height:0}
 .side{width:216px;background:var(--ground2);border-left:1px solid var(--edge);flex:none;display:flex;flex-direction:column;overflow:hidden}
 .sec{border-bottom:1px solid var(--edge);padding:8px 0}
-.sec .h{padding:0 12px 4px;display:flex;justify-content:space-between;color:var(--ink3)}
-.sec .i{padding:2px 12px;display:flex;gap:8px;align-items:center;color:var(--ink2);white-space:nowrap}
+.sec .h{padding:0 12px 4px;display:flex;justify-content:space-between;align-items:center;min-height:var(--hit);color:var(--ink3)}
+.sec .i{padding:2px 12px;min-height:var(--hit);display:flex;gap:8px;align-items:center;color:var(--ink2);white-space:nowrap}
 .sec .i.on{background:var(--wash);color:var(--rose);box-shadow:inset 2px 0 var(--rose)}
 .input{margin:4px 12px;border:1px solid var(--edge);border-radius:6px;padding:2px 8px;color:var(--ink3)}
-.status{height:24px;background:var(--ground2);border-top:1px solid var(--edge);flex:none;font-size:10px}
+.sec .input{display:flex;align-items:center;min-height:var(--hit)}
+.status{height:var(--hit);background:var(--ground2);border-top:1px solid var(--edge);flex:none;font-size:10px}
 .status span{padding:0 10px;height:100%;display:flex;align-items:center;gap:5px;color:var(--ink3);letter-spacing:.08em;text-transform:uppercase;border-right:1px solid var(--edge);white-space:nowrap}
 .status span:last-child{border:0}
 .bar{display:flex;gap:2px;height:8px;margin:2px 0}
@@ -133,7 +184,7 @@ p.lead{margin:6px 0 0;color:var(--ink2);max-width:70ch}
 .hint{background:var(--rose);color:#14091A;font-weight:700;padding:0 3px;border-radius:2px;margin-right:2px}
 .md{font-family:var(--sans);font-size:13px;line-height:1.55;padding:8px 12px}.md b{color:var(--rose)}
 .ed{display:flex;font-size:11.5px}.ed .g{color:var(--ink3);text-align:right;padding-right:10px;border-right:1px solid var(--edge);margin-right:10px;opacity:.7;user-select:none}
-/* Überlagerungen */
+/* Overlays */
 .ov{position:absolute;z-index:6}
 .scrim{position:absolute;inset:0;background:rgba(20,9,26,.55);z-index:5}
 .float{background:var(--ground2);border:1px solid var(--edge);box-shadow:0 18px 48px rgba(0,0,0,.6);border-radius:10px}
@@ -144,9 +195,51 @@ p.lead{margin:6px 0 0;color:var(--ink2);max-width:70ch}
 .field{display:grid;grid-template-columns:110px 1fr;gap:8px;align-items:center;padding:4px 0}
 .field .v{border:1px solid var(--edge);border-radius:6px;padding:3px 9px;background:var(--pane)}
 .btn{border:1px solid var(--edge);border-radius:8px;padding:4px 12px;color:var(--ink2)}
+/* Every button of the windows is at least the floor high; the phone rows keep their own half-scale sizes. */
+.m .btn{display:inline-flex;align-items:center;justify-content:center;min-height:var(--hit)}
 .btn.p{background:var(--rose-deep);border-color:var(--rose-deep);color:#fff;font-weight:700}
+/* The armed confirm (docs/design.md 6.37): the plain label and the armed words share one grid cell, so the button is as wide as the longer one
+   whether it is armed or not; the label that is not shown is hidden and not read. Armed: the words, a danger border and an underline (never rose). */
+.btn.ar,.m .btn.ar,.sv-btn.ar,.lk-btn.ar,.sv-pb.ar{display:inline-grid;justify-items:center;align-items:center}
+.ar>.ar-l{grid-area:1/1;white-space:nowrap}
+.ar>.ar-h{visibility:hidden}
+.ar.arm{border-color:var(--danger);color:var(--danger)}
+.ar.arm>.ar-l{text-decoration:underline}
+/* The Connections form (docs/design.md 6.8) and the two components it brings, the segmented choice and the disclosure (section 5). Every size here is the app's rem at 12 px. */
+/* Rose marks focus, action and the chosen state (selected segment, selected rail row, highlighted menu row) and the hover wash, each with a second cue; never decoration, never a warning (docs/design.md section 6 rule 4). */
+.sg{display:grid;grid-template-columns:repeat(var(--n,3),minmax(0,1fr));gap:1px;background:var(--edge);border:1px solid var(--edge);border-radius:4px;overflow:hidden}
+.sg.fit{grid-template-columns:repeat(var(--n),auto)}
+.sg-o{box-sizing:border-box;min-height:var(--hit);display:flex;align-items:center;gap:6px;padding:0 8px;background:var(--ground2);color:var(--ink2);overflow-wrap:anywhere}
+.sg-o .mk{flex:none;font-weight:400}
+.sg-o.on{background:color-mix(in srgb,var(--rose) 14%,var(--ground2));color:var(--ink)}
+.sg-o.on .tx{text-decoration:underline 2px var(--rose);text-underline-offset:5px}
+.dc{display:flex;align-items:center;gap:8px;min-height:var(--hit);min-width:0;color:var(--ink3)}
+.dc .gl{flex:none;width:12px;text-align:center}
+.dc .lbl{flex:none}
+.dc .sm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px}
+.cf-dlg{padding:14px 20px 14px;display:flex;flex-direction:column;font:400 12px/1.4 var(--mono);color:var(--ink)}
+.cf-t{font-size:12px;font-weight:700;line-height:1.3;margin:0 0 8px}
+.cf-st{min-height:17px;margin:0 0 6px}
+.cf-body{display:grid;grid-template-columns:168px minmax(0,1fr);gap:10px}
+.cf-list{align-self:start;border:1px solid var(--edge);border-radius:4px;overflow:hidden}
+.cf-list .it{padding:5px 8px;border-bottom:1px solid var(--edge)}.cf-list .it:last-child{border-bottom:0}
+.cf{display:flex;flex-direction:column;gap:2px;min-width:0}
+.cf-r{display:grid;grid-template-columns:108px minmax(0,1fr);gap:8px;align-items:center;min-height:var(--hit)}
+.cf-r .l{color:var(--ink2)}
+.cf-r .v{display:flex;align-items:center;min-height:var(--hit);padding:0 8px;border:1px solid var(--edge);border-radius:4px;background:var(--ground);color:var(--ink);overflow:hidden;white-space:nowrap}
+.cf-r .o{display:flex;flex-wrap:wrap;gap:0 12px;color:var(--ink2)}
+.cf-s{display:flex;flex-direction:column;gap:2px}.cf-s .l{color:var(--ink2)}
+.cf-h{margin:0;color:var(--ink3)}
+.cf-acts{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-top:12px}
+.cf-acts .btn{white-space:nowrap}
+.cf-page{flex:1;min-height:0;display:flex;gap:18px;padding:12px 18px;background:var(--ground);overflow:hidden}
+.cf-col{display:flex;flex-direction:column;gap:4px;flex:none}
+.cf-col .cap{margin:0}
+.cf-ph{--hit:44px;padding:10px;box-sizing:border-box}
+.cf-ph .cf-acts{margin-top:0}
 .sw{display:flex;gap:3px}.sw i{width:14px;height:14px;border-radius:3px;display:block}
-.kr{display:grid;grid-template-columns:210px 1fr 170px;gap:12px;padding:3px 8px;align-items:center}.kr.on{background:var(--wash);box-shadow:inset 2px 0 var(--rose)}.kr .kc{text-align:right}
+.kr{display:grid;grid-template-columns:210px 1fr 170px;gap:12px;padding:3px 8px;min-height:var(--hit);align-items:center}
+.kr .kc{display:flex;justify-content:flex-end}.kr .kbd{display:inline-flex;align-items:center;min-height:var(--hit);padding:0 8px}.kr.on{background:var(--wash);box-shadow:inset 2px 0 var(--rose)}.kr .kc{text-align:right}
 .drop{position:absolute;background:var(--wash);border:2px dashed var(--rose);z-index:5;display:grid;place-items:center;color:var(--rose);font-weight:700}
 /* AI chat pane (docs/design.md 6.12): the same parts as the page's chat, drawn with the variables above */
 .c-chat{display:flex;flex-direction:column;flex:1;min-height:0;position:relative}
@@ -303,6 +396,7 @@ p.lead{margin:6px 0 0;color:var(--ink2);max-width:70ch}
 .btn.dis{opacity:.5}
 .ph1 .c-setup{height:22px;padding:0 8px;font-size:9px}
 .ph1 .ap{padding:6px 8px;font-size:8px;line-height:1.35}
+.ph1 .ap-acts{flex-wrap:wrap;gap:4px}.ph1 .ap-acts .btn{max-width:100%}
 .ph1 .ap-s{min-height:11px}
 .ph1 .ap-g{padding:6px 6px 3px;margin-top:8px}
 .ph1 .ap-leg{font-size:8px;line-height:12px;top:-7px}
@@ -328,24 +422,25 @@ p.lead{margin:6px 0 0;color:var(--ink2);max-width:70ch}
 .ph1 .c-foot{gap:6px;font-size:8px}
 .ph1 .c-send{min-height:22px;min-width:22px;padding:0 8px;font-size:8px}
 .ph1 .c-row{height:22px;padding:0 8px;font-size:9px;gap:6px}
-/* AI chat in the sidebar (docs/design.md 6.18): the column in its AI form. Flat, hairline, no shadow; the rose marks the chat on screen only. */
+/* AI chat in the sidebar (docs/design.md 6.18): the column in its AI form. Flat, hairline, no shadow; rose marks the chat on screen (a wash, a 2 px bar and the mark ●) and the hover wash, as rule 4 of docs/design.md section 6 says. */
 .sa-side{overflow:hidden}
-.sa-head{display:flex;align-items:center;justify-content:space-between;flex:none;min-height:28px;padding:3px 12px;border-bottom:1px solid var(--edge);color:var(--ink3)}
+.sa-head{display:flex;align-items:center;justify-content:space-between;flex:none;min-height:var(--hit);padding:3px 12px;border-bottom:1px solid var(--edge);color:var(--ink3)}
 .sa-back{color:var(--ink3)}
 .sa-bar{display:flex;align-items:center;gap:6px;flex:none;padding:6px 12px;border-bottom:1px solid var(--edge)}
-.sa-title{flex:1;min-width:0;display:flex;align-items:center;gap:6px;min-height:24px;padding:0 8px;border:1px solid var(--edge);border-radius:5px;color:var(--ink);white-space:nowrap;overflow:hidden}
+.sa-title{flex:1;min-width:0;display:flex;align-items:center;gap:6px;min-height:var(--hit);padding:0 8px;border:1px solid var(--edge);border-radius:5px;color:var(--ink);white-space:nowrap;overflow:hidden}
 .sa-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}.sa-caret{flex:none;color:var(--ink3)}
-.sa-new{flex:none;display:inline-flex;align-items:center;min-height:24px;padding:0 8px;border:1px solid var(--edge);border-radius:5px;color:var(--ink);white-space:nowrap}
+.sa-new{flex:none;display:inline-flex;align-items:center;min-height:var(--hit);padding:0 8px;border:1px solid var(--edge);border-radius:5px;color:var(--ink);white-space:nowrap}
 .sa-status{flex:none;padding:3px 12px;border-bottom:1px solid var(--edge);color:var(--ink3);font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sa-list{flex:none;border-bottom:1px solid var(--edge)}
 .sa-note{padding:3px 12px 0;color:var(--ink3);font-size:10px}
-.sa-row{display:flex;align-items:stretch;border-left:2px solid transparent}.sa-row.on{background:var(--wash);border-left-color:var(--rose)}
-.sa-pick{flex:1;min-width:0;display:grid;grid-template-columns:12px minmax(0,1fr);column-gap:6px;align-items:center;min-height:28px;padding:3px 8px}
+.sa-row{position:relative;display:flex;align-items:stretch;border-left:2px solid transparent}.sa-row.on{background:var(--wash);border-left-color:var(--rose)}
+.sa-pick{flex:1;min-width:0;display:grid;grid-template-columns:12px minmax(0,1fr);column-gap:6px;align-items:center;min-height:var(--hit);padding:3px 8px}
 .sa-mk{grid-column:1;grid-row:1/3;align-self:start}
 .sa-nm{grid-column:2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sa-mt{grid-column:2;color:var(--ink3);font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.sa-del{align-self:center;flex:none;display:inline-flex;align-items:center;justify-content:center;min-height:24px;min-width:24px;margin-right:8px;padding:0 7px;border:1px solid var(--edge);border-radius:5px;color:var(--ink3);font-size:10px;white-space:nowrap}
-.sa-del.arm{border-color:var(--danger);color:var(--danger);text-decoration:underline}
+.sa-del{align-self:center;flex:none;display:inline-flex;align-items:center;justify-content:center;min-height:var(--hit);min-width:var(--hit);margin-right:8px;padding:0 7px;border:1px solid var(--edge);border-radius:5px;color:var(--ink3);font-size:10px;white-space:nowrap}
+/* Armed (docs/design.md 6.37): the button becomes a layer over the row, from 2rem in (right after the mark) to half a rem from the right edge, so the title and the line under it are hidden for those 4 seconds and nothing moves. */
+.sa-del.arm{position:absolute;inset:0 8px 0 24px;margin:0;z-index:1;background:var(--ground2);border-color:var(--danger);color:var(--danger);text-decoration:underline}
 .sa-chat{flex:1;min-height:0;display:flex;flex-direction:column;border-top:1px solid var(--edge)}
 .sa-side .c-bar{min-height:30px;padding:3px 12px}
 .sa-side .c-log{padding:8px 12px;font-size:12.5px}
@@ -393,7 +488,7 @@ p.lead{margin:6px 0 0;color:var(--ink2);max-width:70ch}
 .aw-foot{color:var(--ink3)}
 .aw-fault{color:var(--warn);text-decoration:underline}
 .aw-acts{display:flex;justify-content:space-between;gap:8px}
-.aw-acts .btn{display:inline-flex;align-items:center;min-height:28px;padding:0 10px;border-radius:5px;font:500 10px var(--mono);letter-spacing:.1em;text-transform:uppercase}
+.aw-acts .btn{display:inline-flex;align-items:center;min-height:var(--hit);padding:0 10px;border-radius:5px;font:500 10px var(--mono);letter-spacing:.1em;text-transform:uppercase}
 .aw-acts .btn.p.off{background:none;border-color:var(--edge);color:var(--ink3);font-weight:500}
 .aw-acts .btn.off{color:var(--ink3)}
 .aw-grid{display:grid;grid-template-columns:repeat(4,264px);gap:16px;justify-content:center;align-content:start;padding:18px 12px;flex:1;background:var(--ground)}
@@ -467,7 +562,7 @@ p.lead{margin:6px 0 0;color:var(--ink2);max-width:70ch}
 .wb-host{margin-left:auto}
 .wb-title{font-size:1.2em;font-weight:700;margin:0 0 .35rem;display:flex;align-items:center;gap:.6rem}
 .wb-lead{margin:0 0 .8rem;color:var(--ink3)}
-.wb-box .btn{display:flex;align-items:center;justify-content:center;min-height:1.75rem;white-space:nowrap}
+.wb-box .btn{display:flex;align-items:center;justify-content:center;min-height:var(--hit);white-space:nowrap}
 .wb-box .btn.full{width:100%;margin:0 0 .5rem}
 .wb-box .btn.off{color:var(--ink3)}
 .wb-box .btn.fo,.wb-in.fo{outline:2px solid var(--rose);outline-offset:1px}
@@ -500,7 +595,8 @@ p.lead{margin:6px 0 0;color:var(--ink2);max-width:70ch}
 .wb-r{display:flex;align-items:center;gap:.6rem;min-height:1.5rem}
 .wb-r .nm{color:var(--ink)}.wb-r .mt{color:var(--ink3)}.wb-r .st{margin-left:auto;color:var(--ink3)}
 .wb-r .st.ok{color:var(--ok)}
-.wb-r .btn{min-height:1.5rem;padding:0 .6rem;font-size:.85em;font-weight:500;letter-spacing:.1em;text-transform:uppercase}
+.wb-r .btn{min-height:var(--hit);padding:0 .6rem;font-size:.85em;font-weight:500;letter-spacing:.1em;text-transform:uppercase}
+.wb-rule{height:1px;margin:.35rem 0;background:var(--edge)}
 .wb-r .cur-s{color:var(--ink)}
 .wb-r .cur-s::before{content:"\25CF  "}
 .wb-acts{display:flex;justify-content:flex-end;gap:.5rem;margin:.6rem 0 0}
@@ -530,7 +626,7 @@ p.lead{margin:6px 0 0;color:var(--ink2);max-width:70ch}
 .wb-notif .ap{padding:0}
 /* The monitor of another computer (docs/design.md 6.5, On another computer). `kimon` is the monitor of a Linux host beside its shell; `kimonstates` is the ground only: the
    line above the bars while the pane connects, when the host does not answer (the last numbers stay, dimmed), when it is not Linux and when its key is not known yet.
-   The warn line has the words, an underline and the mark ! besides its colour; rose is only the focus line of the focused pane. */
+   The warn line has the words, an underline and the mark ! besides its colour; rose is the focus line of the focused pane, as rule 4 of docs/design.md section 6 says. */
 .mo-mon{padding:8px 10px;flex:1;min-height:0;overflow:hidden;font:400 12px/1.5 var(--mono);color:var(--ink)}
 .mo-note{margin:0 0 8px;white-space:normal;overflow-wrap:anywhere;color:var(--ink3)}
 .mo-note[data-tone=warn]{color:var(--warn);text-decoration:underline}
@@ -547,10 +643,10 @@ p.lead{margin:6px 0 0;color:var(--ink2);max-width:70ch}
 .mo-grid{display:grid;grid-template-columns:repeat(2,336px);gap:10px 28px;justify-content:center;align-content:start;align-items:start;padding:10px 12px;flex:1;background:var(--ground)}
 .mo-cell .cap{margin:6px 0 0}
 .mo-frame{box-sizing:border-box;width:336px;border:1px solid var(--edge);border-radius:8px;background:var(--pane);overflow:hidden}
-.mo-frame .ph{height:24px}
+.mo-frame .ph{height:var(--hit);padding-right:10px}
 /* The integration block (docs/design.md 6.25). `kint` is a Kubernetes pods block beside its shell; `kintstates` is the ground only: reading, the tool not found
    (the places looked in, a path field, two buttons), an error that keeps the last rows dimmed, and a list that was cut. The classes and the words are those of
-   app/src/integrate.css. Status is a word, a mark ! and an underline besides its colour; rose is the focus line of the pane and the selected row only. */
+   app/src/integrate.css. Status is a word, a mark ! and an underline besides its colour; rose is the focus line of the pane and the chosen row (a wash and a 2 px bar), as rule 4 of docs/design.md section 6 says. */
 .ig-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-height:36px;padding:4px 10px;border-bottom:1px solid var(--edge);color:var(--ink2);flex:none}
 .ig-chip{display:inline-flex;align-items:center;min-height:28px;padding:0 10px;border:1px solid var(--edge);border-radius:999px;color:var(--ink);white-space:nowrap}
 .ig-prod{color:var(--warn);text-decoration:underline;white-space:nowrap}.ig-prod::before{content:"! ";font-weight:700}
@@ -576,31 +672,32 @@ p.lead{margin:6px 0 0;color:var(--ink2);max-width:70ch}
 .ig-status{flex:none;min-height:24px;padding:3px 10px;border-top:1px solid var(--edge);color:var(--ink3);font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ig-status.warn{color:var(--warn);text-decoration:underline;white-space:normal;overflow-wrap:anywhere}.ig-status.warn::before{content:"! ";font-weight:700}
 .ig-frame{box-sizing:border-box;width:336px;border:1px solid var(--edge);border-radius:8px;background:var(--pane);overflow:hidden;display:flex;flex-direction:column}
-.ig-frame .ph{height:24px}.ig-frame .ig-table td{max-width:96px}
+.ig-frame .ph{height:var(--hit);padding-right:10px}.ig-frame .ig-table td{max-width:96px}
 .ig-frame .ph .ctx{flex:1;overflow:hidden;text-overflow:ellipsis;direction:rtl;text-align:right}.ig-frame .ph .ctx>span{direction:ltr;unicode-bidi:isolate}
 /* The Context section of the sidebar, the status line segments and the chip of a pane (docs/design.md 6.11). The classes and the words are those of
    app/src/sidebar.css and chrome.css. Production, not found and signed out are a word, an underline and the mark ! besides their colour; rose is the
-   current value of the open list and the focus only. A name is shown as it is (a name is not a label), so the segments are not set in capitals. */
-.cx-row{padding:3px 12px 6px}
-.cx-head{display:flex;align-items:center;gap:6px;min-width:0}
+   chosen value of the open list (a wash and the mark ●) and the focus, as rule 4 of docs/design.md section 6 says. A name is shown as it is (a name is not a label), so the segments are not set in capitals. */
+.cx-row{padding:0 12px}
+.cx-r1{display:flex;align-items:center;gap:4px;min-width:0;min-height:var(--hit);padding:0;box-sizing:border-box}
 .cx-mark{flex:none;min-width:18px;color:var(--ink2)}
-.cx-label{flex:none;color:var(--ink2);font:500 11px var(--mono);letter-spacing:.1em;text-transform:uppercase}
-.cx-words{display:flex;flex:1 1 auto;justify-content:flex-end;flex-wrap:wrap;gap:6px;min-width:0}
-.cx-word{color:var(--ink3)}
+.cx-caret{flex:none;margin-left:2px;color:var(--ink3)}
+.cx-plain{color:var(--ink);padding:0 7px}
+.cx-word{margin:0 0 4px 24px;color:var(--ink3)}
 .cx-word.production,.cx-word.missing,.cx-word.signed_out{color:var(--warn);text-decoration:underline}
 .cx-word.production::before,.cx-word.missing::before,.cx-word.signed_out::before{content:"! ";font-weight:700}
-.cx-acts{display:flex;flex-wrap:wrap;gap:4px;margin:3px 0 0 24px}
-.cx-act,.cx-value{display:inline-flex;align-items:center;box-sizing:border-box;min-height:28px;padding:0 6px;border:1px solid var(--edge);border-radius:6px;color:var(--ink2);white-space:nowrap}
+.cx-acts{display:flex;flex-wrap:wrap;gap:4px;margin:0 0 4px 24px}
+.cx-act,.cx-value{display:inline-flex;align-items:center;box-sizing:border-box;min-height:var(--hit);padding:0 6px;border:1px solid var(--edge);border-radius:6px;color:var(--ink2);white-space:nowrap}
 .cx-act.on,.cx-value.on{background:var(--wash);border-color:var(--rose)}
-.cx-sel{display:flex;flex-wrap:wrap;align-items:center;gap:3px;margin-left:24px;min-width:0;color:var(--ink)}
-.cx-sep{color:var(--ink3)}
-.cx-value{color:var(--ink)}.cx-value.cx-small{font-size:11px;color:var(--ink2)}
+/* The selection buttons fill their row (they are the row's height, so each is at least the hit floor); the value is cut with an ellipsis (its whole text is the title and the list). */
+.cx-value{display:block;flex:0 1 auto;min-width:0;height:var(--hit);min-height:0;line-height:calc(var(--hit) - 2px);overflow:hidden;text-overflow:ellipsis;color:var(--ink)}
+.cx-value.cx-small{font-size:11px;color:var(--ink2)}
 .cx-row.stale .cx-value{color:var(--ink3)}
 .cx-reason,.cx-note{margin:3px 0 0 24px;color:var(--ink3);overflow-wrap:anywhere}
 .cx-reason{color:var(--warn);text-decoration:underline}.cx-reason::before{content:"! ";font-weight:700}
 .cx-list{margin:3px 0 0 24px;border:1px solid var(--edge);background:var(--ground2)}
 .cx-opt{display:flex;align-items:center;gap:8px;min-height:28px;padding:0 6px;border-left:2px solid transparent;color:var(--ink);white-space:nowrap}
-.cx-opt.on{background:var(--wash);border-left-color:var(--rose)}.cx-opt .m{flex:none;width:12px}.cx-opt .d{color:var(--ink3)}
+.cx-opt.on{background:var(--wash);border-left-color:var(--rose)}.cx-opt .cx-m{flex:none;width:12px}.cx-opt .d{color:var(--ink3)}
+.cx-opt.act{color:var(--ink2)}.cx-opt.rule{border-top:1px solid var(--edge)}
 .cx-path{margin:3px 0 0 24px}.cx-path .ig-pathrow{display:flex;flex-wrap:wrap;gap:4px}.cx-path .ig-path{flex:1 1 100%;margin:0}
 .cx-line{margin:4px 12px 0;color:var(--ink3);overflow-wrap:anywhere}
 .cx-line.warn{color:var(--warn);text-decoration:underline}.cx-line.warn::before{content:"! ";font-weight:700}
@@ -611,11 +708,13 @@ p.lead{margin:6px 0 0;color:var(--ink2);max-width:70ch}
 .status .cseg .ct{color:var(--ink2)}.status .cseg.stale .ct{color:var(--ink3)}
 .status .cseg .pw{margin-left:6px;color:var(--warn);text-decoration:underline;font-weight:700;text-transform:uppercase}.status .cseg .pw::before{content:"! "}
 .status .cseg .stl{margin-left:6px;color:var(--ink3);text-transform:lowercase}
+/* The segment is a button: its last mark is a dim ▾ (docs/design.md 6.11). It shows the sidebar and does not open a menu in place. */
+.status .cseg .dn{margin-left:6px;color:var(--ink3)}
 .phchip{flex:none;display:inline-flex;align-items:center;gap:6px;max-width:60%;box-sizing:border-box;padding:0 6px;border:1px solid var(--edge);border-radius:999px;color:var(--ink2);white-space:nowrap;overflow:hidden}
 .phchip>span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis}.phchip .pw{flex:none;color:var(--warn);text-decoration:underline}.phchip .pw::before{content:"! ";font-weight:700}
 /* The card of an integration action (docs/design.md 6.26). The classes and the words are those of app/src/integrate.css. A 2 px bar runs along the left edge (warn while a decision
    is needed, danger when armed or when the card can only be denied, a hairline after); the guard line, the armed line and the fault line are a word, an underline and the mark !
-   besides their colour; rose is the solid Allow once only. The floating layer is the only shadow. */
+   besides their colour; the one rose fill is the solid Allow once button, and an armed confirm is never rose (docs/design.md section 6 rule 4). The floating layer is the only shadow. */
 .ic-card{width:288px;box-sizing:border-box;padding:10px;border-radius:8px;border-left:2px solid var(--warn);color:var(--ink);font:400 12px/1.4 var(--mono);text-align:left}
 .ic-card[data-mode=armed],.ic-card[data-mode=cannot]{border-left-color:var(--danger)}
 .ic-card[data-mode=sending],.ic-card[data-mode=done],.ic-card[data-mode=ended]{border-left-color:var(--edge)}
@@ -639,7 +738,7 @@ p.lead{margin:6px 0 0;color:var(--ink2);max-width:70ch}
 .ic-fault{color:var(--danger);text-decoration:underline}.ic-fault::before{content:"!";margin-right:.6ch;font-weight:700;display:inline-block}
 .ic-foot{color:var(--ink3);font-size:11px}
 .ic-acts{display:flex;flex-direction:row-reverse;justify-content:space-between;gap:8px;margin:0 0 6px}
-.ic-acts .btn{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-height:28px;padding:0 10px;border-radius:5px;font:500 10px var(--mono);letter-spacing:.1em;text-transform:uppercase;text-align:center}
+.ic-acts .btn{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-height:var(--hit);padding:0 10px;border-radius:5px;font:500 10px var(--mono);letter-spacing:.1em;text-transform:uppercase;text-align:center}
 .ic-acts .btn.p.arm{background:var(--danger);border-color:var(--danger);color:var(--ground)}
 .ic-acts .btn.off,.ic-acts .btn.p.off{background:none;border-color:var(--edge);color:var(--ink3);font-weight:500}
 .ic-grid{display:grid;grid-template-columns:repeat(4,264px);gap:16px;justify-content:center;align-content:start;padding:10px 12px;flex:1;background:var(--ground);overflow:hidden}
@@ -649,7 +748,7 @@ p.lead{margin:6px 0 0;color:var(--ink2);max-width:70ch}
 .dot.ex{box-sizing:border-box;background:none;border:1px solid var(--ink3);position:relative}
 .dot.ex::after{content:"";position:absolute;left:-4px;right:-4px;top:calc(50% - .5px);height:1px;background:var(--ink3)}
 .ig-frame .ph .ctx.ic-exited{color:var(--warn);text-decoration:underline}.ic-exited>span::before{content:"! ";font-weight:700}
-/* Handys */
+/* Phones */
 .phones{display:flex;gap:16px;flex-wrap:wrap;width:fit-content;max-width:100%}
 .ph1{width:200px;height:400px;border:1px solid var(--edge);border-radius:22px;overflow:hidden;background:var(--ground);display:flex;flex-direction:column;font:400 10px/1.5 var(--mono);position:relative}
 .ph1 .t{height:30px;background:var(--ground2);border-bottom:1px solid var(--edge);display:flex;align-items:center;gap:6px;padding:0 10px;flex:none}
@@ -681,7 +780,7 @@ p.lead{margin:6px 0 0;color:var(--ink2);max-width:70ch}
 .tb-row .tab{min-width:44px}.tb-row .tab .tb-x{width:44px;height:44px;display:flex;align-items:center;justify-content:center;margin:0 -12px 0 4px;opacity:.7}
 .tb-area{display:flex;flex:1;min-width:0;background:var(--edge);gap:1px;position:relative}.tb-area .pane{flex:1}
 .tb-area .ph{height:44px;padding:0 0 0 10px}
-.tb-act{display:flex;gap:0;letter-spacing:0;margin-left:0}.tb-act span{width:44px;height:44px;display:flex;align-items:center;justify-content:center}
+.tb-area .ph-b{width:44px;height:44px}
 .tb-hit{position:absolute;top:0;bottom:0;left:calc(50% - 12px);width:24px;background:repeating-linear-gradient(135deg,rgba(246,239,230,.12) 0 2px,transparent 2px 6px);pointer-events:none;z-index:3}
 .tb-acc{padding:4px 8px;gap:6px}
 .tb-acc span{flex:none;width:72px;height:44px;display:flex;align-items:center;justify-content:center;font-size:12px;padding:0}
@@ -708,7 +807,7 @@ p.lead{margin:6px 0 0;color:var(--ink2);max-width:70ch}
 .lk-sw.off{flex-direction:row-reverse;justify-content:flex-end;padding:0 6px 0 4px;border-color:var(--edge);background:none;color:var(--ink3)}
 .lk-sw.off i{box-sizing:border-box;background:none;border:1px solid currentColor}
 .lk-btn.dis{border-style:dashed;color:var(--ink3)}
-.sy-acts{flex-wrap:nowrap;gap:3px}.sy-acts .lk-btn{padding:0 5px}
+.sy-acts{flex-wrap:wrap;gap:3px}.sy-acts .lk-btn{padding:0 5px}
 .lk-set{display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:22px}
 .lk-pause{display:inline-block;margin-right:3px;font-weight:700}
 .ho-row,.sh-row{min-height:22px;padding:2px 14px;font-size:8px;white-space:normal;align-items:center}
@@ -760,7 +859,7 @@ td:first-child{color:var(--ink);font-weight:600;white-space:nowrap}
 .im-sel{background:var(--sel);z-index:6}
 .im-cur{background:var(--rose);width:7.2px;height:16px;z-index:6}
 /* Server sessions (docs/design.md 6.34) and devices (6.35). The state dot of the server row and of a remote pane is a shape: filled, hollow, dotted, hollow with a dash. The writer label is a square and a word:
-   filled square for WRITING, hollow for WATCHING, dashed for FREE. It is never rose: rose marks focus and action only. */
+   filled square for WRITING, hollow for WATCHING, dashed for FREE. It is never rose: rose marks focus, action and a chosen state, and this label is none of them. */
 .sv-dot{position:relative;display:inline-block;flex:none;width:7px;height:7px;box-sizing:border-box;border-radius:50%;border:1px solid var(--ink3)}
 .sv-dot[data-s=in]{background:var(--ink);border-color:var(--ink)}
 .sv-dot[data-s=wait]{border-style:dotted;border-color:var(--ink2)}
@@ -774,9 +873,7 @@ td:first-child{color:var(--ink);font-weight:600;white-space:nowrap}
 .sv-sq{display:inline-block;flex:none;width:7px;height:7px;box-sizing:border-box;border:1px solid currentColor}
 .sv-sq.w{background:currentColor}.sv-sq.f{border-style:dashed}
 .sv-take{display:inline-flex;align-items:center;flex:none;height:20px;padding:0 8px;border:1px solid var(--edge);border-radius:3px;color:var(--ink);font:500 10px var(--mono);letter-spacing:.1em;text-transform:uppercase;white-space:nowrap}
-.sv-x{display:inline-block}
 .sv-btn{display:inline-flex;align-items:center;justify-content:center;min-height:28px;padding:0 10px;border:1px solid var(--edge);border-radius:6px;color:var(--ink);font:500 10px var(--mono);letter-spacing:.1em;text-transform:uppercase;white-space:nowrap}
-.sv-btn.arm{border-color:var(--danger);color:var(--danger)}
 .sv-btn.dis{border-style:dashed;color:var(--ink3)}
 .sv-btn.p{background:var(--rose-deep);border-color:var(--rose-deep);color:#fff;font-weight:700}
 .sv-dlg{display:flex;flex-direction:column;overflow:hidden}
@@ -786,10 +883,12 @@ td:first-child{color:var(--ink);font-weight:600;white-space:nowrap}
 .sv-stw{color:var(--ink2);white-space:nowrap}
 .sv-acts{display:flex;gap:6px;margin-left:auto;flex:none}
 .sv-help{margin:2px 0 6px;color:var(--ink3);font:400 10.5px/1.35 var(--mono)}
-.sv-sess{display:grid;grid-template-columns:140px 150px 58px 68px 86px 64px 1fr;align-items:center;gap:0 8px;min-height:36px;padding:0 4px;border-top:1px solid var(--edge)}
-.sv-st{color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.sv-dir{color:var(--ink2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.sv-sz,.sv-at,.sv-att{color:var(--ink3);white-space:nowrap}
+.sv-sess{display:grid;grid-template-columns:64px minmax(0,1fr) auto;grid-template-areas:"wr st acts" ". sub acts";align-items:center;gap:1px 8px;min-height:42px;padding:4px;border-top:1px solid var(--edge)}
+.sv-st{grid-area:st;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sv-sub{grid-area:sub;color:var(--ink3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sv-sess .sv-wr{grid-area:wr}
+.sv-sess .sv-acts{grid-area:acts;margin-left:0;gap:0}
+.sv-sess .sv-end{display:inline-flex;margin-left:12px;padding-left:12px;border-left:1px solid var(--edge)}
 .sv-wr{display:inline-flex;align-items:center;gap:5px;color:var(--ink2);white-space:nowrap}
 .sv-mgr{display:flex;flex:1;min-height:0;border-top:1px solid var(--edge);margin-top:8px}
 .sv-frame{border:1px solid var(--edge);border-radius:6px;background:var(--pane);overflow:hidden}
@@ -823,7 +922,7 @@ td:first-child{color:var(--ink);font-weight:600;white-space:nowrap}
 .dv-box .wb-f{margin:0 0 .45rem}
 .dv-box .wb-lead{margin:0 0 .5rem}
 .dv-box .wb-acts{margin:.3rem 0 0}
-.dv-box .btn{display:flex;align-items:center;justify-content:center;min-height:1.75rem;white-space:nowrap}
+.dv-box .btn{display:flex;align-items:center;justify-content:center;min-height:var(--hit);white-space:nowrap}
 .dv-code{margin:0 0 .5rem;padding:.5rem .6rem;border:1px solid var(--edge);border-radius:6px;background:var(--ground);text-align:center;color:var(--ink);font:700 22px/1.25 var(--mono);letter-spacing:.14em}
 .dv-kv{display:grid;grid-template-columns:5.5rem 1fr;gap:.15rem .6rem;margin:0 0 .5rem}
 .dv-kv .k{color:var(--ink3)}.dv-kv .v{color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -841,12 +940,11 @@ td:first-child{color:var(--ink);font-weight:600;white-space:nowrap}
 .wb-box.dv-dlg{width:100%}
 .dv-dlg .wb-r{min-height:1.75rem;flex-wrap:wrap}.dv-dlg .wb-r .nm,.dv-dlg .wb-r .mt{white-space:nowrap}
 .dv-dlg .wb-r .st:empty{display:none}.dv-dlg .wb-r .btn{margin-left:auto}
-.wb-r .btn.arm{border-color:var(--danger);color:var(--danger)}
 .dv-tbl{width:100%;border-collapse:collapse;font-size:.85em;table-layout:fixed}.dv-tbl th:nth-child(1),.dv-tbl td:nth-child(1){width:25%}.dv-tbl th:nth-child(2),.dv-tbl td:nth-child(2){width:11%}.dv-tbl th:nth-child(3),.dv-tbl td:nth-child(3){width:15%}.dv-tbl th:nth-child(4),.dv-tbl td:nth-child(4){width:27%}.dv-tbl th:nth-child(5),.dv-tbl td:nth-child(5){width:22%}.dv-tbl th{white-space:nowrap}.dv-tbl td{overflow:hidden;text-overflow:ellipsis}
 .dv-tbl th{padding:.3rem .4rem;font-size:9px}
 .dv-tbl td{padding:.3rem .4rem;color:var(--ink2);white-space:nowrap}
 .dv-tbl td:first-child{color:var(--ink);font-weight:500}
-.dv-tbl .btn{display:inline-flex;align-items:center;min-height:1.5rem;padding:0 .5rem;font-size:.85em;font-weight:500;letter-spacing:.1em;text-transform:uppercase}
+.dv-tbl .btn{display:inline-flex;align-items:center;min-height:var(--hit);padding:0 .5rem;font-size:.85em;font-weight:500;letter-spacing:.1em;text-transform:uppercase}
 .dv-sw{display:flex;align-items:center;gap:.6rem;min-height:1.75rem}
 .dv-sw .nm{color:var(--ink)}
 .dv-sw .sv-sw{margin-left:auto}
@@ -881,12 +979,14 @@ td:first-child{color:var(--ink);font-weight:600;white-space:nowrap}
 .ph1 .sv-sheet .sv-help{font-size:7.5px;margin:2px 0 4px}
 .ph1 .sv-sheet .sv-btn{min-height:22px;min-width:22px;padding:0 7px;font-size:7px;border-radius:5px}
 .ph1 .sv-sheet .sv-acts{margin-left:0;flex:1 0 100%;gap:4px}
-.ph1 .sv-psess{display:flex;align-items:center;gap:4px;min-height:22px;padding:2px 0;border-top:1px solid var(--edge)}
-.ph1 .sv-ptx{flex:1 1 0;min-width:0;display:flex;flex-direction:column}
-.ph1 .sv-pt{color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ph1 .sv-pm{color:var(--ink3);font-size:7px;line-height:1.3}
-.ph1 .sv-psess .sv-wr{font-size:7px;gap:3px;align-self:flex-start;margin-top:1px}
+.ph1 .sv-psess{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-areas:"wr pt" "pm pm" "pa pa";align-items:center;gap:1px 4px;min-height:22px;padding:2px 0;border-top:1px solid var(--edge)}
+.ph1 .sv-pt{grid-area:pt;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ph1 .sv-pm{grid-area:pm;color:var(--ink3);font-size:7px;line-height:1.3;overflow-wrap:anywhere}
+.ph1 .sv-psess .sv-wr{grid-area:wr;font-size:7px;gap:3px}
+.ph1 .sv-pa{grid-area:pa;justify-self:end;display:flex;align-items:center}
+.ph1 .sv-pend{display:inline-flex;margin-left:6px;padding-left:6px;border-left:1px solid var(--edge)}
 .ph1 .sv-pb{display:inline-flex;align-items:center;justify-content:center;min-height:22px;min-width:22px;padding:0 5px;border:1px solid var(--edge);border-radius:5px;color:var(--ink);font:500 6.5px var(--mono);letter-spacing:.06em;text-transform:uppercase;white-space:nowrap}
+.ph1 .sv-pb.ar{display:inline-grid;justify-items:center}
 </style>
 
 <div class="wrap" id="root" data-os="mac">
@@ -966,7 +1066,7 @@ td:first-child{color:var(--ink);font-weight:600;white-space:nowrap}
   <div class="phones" id="phones-handover"></div>
 
   <h2>Server sessions on a phone</h2>
-  <p class="lead">The Connections view is the screen: the server row, its sessions and every button are at least 44 px high (22 px at the scale of the mock). A session row says its title and whether it is free or held and wraps the rest. In the pane the writer label and Take over sit in the top strip; the name of the pane is cut first. Left, the phone's sheet: its group Connections, before Files, has the row Connections…, which opens the view and is the one way to it without a hardware keyboard. In the middle, the sessions sheet; right, a pane that watches. A drawing of the design: nothing of it was run on a phone.</p>
+  <p class="lead">The Connections view is the screen: the server row, its sessions and every button are at least 44 px high (22 px at the scale of the mock). A session row says its state (free or in use) and its title and wraps the rest. In the pane the writer label and Take over sit in the top strip; the name of the pane is cut first. Left, the phone's sheet: its group Connections, before Files, has the row Connections…, which opens the view and is the one way to it without a hardware keyboard. In the middle, the sessions sheet; right, a pane that watches. A drawing of the design: nothing of it was run on a phone.</p>
   <div class="phones" id="phones-server"></div>
 
   <h2>A full top strip on a phone</h2>
@@ -991,13 +1091,24 @@ td:first-child{color:var(--ink);font-weight:600;white-space:nowrap}
 
 <script>
 const $=s=>document.querySelector(s);
+/* The armed confirm of docs/design.md 6.37: `plain` and `words` share one grid cell, `on` shows the armed one. `armBtn` is a button that asks twice (a hairline `.btn`); `label` is the armed accessible name. */
+const arm=(plain,words,on)=>`<span class="ar-l${on?'':' ar-h'}"${on?'':' aria-hidden="true"'}>${words}</span><span class="ar-l${on?' ar-h':''}"${on?' aria-hidden="true"':''}>${plain}</span>`;
+const armBtn=(plain,words,o={})=>`<span class="btn ar${o.on?' arm':''}${o.cls?' '+o.cls:''}" data-armed="${!!o.on}"${o.on&&o.label?` aria-label="${o.label}"`:''}>${arm(plain,words,o.on)}</span>`;
 const wcL='<div class="wc mac lwc"><i></i><i></i><i></i></div>';
 /* The window buttons (docs/design.md 6.33): `fwBtn(kind,state)` is one button, `fwGroup(style,kinds,states)` a group. The platform views draw Windows flat and Linux round with all three. */
 const fwNames={min:'Minimize',max:'Maximize',rest:'Restore',x:'Close'};
 const fwBtn=(kind,state='')=>`<span class="fw-b${state?' '+state:''}" role="img" aria-label="${fwNames[kind]}" title="${fwNames[kind]}"><i class="fw-g ${kind}"></i></span>`;
 const fwGroup=(style,kinds=['min','max','x'],states={},extra='')=>`<div class="fw ${style}${extra}">${kinds.map(k=>fwBtn(k,states[k]||'')).join('')}</div>`;
 const wcRight=()=>{const os=$('#root').dataset.os;return os==='win'?`<div class="wc win rwc">${fwGroup('flat')}</div>`:os==='lin'?`<div class="wc lin rwc">${fwGroup('round')}</div>`:''};
-const P=(dot,ico,t,ctx,body,o={})=>`<div class="pane ${o.f?'f':''}" style="${o.s||''}"><div class="ph"><i class="dot ${dot}"></i><span class="dim">${ico}</span><b class="lbl">${t}</b>${o.chip||''}<span class="ctx">${ctx}</span><span class="act">${o.act||'⊞ ⤢ ✕'}</span></div>${body}</div>`;
+/* The pane menu (docs/design.md section 5, Pane menu). The chords are those of the running platform (the core's table, `chord()` below); a blank where the action has none.
+   The view draws a workspace of one tab, so both `Move to ... tab` entries are dim (and `aria-disabled`) and say `one tab` in the place of a chord, their second cue (rule 5); the highlighted entry is the chosen state of rule 4 (wash and a 2 px bar). */
+const paneMenu=(os)=>{
+  const it=(w,k,o={})=>`<div class="it ${o.on?'on':''} ${o.off?'off':''} ${o.c||''}" role="menuitem"${o.off?' aria-disabled="true"':''}><span>${w}</span><span class="ch">${k}</span></div>`;
+  return `<div class="float pn-menu" role="menu" aria-label="Pane actions">${it('Split right',chord(os,['⌘D','Ctrl+Shift+D']),{on:1})}${it('Split down',chord(os,['⇧⌘D','Ctrl+Shift+O']))}<div class="pn-rule" role="separator"></div>${it('Rename…','')}${it('Move to next tab','one tab',{off:1})}${it('Move to previous tab','one tab',{off:1})}${it('Move to new window','',{c:'deskonly'})}<div class="pn-rule" role="separator"></div>${it('Close pane',chord(os,['⌘W','Ctrl+Shift+W','Alt+Shift+W']))}</div>`;
+};
+/* The two controls that end a pane header (docs/design.md 6.1): `⋯` opens the pane menu, `×` closes the pane (it detaches a pane that shows a server session, 6.34). */
+const phB=(g,name,o={})=>`<span class="ph-b ${o.open?'on':''}" role="button"${o.t?' data-target':''} title="${name}" aria-label="${name}"${o.menu?` aria-haspopup="menu" aria-expanded="${o.open?'true':'false'}"`:''}>${g}</span>`;
+const P=(dot,ico,t,ctx,body,o={})=>`<div class="pane ${o.f?'f':''}" style="${o.s||''}"><div class="ph"><i class="dot ${dot}"></i><span class="dim">${ico}</span><b class="lbl">${t}</b>${o.chip||''}<span class="ctx">${ctx}</span>${phB('⋯','Pane actions',{menu:1,open:o.menu})}${o.x||phB('×','Close pane')}</div>${o.menu||''}${body}</div>`;
 
 const shell=(mode)=>{
   let t=`<span class="ro">❯</span> cargo test -p holzwave-core
@@ -1040,13 +1151,14 @@ NET  <span class="in">↓ 1.2 MB/s</span>  <span class="up">↑ 84 KB/s</span>
 /* Attention marks (docs/design.md 6.23): the kinds a tab or a pill shows, side by side, in the fixed order ask, bell, failed, done. `m` maps a tab index to its kinds. */
 const MK={ask:'?',bell:'▲',fail:'!',done:'✓'};
 const mks=(kinds)=>kinds&&kinds.length?`<span class="attn">${kinds.map(k=>`<span class="mk ${k}">${MK[k]}</span>`).join('')}</span>`:'';
-const tabs=(on,m={})=>['1 shell','2 holzkube','3 notes.md','4 layout.rs','5 sysmon',...(on===5?['6 pods']:[])].map((t,i)=>`<div class="tab ${i==on?'on':''}">${t}${i==1?' <span class="cy">⌁</span>':''}${mks(m[i])}<span class="x">×</span></div>`).join('')+'<div class="tab dim" style="border:0">＋</div>';
-/* The Context section as built (docs/design.md 6.11). `cxRow(mark, label, values, o)`: the first line has the mark, the name, the words and the buttons; the second the
-   selection as buttons separated by dots, and below them the open list, the path field, the reason of an unusable tool or the note of a shell. */
-const cxRow=(mark,label,vals,o={})=>`<div class="cx-row${o.stale?' stale':''}"><div class="cx-head"><span class="cx-mark">${mark}</span><span class="cx-label">${label}</span><span class="cx-words">${(o.words||[]).map(([k,t])=>`<span class="cx-word ${k}">${t}</span>`).join('')}</span></div>${o.plain?`<div class="cx-sel">${vals.join(' · ')}</div>`:`<div class="cx-sel">${vals.map((v,i)=>`${i?'<span class="cx-sep"> · </span>':''}<span class="cx-value${i?' cx-small':''}${o.open===i?' on':''}">${v}</span>`).join('')}</div>`}${(o.acts||[]).length?`<div class="cx-acts">${o.acts.map(([t,on])=>`<span class="cx-act${on?' on':''}">${t}</span>`).join('')}</div>`:''}${o.after||''}</div>`;
-const cxList=(items,now)=>`<div class="cx-list">${items.map(([k,d])=>`<div class="cx-opt${k===now?' on':''}"><span class="m">${k===now?'●':'○'}</span><span>${k}</span>${d?`<span class="d">${d}</span>`:''}</div>`).join('')}</div>`;
+const tabs=(on,m={},one)=>['1 shell','2 holzkube','3 notes.md','4 layout.rs','5 sysmon',...(on===5?['6 pods']:[])].slice(0,one?1:undefined).map((t,i)=>`<div class="tab ${i==on?'on':''}">${t}${i==1?' <span class="cy">⌁</span>':''}${mks(m[i])}<span class="x">×</span></div>`).join('')+'<div class="tab dim" style="border:0">＋</div>';
+/* The Context section as built (docs/design.md 6.11). `cxRow(mark, label, values, o)`: one row of the hit floor: the mark, the selection as buttons and a `▾`; the name of the tool is
+   the row's accessible name and its title and is not drawn. A state word is one dim line under the row, only in that state; below it come the path button, the open list, the path field,
+   the reason of an unusable tool or the note of a shell. */
+const cxRow=(mark,label,vals,o={})=>`<div class="cx-row${o.stale?' stale':''}" role="group" aria-label="${label}" title="${label}"><div class="cx-r1"><span class="cx-mark" aria-hidden="true">${mark}</span>${o.plain?`<span class="cx-plain">${vals.join(' · ')}</span>`:`${vals.map((v,i)=>`<span class="cx-value${i?' cx-small':''}${o.open===i?' on':''}" role="button" title="${v}">${v}</span>`).join('')}<span class="cx-caret" aria-hidden="true">▾</span>`}</div>${(o.words||[]).map(([k,t])=>`<p class="cx-word ${k}">${t}</p>`).join('')}${(o.acts||[]).length?`<div class="cx-acts">${o.acts.map(([t,on])=>`<span class="cx-act${on?' on':''}">${t}</span>`).join('')}</div>`:''}${o.after||''}</div>`;
+const cxList=(items,now,acts=[])=>`<div class="cx-list">${items.map(([k,d])=>`<div class="cx-opt${k===now?' on':''}"><span class="cx-m">${k===now?'●':'○'}</span><span>${k}</span>${d?`<span class="d">${d}</span>`:''}</div>`).join('')}${acts.map((t,i)=>`<div class="cx-opt act${i?'':' rule'}"><span class="cx-m"></span><span>${t}</span></div>`).join('')}</div>`;
 const cxSection=(o={})=>`<div class="sec"><div class="h lbl"><span>Context</span><span class="cx-hacts"><span class="cx-prof">Profiles…</span><span>↻</span></span></div>${o.rows||[
- cxRow('⎈','Kubernetes',['talos-prod','kube-system'],{acts:[['Shell']]}),
+ cxRow('⎈','Kubernetes',['talos-prod','kube-system']),
  cxRow('◇','Talos',['talos-prod','talos-1']),
  cxRow('az','Azure',['holz-prod']),
  cxRow('gam','GAM',['holzcloud.ch'])].join('')}${o.line?`<p class="cx-line${o.warn?' warn':''}">${o.line}</p>`:''}</div>`;
@@ -1056,8 +1168,8 @@ const side=`<div class="side">
  <div class="sec"><div class="h lbl"><span>History</span><span>⌃R</span></div><div class="input">kube<span class="cur"></span></div><div class="i pre">kubectl get nodes</div><div class="i pre">kubectl logs -f etcd…</div><div class="i pre dim">talosctl dashboard</div></div>
  <div class="sec" style="border:0"><div class="h lbl"><span>Widgets</span><span>＋</span></div><div class="i"><span class="ro">◧</span>Notes</div><div class="i"><span class="ro">◧</span>Pomodoro</div></div></div>`;
 /* A status segment of the context (docs/design.md 6.11): a button in the app, the text, then the words PRODUCTION and stale when they apply. */
-const cseg=(text,o={})=>`<span class="cseg${o.stale?' stale':''}"><span class="ct">${text}</span>${o.prod?'<span class="pw">production</span>':''}${o.stale?'<span class="stl">stale</span>':''}</span>`;
-const status=(extra='',k8s=cseg('⎈ talos-prod/kube-system'))=>`<div class="status row"><span>5 tabs · 5 panes</span>${k8s}${cseg('az holz-prod')}<span>⎇ main</span><span class="wa">⌁ ssh 2</span><span class="ok">☁ synced 14:31</span>${extra}<span style="margin-left:auto">webgl2</span><span>utf-8</span><span>0.0.1-beta2</span></div>`;
+const cseg=(text,o={})=>`<span class="cseg${o.stale?' stale':''}"><span class="ct">${text}</span>${o.prod?'<span class="pw">production</span>':''}${o.stale?'<span class="stl">stale</span>':''}<span class="dn" aria-hidden="true">▾</span></span>`;
+const status=(extra='',k8s=cseg('⎈ talos-prod/kube-system'))=>`<div class="status row"><span>5 panes</span>${k8s}${cseg('az holz-prod')}<span>ssh 2</span>${extra}<span class="rd" style="margin-left:auto">webgl2</span><span class="en">utf-8</span><span>0.0.1-beta2</span></div>`;
 
 
 const OSK={mac:{n:'⌘',s:'⇧',a:'⌥'},win:{n:'Ctrl',s:'Shift',a:'Alt'},lin:{n:'Ctrl',s:'Shift',a:'Alt'}};
@@ -1078,8 +1190,7 @@ function keysModal(os){
   const rows=KEYS.map(g=>`<div class="grp lbl" style="padding:10px 0 2px">${g[0]}</div>`+g[1].map(r=>{
     const on=r[1]===sel,c=chord(os,r[2]);
     return `<div class="kr ${on?'on':''}"><span>${r[0]}</span><span class="dim pre">${r[1]}</span><span class="kc">${on?'<span class="kbd" style="border-color:var(--rose);color:var(--rose)">⏺ Press a key …</span>':(c.indexOf('dim')>0?c:'<span class="kbd">'+c+'</span>')}</span></div>`}).join('')).join('');
-  return `<div class="scrim"></div><div class="ov float modal" style="left:120px;top:40px;width:880px;height:600px;display:flex;overflow:hidden">
-  <div style="width:190px;border-right:1px solid var(--edge);padding:16px 0"><div class="it"><span>Appearance</span></div><div class="it"><span>Terminal</span></div><div class="it on"><span>Shortcuts</span></div><div class="it"><span>Accessibility</span></div><div class="it"><span>Sync</span></div><div class="it"><span>AI</span></div></div>
+  return `<div class="scrim"></div><div class="ov float modal" role="dialog" aria-label="Key bindings" style="left:215px;top:40px;width:690px;height:600px;display:flex;overflow:hidden">
   <div class="fill col" style="padding:18px 24px;overflow:hidden"><div class="row" style="gap:10px"><div class="input fill" style="margin:0">⌕ Search action or key<span class="cur"></span></div><span class="btn">Reset all</span></div>
    <div class="row" style="gap:8px;margin:10px 0 0" ><span class="chip">Platform: ${os==='mac'?'macOS':os==='win'?'Windows':'Linux'}</span><span class="chip w">1 conflict</span><span class="dim">Custom bindings do not travel between platforms.</span></div>
    <div class="fill" style="overflow:hidden">${rows}</div>
@@ -1108,19 +1219,19 @@ function base(v){
   const searchBar=v==='search'?`<div class="ov float row" style="left:150px;top:125px;padding:4px 8px;gap:8px;border-radius:8px"><span class="ro">⌕</span><span>layout<span class="cur"></span></span><span class="dim">3/12</span><span class="kbd">Aa</span><span class="kbd">.*</span><span class="kbd">ab</span><span class="dim">▲ ▼ ✕</span></div>`:'';
   const copyBar=v==='copy'?`<div class="ov row" style="left:0;right:0;bottom:0;height:22px;background:var(--rose-deep);color:#fff;padding:0 10px;gap:14px;font-weight:700;letter-spacing:.06em"><span>COPY MODE</span><span style="font-weight:400">v select · y yank · / search · f hints · q quit</span></div>`:'';
   return `<div class="titlebar row">${wcL}
-    <div class="ws on">◆ main <span class="n">5</span></div><div class="ws">◇ infra <span class="n">3</span>${v==='attn'?mks(['fail','done']):''}</div><div class="ws">◇ docs <span class="n">1</span>${v==='attn'?mks(['done']):''}</div><div class="ws plus">＋</div>
+    <div class="ws on">◆ main <span class="n">5</span><span class="x">×</span></div><div class="ws">◇ infra <span class="n">3</span>${v==='attn'?mks(['fail','done']):''}<span class="x">×</span></div><div class="ws">◇ docs <span class="n">1</span>${v==='attn'?mks(['done']):''}<span class="x">×</span></div><div class="ws plus">＋</div>
     <span class="fill"></span>
-    <div class="tbtn ${v==='sync'||v==='sync-transport'?'on':''}"><span class="ok">☁</span> synced</div><div class="tbtn ${v==='kiexplain'||v==='kidescribe'||v==='ki'||v==='kichats'||v==='kisidecards'||v==='kipane'||v==='kistates'||v==='kiset'||v==='kiask'||v==='kioffer'||v==='kiapprove'||v==='kiapprovestates'||v==='kiwrite'||v==='kiwritestates'||v==='kicommand'||v==='kicommandstates'||v==='kidevice'?'on':''}">✦ AI${v==='kiapprove'||v==='kiapprovestates'||v==='kiwrite'||v==='kicommand'||v==='kisidecards'?' <span class="ax-n">· 1</span>':''}</div><div class="tbtn on">▥ Sidebar</div><div class="tbtn ${v==='palette'||v==='kiactions'?'on':''}">${v.startsWith('web-')?'Ctrl+Shift+P':'⌘K'}</div>${wcRight()}</div>
-  <div class="tabrow row">${v==='attn'?tabs(0,{1:['ask','bell','fail','done'],2:['bell'],3:['fail'],4:['done']}):tabs(v==='blocks'?1:v==='kimon'||v==='kimonstates'?4:v==='kint'||v==='kintstates'||v==='kintconfirm'||v==='kintconfirmstates'?5:0)}<span class="fill"></span><span class="dim" style="padding-right:12px">${v.startsWith('web-')?'Alt+Shift+1–9':'⌘1–9'} tab · click a pill to switch workspace</span></div>
+    <div class="tbtn ${v==='sync'||v==='sync-transport'?'on':''}"><span class="ok">☁</span><span class="w"> synced</span></div><span class="tb-info">talos-1 · 14:31</span><div class="tbtn ${v==='kiexplain'||v==='kidescribe'||v==='ki'||v==='kichats'||v==='kisidecards'||v==='kipane'||v==='kistates'||v==='kiset'||v==='kiask'||v==='kioffer'||v==='kiapprove'||v==='kiapprovestates'||v==='kiwrite'||v==='kiwritestates'||v==='kicommand'||v==='kicommandstates'||v==='kidevice'?'on':''}"><span>✦</span><span class="w"> AI</span>${v==='kiapprove'||v==='kiapprovestates'||v==='kiwrite'||v==='kicommand'||v==='kisidecards'?' <span class="ax-n">· 1</span>':''}</div><div class="tbtn${v==='narrow'?'':' on'}"><span>▥</span><span class="w"> Sidebar</span></div>${wcRight()}</div>
+  <div class="tabrow row">${v==='attn'?tabs(0,{1:['ask','bell','fail','done'],2:['bell'],3:['fail'],4:['done']}):v==='pane-menu'?tabs(0,{},1):tabs(v==='kimon'||v==='kimonstates'?4:v==='kint'||v==='kintstates'||v==='kintconfirm'||v==='kintconfirmstates'?5:0)}<span class="fill"></span></div>
   <div class="body">${v==='server-sessions'?svArea():v==='web-window'?wbArea():v==='preview'?previewArea():v==='kimon'?monitorArea():v==='kimonstates'?moStates():v==='kint'?igArea():v==='kintstates'?igStates():v==='kintconfirm'?icArea():v==='kintconfirmstates'?icStates():v==='kintctx'?cxArea():v==='kiwsh'?awArea():v==='kiwshstates'?awStates():v==='kidevicestates'?adStates():v==='lanstates'?lnStates():v==='host-shell-states'?hsStates():v==='kiexplain'||v==='kidescribe'||v==='kipane'||v==='kistates'||v==='kiset'||v==='kiask'||v==='kioffer'||v==='kiapprove'||v==='kiapprovestates'||v==='kiwrite'||v==='kiwritestates'||v==='kicommand'||v==='kicommandstates'||v==='kidevice'?chatArea(v):`<div class="area">
-    ${P('','❯','shell','pane 1 · ~/holzWave',shell(v==='search'?'search':v==='copy'?'copy':''),{f:1,s:'grid-row:1/2',chip:phChip('⎈ talos-prod')})}
+    ${P('','❯','shell','pane 1 · ~/holzWave',shell(v==='search'?'search':v==='copy'?'copy':''),{f:1,s:'grid-row:1/2',chip:phChip('⎈ talos-prod'),menu:v==='pane-menu'?paneMenu($('#root').dataset.os):''})}
     ${P('wa','⌁','holzkube','ssh · talos-2',ssh(1))}
     ${P('in','✎','layout.rs','sftp · talos-1',editor)}
     <div style="display:grid;grid-template-rows:1fr 1fr;gap:1px;background:var(--edge);min-height:0">
       ${P('in','◧','notes.md','preview',md)}
       ${P('','◔','system','local · 1 s',sysmon)}
     </div>${searchBar}
-  </div>`}${v==='kiwsh'?side:v==='web-window'||v==='kiwshstates'||v==='kidevicestates'||v==='lanstates'||v==='host-shell-states'||v==='kimonstates'||v==='kint'||v==='kintstates'||v==='kintconfirm'||v==='kintconfirmstates'?'':v==='kintctx'?cxSideCtx:v==='ki'||v==='kichats'||v==='kisidecards'?sideAI(v):side}</div>${copyBar||(v==='kintctx'?status('',cseg('⎈ prod-eu/payments',{prod:1})):v==='web-window'?wbStatus():status())}${awOver(v)}${icOver(v)}${v==='web-window'?wbNotif():''}`;
+  </div>`}${v==='kiwsh'?side:v==='narrow'||v==='web-window'||v==='kiwshstates'||v==='kidevicestates'||v==='lanstates'||v==='host-shell-states'||v==='kimonstates'||v==='kint'||v==='kintstates'||v==='kintconfirm'||v==='kintconfirmstates'?'':v==='kintctx'?cxSideCtx:v==='ki'||v==='kichats'||v==='kisidecards'?sideAI(v):side}</div>${copyBar||(v==='kintctx'?status('',cseg('⎈ prod-eu/payments',{prod:1})):v==='web-window'?wbStatus():status())}${awOver(v)}${icOver(v)}${v==='web-window'?wbNotif():''}`;
 }
 /* The chat pane (docs/design.md 6.12). Two states of one conversation: `kipane` streams a reply, `kistates` shows the picker, a stopped
    reply, a failed turn and a long draft. The words are the ones of the page: the status words, the end row, the count. */
@@ -1236,7 +1347,7 @@ cBody.kicommandstates=`<div class="c-chat wx-fit"><div class="c-bar"><span class
  <div class="c-log bot">${cMsg('assistant',`<div class="ax-tools">${wxTr('ran','Run a command','git status --short',{tog:'Hide result',res:'Exit status: 0.\n\nStandard output:\n M README.md'})}${wxTr('er','Run a command','cargo build 2&gt;&amp;1',{tog:'Hide result',res:'Exit status: 101.\n\nStandard error:\n[earlier output omitted]\nerror[E0432]: unresolved import `crate::cache`'})}${wxTr('er','Run a command','npm run e2e',{tog:'Hide result',res:'Stopped: the command ran longer than 60 seconds and was ended.'})}${wxTr('er','Run a command','make clean',{tog:'Hide result',res:'The user denied this action.'})}</div>`,{md:1})}</div>
  ${rxAsk({sent:1,where:'pane 2 · talos-1',remote:1,rows:[['tool','run_command','11 B'],['pane','2','1 B'],['target','talos-1','7 B'],['remote','true','4 B'],['command','talosctl health --server','23 B'],['cwd','/srv/app','8 B'],['timeout_secs','120','3 B'],['resolved_cwd','/srv/app','8 B']],model:'claude-sonnet-5-5',host:'api.anthropic.com',place:'cloud',leaves:1,hash:'c52e90a7d418'})}</div>`;
 /* AI chat in the sidebar (docs/design.md 6.18). The column in its AI form is 280 px wide and takes the place of the sidebar: the head (the name of the form, `◂ Sidebar` leads back), the bar (the title button with its caret, `＋ New chat`), the status line of the list and the list belong to the column; below them is the chat of 6.12 with the same cards. `ki` is the chat with its consent card, `kichats` the list, `kisidecards` an approval card at the column's width. */
-const saRow=(on,title,meta,o={})=>`<div class="sa-row ${on?'on':''}"><div class="sa-pick"><span class="sa-mk">${on?'●':'○'}</span><span class="sa-nm">${title}</span><span class="sa-mt">${meta}</span></div>${o.del?`<span class="sa-del ${o.arm?'arm':''}">${o.arm?'Delete?':'×'}</span>`:''}</div>`;
+const saRow=(on,title,meta,o={})=>`<div class="sa-row ${on?'on':''}"><div class="sa-pick"><span class="sa-mk">${on?'●':'○'}</span><span class="sa-nm">${title}</span><span class="sa-mt">${meta}</span></div>${o.del?(o.arm?`<span class="sa-del arm" role="button" data-armed="true" aria-label="Press again to delete chat ${title}">Press again to delete</span>`:`<span class="sa-del" role="button" data-armed="false" title="Delete chat ${title}" aria-label="Delete chat ${title}">×</span>`):''}</div>`;
 const saTop=(open,status)=>`<div class="sa-head"><span class="lbl">✦ AI chat</span><span class="sa-back lbl">◂ Sidebar</span></div>
  <div class="sa-bar"><span class="sa-title"><span class="sa-text">Why is talos-3 NotReady?</span><span class="sa-caret">${open?'▴':'▾'}</span></span><span class="sa-new">＋ New chat</span></div>${status?`<div class="sa-status">${status}</div>`:''}`;
 const saList=`<div class="sa-list"><div class="sa-note">chat-9.json: damaged, moved aside</div>${saRow(1,'Why is talos-3 NotReady?','llama3.2 · 2 h ago',{del:1})}${saRow(0,'Plan the backup job','llama3.2 · 3 d ago',{del:1})}${saRow(0,'Explain the failed deploy','llama3.2 · in pane 3')}${saRow(0,'Compare backup tools','llama3.2 · 1 w ago',{del:1,arm:1})}</div>`;
@@ -1316,6 +1427,18 @@ function chatArea(v){const wide=v==='kiapprove'||v==='kiapprovestates'||v==='kiw
 /* The AI providers dialog (docs/design.md 6.13): three groups (privacy, providers, the provider shown) and the buttons. The chosen
    row has the wash and the 2 px bar, a row that waits for its review says so in words, the key field is empty and its state is a word. */
 const apG=(leg,body)=>`<div class="ap-g"><span class="ap-leg lbl">${leg}</span>${body}</div>`;
+
+/* The Settings dialog (docs/design.md 6.38): a rail of rows and one panel. `stRows(os)` is the rail of a platform in the order of the spec (Security is Android and has no view here); the two rows
+   with a trailing ellipsis open a dialog and are never chosen. A group in a panel is a `role="group"` with its legend as the first line and no box of its own; a choice is a group of radios. */
+const stRows=os=>['Appearance','Terminal','Accessibility',...(os==='win'||os==='lin'?['Window frame']:[]),...(os==='mac'?['Local network']:[]),...(os==='web'?['Notifications']:[])];
+const stRail=(rows,sel)=>`<div class="st-rail"><div class="st-tl" role="tablist" aria-orientation="vertical" aria-label="Settings">${rows.map(r=>`<div class="it${r===sel?' on':''}" role="tab" aria-selected="${r===sel}"${r===sel?' aria-current="true"':''}>${r}</div>`).join('')}</div><div class="st-hr"></div><div class="st-ac"><div class="it" role="button">Key bindings…</div><div class="it" role="button">AI providers…</div></div></div>`;
+const stGrp=(leg,body)=>`<div class="st-g" role="group" aria-label="${leg}"><span class="lbl">${leg}</span>${body}</div>`;
+const stRadios=(opts,on)=>`<div class="st-o">${opts.map((c,i)=>`<span class="st-op" role="radio" aria-checked="${i===on}"><i class="st-rd${i===on?' on':''}"></i>${c}</span>`).join('')}</div>`;
+const stChoice=(name,opts,on)=>`<div class="st-ch" role="radiogroup" aria-label="${name}"><span class="st-n">${name}</span>${stRadios(opts,on)}</div>`;
+const stNum=(name,val,unit)=>`<div class="st-nr"><span class="l">${name}</span><span class="st-in">${val}</span><span class="st-u">${unit}</span></div>`;
+const stAppearance=()=>stGrp('Appearance',stChoice('Theme',['aubergine','Slate','Paper'],0)+stNum('Font size','14','px')+stNum('UI scale','100','%'));
+const stDlg=(rows,sel,panel,o={})=>`<div class="st-dlg float modal${o.nw?' nw':''}" role="dialog" aria-label="Settings" style="${o.style||''}"><h3 class="st-t">Settings</h3><p class="st-sl" role="status"></p><div class="st-body">${stRail(rows,sel)}<div class="st-panel" role="tabpanel" aria-label="${sel}">${panel}</div></div><div class="st-foot"><span class="btn">Reload from file</span><span class="btn p">Close settings</span></div></div>`;
+const settingsPage=()=>{const os=$('#root').dataset.os;return `<div class="st-page"><div class="st-cell"><div class="cap">The dialog, 44 rem wide</div>${stDlg(stRows(os),'Appearance',stAppearance())}</div><div class="st-cell" style="width:360px"><div class="cap">Under 40 rem the rail is a row of buttons</div>${stDlg(stRows(os),'Appearance',stAppearance(),{nw:1})}</div></div>`};
 const apF=(label,val,o={})=>`<div class="ap-f"><span class="ap-l">${label}</span><span class="ap-v ${o.cls||''}">${val}</span>${o.hint?`<span class="ap-h">${o.hint}</span>`:''}</div>`;
 const apRow=(on,name,meta,host,key,o={})=>`<div class="ap-row ${on?'on':''}"><span class="mk">${on?'●':'○'}</span><span>${name}</span><span class="ap-m">${meta}</span><span class="ap-host">${host}</span><span class="ap-key ${o.ok?'ok':''}">${key}</span>${o.review?'<span class="ap-rev">! review</span>':''}</div>`;
 const apPrivacy=apG('Privacy',`<div class="ap-f"><span class="ap-l chk">☐ Local only</span><span class="ap-h" style="grid-column:auto">Refuse every request whose destination is not this computer. A server on your local network counts as not this computer.</span></div>
@@ -1328,13 +1451,13 @@ const apForm=apG('Provider',`${apF('Name','Router')}${apF('Type','● OpenRouter
 /* The integration profiles dialog (docs/design.md 6.27): the groups Profiles, Profile, Secret variables and Environment, the note about syncing, and the buttons. The
    chosen row has the wash and the 2 px bar, a production profile says so in words, the secret field is empty and its state is a word, and the core's refusal sits on the row it names. */
 const ipRow=(on,name,tool,sel,prod)=>`<div class="ap-row ${on?'on':''}"><span class="mk">${on?'●':'○'}</span><span>${name}</span><span class="ap-m">${tool}</span><span class="ap-host">${sel}</span>${prod?'<span class="ip-prod">production</span>':''}</div>`;
-const ipList=apG('Profiles',`${ipRow(1,'Production EU','Kubernetes','prod-eu · payments',1)}${ipRow(0,'Staging','Kubernetes','stg · default',0)}${ipRow(0,'Holz Azure','Azure','3f6d1c2a-9b47-4e0d-8a15-6c2e7b90d4f1',0)}<div class="row" style="padding:3px 0 2px"><span class="btn">＋ New</span></div>`);
+const ipList=apG('Profiles',`${ipRow(1,'Production EU','Kubernetes','prod-eu · payments',1)}${ipRow(0,'Holz Azure','Azure','3f6d1c2a-9b47-4e0d-8a15-6c2e7b90d4f1',0)}<div class="row" style="padding:3px 0 2px"><span class="btn">＋ New</span></div>`);
 const ipForm=apG('Profile',`${apF('Name','Production EU')}<div class="ap-f"><span class="ap-l">Tool</span><span>● Kubernetes &nbsp; ○ Talos &nbsp; ○ Azure &nbsp; ○ GAM</span></div>${apF('Context','prod-eu')}${apF('Namespace','payments')}<div class="ap-f"><span class="ap-l chk" style="grid-column:1/3">☑ Production context</span><span class="ap-h" style="grid-column:1/3">Actions on this context ask twice.</span></div>`);
 const ipSecrets=apG('Secret variables',`<div class="ip-sec"><div class="ip-sech"><span>AWS_SECRET_ACCESS_KEY</span><span class="ip-st ok">saved</span></div><div class="ip-sece"><span class="ap-v hole">Enter a new value to replace it</span><span class="btn dis">Set</span><span class="btn">Clear</span><span class="btn">Remove</span></div></div>
  <div class="ap-f"><span class="ap-l">Variable name</span><span class="ip-sece" style="margin:0"><span class="ap-v hole">&nbsp;</span><span class="btn">Add</span></span></div><span class="ap-h" style="display:block">Saved values are never shown. Type a new one to replace it.</span>`);
 const ipEnv=apG('Environment',`<div class="ip-env"><span class="ap-v nm">AWS_PROFILE</span><span class="ap-v">prod</span><span class="btn">Remove</span></div><div class="ip-env"><span class="ap-v nm">LD_PRELOAD</span><span class="ap-v">x</span><span class="btn">Remove</span></div><div class="ip-err">profile prod-eu: env LD_PRELOAD is not allowed</div><div class="row" style="padding:0 0 2px"><span class="btn">Add</span></div>`);
-const ipBox=`<div class="ap"><div class="ap-t">Integration profiles</div><div class="ap-s"><span class="ip-warn">unsaved</span></div>${ipList}${ipForm}${ipSecrets}${ipEnv}<div class="ip-note">The profile file is synced between your computers. Secret values are kept in the keychain and synced inside the encrypted secrets. Paths of this computer are never part of a profile.</div><div class="ap-acts"><span class="btn">Delete</span><span class="btn p">Save</span></div><div class="ap-acts"><span class="btn">Close</span></div></div>`;
-const apBox=(status)=>`<div class="ap"><div class="ap-t">AI providers</div><div class="ap-s">${status}</div>${apPrivacy}${apList}${apForm}<div class="ap-acts"><span class="btn">Remove provider</span><span class="btn p">Save</span><span class="btn">Close</span></div></div>`;
+const ipBox=`<div class="ap"><div class="ap-t">Integration profiles</div><div class="ap-s"><span class="ip-warn">unsaved</span></div>${ipList}${ipForm}${ipSecrets}${ipEnv}<div class="ip-note">The profile file is synced between your computers. Secret values are kept in the keychain and synced inside the encrypted secrets. Paths of this computer are never part of a profile.</div><div class="ap-acts">${armBtn('Delete','Press again to delete')}<span class="btn p">Save</span></div><div class="ap-acts"><span class="btn">Close</span></div></div>`;
+const apBox=(status)=>`<div class="ap"><div class="ap-t">AI providers</div><div class="ap-s">${status}</div>${apPrivacy}${apList}${apForm}<div class="ap-acts">${armBtn('Remove provider','Press again to remove provider')}<span class="btn p">Save</span><span class="btn">Close</span></div></div>`;
 
 /* The on-device model (docs/design.md 6.21). `kidevice` is the chat on a Mac with Apple Intelligence: the picker is open with the row of the model chosen, the bar names it
    with no arrow and no host, and the place chip says on device after a turn. `kidevicestates` is the group On device of the providers dialog in three states and a chat whose
@@ -1356,7 +1479,7 @@ const adStates=()=>`<div class="ad-grid">${[['On device · available',adFrame(ad
 
 /* The group Local network (docs/design.md 6.24) in the four states the shell can report. The words, tones and sentences are the design record's. */
 const lnRow=(state,tone,word,line,btns,note)=>`<div class="ln-row" data-state="${state}" data-tone="${tone}"><span class="ln-name">Access</span><span class="ln-meta">Privacy &amp; Security</span><span class="ln-state">${word}</span><p class="ln-adv">${line}</p><div class="ln-btns">${btns.map(b=>`<span class="ln-btn">${b}</span>`).join('')}</div></div><p class="ln-line">${note}</p>`;
-const lnFrame=row=>`<div class="ad-frame"><div class="ap">${apG('Local network',row)}</div></div>`;
+const lnFrame=row=>`<div class="ad-frame"><div class="ap">${stGrp('Local network',row)}</div></div>`;
 const lnStates=()=>`<div class="ad-grid">${[
  ['Allowed',lnFrame(lnRow('allowed','ok','allowed','holzWave can reach computers on your local network.',['Open System Settings'],'Checked.'))],
  ['Denied',lnFrame(lnRow('denied','warn','denied','macOS blocks holzWave from your local network. Turn holzWave on in System Settings, then choose Check again.',['Open System Settings','Check again'],'&nbsp;'))],
@@ -1376,7 +1499,7 @@ const hsNotice={
  unavailable:'holzWave: this pane runs inside the Flatpak sandbox. This Flatpak has no permission to run commands on the host; see the Flatpak page of the documentation.'
 };
 const hsRow=state=>`<div class="hs-row" data-state="${state}" data-tone="${state==='on'?'warn':'plain'}"><span class="hs-name"><span class="hs-box" aria-hidden="true">${state==='on'?'✓':''}</span>Run panes on the host</span><span class="hs-meta">Flatpak</span><span class="hs-state">${hsWords[state]}</span><p class="hs-adv">${hsAdvice[state]}</p></div>`;
-const hsFrame=state=>`<div class="ad-frame"><div class="ap">${apG('Host shell',hsRow(state))}</div></div>`;
+const hsFrame=state=>`<div class="ad-frame"><div class="ap">${stGrp('Host shell',hsRow(state))}</div></div>`;
 const hsPane=state=>`<div class="hs-pane">${P('','❯','shell','pane 1 · local',`<div class="term pre"><span class="wa">${hsNotice[state]}</span>
 <span class="ro">❯</span> <span class="cur"></span></div>`)}</div>`;
 const hsStates=()=>`<div class="ad-grid hs-grid">${[
@@ -1386,13 +1509,7 @@ const hsStates=()=>`<div class="ad-grid hs-grid">${[
  ['A new local pane while it is off',hsPane('off')],
  ['A new local pane while it is not available',hsPane('unavailable')]
 ].map(([cap,frame])=>`<div class="ad-cell"><div class="cap">${cap}</div>${frame}</div>`).join('')}</div>`;
-const hsDialog=()=>`<div class="scrim"></div><div class="ov float modal" role="dialog" aria-label="Settings" style="left:170px;top:50px;width:780px;height:580px;display:flex;overflow:hidden">
-  <div style="width:190px;border-right:1px solid var(--edge);padding:16px 0"><div class="it"><span>Appearance</span></div><div class="it"><span>Terminal</span></div><div class="it"><span>Shortcuts</span></div><div class="it on"><span>Accessibility</span></div><div class="it"><span>Sync</span></div><div class="it"><span>AI</span></div><div class="it"><span>Integrations</span></div><div class="it"><span>Privacy</span></div></div>
-  <div class="fill col" style="padding:20px 24px"><div class="grp lbl" style="padding:0">Accessibility</div>
-   <div class="field"><span class="dim">Motion</span><span class="seg" style="border-radius:6px"><button aria-pressed="true">System</button><button aria-pressed="false">On</button><button aria-pressed="false">Off</button></span></div><div class="field"><span class="dim">Contrast</span><span class="seg"><button aria-pressed="true">System</button><button aria-pressed="false">High</button><button aria-pressed="false">Normal</button></span></div>
-   <div class="ap" style="padding:6px 0 0">${apG('Host shell',hsRow('off'))}</div>
-   <span class="fill"></span>
-   <div class="row" style="gap:8px;justify-content:flex-end"><span class="btn">Reload from file</span><span class="btn">Key bindings</span><span class="btn">AI providers</span><span class="btn p">Close</span></div></div></div>`;
+const hsDialog=()=>`<div class="scrim"></div><div class="ov" style="left:296px;top:136px">${stDlg([...stRows('lin'),'Host shell'],'Host shell',stGrp('Host shell',hsRow('off')))}</div>`;
 
 /* The window frame (docs/design.md 6.33). `frame` draws the bar in each style and side, and the states of a button; `frame-settings` draws the group `Window frame` of the Settings dialog
    on Windows and on Linux. The words of the group are the design record's: the choices are Auto, Own, System and Auto, Flat, Round, and the host's words are auto, own, system and auto, flat, round. */
@@ -1415,18 +1532,15 @@ const frViews={
  ${frCell('Linux: close under the pointer',frStrip(fwGroup('round',['min','max','x'],{x:'hov'},' rgt')),'The normal wash on the circle, not red. The hit box is 28 px.')}
  </div></div>`,
  'frame-settings':()=>`<div class="fs-page">${[
-  ['Windows: the group after Accessibility, nothing to apply',fsDialog(false)],
+  ['Windows: the row Window frame of the rail, nothing to apply',fsDialog(false)],
   ['Linux: Frame changed to System, applies after the next start',fsDialog(true)]
  ].map(([cap,dlg])=>`<div class="fs-cell"><div class="cap">${cap}</div>${dlg}</div>`).join('')}</div>`
 };
-const fsChoice=(name,meta,choices,on)=>`<div class="fs-row" role="radiogroup" aria-label="${name}"><span class="fs-name">${name}</span><span class="fs-meta">${meta}</span><span class="seg" style="border-radius:6px">${choices.map((c,i)=>`<button role="radio" aria-checked="${i===on}" aria-pressed="${i===on}">${c}</button>`).join('')}</span></div>`;
+const fsChoice=(name,meta,choices,on)=>`<div class="st-ch" role="radiogroup" aria-label="${name}"><div class="fs-row"><span class="fs-name">${name}</span><span class="fs-meta">${meta}</span></div>${stRadios(choices,on)}</div>`;
 const fsAdvFrame="Auto draws holzWave's own bar as the window bar. System keeps the system's title bar above holzWave's bar.";
 const fsAdvWayland='Under Wayland the own frame has not been tried; if the window cannot be moved or resized, choose System in this dialog (open it from the palette).';
 const fsAdvButtons='Auto follows the desktop: round on GNOME, flat on every other desktop.';
-const fsDialog=linux=>`<div class="fs-dlg float" role="dialog" aria-label="Settings"><div class="grp lbl" style="padding:0">Accessibility</div>
- <div class="field"><span class="dim">Motion</span><span class="seg" style="border-radius:6px"><button aria-pressed="true">System</button><button aria-pressed="false">On</button><button aria-pressed="false">Off</button></span></div>
- <div class="ap" style="padding:6px 0 0">${apG('Window frame',`${fsChoice('Frame','Windows and Linux',['Auto','Own','System'],linux?2:0)}<p class="fs-adv">${fsAdvFrame}${linux?' '+fsAdvWayland:''}</p>${linux?`${fsChoice('Buttons','Linux',['Auto','Flat','Round'],0)}<p class="fs-adv">${fsAdvButtons}</p>`:''}<p class="fs-status" role="status">${linux?'Applies after the next start.':'&nbsp;'}</p>`)}</div>
- <span class="fill"></span><div class="row" style="gap:8px;justify-content:flex-end"><span class="btn">Reload from file</span><span class="btn">Key bindings</span><span class="btn">AI providers</span><span class="btn p">Close</span></div></div>`;
+const fsDialog=linux=>stDlg(stRows(linux?'lin':'win'),'Window frame',stGrp('Window frame',`${fsChoice('Frame','Windows and Linux',['Auto','Own','System'],linux?2:0)}<p class="fs-adv">${fsAdvFrame}${linux?' '+fsAdvWayland:''}</p>${linux?`${fsChoice('Buttons','Linux',['Auto','Flat','Round'],0)}<p class="fs-adv">${fsAdvButtons}</p>`:''}<p class="fs-status" role="status">${linux?'Applies after the next start.':'&nbsp;'}</p>`));
 
 /* The screens of the browser build (docs/design.md 6.28 to 6.30). The page before sign-in is a ground with one box, with no window around it. */
 const wbHead='<div class="wb-brand"><b class="wb-mark">holzWave</b><span class="wb-host dim" title="The server">holz.example.net</span></div>';
@@ -1488,16 +1602,16 @@ const wbUnlock=(field,err,alt,over)=>`<div class="ov float wb-box narrow" role="
 wbViews['web-first-admin']=()=>wbPage([['Password chosen, new password refused',wbSetup('password',wbPolicy)],['Passkey chosen',wbSetup('passkey','')]]);
 wbViews['web-invite']=()=>wbPage([['Authenticator step',wbInviteKey()],['Recovery step',wbInviteRecovery()]]);
 /* The account and people dialogs (docs/design.md 6.29) and the window of the browser build (6.30). */
-const wbRow=(name,meta,state,btn,o={})=>`<div class="wb-r"><span class="nm${o.cur?' cur-s':''}">${name}</span><span class="mt">${meta}</span><span class="st ${o.tone||''}">${state}</span>${btn?`<span class="btn">${btn}</span>`:''}</div>`;
+const wbRow=(name,meta,state,btn,o={})=>`<div class="wb-r"><span class="nm${o.cur?' cur-s':''}">${name}</span><span class="mt">${meta}</span><span class="st ${o.tone||''}">${state}</span>${btn?(o.ask?armBtn(btn,o.ask):`<span class="btn">${btn}</span>`):''}</div>`;
+/* A device row (6.35), also the second part of the Account group `Sessions and devices`. */
+const dvRow=(name,meta,armed)=>`<div class="wb-r"><span class="nm">${name}</span><span class="mt">${meta}</span><span class="st"></span>${armBtn('Revoke','Press again to revoke',{on:armed,label:'Press again to revoke '+name})}</div>`;
+const wbRule='<div class="wb-rule" role="separator"></div>';
 const wbAccount=()=>`<div class="ov float wb-box sheet" role="dialog" aria-modal="true" aria-label="Account" style="left:24px;top:22px">
  <div class="wb-title" style="margin:0">Account</div><div class="ap-s" role="status" style="min-height:1.1rem;margin:0"></div>
- ${apG('Password',wbRow('Password','','set','Change',{tone:'ok'}))}
- ${apG('Authenticator',wbRow('Authenticator app','','set','Replace',{tone:'ok'}))}
- ${apG('Passkeys',wbRow('2 passkeys','','saved','Add passkey',{tone:'ok'})+wbRow('MacBook','used today','','Remove')+wbRow('Phone','used 3 days ago','','Remove'))}
- ${apG('Unlock passphrase',wbRow('Passphrase','','not set','Set'))}
- ${apG('Recovery code',wbRow('Recovery code','','saved','Make a new code',{tone:'ok'}))}
- ${apG('Sessions',wbRow('Firefox on macOS','203.0.113.7 · now','this session','',{cur:1})+wbRow('Chrome on Linux','198.51.100.24 · 3 h ago','','Sign out')+`<div class="wb-r" style="justify-content:flex-end"><span class="btn">Sign out everywhere</span></div>`)}
- <div class="wb-acts"><span class="btn">Close</span></div></div>`;
+ ${apG('Sign-in',wbRow('Password','','set','Change',{tone:'ok'})+wbRow('Authenticator app','','set','Replace',{tone:'ok'})+wbRow('2 passkeys','','saved','Add passkey',{tone:'ok'})+wbRow('MacBook','used today','','Remove',{ask:'Press again to remove'})+wbRow('Phone','used 3 days ago','','Remove',{ask:'Press again to remove'}))}
+ ${apG('Saved passwords',wbRow('Unlock passphrase','','not set','Set')+wbRow('Recovery code','','saved','Make a new code',{tone:'ok'}))}
+ ${apG('Sessions and devices',wbRow('Firefox on macOS','203.0.113.7 · now','this session','',{cur:1})+wbRow('Chrome on Linux','198.51.100.24 · 3 h ago','','Sign out')+`<div class="wb-r" style="justify-content:flex-end">${armBtn('Sign out everywhere','Press again to sign out everywhere')}</div>`+wbRule+dvRow('Holz MacBook','macOS · just now')+dvRow('Pixel 8','Android · 3 h ago'))}
+ <div class="wb-acts"><span class="btn">Close account</span></div></div>`;
 const wbStepUp=`<div class="scrim" style="z-index:7"></div><div class="ov float wb-box narrow" role="dialog" aria-modal="true" aria-label="Confirm it is you" style="left:700px;top:150px;z-index:8">
  <div class="wb-title">Confirm it is you</div>
  <div class="wb-lead" style="margin:0 0 .6rem">Signed in as <b style="color:var(--ink)">holz</b>. Enter your password to make this change.</div>
@@ -1520,12 +1634,26 @@ const wbPeople=()=>`<div class="ov float wb-box sheet" role="dialog" aria-modal=
 const wbDrop='<div class="wb-drop" role="status"><div class="lb"><b>Drop to upload</b><span class="dim">to <span style="color:var(--ink)">~/uploads</span></span></div></div>';
 const wbRowMenu='<div class="ov float wb-menu" role="menu" aria-label="sync.pdf" style="left:11rem;top:5.6rem;width:10rem"><div class="it on" role="menuitem"><span>Download</span></div></div>';
 const wbArea=()=>`<div class="area">${P('','❯','shell','pane 1 · ~/holzWave',shell('')+wbDrop,{f:1,chip:phChip('⎈ talos-prod')})}${P('in','▦','files','sftp · talos-1',tree+wbRowMenu)}${P('','⌁','holzkube','ssh · talos-2',ssh(0))}${P('in','◧','notes.md','preview',md)}</div>`;
-const wbStatus=()=>`<div class="status row"><span>5 tabs · 5 panes</span><span class="wa">◌ reconnecting</span><span class="wa">◔ session ends in 4 min</span><span><i class="wb-lock"></i>secrets locked <span class="wb-un">Unlock</span></span><span>Not available in the browser.</span><span style="margin-left:auto">webgl2</span><span>utf-8</span><span>0.0.1-beta2</span></div>`;
+const wbStatus=()=>`<div class="status row"><span>5 panes</span><span class="wa">◌ reconnecting</span><span class="wa">◔ session ends in 4 min</span><span><i class="wb-lock"></i>secrets locked <span class="wb-un">Unlock</span></span><span>Not available in the browser.</span><span style="margin-left:auto">webgl2</span><span>utf-8</span><span>0.0.1-beta2</span></div>`;
 const wbNRow=(state,tone,word,line,btns)=>`<div class="ln-row" data-state="${state}" data-tone="${tone}"><span class="ln-name">Notify me</span><span class="ln-meta">bell and attention</span><span class="ln-state">${word}</span><p class="ln-adv">${line}</p><div class="ln-btns">${btns.map(b=>`<span class="ln-btn">${b}</span>`).join('')}</div></div>`;
 const wbNState=(cap,group)=>`<div class="wb-nstate"><div class="cap" style="margin:0">${cap}</div>${group}</div>`;
 const wbNotif=()=>`<div class="float wb-notif" role="group" aria-label="Settings: Notifications"><div class="cap wb-nhead" style="margin:0">Settings</div>${wbNState('Off, the default',apG('Notifications',wbNRow('off','plain','off','Bell and attention marks also show in the tab title. Turn this on to get a browser notification as well.',['Turn on'])))}${wbNState('On, after Turn on',apG('Notifications',wbNRow('on','ok','on','A browser notification appears when a pane out of view rings the bell or needs you. It never contains terminal text.',['Turn off'])))}${wbNState('Blocked in the browser',apG('Notifications',wbNRow('blocked','warn','blocked by the browser','The browser blocks notifications for this site. Allow them in the site settings of the browser, then choose Check again.',['Check again'])))}</div>`;
 wbViews['web-signin']=()=>wbPage([['Password, step 1',wbSignIn({cur:1})],['Authenticator code, after a wrong code',wbCode(wbGeneric)]]);
 
+/* The Connections form (docs/design.md 6.8): `Type` and `Login` are segmented choices (section 5) with the label above, `ADVANCED` is a disclosure closed with its one-line summary. The label of a text row sits at its left, as in the app. */
+const sgO=(txt,on)=>`<span class="sg-o${on?' on':''}" role="radio" aria-checked="${on}"><b class="mk" aria-hidden="true">${on?'●':'○'}</b><span class="tx">${txt}</span></span>`;
+const sg=(label,opts,sel,cols)=>`<div class="cf-s"><span class="l">${label}</span><div class="sg${cols>3?' fit':''}" role="radiogroup" aria-label="${label}" style="--n:${cols}">${opts.map((o,k)=>sgO(o,k===sel)).join('')}</div></div>`;
+const cfRow=(label,v)=>`<div class="cf-r"><span class="l">${label}</span><span class="v">${v}</span></div>`;
+const CF_SUM='Port 22 · No jump host · Reconnect 5 × 3 s · wsh off';
+const cfAdv=open=>`<div class="dc" role="button" aria-expanded="${open}" aria-controls="cf-adv" title="${CF_SUM}"><span class="gl" aria-hidden="true">${open?'▾':'▸'}</span><span class="lbl">ADVANCED</span>${open?'':`<span class="sm">${CF_SUM}</span>`}</div>`;
+const CF_WSH_NOTE='A program on this host can then open files and rename this pane in holzWave through a private tunnel. It can never use the AI or approve anything. The host must allow Unix socket forwarding.';
+const CF_AGENT_HINT='The ssh-agent signs the login. Nothing is stored. The public key file picks one of its keys.';
+const cfForm=(open,loginCols=2)=>`<div class="cf">${sg('Type',['SSH','WSL','Docker'],0,3)}${cfRow('Name','talos-2')}${cfRow('Host','10.0.4.12')}${cfRow('User','holz')}${sg('Login',['Key file','Password','Agent','Code or password prompt'],2,loginCols)}${cfRow('Public key (optional)','id_ed25519.pub')}<p class="cf-h">${CF_AGENT_HINT}</p>${cfAdv(open)}${open?`<div id="cf-adv" class="cf">${cfRow('Port','22')}<div class="cf-r"><span class="l">Jump host</span><span class="o"><span>● None</span><span>○ bastion</span></span></div>${cfRow('Startup line','')}${cfRow('Reconnects','5')}${cfRow('Seconds between','3')}<div class="cf-r"><span class="l"></span><span>☐ Use wsh on this host</span></div><p class="cf-h">${CF_WSH_NOTE}</p></div>`:''}</div>`;
+const cfList=`<div class="cf-list" role="group" aria-label="Saved connections"><div class="it"><span>talos-1</span><span class="dim">ssh</span></div><div class="it on"><span>talos-2</span><span class="dim">ssh</span></div><div class="it"><span>nas</span><span class="dim">wsl</span></div><div class="it"><span>build-box</span><span class="dim">docker</span></div><div class="it"><span class="dim">＋ New connection</span></div></div>`;
+const cfActs=`<div class="cf-acts">${armBtn('Delete','Press again to delete')}<span class="btn">Save connection</span><span class="btn p">Connect</span><span class="btn">Close</span></div>`;
+const cfDialog=()=>`<div class="float modal cf-dlg" role="dialog" aria-label="Connections"><div class="cf-t">Connections</div><div class="cf-st" role="status"></div><div class="cf-body">${cfList}${cfForm(false)}</div>${cfActs}</div>`;
+/* The view `conn`: the dialog as it opens, the form with ADVANCED open, and the button row on a phone, on a ground with captions (no window around them). */
+const cfPage=()=>`<div class="cf-page"><div class="cf-col" style="width:660px"><div class="cap">Connections: ADVANCED closed</div>${cfDialog()}<div class="cap" style="margin-top:12px">On a phone, 360 px: the buttons wrap and keep their words whole</div><div class="float cf-ph" role="group" aria-label="Buttons of the form on a phone" style="width:360px;border-radius:8px">${cfActs}</div></div><div class="cf-col" style="width:406px"><div class="cap">The same form with ADVANCED open</div><div class="float modal cf-dlg" role="group" aria-label="The form with ADVANCED open">${cfForm(true)}</div></div></div>`;
 const ovl={
  'web-account':`<div class="scrim"></div>${wbAccount()}${wbStepUp}`,
  'web-people':`<div class="scrim"></div>${wbPeople()}`,
@@ -1539,16 +1667,6 @@ const ovl={
   <div class="grp lbl">Actions</div><div class="it on"><span>Split pane right</span><span class="kbd">⌘D</span></div><div class="it"><span>Split pane down</span><span class="kbd">⇧⌘D</span></div><div class="it deskonly"><span>Move pane to new window</span><span class="kbd"></span></div><div class="it webonly"><span>Toggle full screen</span></div>
   <div class="grp lbl">Connect</div><div class="it"><span>SSH: talos-1</span><span class="dim">host</span></div><div class="it"><span>K8s: exec in pod etcd-0</span><span class="dim">kubectl</span></div>
   <div class="grp lbl">Switch</div><div class="it"><span>Workspace: infra</span><span class="dim">3 tabs</span></div><div class="it"><span>Theme: aubergine</span><span class="dim">Theme</span></div><div style="height:8px"></div></div>`,
- blocks:`<div class="scrim"></div><div class="ov float" style="left:60px;top:62px;width:330px"><div class="grp lbl">New block</div>
-  <div class="it on"><span>❯ Shell</span><span class="kbd">⌘T</span></div><div class="it"><span>⌁ SSH connection</span><span class="dim">planned</span></div><div class="it"><span>▣ WSL / Docker</span><span class="dim">planned</span></div>
-  <div class="grp lbl">Preview</div><div class="it"><span>◧ Markdown · image · video · PDF</span><span class="dim">planned</span></div><div class="it"><span>✎ Editor (Monaco, SFTP)</span><span class="dim">planned</span></div>
-  <div class="grp lbl">Integrations</div><div class="it"><span class="cy">⎈ Kubernetes · Talos</span><span class="dim">planned</span></div><div class="it"><span class="in">az Azure · GAM7</span><span class="dim">planned</span></div>
-  <div class="grp lbl">Extras</div><div class="it"><span>◔ System monitor</span><span class="dim">planned</span></div><div class="it"><span>⌕ History</span><span class="dim">planned</span></div><div style="height:6px"></div></div>`,
- conn:`<div class="scrim"></div><div class="ov float modal" style="left:170px;top:60px;width:780px;height:560px;display:flex;overflow:hidden">
-  <div style="width:240px;border-right:1px solid var(--edge);padding:16px 0"><div class="grp lbl">Connections</div><div class="it"><span><span class="ok">●</span> talos-1</span><span class="dim">ssh</span></div><div class="it on"><span><span class="wa">⟳</span> talos-2</span><span class="dim">ssh</span></div><div class="it"><span><span class="ok">●</span> nas</span><span class="dim">wsl</span></div><div class="it"><span><span class="dim">○</span> build-box</span><span class="dim">docker</span></div><div class="it"><span class="dim">＋ New connection</span></div></div>
-  <div class="fill" style="padding:20px 24px"><b style="font-size:15px">talos-2</b> <span class="chip w">Reconnecting 2/5</span>
-   <div style="height:12px"></div><div class="field"><span class="dim">Host</span><span class="v">10.0.4.12</span></div><div class="field"><span class="dim">User</span><span class="v">holz</span></div><div class="field"><span class="dim">Login</span><span><span class="dim">○ Key file</span> &nbsp; <span class="dim">○ Password</span> &nbsp; ◉ Agent &nbsp; <span class="dim">○ Code or password prompt</span></span></div><div class="field"><span class="dim">Public key (optional)</span><span class="v">id_ed25519.pub</span></div><div class="field"><span class="dim">Jump host</span><span class="v">bastion.holzcloud.ch</span></div><div class="field"><span class="dim">Reconnect</span><span class="v">automatic · 5 attempts · buffer input</span></div><div class="field"><span class="dim">Startup</span><span class="v">tmux attach -t main</span></div><div class="field"><span></span><span>☐ Use wsh on this host</span></div><div class="dim" style="margin:0 0 6px 118px">A program on this host can then open files and rename this pane in holzWave through a private tunnel. It can never use the AI or approve anything. The host must allow Unix socket forwarding.</div><div class="dim" style="margin:0 0 6px 118px">The ssh-agent signs the login. Nothing is stored. The public key file picks one of its keys.</div><div class="field"><span class="dim">Sync</span><span class="v"><span class="ok">☁</span> synced, encrypted</span></div>
-   <div class="row" style="gap:8px;margin-top:2px"><span class="btn p">Connect</span><span class="btn">Test</span><span class="btn">Open as block</span><span class="btn" style="margin-left:auto;color:var(--danger)">Delete</span></div></div></div>`,
  login:`<div class="scrim"></div><div class="ov float modal" role="dialog" aria-label="Login prompt from Talos" style="left:290px;top:96px;width:540px;padding:18px 22px">
   <b style="font-size:15px">Login prompt from Talos</b>
   <div class="dim" style="margin:3px 0 8px">Host: talos.example</div>
@@ -1574,15 +1692,6 @@ const ovl={
   <ul class="ln-list"><li>SSH to machines on your network.</li><li>Local AI servers on other computers, such as Ollama or LM Studio.</li><li>Sync with a Nextcloud on your network.</li></ul>
   <div class="dim" style="margin:10px 0 0">macOS asks for your permission next. Programs you run in a pane, such as ssh, count as holzWave. You can change this any time in Settings.</div>
   <div class="row" style="gap:8px;margin-top:14px;justify-content:flex-end"><span class="btn">Not now</span><span class="btn p">Allow</span></div></div>`,
- settings:`<div class="scrim"></div><div class="ov float modal" style="left:170px;top:50px;width:780px;height:580px;display:flex;overflow:hidden">
-  <div style="width:190px;border-right:1px solid var(--edge);padding:16px 0"><div class="it on"><span>Appearance</span></div><div class="it"><span>Terminal</span></div><div class="it"><span>Shortcuts</span></div><div class="it"><span>Accessibility</span></div><div class="it"><span>Sync</span></div><div class="it"><span>AI</span></div><div class="it"><span>Integrations</span></div><div class="it"><span>Privacy</span></div></div>
-  <div class="fill" style="padding:20px 24px"><div class="grp lbl" style="padding:0">Theme</div>
-   <div class="row" style="gap:10px;margin:8px 0 14px"><div class="float" style="padding:8px;border-color:var(--rose);border-radius:8px"><div class="sw"><i style="background:#14091A"></i><i style="background:#FF8FB8"></i><i style="background:#8CC271"></i><i style="background:#E8C15C"></i></div><div class="lbl ro" style="margin-top:4px">aubergine ✓</div></div><div class="float" style="padding:8px;border-radius:8px"><div class="sw"><i style="background:#FFE6F0"></i><i style="background:#C23B72"></i><i style="background:#5A8F45"></i><i style="background:#A07A12"></i></div><div class="lbl dim" style="margin-top:4px">paper (light)</div></div><div class="float" style="padding:8px;border-radius:8px"><div class="sw"><i style="background:#000"></i><i style="background:#FFF"></i><i style="background:#0F0"></i><i style="background:#FF0"></i></div><div class="lbl dim" style="margin-top:4px">high contrast</div></div><div class="float" style="padding:8px;border-radius:8px;border-style:dashed"><div class="lbl dim">＋ custom theme</div></div></div>
-   <div class="field"><span class="dim">Font</span><span class="v">JetBrains Mono · 14 px · ligatures off</span></div><div class="field"><span class="dim">UI scale</span><span class="v">100 % × system 125 %</span></div>
-   <div class="grp lbl" style="padding:14px 0 4px">Accessibility</div>
-   <div class="field"><span class="dim">Motion</span><span class="seg" style="border-radius:6px"><button aria-pressed="true">System</button><button aria-pressed="false">On</button><button aria-pressed="false">Off</button></span></div><div class="field"><span class="dim">Contrast</span><span class="seg"><button aria-pressed="true">System</button><button aria-pressed="false">High</button><button aria-pressed="false">Normal</button></span></div><div class="field"><span class="dim">Cursor blink</span><span class="seg"><button aria-pressed="true">System</button><button aria-pressed="false">On</button><button aria-pressed="false">Off</button></span></div>
-   <div class="field"><span class="dim">Option as Alt</span><span class="v">off (macOS only)</span></div>
-   <div class="field"><span class="dim">Local network</span><span class="v">allowed · macOS only</span></div></div></div>`,
  sync:`<div class="ov float" style="right:510px;top:36px;width:340px;padding:14px;border-radius:16px"><div class="row" style="gap:8px"><b>Nextcloud</b><span class="chip">not set up</span></div>
   <div class="dim" style="margin:4px 0 10px">Same settings, themes, connections and layouts on every computer. Encrypted here before it leaves.</div>
   <div class="field"><span class="dim">Folder address</span><span class="v">…/dav/holz/holzwave</span></div><div class="field"><span class="dim">User</span><span class="v">holz</span></div><div class="field"><span class="dim">App password</span><span class="v">••••••••••</span></div><div class="field"><span class="dim">Passphrase</span><span class="v">••••••••••••••••</span></div>
@@ -1626,9 +1735,9 @@ const monitorArea=()=>`<div class="area" style="grid-template-columns:1fr 1fr;gr
 const moFrame=(ctx,body)=>`<div class="mo-frame"><div class="ph"><i class="dot"></i><span class="dim">◔</span><b class="lbl">system</b><span class="ctx">${ctx}</span></div>${body}</div>`;
 const moStates=()=>`<div class="mo-grid">${[
  ['Connecting',moFrame('talos-1 · 1 s',monRemote({empty:1,note:['connecting','plain','Connecting to talos-1 …']}))],
- ['No answer, numbers kept',moFrame('talos-1 · 1 s',monRemote({stale:1,rows:5,note:['no_answer','warn','No answer from talos-1: the connection was lost']}))],
+ ['No answer, numbers kept',moFrame('talos-1 · 1 s',monRemote({stale:1,rows:5,note:['no_answer','warn','No answer from talos-1. The host did not answer in time. Check that it is running, then try again.']}))],
  ['Not a Linux host',moFrame('build-mac · 1 s',monRemote({empty:1,note:['unsupported','warn','Not supported: build-mac does not run Linux (it says Darwin).']}))],
- ['Host key not known yet',moFrame('talos-3 · 1 s',monRemote({empty:1,note:['no_answer','warn','No answer from talos-3: The host key is not known yet. Connect to this host once, then try again.']}))]
+ ['No answer, nothing to keep',moFrame('talos-3 · 1 s',monRemote({empty:1,note:['no_answer','warn','No answer from talos-3. The host did not answer in time. Check that it is running, then try again.']}))]
 ].map(([cap,frame])=>`<div class="mo-cell">${frame}<div class="cap">${cap}</div></div>`).join('')}</div>`;
 
 /* The integration block (docs/design.md 6.25). The words are those of the page: the chips are `kind value`, the production word is beside the context chip,
@@ -1664,14 +1773,14 @@ const cxFrame=(cap,sec)=>`<div class="cx-cell"><div class="cx-frame">${sec}</div
 const cxSideCtx=`<div class="side">
  <div class="sec"><div class="h lbl"><span>Hosts</span><span>＋</span></div><div class="i on"><span class="wa">⟳</span>talos-2<span style="margin-left:auto">2/5</span></div></div>
  ${cxSection({rows:[
-  cxRow('⎈','Kubernetes',['prod-eu','payments'],{words:[['production','production']],acts:[['Shell']],open:0,after:cxList([['prod-eu',''],['staging',''],['dev','']],'prod-eu')}),
+  cxRow('⎈','Kubernetes',['prod-eu','payments'],{words:[['production','production']],open:0,after:cxList([['prod-eu',''],['staging',''],['dev','']],'prod-eu',['Shell','Make default…'])}),
   cxRow('◇','Talos',['talos-prod','talos-1']),
   cxRow('az','Azure',['holz-prod']),
   cxRow('gam','GAM',['work'])].join(''),line:'New blocks start with prod-eu.'})}
  <div class="sec" style="border:0"><div class="h lbl"><span>History</span><span>⌃R</span></div><div class="input">kube<span class="cur"></span></div></div></div>`;
 const cxArea=()=>`<div class="area" style="flex:0 0 400px;grid-template-columns:1fr;grid-template-rows:1fr 1fr">${P('','❯','shell','~/holzWave',`<div class="term pre"><span class="ro">❯</span> <span class="cur"></span></div>`,{f:1})}${P('','❯','shell','~/holzWave',`<div class="term pre"><span class="ro">❯</span> kubectl config current-context\nprod-eu\n<span class="ro">❯</span> <span class="cur"></span></div>`,{chip:phChip('⎈ prod-eu',1)})}</div>
  <div class="cx-ground"><div class="cx-cells">
-  <div class="col" style="display:flex;flex-direction:column;gap:12px">${cxFrame('Not found, path field open, a path refused',cxSection({rows:cxRow('◇','Talos',['—'],{plain:1,words:[['missing','not found']],acts:[['Set path',1]],after:cxPath}),line:'That file is not talosctl.',warn:1}))}${cxFrame('A shell from a row has the focus',cxSection({rows:cxRow('⎈','Kubernetes',['staging','default'],{acts:[['Shell']],after:'<p class="cx-note">A shell\'s own startup file can replace this.</p>'}),line:'Pane 5 now uses staging.'}))}</div>
+  <div class="col" style="display:flex;flex-direction:column;gap:12px">${cxFrame('Not found, path field open, a path refused',cxSection({rows:cxRow('◇','Talos',['—'],{plain:1,words:[['missing','not found']],acts:[['Set path',1]],after:cxPath}),line:'That file is not talosctl.',warn:1}))}${cxFrame('A shell from a row has the focus',cxSection({rows:cxRow('⎈','Kubernetes',['staging','default'],{after:'<p class="cx-note">A shell\'s own startup file can replace this.</p>'}),line:'Pane 5 now uses staging.'}))}</div>
   <div class="col">${cxFrame('Unusable, signed out, stale',cxSection({rows:[
    cxRow('⎈','Kubernetes',['—'],{plain:1,acts:[['Set path']],after:'<p class="cx-reason">kubectl cannot be used: writable by everyone.</p>'}),
    cxRow('az','Azure',['—'],{words:[['signed_out','signed out']]}),
@@ -1760,7 +1869,7 @@ const imScene=()=>`<div class="term imt">
  <div class="cap" style="left:${IM_X+122*IM_CW}px;bottom:82px">Clipped at the bottom edge too</div>${imPic('l2',`left:${IM_X+122*IM_CW}px;bottom:-37px;width:${28*IM_CW}px;height:${6*IM_CH}px`,imBands)}
  <div class="cap" style="left:${IM_X}px;bottom:28px">Animated pictures do not move under reduced motion:</div><div class="cap" style="left:${IM_X}px;bottom:12px">the first frame if never started, else the frame they show.</div></div>`;
 const lkViews={
- links:()=>lkChrome()+lkBody(lkShell)+`<div class="status row">${lkSeg}${lkNote}<span>5 tabs · 5 panes</span><span style="margin-left:auto">webgl2</span><span>utf-8</span><span>0.0.1-beta2</span></div>`,
+ links:()=>lkChrome()+lkBody(lkShell)+`<div class="status row">${lkSeg}${lkNote}<span>5 panes</span><span style="margin-left:auto">webgl2</span><span>utf-8</span><span>0.0.1-beta2</span></div>`,
  'link-ask':()=>lkChrome()+lkBody(lkShell)+status(),
  images:()=>lkChrome()+lkBody(imScene())+status()
 };
@@ -1784,7 +1893,7 @@ const svSq=k=>`<i class="sv-sq ${k}" aria-hidden="true"></i>`;
 const SV_W={writing:['WRITING','w'],watching:['WATCHING','h'],free:['FREE','f']};
 const svChip=s=>`<span class="sv-chip" data-writer="${s}" role="status">${svSq(SV_W[s][1])}${SV_W[s][0]}</span>`;
 const svTake='<span class="sv-take" data-target role="button">Take over</span>';
-const svX='<span class="sv-x" role="button" title="Detach session" aria-label="Detach session">✕</span>';
+const svX='<span class="ph-b sv-x" role="button" title="Detach session" aria-label="Detach session">×</span>';
 const svBtn=(t,o='')=>`<span class="sv-btn ${o}" data-target role="button"${o.includes('dis')?' aria-disabled="true"':''}>${t}</span>`;
 const svDot=s=>`<i class="sv-dot" data-s="${s}"></i>`;
 const svTerm=`<div class="term pre"><span class="ro">❯</span> cargo build --release
@@ -1793,7 +1902,7 @@ const svTerm=`<div class="term pre"><span class="ro">❯</span> cargo build --re
 <span class="ok">    Finished</span> release in 2m 14s
 <span class="ro">❯</span> <span class="cur"></span></div>`;
 /* A pane of a server session. `w` is the writer word, `ctx` the context slot, `dot` the class of the dot; the cross is the detach button. */
-const svPane=(w,o={})=>P(o.dot||'','⌁',o.title||'Session 1',o.ctx||`${SV_HOST} · 120×40`,o.body||svTerm,{f:o.f,chip:(w?svChip(w):'')+(w&&w!=='writing'?svTake:''),act:'⊞ ⤢ '+svX});
+const svPane=(w,o={})=>P(o.dot||'','⌁',o.title||'Session 1',o.ctx||`${SV_HOST} · 120×40`,o.body||svTerm,{f:o.f,chip:(w?svChip(w):'')+(w&&w!=='writing'?svTake:''),x:svX});
 const svArea=()=>`<div class="area" style="grid-template-columns:1fr 1fr;grid-template-rows:1fr">${P('','❯','shell','pane 1 · ~/holzWave',shell(''))}${svPane('writing',{f:1})}</div>`;
 /* The server row. `st` is in, out, wait or down; `web` draws the row of the browser build (`This server`, no sign-in, no sign-out). */
 const SV_STATE={in:'signed in',out:'not signed in',wait:'signing in…',down:'unreachable'};
@@ -1802,10 +1911,13 @@ const svSrv=(st,o={})=>{
   const btns=o.locked?'<span class="dim">Locked: unlock to connect</span>':web?svBtn('New session'):st==='in'?svBtn('Sign out')+(o.off?'':svBtn('New session')):st==='out'?svBtn('Sign in…'):st==='down'?svBtn('Sign out'):'';
   return `<div class="sv-srv" role="row">${svDot(web?'in':st)}<span class="sv-name">${web?'This server':SV_HOST}</span><span class="sv-addr">${web?SV_HOST:'https://'+SV_HOST}</span><span class="sv-stw">${web?'signed in':SV_STATE[st]}</span><span class="sv-acts">${btns}</span></div>`;
 };
-const svSess=(title,dir,size,at,att,held,o={})=>`<div class="sv-sess" role="row"><span class="sv-st">${title}</span><span class="sv-dir">${dir}</span><span class="sv-sz">${size}</span><span class="sv-at">${at}</span><span class="sv-att">${att}</span><span class="sv-wr">${svSq(held?'w':'f')}${held?'held':'free'}</span><span class="sv-acts">${svBtn('Attach')}${svBtn(o.arm?'Click again to end':'End',o.arm?'arm':'')}</span></div>`;
+/* A session row of two lines (docs/design.md 6.34): state, title, Attach and End apart; under the title, dim, the directory, size, start and the number of attachments. */
+const svAtt=n=>n===0?'no window attached':n===1?'1 window attached':n+' windows attached';
+const svArm=(plain,words,on,label)=>`<span class="sv-btn ar${on?' arm':''}" data-target role="button" data-armed="${on}"${on?` aria-label="${label}"`:''}>${arm(plain,words,on)}</span>`;
+const svSess=(title,dir,size,at,att,inUse,o={})=>`<div class="sv-sess" role="row"><span class="sv-wr">${svSq(inUse?'w':'f')}${inUse?'in use':'free'}</span><span class="sv-st">${title}</span><span class="sv-sub">${dir} · ${size} · since ${at} · ${svAtt(att)}</span><span class="sv-acts">${svBtn('Attach')}<span class="sv-end">${svArm('End','Press again to end',!!o.arm,'Press again to end '+title)}</span></span></div>`;
 const SV_HELP='A session keeps running on the server with no window open. It ends when the server restarts or after a day with nobody connected.';
 const SV_OFF='Remote sessions are off on this server.';
-const svList=()=>`${svSess('cargo build','~/holzWave','120×40','14:02','1 attached',1)}${svSess('Session 2','~/holzWave/core','80×24','Mon 09:40','0 attached',0)}`;
+const svList=()=>`${svSess('cargo build','~/holzWave','120×40','14:02',1,1)}${svSess('Session 2','~/holzWave/core','80×24','Mon 09:40',0,0)}`;
 /* The Connections view with the server above the saved connections (6.3, 6.34). The platform switch decides the row: `Browser` shows `This server`. */
 const svConn=()=>{
   const web=$('#root').dataset.os==='web';
@@ -1813,12 +1925,10 @@ const svConn=()=>{
  <div class="ap" style="padding:14px 20px 0">${apG('Server',`${svSrv('in',{web})}<p class="sv-help">${SV_HELP}</p>${svList()}`)}</div>
  <div class="sv-mgr" style="margin:6px 0 0">
   <div style="width:240px;border-right:1px solid var(--edge);padding:12px 0"><div class="grp lbl">Connections</div><div class="it"><span><span class="ok">●</span> talos-1</span><span class="dim">ssh</span></div><div class="it on"><span><span class="wa">⟳</span> talos-2</span><span class="dim">ssh</span></div><div class="it"><span><span class="ok">●</span> build-linux</span><span class="dim">wsl</span></div><div class="it dim"><span>＋ New connection</span></div></div>
-  <div class="fill" style="padding:14px 22px"><b style="font-size:14px">talos-2</b> <span class="chip w">Reconnecting 2/5</span>
-   <div style="height:8px"></div><div class="field"><span class="dim">Host</span><span class="v">10.0.4.12</span></div><div class="field"><span class="dim">User</span><span class="v">holz</span></div><div class="field"><span class="dim">Login</span><span class="v">● Key file &nbsp; ○ Password &nbsp; ○ Agent</span></div>
-   <div class="row" style="gap:8px;margin-top:4px"><span class="btn p">Connect</span><span class="btn">Test</span><span class="btn" style="margin-left:auto">Close</span></div></div></div></div>`;
+  <div class="fill" style="padding:10px 22px">${cfForm(false,4)}${cfActs}</div></div></div>`;
 };
 Object.defineProperty(ovl,'server-sessions',{enumerable:true,get:svConn});
-/* The panes of the states view: three headers with the three writer words, and the eight states of 6.34, two of them with Not sent. */
+/* The panes of the states view: three headers with the three writer words, and the eight states of 6.34 in ten cells, three of them with Not sent (one while attaching). */
 const svCell=(cap,body)=>`<div class="dv-cell"><div class="cap">${cap}</div>${body}</div>`;
 const svRw=(cap,body)=>`<div class="sv-rw"><div class="cap">${cap}</div>${body}</div>`;
 const svFrame=(w,o={})=>`<div class="sv-frame">${svPane(w,o)}</div>`;
@@ -1826,6 +1936,7 @@ const svLines=(line)=>`<div class="term sv-line">${line}</div>`;
 const svWarn=t=>`<span class="wa" style="text-decoration:underline">! ${t}</span>`;
 const svStates=[
  ['Attaching','dr',['Attaching…'],'Attaching…',null],
+ ['Typed while attaching, and the 4 KiB were full','dr',[svWarn('Attaching… · Not sent')],'Attaching…',null],
  ['Older lines, the person scrolled to the top','', ['Loading older lines…'],'Loading older lines…','writing'],
  ['The server asked for a fresh start','dr',['Resyncing…'],'Resyncing…','writing'],
  ['The program reads no input','',[svWarn('Input dropped')],'$ ./import --wait','writing'],
@@ -1842,7 +1953,8 @@ const svViews={
  ${svRw('Free: nobody writes; it stays free until someone takes over',svFrame('free',{body:svLines('The writer was silent for 30 s. The write right moves only by Take over.')}))}
  </div><div class="cap" style="margin-top:4px">The states of a remote pane: the header says the word, the screen says one dim line</div><div class="sv-6">
  ${svStates.map(([cap,dot,ctx,line,w])=>svCell(cap,svFrame(w,{dot,ctx:ctx[0],body:svLines(line)}))).join('')}
- </div><div class="cap" style="margin-top:4px">The server row of the Connections view in its states</div><div class="sv-s3">
+ </div></div>`,
+ 'server-row-states':()=>`<div class="sv-page" style="padding:14px 20px;gap:10px"><div class="cap">The server row of the Connections view in its states</div><div class="sv-s3" style="gap:18px 24px;align-items:start">
  ${svCell('Signed in, remote sessions on',`<div class="sv-rowf">${svSrv('in')}</div>`)}
  ${svCell('Not signed in',`<div class="sv-rowf">${svSrv('out')}</div>`)}
  ${svCell('Signing in…',`<div class="sv-rowf">${svSrv('wait')}</div>`)}
@@ -1851,7 +1963,9 @@ const svViews={
  ${svCell('Android, saved secrets locked',`<div class="sv-rowf">${svSrv('out',{locked:1})}</div>`)}
  </div></div>`,
  'device-authorize':()=>dvAuthorize(),
- 'device-lists':()=>dvLists()
+ 'device-lists':()=>dvLists(),
+ conn:()=>cfPage(),
+ settings:()=>settingsPage()
 };
 /* Signing in to a server (6.35): the dialog of the app in two steps and the page of the browser, with the states of each. */
 const dvBox=(label,inner)=>`<div class="float wb-box dv-box" role="dialog" aria-label="${label}">${inner}</div>`;
@@ -1882,23 +1996,22 @@ const dvAuthorize=()=>`<div class="dv-page"><div class="dv-top">
  </div><div class="cap" style="margin-top:2px">What the page of the browser says after Approve, Deny, and a code that is not known</div><div class="dv-res">
  ${svCell('Approve',dvSt('in','Device approved.',0,1))}${svCell('Deny',dvSt('out','Request denied.',0,1))}${svCell('A code that is not valid',dvSt('','That code is not valid or has expired.',1,1))}
  </div></div>`;
-/* The Devices group of the Account dialog, the Devices group of the People dialog (with the owner) and the Device access group (6.35). */
-const dvRow=(name,meta,armed)=>`<div class="wb-r"><span class="nm">${name}</span><span class="mt">${meta}</span><span class="st"></span><span class="btn${armed?' arm':''}">${armed?'Click again to revoke':'Revoke'}</span></div>`;
+/* The device list in the group `Sessions and devices` of the Account dialog, the Devices group of the People dialog (with the owner) and the Device access group (6.35). */
+const dvSess=`<div class="wb-r"><span class="nm cur-s">Firefox on macOS</span><span class="st">this session</span></div>`;
 const dvAccount=`<div class="float wb-box dv-dlg" role="dialog" aria-label="Account"><div class="wb-title" style="margin:0 0 .2rem">Account</div><div class="ap-s" role="status" style="min-height:1.1rem;margin:0"></div>
- <div class="ap" style="padding:0">${apG('Sessions',`<div class="wb-r"><span class="nm cur-s">Firefox on macOS</span><span class="st">this session</span></div>`)}
- ${apG('Devices',`${dvRow('Holz MacBook','macOS · just now')}${dvRow('Pixel 8','Android · 3 h ago',1)}`)}</div>
- <div class="wb-acts"><span class="btn">Close</span></div></div>`;
-const dvEmpty=`<div class="float wb-box dv-dlg" role="dialog" aria-label="Account"><div class="ap" style="padding:0">${apG('Devices',`<div class="wb-r"><span class="nm" style="color:var(--ink3)">No devices.</span></div>`)}</div></div>`;
+ <div class="ap" style="padding:0">${apG('Sessions and devices',`${dvSess}${wbRule}${dvRow('Holz MacBook','macOS · just now')}${dvRow('Pixel 8','Android · 3 h ago',1)}`)}</div>
+ <div class="wb-acts"><span class="btn">Close account</span></div></div>`;
+const dvEmpty=`<div class="float wb-box dv-dlg" role="dialog" aria-label="Account"><div class="ap" style="padding:0">${apG('Sessions and devices',`${dvSess}${wbRule}<div class="wb-r"><span class="nm" style="color:var(--ink3);white-space:normal">No devices yet. A device appears here after it signs in to this account.</span></div>`)}</div></div>`;
 const dvAdmin=`<div class="float wb-box dv-dlg" role="dialog" aria-label="People"><div class="wb-title" style="margin:0 0 .2rem">People</div>
  <div class="ap" style="padding:0">${apG('Devices',`<table class="dv-tbl"><thead><tr><th>Name</th><th>Owner</th><th>Platform</th><th>Last seen</th><th></th></tr></thead><tbody>
- <tr><td>Holz MacBook</td><td>holz</td><td>macOS</td><td>just now</td><td><span class="btn">Revoke</span></td></tr>
- <tr><td>Pixel 8</td><td>holz</td><td>Android</td><td>3 h ago</td><td><span class="btn">Revoke</span></td></tr>
- <tr><td>Studio PC</td><td>anna</td><td>Windows</td><td>2 days ago</td><td><span class="btn">Revoke</span></td></tr></tbody></table>`)}</div></div>`;
+ <tr><td>Holz MacBook</td><td>holz</td><td>macOS</td><td>just now</td><td>${armBtn('Revoke','Press again to revoke')}</td></tr>
+ <tr><td>Pixel 8</td><td>holz</td><td>Android</td><td>3 h ago</td><td>${armBtn('Revoke','Press again to revoke')}</td></tr>
+ <tr><td>Studio PC</td><td>anna</td><td>Windows</td><td>2 days ago</td><td>${armBtn('Revoke','Press again to revoke')}</td></tr></tbody></table>`)}</div></div>`;
 const dvSw=(name,on,lock)=>`<div class="dv-sw"${lock?' data-locked':''}><span class="nm">${name}</span><span class="sv-sw${on?'':' off'}${lock?' lock':''}" role="switch" aria-checked="${on?'true':'false'}"${lock?' aria-disabled="true"':''}>${on?'ON':'OFF'}<i></i></span></div>`;
 const dvAccess=`<div class="float wb-box dv-dlg" role="dialog" aria-label="People"><div class="wb-title" style="margin:0 0 .2rem">People</div>
  <div class="ap" style="padding:0">${apG('Device access',`${dvSw('Sync target',1,0)}${dvSw('Remote sessions',0,1)}<p class="dv-line">Turned off in the server configuration.</p><p class="dv-line" style="margin-top:.3rem">Off by default. Turning one off ends the matching connections; devices stay signed in.</p>`)}</div></div>`;
 const dvLists=()=>`<div class="dv-page"><div class="dv-cols">
- <div class="dv-cell"><div class="cap">Account: the Devices group, one revoke asked a second time</div>${dvAccount}<div class="cap" style="margin-top:8px">Account: no device yet</div>${dvEmpty}</div>
+ <div class="dv-cell"><div class="cap">Account: the group Sessions and devices, one revoke asked a second time</div>${dvAccount}<div class="cap" style="margin-top:8px">Account: the same group with no device yet</div>${dvEmpty}</div>
  <div class="dv-cell"><div class="cap">People: the list of an administrator, with the owner</div>${dvAdmin}</div>
  <div class="dv-cell"><div class="cap">People: Device access, Sync target on and Remote sessions off by the configuration</div>${dvAccess}</div>
  </div></div>`;
@@ -1911,26 +2024,27 @@ ovl['sync-transport']=
  syPop('right:720px;top:36px','Nextcloud','<span class="chip">not set up</span>',`${syLead}${syChoice('dav')}<div class="field"><span class="dim">Folder address</span><span class="v">…/dav/holz/holzwave</span></div><div class="field"><span class="dim">User</span><span class="v">holz</span></div><div class="field"><span class="dim">App password</span><span class="v">•••••••••</span></div>${syPass}<div class="row" style="gap:8px;margin-top:6px"><span class="btn p">Connect</span></div>`)+
  syPop('right:370px;top:36px','holzWave server','<span class="chip">not set up</span>',`${syLead}${syChoice('srv')}<div class="field"><span class="dim">Server address</span><span class="v dim">–</span></div><div class="sy-state" role="status">${svDot('out')}<span>not signed in</span><span class="sy-link">Sign in…</span></div>${syPass}<div class="row" style="gap:8px;margin-top:6px"><span class="btn dis" aria-disabled="true" style="border-style:dashed">Connect</span></div>`)+
  syPop('right:370px;top:392px','holzWave server','<span class="chip">not set up</span>',`${syChoice('srv')}<div class="field"><span class="dim">Server address</span><span class="v">${SV_HOST}</span></div><div class="sy-state" role="status">${svDot('in')}<span>signed in</span></div><div class="sy-state" role="status"><span class="wa" style="text-decoration:underline">! Sync is off on this server.</span></div><div class="row" style="gap:8px;margin-top:4px"><span class="btn dis" aria-disabled="true" style="border-style:dashed">Connect</span></div>`)+
- syPop('right:20px;top:36px','holzWave server','<span class="chip" style="color:var(--ok)">connected</span>',`<div class="dim" style="margin:4px 0 10px">${SV_HOST} · signed in</div><div class="field"><span class="dim">Last sync</span><span>14:31 · 3 files</span></div><div class="field"><span class="dim">Encryption</span><span class="ok">end-to-end · passphrase</span></div><div class="field"><span class="dim">Conflicts</span><span>none</span></div><div class="grp lbl" style="padding:8px 0 2px">Synced</div><div class="dim">Settings · themes · connections · layouts</div><div class="dim">Secrets only encrypted</div><div class="row" style="gap:8px;margin-top:12px"><span class="btn">Close</span><span class="btn">Turn off</span><span class="btn p">Sync now</span></div>`);
+ syPop('right:20px;top:36px','holzWave server','<span class="chip" style="color:var(--ok)">connected</span>',`<div class="dim" style="margin:4px 0 10px">${SV_HOST} · signed in</div><div class="field"><span class="dim">Last sync</span><span>14:31 · 3 files</span></div><div class="field"><span class="dim">Encryption</span><span class="ok">end-to-end · passphrase</span></div><div class="field"><span class="dim">Conflicts</span><span>none</span></div><div class="grp lbl" style="padding:8px 0 2px">Synced</div><div class="dim">Settings · themes · connections · layouts</div><div class="dim">Secrets only encrypted</div><div class="row" style="gap:8px;margin-top:12px;flex-wrap:wrap"><span class="btn">Close</span>${armBtn('Turn off','Press again to turn off')}<span class="btn p">Sync now</span></div>`);
 const views=[
  ['alltag','Daily','Every level at a glance: workspaces as pills, tabs below, panes inside. Panes: local shell, SSH with Kubernetes context (reconnecting here), SFTP editor, Markdown preview, system monitor. Hosts, context, history and widgets on the right.'],
+ ['narrow','Narrow window','The daily window at 560 px with the right group of the title bar glyph-only (docs/design.md 6.2): the host name and the clock are not drawn, the chips shrink to \u2601 \u2726 \u25a5 and keep their 28 px floor, and their words stay as the accessible name and the title. The sidebar is hidden, the panes drop their context, which is cut first, and the status line drops its renderer segment (docs/design.md 6.2). The app does this when the bar is under 60 rem wide, which is 720 px at 100 % and more as the UI scale grows, so this 560 px window shows it at a UI scale from about 76 % up; the picture keeps the sizes of 100 %.'],
  ['palette','Palette ⌘K','Every action by name: layout, connect, switch, themes. The way to reach anything without its own button. With the Browser platform the tear-off entry is gone and Toggle full screen is listed, without a chord.'],
  ['history','History','Fuzzy search over every command typed in the shells (fed by wsh): matched letters in rose, directory and age beside them, Enter puts the command on the prompt without running it.'],
- ['blocks','New block','The plus or ⌘T opens the block picker: shell, SSH, WSL, Docker, preview, editor, Kubernetes, Talos, Azure, GAM7, monitor, history. Roadmap phases are shown.'],
+ ['pane-menu','Pane menu','The pane header ends with \u22ef and \u00d7. \u22ef opens the worded pane menu under it, right-aligned (docs/design.md section 5): Split right (highlighted: the rose wash and its 2 px bar), Split down, Rename\u2026, Move to next tab and Move to previous tab (dim: the workspace has one tab), Move to new window (not drawn in the browser), Close pane; the chords are the platform\u2019s. The header keeps the context chip, as in 6.1.'],
  ['search','Search','Scrollback search in the pane: hits marked, current hit in yellow, with case, regex and whole-word switches.'],
  ['copy','Copy mode','Keyboard selection as in tmux. Hint letters (a, s, d) grab hashes, paths and links. The status line shows the keys.'],
- ['conn','Connections','Connection manager: SSH, WSL, Docker. Login by key file, password, the ssh-agent (it signs, nothing is stored) or a code or password prompt (the server asks, you answer, nothing is stored); passwords and passphrases in the OS keychain, jump host, automatic reconnect with visible state.'],
+ ['conn','Connections','Connection manager: SSH, WSL, Docker. The form is Type, Name, Host, User and Login, the last two as segmented choices; Login is a key file, a password, the ssh-agent (it signs, nothing is stored) or a code or password prompt (the server asks, you answer, nothing is stored); passwords and passphrases go to the OS keychain. Port, jump host, startup line, reconnect and wsh are under ADVANCED, shown closed with its summary and open. The button row wraps on a phone.'],
  ['login','Login prompt','The server of a saved connection asks a question to log in (a one-time code, a PAM prompt). The title and the host line are your own saved connection; everything the server wrote sits in the bordered block under the fixed sentence that says where it comes from. A hidden field is a password or a code, a shown field echoes; Enter sends, Esc cancels, and nothing is stored.'],
  ['hostkey','Host key','A saved connection meets a host key for the first time. The title and the host line are your own saved connection; the type and the SHA-256 fingerprint are what the host presents. The focus starts on Cancel, so Enter never trusts a key by accident. For the first second of every question Trust and connect takes no answer and is drawn dashed and dim, so typing or a double click carried over from the question before trusts nothing; Cancel and Escape work at once. The picture shows the dialog after that second. A changed key is never asked about: it is refused, as is a key your own ~/.ssh/known_hosts marks as revoked. A key that file already holds connects without this dialog.'],
  ['hostkey-other','Host key, another type known','The same question for a host that holzWave or your ~/.ssh/known_hosts knows by a key of another type, here ecdsa-sha2-nistp256, while it presents ssh-ed25519. A host can have keys of several types, but a server in the middle can also offer only a type that is not known yet, so the dialog does not say the host was never seen: the mark !, the label Another key known and a bar in the warn colour stand beside the sentence that names the known types. Cancel keeps the focus, Trust and connect still waits its first second, and a yes learns the new key beside the other one. A background use refuses as for any unknown key.'],
  ['lan','Local network notice','The notice of the first start on a Mac with macOS 15 or later: why holzWave needs the local network (SSH, AI servers on other computers, a Nextcloud) and that macOS asks next. Allow is the only button that touches the network; Not now, Escape and a click outside end it for good. Text only, the box of the Settings dialog.'],
- ['lanstates','Local network states','The group Local network of the Settings dialog in four states: allowed, denied (underlined and marked !), not asked yet, and not known (marked ?). The state is words first; the buttons are Open System Settings always, Allow when macOS has not been asked, Check again when the state is denied or not known. macOS only.'],
- ['host-shell','Host shell','The group Host shell of the Settings dialog on the Linux window, inside a Flatpak, in its default state: off. It sits after Accessibility and before the buttons, one switch with the name Run panes on the host, the dim meta Flatpak, the state word at the right and one sentence of advice. Outside a Flatpak the group is absent, not disabled.'],
- ['host-shell-states','Host shell states','The group Host shell in its three states and the line a new local pane shows while the switch is off: off (the word), on (warn, underlined and marked !, the box ticked) and not available (marked ?, the box dashed and disabled), each with its advice; and a local pane for the off state and one for the not available state, whose first line says it runs inside the Flatpak sandbox and names the setting or the missing permission. Every state has a word besides its colour.'],
+ ['lanstates','Local network states','The panel of the row Local network of the Settings dialog in four states: allowed, denied (underlined and marked !), not asked yet, and not known (marked ?). The state is words first; the buttons are Open System Settings always, Allow when macOS has not been asked, Check again when the state is denied or not known. macOS only.'],
+ ['host-shell','Host shell','The Settings dialog on the Linux window, inside a Flatpak, with the row Host shell of the rail chosen (after Window frame) and its panel in the default state: off. One switch with the name Run panes on the host, the dim meta Flatpak, the state word at the right and one sentence of advice. Outside a Flatpak the row is absent, not disabled.'],
+ ['host-shell-states','Host shell states','The panel of the row Host shell in its three states and the line a new local pane shows while the switch is off: off (the word), on (warn, underlined and marked !, the box ticked) and not available (marked ?, the box dashed and disabled), each with its advice; and a local pane for the off state and one for the not available state, whose first line says it runs inside the Flatpak sandbox and names the setting or the missing permission. Every state has a word besides its colour.'],
  ['frame','Window frame','The window buttons of Windows and Linux, which draw their own window bar (docs/design.md 6.33): the bar in each style and on each side (Windows flat on the right, GNOME round with the Ubuntu layout, stock GNOME with one close button, a layout with the buttons on the left, every other Linux desktop flat), and the states of a button: rest, hover, close under the pointer on Windows (the danger fill with the ground as the glyph), keyboard focus (a 2 px ring), the maximised window (the restore glyph) and close under the pointer on Linux (the normal wash). Every state has a shape or a ring besides its colour. A drawing of the design: no window has been seen with it.'],
- ['frame-settings','Window frame settings','The group Window frame of the Settings dialog, on Windows and on Linux only, after Accessibility and before the buttons: the row Frame with the choices Auto, Own and System, and on Linux the row Buttons with Auto, Flat and Round, each with its advice, and the status line that says Applies after the next start. when the stored choice differs from the one the open windows were built with. Absent, not disabled, on macOS, Android and in the browser.'],
- ['settings','Settings','Themes (including custom), font, UI scale, accessibility (system or explicit), key binding editor, sync, AI, privacy.'],
- ['keys','Shortcuts','The key binding editor. Grouped by pane, tab, workspace and tools. Always shows the keys of the running platform (see the platform switch). Capture, conflicts and fixed shortcuts are visible.'],
+ ['frame-settings','Window frame settings','The row Window frame of the Settings rail and its panel, on Windows and on Linux only, after Accessibility and before Key bindings…: the row Frame with the radios Auto, Own and System, and on Linux the row Buttons with Auto, Flat and Round, each with its advice, and the status line that says Applies after the next start. when the stored choice differs from the one the open windows were built with. Absent, not disabled, on macOS, Android and in the browser.'],
+ ['settings','Settings','The Settings dialog of docs/design.md 6.38 as a rail and one panel: the rows of the platform in order (here the platform chosen above: Appearance, Terminal, Accessibility, then Window frame on Windows and Linux, Local network on macOS or Notifications in the browser), Appearance chosen with the radios of Theme (aubergine, Slate, Paper), Font size and UI scale, and after a hairline the two rows that open a dialog, Key bindings… and AI providers…. The footer is Reload from file and Close settings. Right: the same dialog under 40 rem, where the rail is a row of buttons and the chosen one is underlined.'],
+ ['keys','Shortcuts','The key binding editor, the dialog that the row Key bindings… of the Settings rail opens (docs/design.md 6.4 and 6.38): a dialog of its own with no rail. Grouped by pane, tab, workspace and tools. Always shows the keys of the running platform (see the platform switch). Capture, conflicts and fixed shortcuts are visible.'],
  ['preview','Previews','File browser (local and SFTP) with image, PDF and video as panes of their own. Markdown and the editor are in Daily. Space in the browser opens the preview beside it.'],
  ['kimon','Monitor over SSH','The system monitor of another computer, here a Linux host with its shell beside it. The header says the name of the connection in place of local, and the numbers are read from the host: only numbers and process names leave it, through one fixed command that nothing from the page is put into. Only Linux is supported.'],
  ['kimonstates','Monitor states','What the pane says while it connects, when the host does not answer and when it is not Linux. The reason is in words, underlined and marked with ! besides its colour, and the last numbers stay, dimmed, until the host answers again. A host whose key is not known yet is refused, and the line says to connect to it once.'],
@@ -1940,7 +2054,7 @@ const views=[
  ['sync','Sync','Nextcloud/WebDAV, end-to-end encrypted, conflicts keep a backup, a list of what is synced.'],
  ['sync-transport','Sync target','The set-up popover of the sync with the choice of the target above its rows (docs/design.md 6.9): WebDAV or holzWave server, exactly one, the passphrase shared. Left to right: set up with WebDAV, set up with the server (not signed in, with Sign in…), connected to the server; and under the second one the server with its sync target switched off: the state line says so and Connect is disabled with a dashed border. The choice is not drawn in the browser window.'],
  ['ki','AI sidebar','The AI chat takes the place of the sidebar in the same column, 280 px wide: the head with ◂ Sidebar leads back, the title button names the chat and ＋ New chat starts another. Below them is the chat of the pane form: the bar, the transcript, the consent card and the composer. Terminal content is sent only after you share that pane.'],
- ['kichats','AI chat: conversations','The title button opens the list of stored chats under the head: a row for the chat on screen (the rose wash, a 2 px bar and the mark ●), one for every other chat with its model and age, and a chat that is open in a pane says in pane 3 and has no ×. The first press on × turns it into Delete? (underlined, in the danger colour); the second deletes the chat for good. The core’s notes about its folder are dim lines above the rows, and one sentence about the list (here Chat deleted.) is said under the head.'],
+ ['kichats','AI chat: conversations','The title button opens the list of stored chats under the head: a row for the chat on screen (the rose wash, a 2 px bar and the mark ●), one for every other chat with its model and age, and a chat that is open in a pane says in pane 3 and has no ×. The first press on × turns it into a layer over the row that says Press again to delete (underlined, with the danger border, for 4 seconds); the second press deletes the chat for good. The core’s notes about its folder are dim lines above the rows, and one sentence about the list (here Chat deleted.) is said under the head.'],
  ['kisidecards','AI chat: approval in the column','A decision is brought to the person: the card of 6.15 in the strip of the column, with the fields of the request stacked (the name with its size, the value under it), its own scroll in the payload box, the place chip, the hash and Allow once and Deny. ✦ AI · 1 in the title bar shows the column in this form on the chat that waits; the card never takes the keyboard.'],
  ['kipane','AI chat','The chat as a pane beside the shell, opened by the ✦ AI button. The bar says where the next request goes (provider, model, host) and, once a turn has told it, the place. A finished reply is Markdown, the reply that streams is plain text with its status word, and Stop takes the place of Send.'],
  ['kistates','AI chat states','The provider picker (a radio group, the chosen row marked), a reply that was stopped, a turn that failed with its class and the core’s line, and a long draft with the core’s token estimate, and the composer toggle in its off state (○ Auto, a hollow dot) against the on state of the other views (● Auto · pane 1, a filled dot and a rose wash). Every state has a word besides its colour.'],
@@ -1968,13 +2082,14 @@ const views=[
 ['web-first-admin','Web: first administrator','Shown instead of the sign-in only while the server has no administrator: Set up this server, the setup token (masked, read from the address fragment and cleared at once), the username and the display name, then the first sign-in method in the words and the order of the invitation. Left, the password choice with the server\u2019s refusal of a weak password (the mark !, an underline and the sentence); right, the passkey choice.'],
  ['web-invite','Web: invitation','An invitation link opens this page: You were invited and the role as a label. Left, the authenticator step: the secret in groups of four characters with Copy, the otpauth link with Copy link and the field Code, no QR code. Right, the recovery code, shown once in groups with Copy; Continue stays disabled, and says why in words, until I have saved this code is ticked, and the step cannot be left by Escape or a click outside.'],
  ['web-unlock','Web: unlock','The dialog over the window when the saved passwords are locked: the passphrase field with the sentence for a wrong one (the mark ! and an underline), Not now and Unlock, a text button for the recovery code, and the dim sentence that an admin can reset the secrets, which deletes the saved passwords and keys and keeps the account, the layout and the history. Right, the same dialog with the recovery code field.'],
- ['web-account','Web: account','The account dialog, opened from the palette entry Account\u2026: one group for each thing a person can change (password, authenticator, passkeys, unlock passphrase, recovery code) with its state as a word, and the sessions with this one marked by the word this session and a dot, Sign out and Sign out everywhere. A change asks again in the layer Confirm it is you above the dialog, which shows the account name in mono and offers the password or a passkey.'],
+ ['web-account','Web: account','The account dialog, opened from the palette entry Account\u2026: three groups: Sign-in (password, authenticator app, passkeys), Saved passwords (unlock passphrase, recovery code) and Sessions and devices, each thing a person can change a row with its state as a word, the sessions with this one marked by the word this session and a dot, Sign out and Sign out everywhere, then the devices with Revoke. A change asks again in the layer Confirm it is you above the dialog, which shows the account name in mono and offers the password or a passkey.'],
  ['web-people','Web: people','The people dialog, for administrators only: the table of accounts with role, state (active with a dot, disabled with a ring, locked out with ! and an underline) and last sign-in, the menu of one row (Make admin, Disable, Unlock sign-in while locked out, Reset secrets, Delete) and the layer that shows a new invitation link once with Copy link. The dialog shows no secret, terminal, command or layout of anyone.'],
  ['web-window','Web: window','The window as a browser shows it: the bar starts at the left edge, with no window buttons and no drag region. In the status line the marks reconnecting (a dotted ring), session ends in 4 min (a quarter circle) and secrets locked (a lock and the text button Unlock), and the notice Not available in the browser. A file dragged over a pane that takes it (a shell, a chat or a file browser; a preview, the monitor and a tool view take nothing and show no edge) shows a dashed edge and Drop to upload, with the upload folder once the page has seen it (the first drop of a page load shows the label alone); the edge is drawn here on the shell pane, and it is the same on a chat and on a file browser. A dropped file becomes its quoted path typed in a shell, the same path in the message of a chat, and the selected row of a file browser that lists the upload folder (a browser that lists another folder stays as it is and the status line says Uploaded to the folder). The row menu of a file in the file browser has the one entry Download; Settings has the row Notifications, here off, on and blocked by the browser.'],
-  ['server-sessions','Server sessions','The Connections view with the holzWave server above the saved connections (docs/design.md 6.34): its name, its address in mono, the state dot with its word, Sign out and New session; under it the running sessions with the program title, the directory, the size, the start, how many are attached, free or held, Attach and End; the help line under the row. Behind the dialog a local pane and a remote pane whose header says WRITING. With the Browser platform the row is This server, with no sign-in and no sign-out.'],
- ['server-pane-states','Server pane states','The header of a remote pane (6.34): WRITING with a filled square, WATCHING with a hollow one and FREE with a dashed one, and Take over after the label when the pane does not write. Then the eight states of the pane (Not sent shown for a pane that watches, and for a pane whose write right was gone when its connection came back), each a dot shape and a word in the context slot and, except for Input dropped and Not sent, one dim line on the screen, and the server row in its states: signed in, not signed in, signing in, unreachable, remote sessions off on the server, and the Android row while the secrets are locked.'],
+  ['server-sessions','Server sessions','The Connections view with the holzWave server above the saved connections (docs/design.md 6.34): its name, its address in mono, the state dot with its word, Sign out and New session; under it the running sessions, each on two lines: free or in use, the program title, Attach and, set apart, End; then, dim, the directory, the size, the start and how many windows are attached; the help line under the row. Behind the dialog a local pane and a remote pane whose header says WRITING. With the Browser platform the row is This server, with no sign-in and no sign-out.'],
+ ['server-pane-states','Server pane states','The header of a remote pane (6.34): WRITING with a filled square, WATCHING with a hollow one and FREE with a dashed one, and Take over after the label when the pane does not write. Then the eight states of the pane (Not sent shown for a pane that watches, for a pane whose write right was gone when its connection came back, and for a first attach whose early keys did not fit in the 4 KiB it keeps, where the header says Attaching… · Not sent), each a dot shape and a word in the context slot and, except for Input dropped and Not sent, one dim line on the screen.'],
+ ['server-row-states','Server row states','The server row of the Connections view (docs/design.md 6.34) in its six states: signed in with remote sessions on (the name, the word, Sign out and New session), not signed in (Sign in\u2026), signing in\u2026, unreachable, signed in with remote sessions off on the server (and the sentence that says so), and the Android row while the saved secrets are locked.'],
  ['device-authorize','Device sign-in','Signing in to a server from the app (docs/design.md 6.35): step 1 asks for the address of the server (an address that is not https is refused), step 2 shows the code while the browser page opens; and the page Authorize device of the browser with the device, the platform, the address, the time and the code to compare, Deny and Approve. Under them the states of step 2 (waiting, approved, denied, expired, too many, unreachable, a certificate that is not accepted, off on the server, a browser that could not be opened) and the three results of the page. Each state is a dot shape or the mark ! besides its words.'],
- ['device-lists','Device lists','The Devices group of the Account dialog (a revoke that asks a second time, and the empty list), the list of devices of an administrator in the People dialog with the column Owner, and the Device access group with the two switches Sync target and Remote sessions (docs/design.md 6.35): the word ON or OFF is inside the knob, and a switch that the server configuration turned off for good is OFF, dashed, not operable, with its line.'],
+ ['device-lists','Device lists','The group Sessions and devices of the Account dialog (a revoke that asks a second time, and the empty list), the list of devices of an administrator in the People dialog with the column Owner, and the Device access group with the two switches Sync target and Remote sessions (docs/design.md 6.35): the word ON or OFF is inside the knob, and a switch that the server configuration turned off for good is OFF, dashed, not operable, with its line.'],
  ['links','Links','Links the program marked, in a shell pane (docs/design.md 6.31): two at rest with a dotted underline, one under the pointer with a solid underline and its target in the LINK segment of the status line (cut in the middle) with the notice beside it that says why a click could not open it (the host\u2019s own sentence, here an opener that cannot be started), one with the open gesture held in solid rose, one in text the program underlined itself, and an address with a scheme that is not allowed, which stays plain text. The pointer cursor is the system\u2019s and is not drawn.'],
   ['link-ask','Link dialog','The question Open this link? for a link whose text names one site and whose target is another: the text and the full target in mono, Cancel focused with the 2 px ring, Open the solid rose button. It has the shape of the close confirmation and is a floating layer.'],
   ['images','Images','Pictures in a shell pane: one in each of the three layers (below the cell backgrounds, between the backgrounds and the text, above the text), pictures clipped at the top and bottom edge of the pane body, a picture made of placeholder cells, and the cursor and a selection drawn over a picture. An animated picture does not move under reduced motion: its first frame if it was never started, else the frame it shows.'],
@@ -1984,7 +2099,7 @@ const views=[
 const vb=$('#views');let cur='alltag';
 function render(){
   const st=$('#stage');
-  st.innerHTML=`<div class="m${cur.startsWith('web-')?' web':''}">${base(cur)}${(cur==='keys'?keysModal($('#root').dataset.os):cur==='kiactions'?aiPalette($('#root').dataset.os):ovl[cur==='kint'||cur==='kintstates'||cur==='kintctx'||cur==='kiwsh'||cur==='kiwshstates'||cur==='kidevice'||cur==='kidevicestates'||cur==='lanstates'||cur==='host-shell-states'||cur==='kiexplain'||cur==='kidescribe'||cur==='alltag'||cur==='search'||cur==='copy'||cur==='ki'||cur==='kichats'||cur==='kisidecards'||cur==='kipane'||cur==='kistates'||cur==='kiask'||cur==='kioffer'||cur==='kiapprove'||cur==='kiapprovestates'||cur==='kiwrite'||cur==='kiwritestates'||cur==='kicommand'||cur==='kicommandstates'||cur==='preview'?'':cur]||'')}</div>`;
+  st.innerHTML=`<div class="m${cur.startsWith('web-')?' web':''}${cur==='narrow'?' narrow':''}">${base(cur)}${(cur==='keys'?keysModal($('#root').dataset.os):cur==='kiactions'?aiPalette($('#root').dataset.os):ovl[cur==='kint'||cur==='kintstates'||cur==='kintctx'||cur==='kiwsh'||cur==='kiwshstates'||cur==='kidevice'||cur==='kidevicestates'||cur==='lanstates'||cur==='host-shell-states'||cur==='kiexplain'||cur==='kidescribe'||cur==='alltag'||cur==='search'||cur==='copy'||cur==='ki'||cur==='kichats'||cur==='kisidecards'||cur==='kipane'||cur==='kistates'||cur==='kiask'||cur==='kioffer'||cur==='kiapprove'||cur==='kiapprovestates'||cur==='kiwrite'||cur==='kiwritestates'||cur==='kicommand'||cur==='kicommandstates'||cur==='preview'?'':cur]||'')}</div>`;
   $('#note').textContent=views.find(v=>v[0]===cur)[2];
   vb.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===cur));
 }
@@ -1993,7 +2108,7 @@ document.querySelectorAll('#os button').forEach(b=>b.onclick=()=>{$('#root').dat
 function fit(){const f=$('#fit'),s=Math.min(1,f.clientWidth/1120);$('#stage').style.width=(f.clientWidth/s)+'px';$('#stage').style.transform=`scale(${s})`;f.style.height=(680*s)+'px'}
 addEventListener('resize',fit);
 
-/* Handys */
+/* Phones */
 const ph=(top,body,bot,o={})=>`<div><div class="ph1"><div class="t">${top}</div><div class="fill ${o.raw?'col':'pre'}" style="${o.raw?'overflow:hidden':'padding:8px 10px;overflow:hidden'}">${body}</div>${bot}${o.over||''}</div></div>`;
 $('#phones').innerHTML=
  ph('<span class="wd">◆</span> main <span class="dim">· 1 shell</span>',`<span class="ro">❯</span> cargo test
@@ -2020,7 +2135,7 @@ $('#phones-chat').innerHTML=cPhone('')+cPhone(`<div class="scrim" style="border-
 const aPhone=(top,body)=>ph(top,`<div class="ap"><div class="ap-t">AI providers</div>${body}</div>`,'',{raw:1});
 $('#phones-aiset').innerHTML=
  aPhone('<span class="ro">✦</span> chat <span class="dim">· talos-3</span>',`<div class="ap-s">Saved.</div>${apG('Privacy',`<div class="ap-f"><span class="ap-l chk">☐ Local only</span><span class="ap-h">Refuse every request whose destination is not this computer. A server on your local network counts as not this computer.</span></div><div class="ap-f"><span class="ap-l">Models on this computer</span><span>● Ask first &nbsp; ○ Do not ask</span></div>`)}${apG('Providers',`${apRow(0,'Local','Ollama','127.0.0.1','no key')}${apRow(0,'Claude','Anthropic','api.anthropic.com','key saved',{ok:1})}${apRow(1,'Router','OpenRouter','openrouter.ai','key saved',{ok:1,review:1})}<div class="row" style="padding:3px 0 2px"><span class="btn">Add provider</span></div>`)}`)
-+aPhone('<span class="ro">✦</span> chat <span class="dim">· talos-3</span>',`${apG('Provider',`${apF('API key','Enter a new key to replace it',{cls:'hole',hint:'<span class="ok">key saved</span> · Never shown again; enter a new one to replace it.'})}${apCard}`)}<div class="ap-acts"><span class="btn">Remove provider</span><span class="btn p">Save</span></div><div class="ap-acts"><span class="btn">Close</span></div>`);
++aPhone('<span class="ro">✦</span> chat <span class="dim">· talos-3</span>',`${apG('Provider',`${apF('API key','Enter a new key to replace it',{cls:'hole',hint:'<span class="ok">key saved</span> · Never shown again; enter a new one to replace it.'})}${apCard}`)}<div class="ap-acts">${armBtn('Remove provider','Press again to remove provider')}<span class="btn p">Save</span></div><div class="ap-acts"><span class="btn">Close</span></div>`);
 
 /* Sharing context on a phone: the question before a pane is shared, and the items that go out. */
 const xPhone=(card,note,btn)=>ph('<span class="ro">✦</span> chat <span class="dim">· talos-3</span>',`<div class="c-chat"><div class="c-bar"><span class="c-chip btn1">Claude · claude-sonnet-5-5</span><span class="c-where leaves">cloud</span><span class="c-setup">Providers…</span></div>
@@ -2136,9 +2251,9 @@ $('#phones-select').innerHTML=
 
 /* The tablet (docs/design.md 6.6): the desktop window with 44 px controls, no window buttons, a divider with a 24 px touch area (the hatched band is for this page only) and the key row at the bottom. */
 const tbTabs=()=>['1 shell','2 holzkube','3 notes.md','4 layout.rs','5 sysmon'].map((t,i)=>`<div class="tab ${i===0?'on':''}" data-target>${t}${i===1?' <span class="cy">⌁</span>':''}${i===0?'<span class="x tb-x" data-target>×</span>':''}</div>`).join('')+'<div class="tab dim" data-target style="border:0;justify-content:center">＋</div>';
-const tbPane=(dot,ico,t,ctx,body,o={})=>`<div class="pane ${o.f?'f':''}"><div class="ph"><i class="dot ${dot}"></i><span class="dim">${ico}</span><b class="lbl">${t}</b><span class="ctx">${ctx}</span><span class="act tb-act"><span data-target>⊞</span><span data-target>⤢</span><span data-target>✕</span></span></div>${body}</div>`;
+const tbPane=(dot,ico,t,ctx,body,o={})=>`<div class="pane ${o.f?'f':''}"><div class="ph"><i class="dot ${dot}"></i><span class="dim">${ico}</span><b class="lbl">${t}</b><span class="ctx">${ctx}</span>${phB('⋯','Pane actions',{menu:1,t:1})}${phB('×','Close pane',{t:1})}</div>${body}</div>`;
 const tbT=(inner,w)=>`<span class="tb-t" data-target${w?` style="width:${w}px"`:''}>${inner}</span>`;
-const tbViews={tablet:()=>`<div class="titlebar row tb-bar">${tbT('<span class="ws on">◆ main <span class="n">5</span></span>')}${tbT('<span class="ws">◇ infra <span class="n">3</span></span>')}${tbT('<span class="ws">◇ docs <span class="n">1</span></span>')}${tbT('<span class="ws plus">＋</span>')}<span class="fill"></span>${tbT('<span class="tbtn"><span class="ok">☁</span> synced</span>')}${tbT('<span class="tbtn">✦ AI</span>')}${tbT('<span class="tbtn">▥ Sidebar</span>')}${tbT('<span class="tbtn">Ctrl+Shift+P</span>')}</div>
+const tbViews={tablet:()=>`<div class="titlebar row tb-bar">${tbT('<span class="ws on">◆ main <span class="n">5</span></span>')}${tbT('<span class="ws">◇ infra <span class="n">3</span></span>')}${tbT('<span class="ws">◇ docs <span class="n">1</span></span>')}${tbT('<span class="ws plus">＋</span>')}<span class="fill"></span>${tbT('<span class="tbtn"><span class="ok">☁</span> synced</span>')}${tbT('<span class="tbtn">✦ AI</span>')}${tbT('<span class="tbtn">▥ Sidebar</span>')}</div>
   <div class="tabrow tb-row row">${tbTabs()}<span class="fill"></span></div>
   <div class="body"><div class="tb-area">${tbPane('','❯','shell','pane 1 · ~/holzWave',shell(''),{f:1})}${tbPane('wa','⌁','holzkube','ssh · talos-2',ssh(1))}<i class="tb-hit"></i></div></div>
   <div class="acc tb-acc"><span data-target>esc</span><span data-target>tab</span><span data-target>ctrl</span><span data-target>alt</span><span data-target>↑</span><span data-target>↓</span></div>${status()}`};
@@ -2159,7 +2274,7 @@ $('#phones-lock').innerHTML=
 +phc('No screen lock',lkTop('none'),`<div style="padding:8px"><div class="cap" style="margin:0 0 3px">At start</div>${lkNotice(lkBtn('Dismiss','q'))}<div class="cap" style="margin:0 0 3px">After a lock was set</div>${lkNotice(lkBtn('Use protected mode','p')+lkBtn('Dismiss','q'))}</div>`,'',{raw:1})
 +phc('Turn protection off','<span class="lbl">Settings</span>',`<div style="padding:8px 10px"><div class="cap" style="margin:0 0 4px">Security</div><div class="lk-set"><span>Protect secrets with the screen lock</span><span class="lk-sw" data-target role="switch" aria-checked="true">ON<i></i></span></div><span class="lk-quiet">Asked once when you open holzWave and again after 5 minutes in the background. Live connections keep running while locked.</span></div><div class="scrim" style="border-radius:22px"></div>${lkDlg(168,`<p>Anyone who can open this phone can then use your saved passwords and keys.</p><span class="lk-quiet">This applies to this device only</span><div class="lk-acts">${lkBtn('Turn off','p')}${lkBtn('Keep on','q')}</div>`)}`,'',{raw:1})
 +phc('Switch on and off','<span class="lbl">Settings</span>',`<div style="padding:8px 10px"><div class="cap" style="margin:0 0 4px">Security</div><div class="cap" style="margin:6px 0 2px">On</div><div class="lk-set"><span>Protect secrets with the screen lock</span><span class="lk-sw" data-target role="switch" aria-checked="true">ON<i></i></span></div><div class="cap" style="margin:10px 0 2px">Off</div><div class="lk-set"><span>Protect secrets with the screen lock</span><span class="lk-sw off" data-target role="switch" aria-checked="false">OFF<i></i></span></div><span class="lk-quiet">Asked once when you open holzWave and again after 5 minutes in the background. Live connections keep running while locked.</span></div>`,'',{raw:1})
-+phc('Sync while locked',lkTop('locked'),`<div class="float lk-box" style="margin:8px 8px 0;border-radius:8px"><div class="row" style="gap:6px;justify-content:space-between;margin:0 0 3px"><b style="margin:0">Nextcloud</b><span class="chip" style="font-size:7.5px">paused</span></div><span class="lk-quiet" id="lk-why" style="margin:0 0 5px"><span class="lk-pause">‖</span>Paused: secrets are locked</span><div class="lk-acts sy-acts">${lkBtn('Close','q')}<span class="lk-btn dis" data-target role="button" aria-disabled="true" aria-describedby="lk-why">Turn off</span>${lkBtn('Sync now','p')}</div></div>`,'',{raw:1})
++phc('Sync while locked',lkTop('locked'),`<div class="float lk-box" style="margin:8px 8px 0;border-radius:8px"><div class="row" style="gap:6px;justify-content:space-between;margin:0 0 3px"><b style="margin:0">Nextcloud</b><span class="chip" style="font-size:7.5px">paused</span></div><span class="lk-quiet" id="lk-why" style="margin:0 0 5px"><span class="lk-pause">‖</span>Paused: secrets are locked</span><div class="lk-acts sy-acts">${lkBtn('Close','q')}<span class="lk-btn ar dis" data-target role="button" aria-disabled="true" aria-describedby="lk-why" data-armed="false">${arm('Turn off','Press again to turn off',false)}</span>${lkBtn('Sync now','p')}</div></div>`,'',{raw:1})
 +phc('Vault lost',lkTop('locked'),`<div class="float lk-box" style="position:absolute;z-index:4;left:10px;right:10px;top:38px;border-radius:8px"><b>Nextcloud</b><span><span class="lk-pause">‖</span>Paused: secrets are locked</span></div><div class="scrim" style="border-radius:22px"></div>${lkDlg(106,`<b>Saved secrets can no longer be read</b><p>The key that protected them is gone from this device. Your passwords, keys and the AI key have to be entered again.</p><span class="lk-quiet">Nothing else is lost: layouts, history and settings stay.</span><div class="lk-acts">${lkBtn('Start fresh','p')}${lkBtn('Not now','q')}</div>`)}`,'',{raw:1});
 
 /* File hand-over and the notification (docs/design.md 6.6). */
@@ -2174,8 +2289,8 @@ $('#phones-handover').innerHTML=
 +phc('Drawn by Android',`<span class="dim">12:41</span><span class="dim" style="margin-left:auto">87 %</span>`,`<div style="padding:8px 6px"><div class="lk-sys"><div class="h"><i></i><span>holzWave · now</span></div><b>holzWave is running</b><div>3 shells, 1 connection</div><span class="a" data-target>Stop all</span></div><div class="cap" style="margin:8px 4px 0;font-size:8px">Channel: Running sessions. No sound, no badge. Shaded and rounded because the system draws it.</div></div>`,'',{raw:1});
 
 /* Server sessions on a phone (docs/design.md 6.34): the Connections view as the screen, and a pane that watches. A phone is drawn at half scale, so 22 px here stand for 44 px. */
-const svPSess=(title,meta,held)=>`<div class="sv-psess"><div class="sv-ptx"><span class="sv-pt">${title}</span><span class="sv-pm">${meta}</span></div><span class="sv-wr">${svSq(held?'w':'f')}${held?'held':'free'}</span><span class="sv-pb" data-target role="button">Attach</span><span class="sv-pb" data-target role="button">End</span></div>`;
-const svPSheet=`<div class="sv-sheet"><div class="grp lbl" style="padding:0 0 2px;font-size:7.5px">Server</div><div class="sv-srv" role="row">${svDot('in')}<span class="sv-name">${SV_HOST}</span><span class="sv-addr">https://${SV_HOST}</span><span class="sv-stw">signed in</span><span class="sv-acts">${svBtn('Sign out')}${svBtn('New session')}</span></div><p class="sv-help">${SV_HELP}</p>${svPSess('cargo build','~/holzWave · 120×40 · 14:02 · 1 attached',1)}${svPSess('Session 2','~/holzWave/core · 80×24 · Mon 09:40 · 0 attached',0)}</div>`;
+const svPSess=(title,meta,inUse)=>`<div class="sv-psess" role="row"><span class="sv-wr">${svSq(inUse?'w':'f')}${inUse?'in use':'free'}</span><span class="sv-pt">${title}</span><span class="sv-pm">${meta}</span><span class="sv-pa"><span class="sv-pb" data-target role="button">Attach</span><span class="sv-pend"><span class="sv-pb ar" data-target role="button" data-armed="false">${arm('End','Press again to end',false)}</span></span></span></div>`;
+const svPSheet=`<div class="sv-sheet"><div class="grp lbl" style="padding:0 0 2px;font-size:7.5px">Server</div><div class="sv-srv" role="row">${svDot('in')}<span class="sv-name">${SV_HOST}</span><span class="sv-addr">https://${SV_HOST}</span><span class="sv-stw">signed in</span><span class="sv-acts">${svBtn('Sign out')}${svBtn('New session')}</span></div><p class="sv-help">${SV_HELP}</p>${svPSess('cargo build','~/holzWave · 120×40 · since 14:02 · 1 window attached',1)}${svPSess('Session 2','~/holzWave/core · 80×24 · since Mon 09:40 · no window attached',0)}</div>`;
 const svPTop=w=>`<span class="wd">◆</span><span class="sv-pn">cargo build</span>${svChip(w)}${w==='writing'?'':svTake}`;
 $('#phones-server').innerHTML=
  phc('Sheet: Connections… opens the view','<span class="lbl">Workspaces</span>',`<div class="fill" style="padding:10px"><div class="row" style="gap:6px;flex-wrap:wrap"><div class="ws on" style="font-size:10px">◆ main</div><div class="ws" style="font-size:10px">◇ infra</div></div><div class="cap" style="margin-top:12px">Tabs in main</div><div class="it on"><span>1 shell</span></div><div class="it"><span>2 holzkube</span></div>${shConn}<div class="cap" style="margin-top:12px">Files</div>${hoRow('Copy a file into the shell folder')}${hoRow('Copy a file out of the shell folder')}</div>`,`<div class="bn"><span class="on">Sheet</span></div>`,{raw:1})
@@ -2226,7 +2341,7 @@ $('#phones-link').innerHTML=
 /* Feature list */
 const B='<span class="ph-tag built">built</span>',pl=n=>`<span class="ph-tag">Phase ${n}</span>`;
 const rows=[
-['Workspaces, tabs, panes','Pills on top, tab row, tiles with dividers',B],['Pane header','State dot, type icon, title, context, ⊞ ⤢ ✕',B],['Command palette','⌘K, grouped, with shortcuts',B],['Attention marks','Tab row and title-bar pills: ? ▲ ! ✓ for a pane out of view',B],
+['Workspaces, tabs, panes','Pills on top, tab row, tiles with dividers',B],['Pane header','State dot, type icon, title, context, ⋯ ×',B],['Command palette','⌘K, grouped, with shortcuts',B],['Attention marks','Tab row and title-bar pills: ? ▲ ! ✓ for a pane out of view',B],
 ['Scrollback, selection, copy','In the terminal, copy mode',B],['Scrollback search','Bar inside the pane',B],['Links, hints, copy mode','Hint letters, status line',B],
 ['Themes, font, UI scale','Settings › Appearance',B],['Accessibility','Settings › Accessibility',B],['Key binding editor','Shortcuts view: capture, conflicts, per platform',B],
 ['Save and restore layout','Automatic, palette',B],['Drag panes, tear-off','Drag view',pl('2.1')],

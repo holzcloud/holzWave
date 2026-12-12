@@ -12,10 +12,10 @@
    One row: the checkbox with the name, the dim meta, the state at the right (the mark and the word), then the advice. The state
    is words first; `on` is also underlined and marked `!`, `not available` is marked `?` and its box is dashed and disabled. */
 .settings .set-hs-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0 .667rem; box-sizing: border-box;
-                        min-height: max(28px, calc(28rem / 12)); }
+                        min-height: var(--hw-hit); }
 .settings .set-hs-row:focus-visible { outline: 2px solid var(--hw-ink); outline-offset: 2px; }
 .settings .set-hs-name { display: inline-flex; flex: none; align-items: center; gap: .5rem; box-sizing: border-box;
-                         min-height: max(28px, calc(28rem / 12)); color: var(--hw-ink); cursor: pointer; }
+                         min-height: var(--hw-hit); color: var(--hw-ink); cursor: pointer; }
 .settings .set-hs-name input { flex: none; }
 .settings .set-hs-row[data-state="unavailable"] .set-hs-name { color: var(--hw-dim); cursor: default; }
 /* A box that cannot be pressed is drawn as a dashed hairline box, so the state is not the colour or the dimming alone. */
@@ -29,6 +29,8 @@
 .settings .set-hs-advice { flex: 1 0 100%; margin: .167rem 0 .333rem; color: var(--hw-dim); overflow-wrap: anywhere; }
 .settings .set-hs-advice:empty { display: none; }
 .settings .set-hs-line { min-height: 1.4em; margin: .333rem 0 0; color: var(--hw-dim); overflow-wrap: anywhere; }
+/* A refusal of the shell is said by its reason code (docs/design.md 6.37): the warn colour; the mark and the underline come from `.dlg [data-reason]`. */
+.settings .set-hs-line[data-reason] { color: var(--hw-warn); }
 
 /* ---- forced colours: system colours outline the row; the group keeps its border, the dashed box its dashes -------------------- */
 

@@ -20,8 +20,9 @@
                line-height: 1.4; }
 .dlg-line { min-height: 1.4em; white-space: pre; overflow: hidden; text-overflow: clip; }
 .dlg-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
-.dlg button { all: unset; box-sizing: border-box; cursor: pointer; padding: 6px 12px; border: 1px solid var(--hw-line);
-              border-radius: 6px; color: var(--hw-ink-2); font-size: 11px; letter-spacing: .1em; text-transform: uppercase; }
+.dlg button { all: unset; box-sizing: border-box; cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+              min-width: var(--hw-hit); min-height: var(--hw-hit); padding: 6px 12px; border: 1px solid var(--hw-line); border-radius: 6px; color: var(--hw-ink-2);
+              font-size: 11px; letter-spacing: .1em; text-transform: uppercase; }
 .dlg button:hover { color: var(--hw-ink); background: var(--hw-rose-wash); }
 .dlg button.dlg-ok { color: var(--hw-ink); background: var(--hw-line); }
 .dlg button:focus-visible { outline: 2px solid var(--hw-ink); outline-offset: 2px; }
@@ -37,7 +38,13 @@
 .dlg-link button:focus { outline: 2px solid var(--hw-ink); outline-offset: 2px; }
 .dlg button.dlg-open { color: var(--hw-on-accent); background: var(--hw-rose-deep); border-color: var(--hw-rose-deep); font-weight: 700; }
 .dlg button.dlg-open:hover { background: var(--hw-rose-deep); border-color: var(--hw-ink); }
+
+/* A failure said by its reason code (docs/design.md 6.37): the warn colour, the mark `!` and the underline, so the failure is not told by
+   colour alone. The element is the dialog's status line; `showReason` sets `data-reason` and takes it off again with the next plain line. */
+.dlg [data-reason] { color: var(--hw-warn); text-decoration: underline; }
+.dlg [data-reason]::before { content: "! "; font-weight: 700; }
 @media (forced-colors: active) {
+  :root .dlg [data-reason] { color: CanvasText; }
   :root .dlg-val { border-color: CanvasText; }
   :root .dlg button.dlg-open { border-color: Highlight; }
 }

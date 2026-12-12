@@ -40,7 +40,7 @@ import { mountCard } from "./consentcard.js";
 import type { CardView } from "./consentcard.js";
 import { NOTES, autoButtonView, contextArguments, contextFault, paneWords, sentLine } from "./consentstate.js";
 import type { CtxKind, Held, Route as ConsentRoute } from "./consentstate.js";
-import { el, loadStyles } from "./dom.js";
+import { chipParts, el, loadStyles } from "./dom.js";
 import { IntentSlot } from "./inlinestate.js";
 import type { ChatIntent } from "./inlinestate.js";
 import { focusInput } from "./keyboard.js";
@@ -335,7 +335,10 @@ function showCount(target: HTMLButtonElement, n: number): void {
   } else {
     count?.remove();
     target.removeAttribute("data-waiting");
-    target.removeAttribute("aria-label");
+    // No count: the name is the title's (the title-bar button has one, `AI chat`; the phone's button has none and needs none).
+    const name = target.getAttribute("title");
+    if (name === null) target.removeAttribute("aria-label");
+    else target.setAttribute("aria-label", name);
   }
 }
 
@@ -1810,7 +1813,9 @@ export async function initChat(open: BlockOpener, host?: ChatHost): Promise<void
   if (info) {
     button = el("button", "ai-btn label");
     button.type = "button";
-    button.textContent = "✦ AI";
+    // The glyph and its words in two spans, so that a title bar narrower than 60 rem draws the glyph alone and keeps the words as the
+    // name and the title (docs/design.md 6.2).
+    chipParts(button, "✦", " AI", "AI chat");
     button.setAttribute("aria-pressed", "false");
     button.addEventListener("click", () => run(false));
     // Before the sidebar button, which is added after this one.

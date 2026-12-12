@@ -56,10 +56,11 @@ export async function launch(engine) {
  * A fresh page with the core stub installed before any page script (the Tauri global, or on the ws backend the fake
  * socket of ws-mock.js after the same mock core), plus `errors`: one string for every
  * uncaught page error and every Content-Security-Policy violation. A test fails if `errors` is not empty.
- * `deviceScaleFactor` sets window.devicePixelRatio (1 by default).
+ * `deviceScaleFactor` sets window.devicePixelRatio (1 by default); `hasTouch` gives the page a touch screen (an engine may or may not
+ * report a coarse pointer for it).
  */
-export async function newPage(browser, { viewport = { width: 1000, height: 640 }, deviceScaleFactor = 1 } = {}) {
-  const page = await browser.newPage({ viewport, deviceScaleFactor });
+export async function newPage(browser, { viewport = { width: 1000, height: 640 }, deviceScaleFactor = 1, hasTouch = false } = {}) {
+  const page = await browser.newPage({ viewport, deviceScaleFactor, hasTouch });
   const errors = [];
   page.on("pageerror", (e) => errors.push(`page error: ${e.message}`));
   await page.exposeFunction("__reportCsp__", (what) => errors.push(`csp violation: ${what}`));
@@ -152,6 +153,17 @@ export async function glPixel(page, selector, x, y) {
   );
 }
 
+/**
+ * The words of a button that asks twice, as a person sees them (docs/design.md 6.37): the one label that is not hidden. The button holds the
+ * plain label and the armed words in one cell, so its `textContent` is both together. Any other element answers its own text.
+ */
+export const shown = (locator) =>
+  locator.evaluate((n) =>
+    n.classList.contains("arm")
+      ? [...n.children].filter((c) => getComputedStyle(c).visibility !== "hidden").map((c) => c.textContent).join("")
+      : (n.textContent ?? ""),
+  );
+
 /** The args of every call the page made to `cmd`, oldest first. */
 export const callsOf = (page, cmd) => page.evaluate((c) => window.__MOCK__.callsOf(c), cmd);
 
@@ -176,3 +188,11 @@ export async function waitForListeners(page, name, n, timeoutMs = 5000) {
   }
   throw new Error(`the page holds ${seen} listeners for "${name}", expected ${n}`);
 }
+
+/**
+ * A touch screen without the screen: sets on the root the one value a coarse pointer gives the hit token (docs/design.md section 6,
+ * "Size tokens for touch"), so a case at 390 px that asserts the 44 px targets of a phone reads the same token a phone reads. A
+ * narrow window with a mouse keeps 28 px, and a case may assert that before it calls this.
+ */
+export const touchScreen = (page) =>
+  page.evaluate(() => document.documentElement.style.setProperty("--hw-hit", "max(44px, calc(44rem / 12))"));

@@ -80,6 +80,13 @@ async function openSettings(page) {
   await settings(page).waitFor();
 }
 
+/** The group is in a panel of its own: wait until it is drawn, then choose its row of the rail (docs/design.md 6.38). */
+async function showGroup(page) {
+  await group(page).waitFor({ state: "attached" });
+  await settings(page).getByRole("tab", { name: "Host shell", exact: true }).click();
+  await group(page).waitFor();
+}
+
 async function closeSettings(page) {
   await page.keyboard.press("Escape");
   await settings(page).waitFor({ state: "detached" });
@@ -89,7 +96,7 @@ async function closeSettings(page) {
 async function groupOn(page, url, state, extra = {}) {
   await open(page, url, { view: { state }, ...extra });
   await openSettings(page);
-  await group(page).waitFor();
+  await showGroup(page);
 }
 
 /** The group sits after Accessibility and before the buttons; every state has its word, tone, mark, box and advice. */
@@ -116,6 +123,12 @@ async function statesCase(page, url) {
     assert.equal(shape.role, "group");
     assert.equal(shape.label, "Host shell");
     assert.equal(shape.beforeActions, true, `${state}: before the buttons of the dialog`);
+    assert.deepEqual(
+      await settings(page).getByRole("tab").allTextContents(),
+      ["Appearance", "Terminal", "Accessibility", "Host shell"],
+      `${state}: the row of the group is the last of the rail`,
+    );
+    assert.equal(await settings(page).getByRole("tab", { name: "Host shell" }).getAttribute("aria-current"), "true", `${state}: chosen`);
     assert.equal(shape.inputs, 1, `${state}: one checkbox`);
     assert.equal(shape.buttons, 0, `${state}: no button and no link in the group`);
     assert.equal(shape.statusRole, "status");
@@ -185,7 +198,7 @@ async function absentCase(page, url) {
   // A word the page does not know reads as the safe one (and an answer that is no view draws nothing).
   await open(page, url, { view: { applies: true, state: "<b>on</b>" } });
   await openSettings(page);
-  await group(page).waitFor();
+  await showGroup(page);
   assert.equal(await text(page, ".set-hs-word"), "not available");
   assert.equal(await box(page).isDisabled(), true);
   assert.equal(await page.locator(".set-hs-row b").count(), 0);
@@ -223,7 +236,7 @@ async function toggleCase(page, url) {
   await page.waitForFunction(() => document.querySelector(".set-hs-word")?.textContent === "on");
   await closeSettings(page);
   await openSettings(page);
-  await group(page).waitFor();
+  await showGroup(page);
   await page.waitForFunction(() => document.querySelector(".set-hs-word")?.textContent === "on");
   assert.equal(await box(page).isChecked(), true);
   assert.equal((await calls(page, "host_shell_status")).length, 2, "one read per opening of the dialog");
@@ -236,9 +249,12 @@ async function toggleCase(page, url) {
   assert.deepEqual(await calls(page, "host_shell_set"), [], "unavailable: nothing is sent");
 }
 
-/** A refusal restores the box and says why as bounded plain text; the next press works. */
+/** The two sentences of `system_no_answer` (docs/design.md 6.37): the group says these, never the shell's own words. */
+const NO_ANSWER = "The system did not answer. Try again. If it keeps failing, restart holzWave.";
+
+/** A refusal restores the box and says why in the fixed sentences of its code, with nothing of the shell's text; the next press works. */
 async function refusalCase(page, url) {
-  const hostile = "<img src=x onerror=boom()> no\u0007 permission\u0000\nhere";
+  const hostile = "<img src=x onerror=boom()> no\u0007 permission\u0000\nhere /home/someone/.config/holzwave";
   await groupOn(page, url, "off", { setFails: hostile });
   await box(page).focus();
   await page.keyboard.press("Space");
@@ -247,31 +263,43 @@ async function refusalCase(page, url) {
   assert.equal(await text(page, ".set-hs-word"), "off");
   const line = await page.evaluate(() => {
     const n = document.querySelector(".set-hs-line");
-    return { text: n.textContent, role: n.getAttribute("role"), children: n.children.length, imgs: document.querySelectorAll(".set-hs img").length };
+    return {
+      text: n.textContent, role: n.getAttribute("role"), children: n.children.length, imgs: document.querySelectorAll(".set-hs img").length,
+      reason: n.getAttribute("data-reason"), title: n.getAttribute("title"),
+      mark: getComputedStyle(n, "::before").content, decoration: getComputedStyle(n).textDecorationLine,
+      everything: [document.body.textContent, ...[...document.querySelectorAll(".settings, .settings *")].flatMap((m) => [...m.attributes].map((a) => a.value))].join("\n"),
+    };
   });
-  assert.equal(line.text, "<img src=x onerror=boom()> no  permission  here", "the reason is plain text with the control characters as blanks");
+  assert.equal(line.text, NO_ANSWER, "the two fixed sentences of the code");
+  assert.equal(line.reason, "system_no_answer", "the code alone is kept");
+  assert.equal(line.title, null, "no title");
+  assert.equal(line.mark, '"! "', "the mark is the second cue");
+  assert.match(line.decoration, /underline/, "and so is the underline");
+  for (const part of ["<img", "onerror", "boom", "no  permission", "someone", ".config", "/home"]) {
+    assert.equal(line.everything.includes(part), false, `nothing of the shell's text (${part}) in the dialog`);
+  }
   assert.equal(line.role, "status");
   assert.equal(line.children, 0);
   assert.equal(line.imgs, 0);
   assert.equal(await box(page).evaluate((n) => document.activeElement === n), true, "the keyboard stays on the box");
 
-  // A very long reason is shown bounded.
+  // A very long text of the shell is the same two sentences: nothing of it is kept.
   await groupOn(page, url, "off", { setFails: "x".repeat(5000) });
   await box(page).focus();
   await page.keyboard.press("Space");
   await page.waitForFunction(() => document.querySelector(".set-hs-line")?.textContent !== "");
-  const long = await text(page, ".set-hs-line");
-  assert.ok(long.length <= 240 && long.length > 100, `bounded: ${long.length}`);
+  assert.equal(await text(page, ".set-hs-line"), NO_ANSWER);
   assert.equal(await box(page).isChecked(), false);
 
-  // A refusal with nothing to say shows the plain sentence, and a later press that works clears the line.
+  // A refusal with nothing to say shows the same sentences, and a later press that works clears the line and its code.
   await page.evaluate(() => window.__MOCK__.hostShell.setFails("   "));
   await page.keyboard.press("Space");
-  await page.waitForFunction(() => document.querySelector(".set-hs-line")?.textContent === "The command failed.");
+  await page.waitForFunction((t) => document.querySelector(".set-hs-line")?.textContent === t, NO_ANSWER);
   await page.evaluate(() => window.__MOCK__.hostShell.setFails(null));
   await page.keyboard.press("Space");
   await page.waitForFunction(() => document.querySelector(".set-hs-word")?.textContent === "on");
   assert.equal(await text(page, ".set-hs-line"), "");
+  assert.equal(await page.locator(".set-hs-line").getAttribute("data-reason"), null, "the code goes with the line");
   assert.equal(await box(page).isChecked(), true);
 }
 
@@ -333,12 +361,14 @@ async function accessibilityCase(page, url) {
 
   await page.evaluate(() => document.documentElement.classList.add("contrast-high"));
   const high = await page.evaluate(() => ({
-    border: getComputedStyle(document.querySelector("fieldset.set-hs")).borderTopStyle,
+    border: getComputedStyle(document.querySelector(".set-rail")).borderRightStyle,
+    own: getComputedStyle(document.querySelector("fieldset.set-hs")).borderTopStyle,
     line: getComputedStyle(document.querySelector(".set-hs-word")).textDecorationLine,
     word: document.querySelector(".set-hs-word").textContent,
     mark: document.querySelector(".set-hs-mark").textContent,
   }));
-  assert.equal(high.border, "solid");
+  assert.equal(high.border, "solid", "contrast-high: the hairline of the rail stays (the panel is the box of the group)");
+  assert.equal(high.own, "none", "the group has no box of its own");
   assert.equal(high.line, "underline");
   assert.equal(high.word, "on");
   assert.equal(high.mark, "!");
@@ -351,7 +381,7 @@ async function accessibilityCase(page, url) {
       const s = getComputedStyle(r);
       return {
         outline: s.outlineStyle, width: s.outlineWidth,
-        border: getComputedStyle(document.querySelector("fieldset.set-hs")).borderTopStyle,
+        border: getComputedStyle(document.querySelector(".set-rail")).borderRightStyle,
         word: document.querySelector(".set-hs-word").textContent,
         mark: document.querySelector(".set-hs-mark").textContent,
         underline: getComputedStyle(document.querySelector(".set-hs-word")).textDecorationLine,
@@ -359,7 +389,7 @@ async function accessibilityCase(page, url) {
     });
     assert.equal(forced.outline, "solid", "the row has a system-colour outline");
     assert.equal(forced.width, "2px");
-    assert.equal(forced.border, "solid");
+    assert.equal(forced.border, "solid", "the hairline of the rail stays");
     assert.equal(forced.word, "on");
     assert.equal(forced.mark, "!");
     assert.equal(forced.underline, "underline");

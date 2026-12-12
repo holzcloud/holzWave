@@ -1005,8 +1005,8 @@ fn process_serve_refuses_an_unsafe_start_with_one_sentence_and_no_listener() {
     }
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn process_serve_says_once_per_provider_that_admits_no_new_person_and_still_starts() {
+#[test]
+fn process_serve_refuses_a_provider_with_both_lists_empty_and_binds_no_socket() {
     let mut site = Site::new();
     let port = free_port();
     site.set("listen", json!(format!("127.0.0.1:{port}")));
@@ -1016,27 +1016,34 @@ async fn process_serve_says_once_per_provider_that_admits_no_new_person_and_stil
         entry.as_object_mut().expect("an object").extend(lists.as_object().expect("an object").clone());
         entry
     };
+    // One list is enough for a provider; the first provider with none is the one the sentence names, and the server does not start.
     site.set(
         "auth.oidc",
         json!([
-            provider("frozen", json!({})),
             provider("by-domain", json!({"allowed_domains": ["example.org"]})),
+            provider("frozen", json!({})),
             provider("by-group", json!({"allowed_groups": ["staff"]})),
             provider("frozen-too", json!({"allowed_domains": [], "allowed_groups": []})),
         ]),
     );
-    // No refusal: the server starts and answers its health check.
-    let mut process = spawn_server(&site, true);
-    wait_healthy(&site, &mut process);
-    let _ = process.child.kill();
-    let _ = process.child.wait();
-    let all = process.stderr.lock().expect("lock").clone();
-    let lines: Vec<&str> = all.lines().filter(|line| line.contains("serve.oidc_admits_no_new_people")).collect();
-    assert_eq!(lines.len(), 2, "one line for each provider with both lists empty, and none for the others: {all}");
-    assert!(lines[0].contains(" warn ") && lines[0].ends_with("provider=frozen"), "{}", lines[0]);
-    assert!(lines[1].contains(" warn ") && lines[1].ends_with("provider=frozen-too"), "{}", lines[1]);
+    let output = Command::new(env!("CARGO_BIN_EXE_holzwave-server"))
+        .arg("serve")
+        .env_clear()
+        .env(config::ENV_CONFIG, site.config_path())
+        .env(config::ENV_KEY_FILE, site.key.clone())
+        .output()
+        .expect("the server runs");
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert_eq!(output.status.code(), Some(1), "{stderr}");
+    assert_eq!(stderr.trim_end().lines().count(), 1, "one sentence on standard error: {stderr}");
+    assert!(
+        stderr.contains("auth.oidc \"frozen\": allowed_domains and allowed_groups are both empty"),
+        "the sentence names the provider and both settings: {stderr}"
+    );
+    assert!(output.stdout.is_empty(), "nothing on standard output");
+    assert!(std::net::TcpStream::connect(("127.0.0.1", port)).is_err(), "no listener");
     for secret_text in [ISSUER, CLIENT_ID, SECRET, "oidc-secret"] {
-        assert!(!all.contains(secret_text), "the log holds {secret_text}: {all}");
+        assert!(!stderr.contains(secret_text), "the output holds {secret_text}: {stderr}");
     }
 }
 

@@ -38,9 +38,9 @@ export const NOT_VALID = "That code is not valid or has expired.";
 // ---- the words of the lists -----------------------------------------------------------------------------------------------
 
 export const DEVICES_LEGEND = "Devices";
-export const NO_DEVICES = "No devices.";
+export const NO_DEVICES = "No devices yet. A device appears here after it signs in to this account.";
 export const REVOKE = "Revoke";
-export const REVOKE_ARMED = "Click again to revoke";
+export const REVOKE_ARMED = "Press again to revoke";
 /** The heads of the administrator's list; the person's list has no heads. */
 export const LIST_HEADS = ["Name", "Owner", "Platform", "Last seen"] as const;
 export const NEVER = "never";

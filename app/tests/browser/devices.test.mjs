@@ -8,7 +8,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { APP_DIR } from "./lib.mjs";
+import { APP_DIR, shown } from "./lib.mjs";
 import { actionTitles, openMain, sessionRoute } from "./websession-lib.mjs";
 import { STEP, clean, confirmWith, dialog as accountDialog, fixture, layer, meRoute, openAccountDialog, runAction, statusLine as accountStatus, stepUpRoute } from "./account-lib.mjs";
 import { dialog as peopleDialog, openPeople, people, statusLine as peopleStatus } from "./people.test.mjs";
@@ -32,10 +32,27 @@ const HOSTILE = '<img src=x onerror="window.__pwned=1"> <b>MacBook</b>';
 
 /** The rows of the person's list, as text, in order. */
 const itemsOf = (page) =>
-  page.evaluate(() => Array.from(document.querySelectorAll('[data-group="devices"] .dev-item')).map((li) => Array.from(li.children).map((c) => c.textContent).join(" | ")));
+  page.evaluate(() => {
+    // A td or an li may hold a button that asks twice: it is read by the label that is shown (docs/design.md 6.37).
+    const words = (c) => {
+      const b = c.querySelector(".arm") ?? (c.classList.contains("arm") ? c : null);
+      if (b === null) return c.textContent;
+      const shown = Array.from(b.children).filter((x) => getComputedStyle(x).visibility !== "hidden").map((x) => x.textContent).join("");
+      return b === c ? shown : c.textContent.replace(b.textContent, shown);
+    };
+    return Array.from(document.querySelectorAll('[data-group="devices"] .dev-item')).map((li) => Array.from(li.children).map(words).join(" | "));
+  });
 /** The rows of the administrator's table, as text, in order. */
 const tableRows = (page) =>
-  page.evaluate(() => Array.from(document.querySelectorAll('[data-group="devices"] .dev-row')).map((tr) => Array.from(tr.children).map((c) => c.textContent).join(" | ")));
+  page.evaluate(() => {
+    const words = (c) => {
+      const b = c.querySelector(".arm") ?? (c.classList.contains("arm") ? c : null);
+      if (b === null) return c.textContent;
+      const shown = Array.from(b.children).filter((x) => getComputedStyle(x).visibility !== "hidden").map((x) => x.textContent).join("");
+      return b === c ? shown : c.textContent.replace(b.textContent, shown);
+    };
+    return Array.from(document.querySelectorAll('[data-group="devices"] .dev-row')).map((tr) => Array.from(tr.children).map(words).join(" | "));
+  });
 /** The switches of the group Device access as a person reads them. */
 const switchesOf = (page) =>
   page.evaluate(() =>
@@ -71,32 +88,36 @@ export default async function ({ page, url, errors }) {
     const server = await openAccountDialog(page, url, state, [gone(7), gone(8), gone(9)]);
     const group = page.locator('.account [data-group="devices"]');
     assert.equal(await group.count(), 1);
-    assert.equal(await group.evaluate((g) => g.tagName), "FIELDSET");
+    // The person's list is the second part of the group `Sessions and devices` (docs/design.md 6.29), not a group with a legend of its own.
+    assert.equal(await group.evaluate((g) => g.tagName), "DIV");
     assert.equal(await group.getAttribute("role"), "group");
-    assert.equal(await group.locator("legend").textContent(), "Devices");
-    // It follows the group Sessions, after the others.
+    assert.equal(await group.getAttribute("aria-label"), "Devices", "a part that a reader of the screen can name");
+    assert.equal(await group.locator("legend").count(), 0);
+    assert.equal(await group.evaluate((g) => g.closest("fieldset")?.querySelector(":scope > legend")?.textContent), "Sessions and devices");
+    // It follows the sessions, after them in the same group.
     assert.equal(
       await page.evaluate(() => {
         const s = document.querySelector('.account [data-group="sessions"]');
         const d = document.querySelector('.account [data-group="devices"]');
-        return Boolean(s && d && s.compareDocumentPosition(d) & Node.DOCUMENT_POSITION_FOLLOWING);
+        return Boolean(s && d && s.compareDocumentPosition(d) & Node.DOCUMENT_POSITION_FOLLOWING && s.closest("fieldset") === d.closest("fieldset"));
       }),
       true,
-      "the group comes after Sessions",
+      "the list comes after the sessions, in the same group",
     );
     assert.deepEqual(await itemsOf(page), ["Holz MacBook | macOS · just now | Revoke", "Pixel 8 | Android · 3 h ago | Revoke", "Old tablet | Other · never | Revoke"]);
     assert.equal(server.count("GET", "/api/me/devices"), 1, "the list is read once when the dialog opens");
     // The first press asks and changes nothing; a click elsewhere takes the question back.
     const pixel = revokeButton(page, "Pixel 8");
     await pixel.click();
-    assert.equal(await pixel.textContent(), "Click again to revoke");
+    assert.equal(await shown(pixel), "Press again to revoke");
     assert.equal(await pixel.getAttribute("data-armed"), "true", "an armed button has its own look as well as its words");
+    assert.equal(await pixel.getAttribute("aria-label"), "Press again to revoke Pixel 8", "armed it names the device");
     assert.equal(server.count("DELETE", "/api/me/devices/8"), 0, "the first press sends nothing");
     await page.locator("#acc-title").click();
-    assert.equal(await pixel.textContent(), "Revoke", "a click elsewhere cancels");
+    assert.equal(await shown(pixel), "Revoke", "a click elsewhere cancels");
     await pixel.click();
     await revokeButton(page, "Holz MacBook").click();
-    assert.equal(await pixel.textContent(), "Revoke", "arming another button disarms the first");
+    assert.equal(await shown(pixel), "Revoke", "arming another button disarms the first");
     assert.equal(server.count("DELETE", "/api/me/devices/8"), 0);
     // The second press does the work, and the list is read again: the page does not edit its own copy.
     await pixel.click();
@@ -113,7 +134,7 @@ export default async function ({ page, url, errors }) {
     await revokeButton(page, "Old tablet").click();
     await revokeButton(page, "Old tablet").click();
     await page.waitForFunction(() => document.querySelector('[data-group="devices"] .dev-empty') !== null);
-    assert.equal(await page.locator('[data-group="devices"] .dev-empty').textContent(), "No devices.");
+    assert.equal(await page.locator('[data-group="devices"] .dev-empty').textContent(), "No devices yet. A device appears here after it signs in to this account.");
     await clean(page, server, [], "the person's list");
   }
 
@@ -139,7 +160,7 @@ export default async function ({ page, url, errors }) {
     await page.waitForFunction(() => document.querySelector(".account .set-status")?.textContent !== "");
     assert.equal(await accountStatus(page), "Could not reach the server. Try again.", "a server error says what the dialog says for one");
     assert.equal((await itemsOf(page)).length, 2, "a failed revoke leaves the row");
-    assert.equal(await holz.textContent(), "Revoke", "and the button is disarmed again");
+    assert.equal(await shown(holz), "Revoke", "and the button is disarmed again");
     const pixel = revokeButton(page, "Pixel 8");
     await pixel.click();
     await pixel.click();
@@ -219,7 +240,7 @@ export default async function ({ page, url, errors }) {
     assert.equal(server.count("GET", "/api/admin/device-access"), 1, "the state of the switches is read each time the dialog opens");
     const studio = revokeButton(page, "Studio PC");
     await studio.click();
-    assert.equal(await studio.textContent(), "Click again to revoke");
+    assert.equal(await shown(studio), "Press again to revoke");
     assert.equal(server.count("DELETE", "/api/admin/devices/22"), 0);
     await studio.click();
     await confirmWith(page, "step up password");
@@ -457,15 +478,17 @@ export default async function ({ page, url, errors }) {
       assert.notEqual(o.style, "none");
     }
 
-    // A coarse pointer asks for 44 px: the sheet says so for each control (a pointer cannot be switched on from the page).
+    // A coarse pointer asks for 44 px: the sheet names each control under it, and every floor reads the one token (--hw-hit is 44 px
+    // under a coarse pointer and 28 px otherwise, never less at a small UI scale; a pointer cannot be switched on from the page).
     const css = readFileSync(join(APP_DIR, "dist", "devices.css"), "utf8");
     const coarse = css.slice(css.indexOf("@media (pointer: coarse)"), css.indexOf("@media (forced-colors"));
     for (const selector of [".dev-revoke", ".dev-switch", "device-authorize button", "device-code button", ".dev-input"]) {
       assert.ok(coarse.includes(selector), `the coarse-pointer rule covers ${selector}`);
     }
-    assert.match(coarse, /min-height: max\(44px, calc\(44rem \/ 12\)\)/);
-    // The desktop floor of the two dialogs' buttons is in pixels as well, so a small UI scale cannot take them under 28 px.
-    assert.match(css, /\.dlg\.device-authorize button, \.dlg\.device-code button \{ min-height: max\(28px, calc\(28rem \/ 12\)\); \}/);
+    assert.match(coarse, /min-height: var\(--hw-hit\)/);
+    // The floor of the two dialogs' buttons is the token as well, so a small UI scale cannot take them under 28 px.
+    assert.match(css, /\.dlg\.device-authorize button, \.dlg\.device-code button \{ min-height: var\(--hw-hit\); \}/);
+    assert.equal(/max\((28|44)px/.test(css), false, "the sheet writes no pixel floor of its own");
     await page.keyboard.press("Escape");
   }
   assert.deepEqual(errors, [], "the page reported errors");

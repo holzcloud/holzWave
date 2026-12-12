@@ -19,15 +19,20 @@
 
 /* ---- window bar -------------------------------------------------------------------------------------------- */
 
-/* Two rows (docs/design.md section 6.1): the title row (32 px) holds the workspace pills, the free space that drags
-   the window, and the host and clock; the tab row (28 px and its top hairline) holds the numbered tabs. The three
-   levels keep their own shapes: a workspace is a round pill with a diamond, a tab is square, a pane is a tile. */
+/* Two rows (docs/design.md section 6.1), both derived from the hit floor `--hw-hit` (app.css): the title row is the token plus
+   4 rem/12 (32 px at 100 %) and holds the workspace pills, the free space that drags the window, and the host and clock; the
+   tab row is the token under its top hairline (29 px) and holds the numbered tabs. They grow with the token, so no control
+   reaches into the other row and none is under the floor at any UI scale or pointer. The three levels keep their own shapes:
+   a workspace is a round pill with a diamond, a tab is square, a pane is a tile. The title row is also a custom property of
+   the bar: the flat window buttons (windowframe.css) are as high as it. */
 #bar {
   --bar-pad: calc(8rem / 12); /* the side padding of the bar; exact, so the macOS room below adds up to 80 px */
+  --hw-title-row: calc(var(--hw-hit) + 4rem / 12);
   box-sizing: border-box; display: grid; grid-template-columns: auto 1fr auto;
-  grid-template-rows: calc(32rem / 12) calc(29rem / 12); flex: none; height: calc(62rem / 12);
+  grid-template-rows: var(--hw-title-row) calc(var(--hw-hit) + 1px); flex: none; height: calc(2 * var(--hw-hit) + 4rem / 12 + 2px);
   padding: 0 var(--bar-pad); background: var(--hw-ground-2); border-bottom: 1px solid var(--hw-line);
   user-select: none; -webkit-user-select: none; cursor: default;
+  container-type: inline-size;
 }
 /* The overlay title bar exists only on macOS (`titleBarStyle` is a macOS-only option): it puts the traffic lights
    over the page's top left corner, so the pills start after them. The room is 80 px from the window edge: the bar's
@@ -53,14 +58,46 @@
 
 #bar button {
   -webkit-appearance: none; appearance: none; box-sizing: border-box; display: block; flex: none;
-  min-width: calc(28rem / 12); max-width: 18rem; margin: 0; padding: 0 .833rem; border: 0; border-radius: 0;
-  background: none; color: var(--hw-dim); line-height: calc(28rem / 12); white-space: nowrap;
+  min-width: var(--hw-hit); max-width: 18rem; margin: 0; padding: 0 .833rem; border: 0; border-radius: 0;
+  background: none; color: var(--hw-dim); line-height: var(--hw-hit); white-space: nowrap;
   overflow: hidden; text-overflow: ellipsis; text-align: center; cursor: pointer;
 }
 #bar button.plus { padding: 0 .667rem; }
-/* Tabs give way to the host label by shortening their titles; the pills and plus buttons keep their size. */
-#bar .tab { flex: 0 1 auto; min-width: 3rem; }
+/* Tabs give way to the host label by shortening their titles; the pills and plus buttons keep their size. A tab's name is never
+   narrower than the token, which is wider than 3 rem below a UI scale of about 85 %. */
+#bar .tab { flex: 0 1 auto; min-width: max(3rem, var(--hw-hit)); }
 #bar button:hover { background: var(--hw-rose-wash); color: var(--hw-ink); }
+/* The three chips of the title bar (sync, AI, sidebar; each sheet of theirs draws the same chip in the phone strip) are as high as the
+   token with their word centred, and the word is underlined under the pointer besides the wash: the second cue of hover. The space
+   between them is the one their own sheets give (.667 rem before the AI and sidebar chips, after the sync chip), written here
+   because the rule `#bar button` above beats a class. */
+#bar .bar-info > button {
+  display: inline-flex; align-items: center; justify-content: center; min-height: var(--hw-hit); margin-left: .667rem;
+  padding: 0 calc(.5rem - 1px); border: 1px solid transparent; line-height: calc(var(--hw-hit) - 2px);
+}
+#bar .bar-info > .sync-btn { margin: 0 .667rem 0 0; }
+#bar .bar-info > button:hover { text-decoration: underline; }
+/* A pressed chip (the AI chat or the sidebar is on screen) has the chosen look of the spec: the rose wash and the rose border, with its ink
+   colour and `aria-pressed`. The border is there at rest (transparent, taken out of the padding and the line height), so the chip is as high as the token and does not change size. The
+   sheets of the chips say the same, but `#bar button` above beats a class. */
+#bar .bar-info > button[aria-pressed="true"] { background: var(--hw-rose-wash); border-color: var(--hw-rose); color: var(--hw-ink); }
+/* The state of the sync chip (docs/design.md 6.9): a colour and, on an error and a sync that waits for a new sign-in, the underline that is
+   the cue besides the colour (and the only one in the glyph-only form, where the word is not drawn). They are written here because
+   sync.css loads with the popover, after the first press, and `#bar button` beats its class rules. */
+#bar .bar-info > .sync-btn[data-state="idle"] { color: var(--hw-ok); }
+#bar .bar-info > .sync-btn[data-state="syncing"] { color: var(--hw-info); }
+#bar .bar-info > .sync-btn[data-state="error"], #bar .bar-info > .sync-btn[data-state="signed_out"] { color: var(--hw-danger); text-decoration: underline; }
+/* A chip is a glyph and its words in two spans (`chipParts` in dom.ts). The words keep the space in front of them, which a flex item
+   would drop, and so does the count of waiting calls after `✦ AI`. */
+#bar .chip-word, #bar .ai-count { white-space: pre; }
+/* The narrow bar (docs/design.md 6.2): the bar is a size container, and under 60 rem of its own width the right group is glyph-only. The
+   host name, the clock and the words of the chips are not drawn; each chip keeps its box (the token, from `#bar button` and the chip rule)
+   and its words as `aria-label` and `title`. The sync chip's cloud takes the mark of the state (`☁… ☁! ☁‖ ☁–`), which sync.ts writes
+   as `data-mark`. The unit is `rem`, which in a container query is the root size and so follows the UI scale; 60 rem is 720 px at 100 %. */
+@container (max-width: 60rem) {
+  #bar .chip-word, #bar .bar-info .host, #bar .bar-info .clock { display: none; }
+  #bar .sync-btn .chip-glyph::after { content: attr(data-mark); }
+}
 #bar button:focus-visible { outline: 2px solid var(--hw-ink); outline-offset: -2px; }
 /* The shown tab: a wash, ink text and an underline in rose. The underline is also the cue that does not depend on
    the colour. */
@@ -73,16 +110,15 @@
    of the shown one covers both. The × is always visible, dim like the rest of the idle bar, and drawn by the
    stylesheet: the buttons that hold names keep no stray character in their text. */
 .bar-item { display: flex; align-items: stretch; flex: none; min-width: 0; }
-.bar-item.tab-item { flex: 0 1 auto; min-width: 4.9rem; overflow: hidden; }
+.bar-item.tab-item { flex: 0 1 auto; min-width: max(5.9rem, calc(2 * var(--hw-hit))); overflow: hidden; }
 #bar .bar-item:hover, #bar .bar-item.active { background: var(--hw-rose-wash); }
 #bar .bar-item > :not(.close) { padding-right: .25rem; }
-#bar button.close { min-width: 0; padding: 0 .5rem 0 .25rem; color: var(--hw-dim); }
+#bar button.close { min-width: var(--hw-hit); padding: 0; color: var(--hw-dim); }
 #bar button.close::before { content: "\00d7"; }
 #bar button.close:hover { color: var(--hw-ink); }
-/* A tab's × sits clear of its name: .4 rem after the name and .5 rem before the ×, about .9 rem between the last letter
-   and the glyph (the pills keep the tighter .5 rem). The minimum widths below carry the extra .4 rem. */
+/* The × of a tab or a pill is a square of the token with the glyph centred, so it is a target of its own. A tab's × sits clear of its
+   name: .4 rem after the name, and the square carries the rest. The minimum widths below carry the extra rem of the square. */
 #bar .tab-item > :not(.close):not(.attn) { padding-right: .4rem; }
-#bar .tab-item > button.close { padding-left: .5rem; }
 
 /* Attention marks (docs/design.md section 6.23): between the name and the ×, one bold glyph of the bundled mono face
    per kind that is present, side by side in the fixed order. Written with `span.attn` so they beat the padding rule
@@ -93,29 +129,28 @@
    text colour. */
 #bar .bar-item > span.attn {
   display: flex; flex: none; align-items: center; gap: .167rem; padding: 0 .25rem;
-  font-weight: 700; line-height: calc(28rem / 12); white-space: nowrap; cursor: pointer;
+  font-weight: 700; line-height: var(--hw-hit); white-space: nowrap; cursor: pointer;
 }
 #bar .bar-item > span.attn:empty { display: none; }
-/* A tab gives way to the host label by shortening its name, down to the 4.5 rem of its minimum; with marks the minimum
-   grows by their width (a glyph is .6 rem, the gap .167 rem, the padding .25 rem on each side), so the marks and the × are
-   never clipped. All four kinds take 3.4 rem. */
-.bar-item.tab-item[data-marks="1"] { min-width: 6.1rem; }
-.bar-item.tab-item[data-marks="2"] { min-width: 6.9rem; }
-.bar-item.tab-item[data-marks="3"] { min-width: 7.7rem; }
-.bar-item.tab-item[data-marks="4"] { min-width: 8.4rem; }
-#bar .ws-item > span.attn { line-height: calc(20rem / 12); }
+/* A tab gives way to the host label by shortening its name, down to the 5.9 rem of its minimum (the name, the × and a rem of
+   air; two tokens below a UI scale of about 85 %); with marks the minimum grows by their width (a glyph is .6 rem, the gap
+   .167 rem, the padding .25 rem on each side), so the marks and the × are never clipped. All four kinds take 3.4 rem. */
+.bar-item.tab-item[data-marks="1"] { min-width: max(7.1rem, calc(2 * var(--hw-hit) + 1.2rem)); }
+.bar-item.tab-item[data-marks="2"] { min-width: max(7.9rem, calc(2 * var(--hw-hit) + 1.9rem)); }
+.bar-item.tab-item[data-marks="3"] { min-width: max(8.7rem, calc(2 * var(--hw-hit) + 2.6rem)); }
+.bar-item.tab-item[data-marks="4"] { min-width: max(9.4rem, calc(2 * var(--hw-hit) + 3.5rem)); }
 #bar span.attn > .mk[data-kind="ask"] { color: var(--hw-info); }
 #bar span.attn > .mk[data-kind="bell"] { color: var(--hw-warn); }
 #bar span.attn > .mk[data-kind="failed"] { color: var(--hw-danger); }
 #bar span.attn > .mk[data-kind="done"] { color: var(--hw-ok); }
 
-/* The workspace pill: round, hairline, 22 px high. The diamond is drawn, so it is the same on every platform: filled
+/* The workspace pill: round, hairline; its content is as high as the token and its 1 px border lies outside it (30 px in the
+   32 px title row), so the buttons inside are at the floor. The diamond is drawn, so it is the same on every platform: filled
    on the shown workspace, hollow on the others. The shown pill is also a solid fill, so it reads without colour. */
 #bar .bar-item.ws-item {
-  align-self: center; height: calc(22rem / 12); margin: 0 .167rem; overflow: hidden;
+  align-self: center; height: var(--hw-hit); margin: 0 .167rem; overflow: hidden;
   border: 1px solid var(--hw-line); border-radius: 999px;
 }
-#bar .ws-item button { line-height: calc(20rem / 12); }
 #bar .ws-item .ws-chip { padding: 0 .25rem 0 .75rem; font-weight: 700; }
 #bar button.ws-chip.active { background: none; text-decoration: none; color: var(--hw-on-accent); }
 #bar .bar-item.ws-item.active { background: var(--hw-rose-deep); border-color: var(--hw-rose-deep); color: var(--hw-on-accent); }
@@ -128,13 +163,16 @@
 
 /* ---- status line ------------------------------------------------------------------------------------------- */
 
+/* As high as the token (28 px at 100 %, its top hairline included) and a size container: the segments on the right give way to
+   the width of the strip itself, in rem, so a larger UI scale gives way earlier (docs/design.md 6.2). */
 #status {
-  box-sizing: border-box; display: flex; align-items: stretch; flex: none; height: 2rem; min-width: 0; overflow: hidden;
+  box-sizing: border-box; display: flex; align-items: stretch; flex: none; height: var(--hw-hit); min-width: 0; overflow: hidden;
+  container-type: inline-size;
   background: var(--hw-ground-2); border-top: 1px solid var(--hw-line); color: var(--hw-dim);
   user-select: none; -webkit-user-select: none; cursor: default;
 }
 #status .seg {
-  display: block; flex: none; padding: 0 .833rem; line-height: calc(23rem / 12); white-space: nowrap;
+  display: block; flex: none; padding: 0 .833rem; line-height: calc(var(--hw-hit) - 1px); white-space: nowrap;
   border-right: 1px solid var(--hw-line);
 }
 #status .seg:empty { display: none; }
@@ -149,6 +187,15 @@
 #status .seg.notice { color: var(--hw-ink); font-weight: 700; }
 #status .seg.encoding { margin-left: auto; border-left: 1px solid var(--hw-line); }
 #status .seg:last-child { border-right: 0; }
+/* The strip gives way from the right: under 40 rem the renderer is not drawn, under 30 rem the encoding goes too and the version
+   starts the right group. The pane count, the connections, the context segments, the mode word and a notice stay. */
+@container (max-width: 40rem) {
+  #status .seg.renderer { display: none; }
+}
+@container (max-width: 30rem) {
+  #status .seg.encoding { display: none; }
+  #status .seg.version { margin-left: auto; border-left: 1px solid var(--hw-line); }
+}
 
 /* Motion: 160 ms for hover and focus. The class is the one place that decides it (a11y.ts: the OS request for
    reduced motion unless the setting says otherwise), so the setting can beat the OS in either direction. */
@@ -158,16 +205,27 @@
 
 /* ---- pane headers ------------------------------------------------------------------------------------------ */
 
-/* One strip per visible pane, in the overlay. Its height is the root font size times 20/12, set from scene.ts as
-   --hw-header, and the pane's grid starts right below it. The strip takes no pointer events. */
+/* One strip per visible pane, in the overlay. Its height is the root font size times 28/12, never under 28 px (44 px with a coarse
+   pointer and on the tablet), set from scene.ts as --hw-header, and the pane's grid starts right below it. The strip takes no pointer
+   events. */
 .panehead {
   position: absolute; box-sizing: border-box; display: flex; align-items: center; gap: .5rem;
   height: var(--hw-header); padding: 0 .667rem; overflow: hidden;
-  background: var(--hw-ground-2); border-top: 1px solid transparent; border-bottom: 1px solid var(--hw-line); color: var(--hw-ink-2);
+  /* A strip too narrow for its fixed parts (a label and `Take over` at a large UI scale) overflows at its start, so the dot and the
+     words give way and the `⋯` and the `×` at the end stay in view. With room to spare the context takes it and nothing changes. */
+  justify-content: flex-end;
+  background: var(--hw-ground-2); color: var(--hw-ink-2);
   pointer-events: none; user-select: none; -webkit-user-select: none;
 }
+/* The strip's two lines (the hairline below it and the focus line above it) are drawn over its edges, not as borders, so the controls
+   inside it have the strip's whole height and none of it is lost to a border: a hit box of 28 px is 28 px. */
+.panehead::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: var(--hw-line); pointer-events: none;
+}
 /* The focus line: the only rose in a header. */
-.panehead.focus-line { border-top-color: var(--hw-rose); border-top-width: var(--hw-focus-w); }
+.panehead.focus-line::before {
+  content: ""; position: absolute; left: 0; right: 0; top: 0; height: var(--hw-focus-w); background: var(--hw-rose); pointer-events: none;
+}
 
 /* The state dot: filled is the focused pane, hollow the others, hollow with a dash a pane that exited. */
 .ph-dot {
@@ -216,7 +274,9 @@
   :root .divider:hover::after { background: Highlight; }
   :root #bar button.active { text-decoration-color: Highlight; }
   :root #bar .ws-item.active { outline: 2px solid Highlight; outline-offset: -2px; }
-  :root .panehead.focus-line { border-top-color: Highlight; }
+  :root .panehead::after { background: CanvasText; }
+  :root .ph-more:hover, :root .ph-close:hover { outline-color: Highlight; }
+  :root .panehead.focus-line::before { background: Highlight; }
   :root .ph-dot { border-color: CanvasText; }
   :root .ph-dot[data-state="focused"] { background: CanvasText; }
   :root .ph-dot[data-state="exited"]::after, :root .ph-dot[data-state="failed"]::after { background: CanvasText; }
@@ -232,17 +292,25 @@
 .ph-sub { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--hw-ink-2); margin-left: .667rem; }
 .ph-sub:empty { display: none; }
 .ph-title { pointer-events: auto; }
-/* The × at the right end of a header: as tall as the strip and flush with its edge, so it is easy to hit. The strip
-   takes no pointer events; this button, like the title, does. */
-.ph-close {
-  -webkit-appearance: none; appearance: none; box-sizing: border-box; flex: none; align-self: stretch;
-  margin: 0 -.667rem 0 0; padding: 0 .667rem; border: 0; border-radius: 0; background: none; color: var(--hw-dim);
-  font: inherit; line-height: 1; cursor: pointer; pointer-events: auto;
+/* The two controls at the right end of a header, `⋯` (the pane menu) and `×` (close the pane): each as tall as the strip and at least
+   `--hw-hit` wide, flush with the strip's right edge, so they are easy to hit. The strip takes no pointer events; these buttons, like the
+   title, do. The `⋯` cancels the strip's gap, so the two touch. */
+.ph-more, .ph-close {
+  -webkit-appearance: none; appearance: none; box-sizing: border-box; flex: none; align-self: stretch; min-width: var(--hw-hit);
+  margin: 0; padding: 0; border: 0; border-radius: 0; background: none; color: var(--hw-dim);
+  font: inherit; line-height: 1; text-align: center; cursor: pointer; pointer-events: auto;
 }
+.ph-more { margin-right: -.5rem; }
+.ph-close { margin-right: -.667rem; }
+.ph-more::before { content: "\22ef"; }
 .ph-close::before { content: "\00d7"; }
-.ph-close:hover { background: var(--hw-rose-wash); color: var(--hw-ink); }
-.ph-close:focus-visible { outline: 2px solid var(--hw-ink); outline-offset: -2px; }
-:root:not(.motion-reduce) .ph-close {
+/* Hover is the wash and a 1 px hairline in `--hw-ink-3` drawn inside the button (rule 4: the wash is not the only cue). An outline, not a
+   border, so the button's box does not move; forced colours take the system's outline colour. */
+.ph-more:hover, .ph-close:hover { background: var(--hw-rose-wash); color: var(--hw-ink); outline: 1px solid var(--hw-ink-3); outline-offset: -1px; }
+.ph-more:focus-visible, .ph-close:focus-visible { outline: 2px solid var(--hw-ink); outline-offset: -2px; }
+/* The open menu is the `⋯`'s state: the wash stays while it hangs there (the menu beside it is the second cue). */
+.ph-more[aria-expanded="true"] { background: var(--hw-rose-wash); color: var(--hw-ink); }
+:root:not(.motion-reduce) :is(.ph-more, .ph-close) {
   transition: background-color 160ms cubic-bezier(.2, .7, .3, 1), color 160ms cubic-bezier(.2, .7, .3, 1);
 }
 
@@ -259,12 +327,15 @@
    label: it keeps its case and its spacing. The word PRODUCTION has an underline and the mark `!` besides the warn colour. */
 #status button.ctx-seg {
   flex: none; font: inherit; letter-spacing: inherit; text-transform: uppercase; color: inherit; background: none; border: 0;
-  border-right: 1px solid var(--hw-line); border-radius: 0; cursor: pointer; padding: 0 .833rem; line-height: calc(23rem / 12);
+  border-right: 1px solid var(--hw-line); border-radius: 0; cursor: pointer; padding: 0 .833rem; line-height: calc(var(--hw-hit) - 1px);
   white-space: nowrap;
 }
-#status button.ctx-seg:hover { background: var(--hw-rose-wash); color: var(--hw-ink); }
+/* Under the pointer: the wash, and the text underlined as the second cue. */
+#status button.ctx-seg:hover { background: var(--hw-rose-wash); color: var(--hw-ink); text-decoration: underline; }
 #status button.ctx-seg:focus-visible { outline: 2px solid var(--hw-ink); outline-offset: -2px; }
 #status .ctx-text { text-transform: none; letter-spacing: normal; color: var(--hw-ink-2); }
+/* The mark that the segment is a button: a dim down triangle after everything else (status.ts, aria-hidden). It promises no menu. */
+#status .ctx-more { margin-left: .5rem; color: var(--hw-dim); text-transform: none; letter-spacing: normal; }
 #status .ctx-prod, #status .ctx-stale { margin-left: .5rem; }
 #status .ctx-prod { color: var(--hw-warn); text-decoration: underline; font-weight: 700; }
 #status .ctx-prod::before { content: "! "; }
@@ -290,12 +361,10 @@
 /* ---- the writer label of a pane that shows a session of a server (panehead.ts, docs/design.md 6.34) ------------------------------
    A square `.label` chip with a shape and a word between the title and the context, never a round pill: `WRITING` a filled square in
    ink, `WATCHING` a hollow square in the secondary ink, `FREE` a dashed square in a dashed border, dim. Rose is not used: it is neither
-   focus nor action. After it on `WATCHING` and `FREE` the hairline button `Take over`, drawn as tall as the strip allows and with a hit
-   box of at least 28 px on the desktop and 44 px with a coarse pointer: the reach above and below the strip is not drawn. The strip of
-   such a pane is clipped by a clip path instead of its overflow, so that reach stays operable while nothing is drawn outside the strip
-   and the chip and the button stay whole while the context is cut. Nothing moves. */
-.panehead.remote { overflow: visible; --ph-hit: max(28px, calc(28rem / 12));
-                   clip-path: inset(min(0px, calc((var(--hw-header) - var(--ph-hit)) / 2)) 0); }
+   focus nor action. After it on `WATCHING` and `FREE` the hairline button `Take over`, drawn 20 px high, whose hit box is the whole
+   height of the strip (28 px on the desktop, 44 px with a coarse pointer and on the tablet, because the strip is that high): the
+   reach above and below the drawn button is not drawn. The strip clips with its own overflow, the chip and the button are `flex: none`
+   and the title and the context give way, so the chip and the button stay whole. Nothing moves. */
 .ph-writer {
   flex: none; display: inline-flex; align-items: center; gap: .417rem; box-sizing: border-box; height: calc(16rem / 12); padding: 0 .5rem;
   border: 1px solid var(--hw-line); border-radius: .25rem; color: var(--hw-ink); white-space: nowrap; pointer-events: none;
@@ -310,13 +379,11 @@
   margin: 0; padding: 0 .667rem; border: 1px solid var(--hw-line); border-radius: .25rem; background: none; color: var(--hw-ink);
   font: inherit; font-size: calc(11rem / 12); line-height: 1; white-space: nowrap; cursor: pointer; pointer-events: auto;
 }
-/* The hit box: as tall as `--ph-hit`, centred on the drawn button. */
-.ph-take::before { content: ""; position: absolute; left: 0; right: 0; top: calc((100% - var(--ph-hit)) / 2); bottom: calc((100% - var(--ph-hit)) / 2); }
+/* The hit box: the strip's own height (`--hw-header`), centred on the drawn button, so it reaches the strip's top and bottom edge and
+   no further. */
+.ph-take::before { content: ""; position: absolute; left: 0; right: 0; top: calc(50% - var(--hw-header) / 2); height: var(--hw-header); }
 .ph-take:hover { background: var(--hw-rose-wash); }
 .ph-take:focus-visible { outline: 2px solid var(--hw-ink); outline-offset: 0; }
-@media (pointer: coarse) {
-  .panehead.remote { --ph-hit: max(44px, calc(44rem / 12)); }
-}
 @media (forced-colors: active) {
   :root .ph-writer { border-color: CanvasText; color: CanvasText; }
   :root .ph-sq { border-color: CanvasText; }
@@ -326,7 +393,9 @@
 }
 /* On a phone the label and `Take over` sit in the place the top strip keeps for a chip (docs/design.md 6.6, 6.34): `Take over` is a
    44 px target and the name of the pane is cut first. */
-#phone-chip { --ph-hit: var(--phone-target, 44px); gap: .333rem; }
+#phone-chip { gap: .333rem; }
 #phone-chip .ph-writer { margin-left: .333rem; }
-#phone-chip .ph-take { flex: none; height: var(--phone-target, 44px); min-height: var(--phone-target, 44px); padding: 0 .667rem;
+#phone-chip .ph-take { flex: none; height: var(--hw-hit); min-height: var(--hw-hit); padding: 0 .667rem;
                       border: 1px solid var(--hw-line); border-radius: .25rem; font-size: calc(11rem / 12); }
+/* The chip's button is the touch target itself (`--hw-hit` high): it needs no reach of its own. */
+#phone-chip .ph-take::before { content: none; }

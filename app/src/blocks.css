@@ -34,7 +34,10 @@
              font-size: calc(11rem / 12); letter-spacing: .1em; text-transform: uppercase; min-height: 1.5rem; overflow: hidden;
              text-overflow: ellipsis; white-space: nowrap; }
 .bk-status[data-dirty="true"] { color: var(--hw-warn); }
-.bk-status[data-failed="true"] { color: var(--hw-danger); text-transform: none; letter-spacing: 0; white-space: normal; }
+/* A failure is said by its reason code (docs/design.md 6.37): the warn colour, the mark `!` and an underline, so it is not told by colour
+   alone; the two sentences are normal text, so the status line's capitals and tracking are off and the line wraps. */
+.bk-status[data-reason] { color: var(--hw-warn); text-decoration: underline; text-transform: none; letter-spacing: 0; white-space: normal; }
+.bk-status[data-reason]::before { content: "! "; font-weight: 700; }
 .bk-body { flex: 1 1 0; min-height: 0; overflow: auto; }
 .bk-message { margin: 0; padding: .833rem; color: var(--hw-ink-2); overflow-wrap: anywhere; }
 .bk-image { display: block; max-width: 100%; max-height: 100%; margin: 0 auto; object-fit: contain; }

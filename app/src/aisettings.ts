@@ -13,9 +13,11 @@
 // from the page's own sentences; `Check again` is one more read of the same list, never a timer.
 import { registerAction } from "./actions.js";
 import { call } from "./bridge.js";
-import { el, fitNodes, loadStyles, setText } from "./dom.js";
+import { armed, armedWords, el, fitNodes, loadStyles, setText } from "./dom.js";
 import { focusInput } from "./keyboard.js";
 import { pushKeyHandler } from "./keystack.js";
+import { clearReason, showReason } from "./reasons.js";
+import type { ReasonCode } from "./reasons.js";
 import {
   AVAILABLE, DEVICE_CHECK, DEVICE_CHECKED, DEVICE_LEGEND, DEVICE_META, DEVICE_NAME, deviceAvailable, deviceWords, readDevice,
 } from "./ondevice.js";
@@ -33,7 +35,7 @@ type ProfilesListener = (raw: unknown) => void;
 /** What the dialog needs from `settings.ts` (injected: the dialog never imports the module that changes settings). */
 export interface AiSettingsApi {
   /** Ask the core to set `key` to `value()`; resolves to null on success and to the core's reason on failure. */
-  change(key: string, value: () => unknown): Promise<string | null>;
+  change(key: string, value: () => unknown): Promise<ReasonCode | null>;
   /** Call `fn` whenever a new settings view was accepted; the returned function stops it. */
   watch(fn: () => void): () => void;
 }
@@ -74,7 +76,6 @@ const MAX_MODEL = 200;
 const MAX_ADDRESS = 2048;
 const MAX_KEY = 2048;
 const REMOVE_TEXT = "Remove provider";
-const REMOVE_ARMED = "Click again to remove";
 
 /** One key of the form: the password field, the word for its state, the advice and the refusal. */
 interface KeyPart {
@@ -130,6 +131,7 @@ async function show(focus: string | undefined): Promise<void> {
     const noteNodes: HTMLLIElement[] = [];
 
     const status = (text: string, kind: "" | "error" = ""): void => {
+      clearReason(statusLine);
       setText(statusLine, text);
       if (kind === "") statusLine.removeAttribute("data-kind");
       else statusLine.dataset.kind = kind;
@@ -188,7 +190,11 @@ async function show(focus: string | undefined): Promise<void> {
         drawPrivacy(); // back to what the core last said, until it answers
         void settings.change(key, () => wanted).then((reason) => {
           if (done) return;
-          if (reason !== null) status(reason, "error");
+          if (reason !== null) {
+            // The core's text is not drawn: the fixed sentences of the reason are (docs/design.md 6.37).
+            status("", "error");
+            showReason(statusLine, reason);
+          }
           drawPrivacy();
         });
       };
@@ -386,8 +392,6 @@ async function show(focus: string | undefined): Promise<void> {
 
     const formActions = el("div", "aiset-form-actions", form);
     const removeButton = el("button", "aiset-remove", formActions);
-    removeButton.type = "button";
-    removeButton.textContent = REMOVE_TEXT;
     const saveButton = el("button", "aiset-save", formActions);
     saveButton.type = "button";
     saveButton.textContent = "Save";
@@ -405,6 +409,10 @@ async function show(focus: string | undefined): Promise<void> {
     /** What the form was filled with, to tell a change from a row that was only shown. */
     let filled: ProfileDraft = newDraft();
     let done = false;
+    /** The drawing of this dialog: it ends with `finish`, and the armed button with it. */
+    const life = new AbortController();
+    /** Takes the question of `Remove provider` back; set where the button is made armed. */
+    let disarmRemove: () => void = () => {};
     let busy = false;
     let readNo = 0;
     let tail: Promise<void> = Promise.resolve();
@@ -570,7 +578,7 @@ async function show(focus: string | undefined): Promise<void> {
         gatewayOf.input.value = "";
       }
       removeButton.hidden = !saved;
-      disarm();
+      disarmRemove();
       drawHint();
       drawKeys();
       drawDisclosure();
@@ -805,24 +813,9 @@ async function show(focus: string | undefined): Promise<void> {
       if (ok) status("Allowed.");
     };
 
-    let armed = false;
-    function disarm(): void {
-      armed = false;
-      removeButton.removeAttribute("data-armed");
-      setText(removeButton, REMOVE_TEXT);
-    }
-
     const remove = async (): Promise<void> => {
       const row = savedRow();
       if (busy || done || row === undefined) return;
-      if (!armed) {
-        // The first click only asks; nothing is called.
-        armed = true;
-        removeButton.dataset.armed = "true";
-        setText(removeButton, REMOVE_ARMED);
-        return;
-      }
-      disarm();
       setBusy(true);
       try {
         await call("ai_profile_remove", { profile: row.id });
@@ -854,20 +847,14 @@ async function show(focus: string | undefined): Promise<void> {
       nameInput.focus();
     });
     saveButton.addEventListener("click", () => void save());
-    removeButton.addEventListener("click", () => void remove());
+    // The first press only asks (nothing is called); the second removes. Any other press or focus in the dialog takes the question back.
+    disarmRemove = armed(removeButton, REMOVE_TEXT, armedWords(REMOVE_TEXT), box, life.signal, remove, { released: () => (removeButton.disabled = busy) });
     allowButton.addEventListener("click", () => void allow());
     keyOf.clear.addEventListener("click", () => void clearKey(keyOf));
     gatewayOf.clear.addEventListener("click", () => void clearKey(gatewayOf));
-    // The first click on the remove button only asks; any other click or a key in a field takes the question back.
-    box.addEventListener(
-      "click",
-      (e) => {
-        if (e.target !== removeButton) disarm();
-      },
-      true,
-    );
+    // A key typed in a field is another action: it takes the question back, as a press elsewhere does.
     box.addEventListener("keydown", (e) => {
-      if (e.target instanceof HTMLInputElement && e.key !== "Tab" && e.key !== "Shift") disarm();
+      if (e.target instanceof HTMLInputElement && e.key !== "Tab" && e.key !== "Shift") disarmRemove();
     });
 
     // ---- closing and keys ----------------------------------------------------------------------------------------
@@ -876,6 +863,7 @@ async function show(focus: string | undefined): Promise<void> {
     const finish = (): void => {
       if (done) return;
       done = true;
+      life.abort();
       pop();
       stopWatching();
       backdrop.remove();

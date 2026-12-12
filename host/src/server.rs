@@ -14,6 +14,12 @@
 //! * **Sign out forgets the token and keeps the address**, so the next sign-in goes straight to the code. It asks the server to
 //!   end this device's sign-in first, best effort: a server that cannot be reached does not keep the person signed in here.
 //! * **A token the server refuses is forgotten.** The view then reads as not signed in.
+//! * **The same installation keeps one device.** Each start sends a value derived from a seed in `server_install.json` (a file of
+//!   this computer that is never synced, see [`holzwave_core::server_install`]). Only once the new token is in the keychain and
+//!   the link file is written is the server told so (`kept`), and only after it answered is the earlier device of this
+//!   computer ended here. A sign-in that is not kept is never confirmed. A confirmation that did not get through waits in
+//!   memory and is sent again with the next [`ServerRuntime::refresh`], until a sign-out, a refused token, a newer kept sign-in
+//!   or a cancel drops it.
 //! * **A locked secret store** (the Android vault) is `locked`: no request is made, nothing is changed, and the next call after
 //!   the unlock works.
 //!
@@ -26,6 +32,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 
 use holzwave_core::remote::hub::{Endpoint, Hub, HubOptions};
 use holzwave_core::secrets::SecretStore;
+use holzwave_core::server_install;
 use holzwave_core::server_link::{Fault, LinkFileError, Origin, ServerLinkFile, Token, token_clear, token_load, token_save};
 use holzwave_core::server_signin::{self as signin, Client, Grant, Poll, SignInError};
 use serde::Serialize;
@@ -136,6 +143,22 @@ struct Pending {
     name: String,
 }
 
+/// A sign-in that is kept and that the server has not been told about yet. Only in memory: it holds the earlier token of this
+/// device (a secret, wiped on drop) and is never written or logged.
+struct Confirm {
+    /// Tells this confirmation from a later one while a request for it is out.
+    seq: u64,
+    /// The address and the device id of the kept sign-in, as the link file holds them: the confirmation is sent only while the
+    /// link file still names this sign-in.
+    origin: String,
+    device_id: String,
+    /// The token this device held before, with the address it was for: it is ended once the server confirmed (or does not know
+    /// the confirmation), never before.
+    old: Option<(Token, String)>,
+    /// A request for this confirmation is out.
+    busy: bool,
+}
+
 /// Why an approved sign-in was not kept.
 enum NotKept {
     /// It was cancelled or replaced while its poll was out.
@@ -151,6 +174,10 @@ struct State {
     /// Counts the sign-ins started and the ones ended, so that a poll that comes back after either puts nothing back.
     epoch: u64,
     seen: Seen,
+    /// The kept sign-in the server has not confirmed yet, if there is one.
+    confirm: Option<Confirm>,
+    /// The number the next [`Confirm`] gets.
+    confirm_seq: u64,
 }
 
 /// What is in the keychain under the account of the token, without the token.
@@ -289,7 +316,7 @@ impl ServerRuntime {
             secrets,
             name: device_name(),
             plain_loopback,
-            state: Mutex::new(State { link, link_error, pending: None, epoch: 0, seen: Seen::NONE }),
+            state: Mutex::new(State { link, link_error, pending: None, epoch: 0, seen: Seen::NONE, confirm: None, confirm_seq: 0 }),
             hub: OnceLock::new(),
             hub_options: HubOptions::default(),
             checking: AtomicBool::new(false),
@@ -401,7 +428,15 @@ impl ServerRuntime {
 
     /// Asks the server who this device is (one request): the state of the link and of the server's two switches. A token the
     /// server refuses is forgotten. Blocks on the network. With the store locked, or with no sign-in, no request is made.
+    ///
+    /// A confirmation of the kept sign-in that did not get through before is sent again first (see `settle_confirmation`).
     pub fn refresh(&self) -> ServerView {
+        self.settle_confirmation();
+        self.ask()
+    }
+
+    /// The one request of [`ServerRuntime::refresh`].
+    fn ask(&self) -> ServerView {
         let Some(link) = lock(&self.state).link.clone() else { return self.view() };
         let token = match token_load(&*self.secrets) {
             Ok(Some(token)) => token,
@@ -434,6 +469,8 @@ impl ServerRuntime {
         let same = matches!(token_load(&*self.secrets), Ok(Some(current)) if current.bearer().as_str() == refused.bearer().as_str());
         if same {
             let _ = token_clear(&*self.secrets);
+            // Nothing is left to confirm for a sign-in that is gone, and the earlier device stays where it is.
+            lock(&self.state).confirm = None;
             self.drop_connection();
         }
         lock(&self.state).seen = Seen::NONE;
@@ -478,7 +515,11 @@ impl ServerRuntime {
         }
         network_ready()?;
         let client = Client::new(&text).map_err(|e| sentence(&e))?;
-        let grant = client.start(&self.name, signin::platform()).map_err(|e| sentence(&e))?;
+        // The value that names this installation for this server. A seed file that cannot be read or written (a read-only
+        // folder, a full disk) is nothing the person can act on: the start goes out without a value, no earlier device is
+        // replaced, and no new sentence is shown.
+        let install = server_install::value_for(&self.dir, &origin).ok();
+        let grant = client.start_with_install(&self.name, signin::platform(), install.as_ref()).map_err(|e| sentence(&e))?;
         let view = SignInView {
             code: grant.user_code().to_owned(),
             url: grant.open_url().to_owned(),
@@ -530,16 +571,14 @@ impl ServerRuntime {
             Ok(Poll::Expired) => Ok(SignInPoll { state: "expired", interval }),
             Ok(Poll::TooMany) => Ok(SignInPoll { state: "too_many", interval }),
             Ok(Poll::Granted { token, device_id, .. }) => match self.keep_sign_in(&pending, &token, &device_id, epoch) {
-                Ok(replaced) => {
-                    // A sign-in this device held before (a new sign-in at the same server) is ended on the server, best
-                    // effort, so the old device does not stay there for its idle time and count against the person's cap.
-                    if let Some((old, url)) = replaced
-                        && network_ready().is_ok()
-                    {
-                        let _ = signin::revoke_self(&url, &old);
-                    }
+                Ok(()) => {
+                    // The token is in the keychain and the link file is written: only now is the server told, because that is
+                    // what makes it end this installation's earlier devices, and a sign-in that was not kept (the arm below)
+                    // must never do that. A sign-in this device held before is ended here after the server confirmed, so the
+                    // old device does not stay there for its idle time and count against the person's cap.
+                    self.settle_confirmation();
                     // Who the device is and which switches the server has on: its failure is in the view, never in the answer.
-                    self.refresh();
+                    self.ask();
                     Ok(SignInPoll { state: "approved", interval })
                 }
                 Err(why) => {
@@ -575,9 +614,10 @@ impl ServerRuntime {
     /// The check and the writes happen under the lock of the state, which a cancel, a sign-out and a new sign-in also take to
     /// end the sign-in in progress, so none of them can come between the two (the writes are local: no network call).
     ///
-    /// Answers the token this device held before and the address it was for, when there was one: the caller ends it on the
-    /// server. A failure puts that token back, so the device stays signed in as it was.
-    fn keep_sign_in(&self, pending: &Pending, token: &Token, device_id: &str, epoch: u64) -> Result<Option<(Token, String)>, NotKept> {
+    /// The token this device held before, with the address it was for, goes into the confirmation that is now waiting
+    /// ([`Confirm`]): it is ended on the server only after the server confirmed this sign-in. A failure puts that token back, so
+    /// the device stays signed in as it was, and leaves the confirmation that was waiting before as it is.
+    fn keep_sign_in(&self, pending: &Pending, token: &Token, device_id: &str, epoch: u64) -> Result<(), NotKept> {
         let link = ServerLinkFile::new_with(&pending.origin, device_id, &pending.name, self.plain_loopback)
             .map_err(|e| NotKept::Failed(e.sentence().to_owned()))?;
         let mut state = lock(&self.state);
@@ -596,20 +636,105 @@ impl ServerRuntime {
             };
             return Err(NotKept::Failed(e.sentence().to_owned()));
         }
+        let confirm = Confirm {
+            seq: state.confirm_seq,
+            origin: pending.origin.clone(),
+            device_id: device_id.to_owned(),
+            old: old.zip(old_url),
+            busy: false,
+        };
+        state.confirm_seq += 1;
         state.link = Some(link);
         state.link_error = None;
         state.pending = None;
         state.epoch += 1;
         state.seen = Seen::NONE;
-        Ok(old.zip(old_url))
+        // A confirmation still waiting for the sign-in before this one is dropped with it: its token is the one this has just
+        // replaced, and the server ends it with the rest of the installation when this one is confirmed.
+        state.confirm = Some(confirm);
+        Ok(())
     }
 
-    /// Drops the sign-in in progress. Nothing was written, so nothing is undone.
+    /// Tells the server that the sign-in this device kept is kept, when it has not been told yet, and ends the earlier device of
+    /// this computer once it has answered.
+    ///
+    /// * `204`, or `404` (a server of an older version, which has no such route and replaces nothing): the confirmation is done
+    ///   and the earlier token, if the device held one, is ended on the server, best effort.
+    /// * `401`: the server does not know the token. The confirmation is dropped and the earlier device is left where it is; the
+    ///   token itself is forgotten by the request that follows ([`ServerRuntime::refresh`]).
+    /// * anything else (the network is down, the server fails, a limit): the earlier device is left where it is and the
+    ///   confirmation stays for the next call. The server ends an unconfirmed sign-in ten minutes after it was approved, so a
+    ///   confirmation that is lost once must not be given up while the app runs.
+    ///
+    /// Only the sign-in that the link file and the keychain still hold is confirmed. Blocks on the network. No lock is held
+    /// across the request.
+    fn settle_confirmation(&self) {
+        let seq = {
+            let mut guard = lock(&self.state);
+            let state = &mut *guard;
+            let Some(confirm) = state.confirm.as_mut() else { return };
+            if confirm.busy {
+                return;
+            }
+            let named = state.link.as_ref().is_some_and(|link| link.url() == confirm.origin && link.device_id() == confirm.device_id);
+            if !named {
+                // Signed out or signed in again meanwhile: nothing is left to confirm.
+                state.confirm = None;
+                return;
+            }
+            confirm.busy = true;
+            confirm.seq
+        };
+        // The confirmation is for the sign-in that was kept; a token that is not readable now (locked) waits.
+        let sent = match self.token_and_link() {
+            Ok((token, link)) if network_ready().is_ok() => Some((signin::kept(link.url(), &token), link.device_id().to_owned())),
+            Ok(_) | Err(Unavailable::Locked | Unavailable::Keychain) => None,
+            Err(Unavailable::SignedOut) => {
+                let mut state = lock(&self.state);
+                if state.confirm.as_ref().is_some_and(|c| c.seq == seq) {
+                    state.confirm = None;
+                }
+                return;
+            }
+        };
+        let old = {
+            let mut state = lock(&self.state);
+            if !state.confirm.as_ref().is_some_and(|c| c.seq == seq) {
+                // Signed out or signed in again while the request was out: the sign-in it was for is gone.
+                return;
+            }
+            let named = |state: &State, device_id: &str| state.link.as_ref().is_some_and(|link| link.device_id() == device_id);
+            match sent {
+                // Answered for the sign-in the link file still names.
+                Some((Ok(_), device_id)) if named(&state, &device_id) => state.confirm.take().and_then(|c| c.old),
+                Some((Err(SignInError::Fault(Fault::SignedOut)), device_id)) if named(&state, &device_id) => {
+                    state.confirm = None;
+                    None
+                }
+                _ => {
+                    if let Some(confirm) = state.confirm.as_mut() {
+                        confirm.busy = false;
+                    }
+                    None
+                }
+            }
+        };
+        if let Some((old, url)) = old
+            && network_ready().is_ok()
+        {
+            let _ = signin::revoke_self(&url, &old);
+        }
+    }
+
+    /// Drops the sign-in in progress. Nothing was written, so nothing is undone, except that a confirmation still waiting for
+    /// the sign-in kept before is dropped too: the earlier device of this computer is not touched, and the sign-in kept before
+    /// ends on the server ten minutes after its approval if it was never confirmed, when the app shows it signed out.
     pub fn sign_in_cancel(&self) -> ServerView {
         {
             let mut state = lock(&self.state);
             state.pending = None;
             state.epoch += 1;
+            state.confirm = None;
         }
         self.view()
     }
@@ -628,6 +753,8 @@ impl ServerRuntime {
             };
             state.pending = None;
             state.epoch += 1;
+            // Nothing is confirmed for a sign-in that is being ended, and its earlier device is not touched here.
+            state.confirm = None;
             token
         };
         let link = lock(&self.state).link.clone();
@@ -701,6 +828,13 @@ pub(crate) mod fake {
         pub issue: Arc<Mutex<String>>,
         /// The tokens a device ended its own sign-in with, in order.
         pub revoked: Arc<Mutex<Vec<String>>>,
+        /// How the fake answers `POST /api/device/me/kept` of a token it knows: the status, `204` unless a test says another;
+        /// `0` drops the connection unanswered.
+        pub kept_status: Arc<AtomicU16>,
+        /// The bearer token of every confirmation, in order.
+        pub kept_bearers: Arc<Mutex<Vec<String>>>,
+        /// When set, a start that names `install` is answered `400`, as a server of an older version does.
+        pub refuse_install: Arc<AtomicBool>,
     }
 
     fn respond(stream: &mut TcpStream, status: &str, extra: &str, body: &[u8]) {
@@ -727,6 +861,9 @@ pub(crate) mod fake {
                 poll_delay: Arc::new(AtomicU64::new(0)),
                 issue: Arc::new(Mutex::new(TOKEN.to_owned())),
                 revoked: Arc::new(Mutex::new(Vec::new())),
+                kept_status: Arc::new(AtomicU16::new(204)),
+                kept_bearers: Arc::new(Mutex::new(Vec::new())),
+                refuse_install: Arc::new(AtomicBool::new(false)),
             };
             let shared = fake.clone();
             thread::spawn(move || {
@@ -749,7 +886,7 @@ pub(crate) mod fake {
     }
 
     fn serve(mut stream: TcpStream, fake: &Fake) {
-        let Fake { grant, accepts, requests, files, revokes, sync_on, remote_on, me_status, down, poll_delay, issue, revoked, .. } = fake;
+        let Fake { grant, accepts, requests, files, revokes, sync_on, remote_on, me_status, down, poll_delay, issue, revoked, kept_status, kept_bearers, refuse_install, .. } = fake;
         let mut reader = BufReader::new(stream.try_clone().expect("clone"));
         loop {
             let mut line = String::new();
@@ -800,6 +937,9 @@ pub(crate) mod fake {
                     let Grant::Start(status) = mode else { unreachable!() };
                     respond(&mut stream, &format!("{status} Status"), "", SERVER_WORDS.as_bytes());
                 }
+                ("POST", "/api/device/code") if refuse_install.load(Ordering::SeqCst) && String::from_utf8_lossy(&body).contains("\"install\"") => {
+                    respond(&mut stream, "400 Bad Request", "", SERVER_WORDS.as_bytes());
+                }
                 ("POST", "/api/device/code") => {
                     let started = format!(
                         r#"{{"device_code":"{CODE}","user_code":"BCDF-GHJK","verification_uri":"https://hw.example/","verification_uri_complete":"https://hw.example/#device=BCDF-GHJK","expires_in":600,"interval":1}}"#
@@ -832,6 +972,15 @@ pub(crate) mod fake {
                     revokes.fetch_add(1, Ordering::SeqCst);
                     revoked.lock().unwrap().extend(bearer.clone());
                     respond(&mut stream, "204 No Content", "", b"");
+                }
+                ("POST", "/api/device/me/kept") if authed => {
+                    kept_bearers.lock().unwrap().extend(bearer.clone());
+                    match kept_status.load(Ordering::SeqCst) {
+                        // The connection is dropped with no answer.
+                        0 => return,
+                        204 => respond(&mut stream, "204 No Content", "", b""),
+                        status => respond(&mut stream, &format!("{status} Status"), "", SERVER_WORDS.as_bytes()),
+                    }
                 }
                 (_, path) if path.starts_with("/api/device/me") => respond(&mut stream, "401 Unauthorized", "", b""),
                 (_, path) if path.starts_with("/sync/v1/") && !authed => respond(&mut stream, "401 Unauthorized", "", b""),
@@ -1159,6 +1308,338 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    // ---- the installation, and the confirmation of a sign-in that was kept ----
+
+    /// The `install` member of every start the fake saw, in order.
+    fn installs(fake: &Fake) -> Vec<Option<String>> {
+        let lines = fake.requests.lock().unwrap().clone();
+        lines
+            .iter()
+            .filter_map(|line| line.strip_prefix("POST /api/device/code "))
+            .map(|body| {
+                let json: serde_json::Value = serde_json::from_str(body).expect("a json body");
+                json.get("install").map(|v| v.as_str().expect("a text").to_owned())
+            })
+            .collect()
+    }
+
+    /// The position of the `nth` request that starts with `prefix`.
+    fn at(fake: &Fake, prefix: &str, nth: usize) -> usize {
+        let lines = fake.requests.lock().unwrap().clone();
+        lines.iter().enumerate().filter(|(_, line)| line.starts_with(prefix)).nth(nth).map(|(i, _)| i).unwrap_or_else(|| panic!("no {prefix} number {nth} in {lines:?}"))
+    }
+
+    const KEPT: &str = "POST /api/device/me/kept";
+
+    /// A third token of the shape the client requires.
+    const THIRD: &str = "hwd_thirdTHIRD-0123456789_abcdefghijklmnopqrstu";
+
+    /// A runtime signed in with `TOKEN`, then a second sign-in with `SECOND` whose confirmation the fake answers with `status`.
+    fn second_sign_in_answered(tag: &str, status: u16) -> (ServerRuntime, Arc<Lockable>, PathBuf, Fake) {
+        let (rt, store, dir) = runtime(tag);
+        let fake = Fake::start();
+        sign_in(&rt, &fake);
+        *fake.issue.lock().unwrap() = SECOND.to_owned();
+        fake.kept_status.store(status, Ordering::SeqCst);
+        sign_in(&rt, &fake);
+        (rt, store, dir, fake)
+    }
+
+    #[test]
+    fn the_same_data_directory_and_server_send_the_same_value_and_another_directory_or_server_another() {
+        let (rt, _store, dir) = runtime("install-same");
+        let fake = Fake::start();
+        sign_in(&rt, &fake);
+        // A second sign-in without a sign-out, then a sign-out and a third.
+        *fake.issue.lock().unwrap() = SECOND.to_owned();
+        sign_in(&rt, &fake);
+        rt.sign_out().expect("signed out");
+        *fake.issue.lock().unwrap() = TOKEN.to_owned();
+        sign_in(&rt, &fake);
+        let sent = installs(&fake);
+        assert_eq!(sent.len(), 3);
+        let first = sent[0].clone().expect("a value");
+        assert!(holzwave_core::server_install::InstallValue::parse(&first).is_some(), "the shape the server takes");
+        assert!(sent.iter().all(|value| value.as_deref() == Some(first.as_str())), "{sent:?}");
+
+        // Another data directory is another installation.
+        let (other, _other_store, other_dir) = runtime("install-other-dir");
+        sign_in(&other, &fake);
+        let sent = installs(&fake);
+        assert_ne!(sent[3].as_deref(), Some(first.as_str()));
+        assert!(sent[3].is_some());
+
+        // Another server gets another value from the same installation.
+        rt.sign_out().expect("signed out");
+        let elsewhere = Fake::start();
+        sign_in(&rt, &elsewhere);
+        let there = installs(&elsewhere);
+        assert!(there[0].is_some());
+        assert_ne!(there[0].as_deref(), Some(first.as_str()), "two servers cannot tell it is one computer");
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&other_dir);
+    }
+
+    #[test]
+    fn the_install_file_sits_beside_the_link_file_is_private_and_holds_no_token_or_code() {
+        let (rt, store, dir) = runtime("install-file");
+        let fake = Fake::start();
+        assert!(!dir.join("server_install.json").exists());
+        sign_in(&rt, &fake);
+        let mut names: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        names.sort();
+        assert_eq!(names, ["server_install.json", "server_link.json"], "nothing else, no temporary file");
+        let text = std::fs::read_to_string(dir.join("server_install.json")).unwrap();
+        assert!(!text.contains(TOKEN) && !text.contains(CODE) && !text.contains("hwd_") && !text.contains("hwg_"), "no token and no device code in it");
+        let value = installs(&fake)[0].clone().expect("a value");
+        assert!(!text.contains(&value), "the value the server got is not the seed");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(dir.join("server_install.json")).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+        // The keychain holds only the token.
+        assert_eq!(store.get(TOKEN_ACCOUNT).unwrap().as_deref(), Some(TOKEN));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_seed_file_that_cannot_be_written_does_not_stop_the_sign_in_it_goes_out_without_a_value() {
+        use std::os::unix::fs::PermissionsExt;
+        let (rt, _store, dir) = runtime("install-readonly");
+        let fake = Fake::start();
+        let set = |mode: u32| std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(mode)).unwrap();
+        set(0o500);
+        let started = rt.sign_in_start(&fake.origin);
+        set(0o700);
+        started.expect("the sign-in starts without a value");
+        assert_eq!(installs(&fake), vec![None]);
+        assert!(!dir.join("server_install.json").exists());
+        // The sign-in still works, and a later start with a writable folder sends a value.
+        *fake.grant.lock().unwrap() = Mode::Approved;
+        std::thread::sleep(Duration::from_millis(1100));
+        assert_eq!(rt.sign_in_poll().expect("a poll").state, "approved");
+        rt.sign_out().expect("signed out");
+        rt.sign_in_start(&fake.origin).expect("a second start");
+        assert!(installs(&fake)[1].is_some());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_kept_sign_in_is_confirmed_once_with_its_own_token_after_the_poll_and_before_the_ask() {
+        let (rt, _store, dir) = runtime("kept-once");
+        let fake = Fake::start();
+        sign_in(&rt, &fake);
+        assert_eq!(fake.count(KEPT), 1);
+        assert_eq!(*fake.kept_bearers.lock().unwrap(), vec![TOKEN.to_owned()]);
+        let (poll, kept, ask) = (at(&fake, "POST /api/device/token", 0), at(&fake, KEPT, 0), at(&fake, "GET /api/device/me", 0));
+        assert!(poll < kept && kept < ask, "poll {poll}, kept {kept}, ask {ask}");
+        assert!(lock(&rt.state).confirm.is_none(), "answered, so nothing waits");
+        // No earlier device was held, so none is ended.
+        assert_eq!(fake.revokes.load(Ordering::SeqCst), 0);
+        // Later asks do not confirm again.
+        rt.refresh();
+        assert_eq!(fake.count(KEPT), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_sign_in_cancelled_while_its_answer_was_on_the_way_is_never_confirmed_and_the_one_before_it_stays() {
+        let (rt, store, dir) = runtime("kept-cancel");
+        let fake = Fake::start();
+        sign_in(&rt, &fake);
+        assert_eq!(fake.count(KEPT), 1);
+        *fake.issue.lock().unwrap() = SECOND.to_owned();
+        let answer = poll_out_while(&rt, &fake, || {
+            rt.sign_in_cancel();
+        });
+        assert_eq!(answer.state, "expired");
+        assert_eq!(fake.count(KEPT), 1, "no confirmation for the sign-in that was not kept");
+        assert_eq!(*fake.kept_bearers.lock().unwrap(), vec![TOKEN.to_owned()]);
+        assert_eq!(*fake.revoked.lock().unwrap(), vec![SECOND.to_owned()], "the device the server made is ended, the one before is not");
+        assert_eq!(store.get(TOKEN_ACCOUNT).unwrap().as_deref(), Some(TOKEN), "the token before it is still the one kept");
+        let view = rt.refresh();
+        assert_eq!((view.state, view.error), ("signed_in", None), "and the view still uses it");
+        // The same when the person signed out meanwhile, and when another sign-in began.
+        let answer = poll_out_while(&rt, &fake, || {
+            rt.sign_out().expect("signed out");
+        });
+        assert_eq!(answer.state, "expired");
+        assert_eq!(fake.count(KEPT), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_earlier_device_is_ended_only_after_the_server_answered_204_or_an_older_one_404() {
+        for status in [204u16, 404] {
+            let (rt, store, dir, fake) = second_sign_in_answered(&format!("old-{status}"), status);
+            assert_eq!(*fake.revoked.lock().unwrap(), vec![TOKEN.to_owned()], "{status}: the earlier device is ended, and only that one");
+            assert_eq!(*fake.kept_bearers.lock().unwrap(), vec![TOKEN.to_owned(), SECOND.to_owned()], "{status}");
+            let (kept, delete) = (at(&fake, KEPT, 1), at(&fake, "DELETE /api/device/me", 0));
+            assert!(kept < delete, "{status}: the confirmation comes first");
+            assert_eq!(store.get(TOKEN_ACCOUNT).unwrap().as_deref(), Some(SECOND));
+            let view = rt.view();
+            assert_eq!((view.state, view.error), ("signed_in", None), "{status}: approved, and not an error");
+            assert!(lock(&rt.state).confirm.is_none(), "{status}");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    #[test]
+    fn a_server_that_refuses_the_value_is_started_again_without_it_and_its_404_to_the_confirmation_is_ignored() {
+        let (rt, store, dir) = runtime("older-server");
+        let fake = Fake::start();
+        fake.refuse_install.store(true, Ordering::SeqCst);
+        fake.kept_status.store(404, Ordering::SeqCst);
+        sign_in(&rt, &fake);
+        *fake.issue.lock().unwrap() = SECOND.to_owned();
+        sign_in(&rt, &fake);
+        // Two starts each: the first with the value, refused, then the plain one.
+        assert_eq!(fake.count("POST /api/device/code"), 4);
+        let sent = installs(&fake);
+        assert_eq!(sent.iter().map(Option::is_some).collect::<Vec<_>>(), [true, false, true, false]);
+        assert_eq!(store.get(TOKEN_ACCOUNT).unwrap().as_deref(), Some(SECOND));
+        assert_eq!(*fake.revoked.lock().unwrap(), vec![TOKEN.to_owned()], "an older server does not replace, so the app ends the earlier device itself");
+        assert_eq!(rt.view().state, "signed_in");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_confirmation_that_did_not_get_through_leaves_the_earlier_device_and_waits() {
+        // 0 drops the connection; the rest are answers that are neither 204 nor 404.
+        for status in [0u16, 500, 400, 403, 429, 502] {
+            let (rt, store, dir, fake) = second_sign_in_answered(&format!("lost-{status}"), status);
+            assert_eq!(fake.count(KEPT), 2, "{status}: asked once for each sign-in");
+            assert_eq!(fake.count("DELETE /api/device/me"), 0, "{status}: nothing is ended with the earlier token");
+            assert!(fake.revoked.lock().unwrap().is_empty(), "{status}");
+            assert_eq!(store.get(TOKEN_ACCOUNT).unwrap().as_deref(), Some(SECOND), "{status}: the new sign-in is kept");
+            let view = rt.view();
+            assert_eq!((view.state, view.error), ("signed_in", None), "{status}: it counts as approved");
+            assert!(lock(&rt.state).confirm.as_ref().is_some_and(|c| c.old.is_some() && !c.busy), "{status}: waiting, with the earlier token");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    #[test]
+    fn the_next_refresh_sends_a_lost_confirmation_again_before_its_ask_and_then_ends_the_earlier_device_once() {
+        let (rt, _store, dir, fake) = second_sign_in_answered("retry", 0);
+        assert_eq!(fake.count(KEPT), 2);
+        // Still not answered: it stays, and the earlier device too.
+        fake.kept_status.store(500, Ordering::SeqCst);
+        rt.refresh();
+        assert_eq!(fake.count(KEPT), 3);
+        assert_eq!(fake.count("DELETE /api/device/me"), 0);
+        // Answered: sent before the ask of that refresh, then the earlier device goes, with its own token.
+        fake.kept_status.store(204, Ordering::SeqCst);
+        let asks = fake.count("GET /api/device/me");
+        rt.refresh();
+        assert_eq!(fake.count(KEPT), 4);
+        assert_eq!(*fake.kept_bearers.lock().unwrap(), vec![TOKEN.to_owned(), SECOND.to_owned(), SECOND.to_owned(), SECOND.to_owned()]);
+        let (kept, delete, ask) = (at(&fake, KEPT, 3), at(&fake, "DELETE /api/device/me", 0), at(&fake, "GET /api/device/me", asks));
+        assert!(kept < delete && kept < ask, "kept {kept}, delete {delete}, ask {ask}");
+        assert_eq!(*fake.revoked.lock().unwrap(), vec![TOKEN.to_owned()]);
+        // And never again.
+        rt.refresh();
+        assert_eq!((fake.count(KEPT), fake.count("DELETE /api/device/me")), (4, 1));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_lost_confirmation_that_an_older_server_answers_404_ends_the_earlier_device_too() {
+        let (rt, _store, dir, fake) = second_sign_in_answered("retry-404", 0);
+        fake.kept_status.store(404, Ordering::SeqCst);
+        rt.refresh();
+        assert_eq!(*fake.revoked.lock().unwrap(), vec![TOKEN.to_owned()]);
+        assert!(lock(&rt.state).confirm.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_confirmation_the_server_refuses_with_401_is_dropped_and_deletes_nothing_with_the_earlier_token() {
+        // The server does not know the new token: the confirmation is dropped, the earlier device stays, and the next ask
+        // finds the token refused and forgets it.
+        let (rt, store, dir, fake) = second_sign_in_answered("retry-401-gone", 0);
+        fake.accepts.store(false, Ordering::SeqCst);
+        let view = rt.refresh();
+        assert_eq!(fake.count("DELETE /api/device/me"), 0);
+        assert!(lock(&rt.state).confirm.is_none(), "dropped");
+        assert_eq!(view.state, "signed_out", "the refused token is forgotten as the ask always does");
+        assert_eq!(store.get(TOKEN_ACCOUNT).unwrap(), None);
+        let _ = std::fs::remove_dir_all(&dir);
+
+        // Only the confirmation is refused: the same, and the sign-in itself goes on.
+        let (rt, store, dir, fake) = second_sign_in_answered("retry-401", 0);
+        fake.kept_status.store(401, Ordering::SeqCst);
+        let view = rt.refresh();
+        assert_eq!((fake.count(KEPT), fake.count("DELETE /api/device/me")), (3, 0));
+        assert!(lock(&rt.state).confirm.is_none(), "dropped");
+        assert_eq!(view.state, "signed_in");
+        assert_eq!(store.get(TOKEN_ACCOUNT).unwrap().as_deref(), Some(SECOND));
+        rt.refresh();
+        assert_eq!(fake.count(KEPT), 3, "not sent again");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_cancel_or_a_sign_out_drops_a_waiting_confirmation_and_deletes_nothing_with_the_earlier_token() {
+        let (rt, _store, dir, fake) = second_sign_in_answered("waits", 0);
+        // A third sign-in is started and cancelled: the waiting confirmation is dropped with it.
+        rt.sign_in_start(&fake.origin).expect("a start");
+        assert!(lock(&rt.state).confirm.is_some(), "a start alone does not drop it");
+        rt.sign_in_cancel();
+        assert!(lock(&rt.state).confirm.is_none(), "a cancel drops it");
+        fake.kept_status.store(204, Ordering::SeqCst);
+        let view = rt.refresh();
+        assert_eq!(fake.count(KEPT), 2, "nothing more is sent for the sign-in that was kept");
+        assert_eq!(fake.count("DELETE /api/device/me"), 0, "and the earlier token is not used to end anything");
+        assert!(fake.revoked.lock().unwrap().is_empty());
+        assert_eq!(view.state, "signed_in", "the kept sign-in goes on until the server ends it");
+        let _ = std::fs::remove_dir_all(&dir);
+
+        // A cancel while another approval's answer is on its way drops it as well.
+        let (rt, _store, dir, fake) = second_sign_in_answered("waits-late", 0);
+        *fake.issue.lock().unwrap() = THIRD.to_owned();
+        poll_out_while(&rt, &fake, || {
+            rt.sign_in_cancel();
+        });
+        assert!(lock(&rt.state).confirm.is_none());
+        assert_eq!(fake.count(KEPT), 2);
+        assert_eq!(fake.count("DELETE /api/device/me"), 1, "only the unused new device is ended");
+        assert_eq!(*fake.revoked.lock().unwrap(), vec![THIRD.to_owned()]);
+        let _ = std::fs::remove_dir_all(&dir);
+
+        // A sign-out drops it, and nothing is sent for a sign-in that is gone.
+        let (rt, _store, dir, fake) = second_sign_in_answered("waits-out", 0);
+        rt.sign_out().expect("signed out");
+        assert!(lock(&rt.state).confirm.is_none());
+        fake.kept_status.store(204, Ordering::SeqCst);
+        rt.refresh();
+        assert_eq!(fake.count(KEPT), 2, "nothing more was sent");
+        assert_eq!(*fake.revoked.lock().unwrap(), vec![SECOND.to_owned()], "only the sign-out ended the new token");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_newer_sign_in_replaces_a_waiting_confirmation_and_a_locked_store_keeps_it_waiting() {
+        let (rt, store, dir, fake) = second_sign_in_answered("newer", 0);
+        // The store is locked: no request, and it still waits.
+        store.lock(true);
+        let before = fake.total();
+        rt.refresh();
+        assert_eq!(fake.total(), before, "no request while the store is locked");
+        store.lock(false);
+        assert!(lock(&rt.state).confirm.is_some());
+        // A newer sign-in is kept and answered: its confirmation is the one that counts, and it ends the token it replaced.
+        *fake.issue.lock().unwrap() = THIRD.to_owned();
+        fake.kept_status.store(204, Ordering::SeqCst);
+        // The fake accepts the first token and the one it issues now; the second is ended while it is still the issued one.
+        sign_in(&rt, &fake);
+        assert_eq!(fake.kept_bearers.lock().unwrap().last().map(String::as_str), Some(THIRD));
+        assert!(lock(&rt.state).confirm.is_none(), "the newer confirmation was answered");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn an_approval_the_keychain_cannot_take_ends_the_device_the_server_made_for_it() {
         let (rt, store, dir) = runtime("not-kept");
@@ -1172,6 +1653,7 @@ mod tests {
         assert_eq!(rt.sign_in_poll().unwrap_err(), SECRETS_LOCKED);
         store.lock(false);
         assert_eq!(*fake.revoked.lock().unwrap(), vec![TOKEN.to_owned()], "the device the server made is ended");
+        assert_eq!(fake.count("POST /api/device/me/kept"), 0, "a sign-in the keychain refused is never confirmed");
         assert_eq!(store.get(TOKEN_ACCOUNT).unwrap(), None);
         assert!(!dir.join("server_link.json").exists());
         let _ = std::fs::remove_dir_all(&dir);
@@ -1197,6 +1679,7 @@ mod tests {
         assert_eq!(store.get(TOKEN_ACCOUNT).unwrap().as_deref(), Some(TOKEN), "the token before it is back");
         assert!(dir.join("server_link.json").exists());
         assert_eq!(*fake.revoked.lock().unwrap(), vec![SECOND.to_owned()], "the new device is ended, the old one is not");
+        assert_eq!(*fake.kept_bearers.lock().unwrap(), vec![TOKEN.to_owned()], "only the first sign-in was confirmed, not the one the file refused");
         assert_eq!(rt.refresh().state, "signed_in", "the old sign-in still works");
         let _ = std::fs::remove_dir_all(&dir);
     }

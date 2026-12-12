@@ -13,9 +13,11 @@ import { openProviders } from "./aisettings.js";
 import { openKeybindings } from "./keybindings-ui.js";
 import { focusInput, setBindings, setPasteConfirm } from "./keyboard.js";
 import {
-  DEFAULT_FONT_SIZE, colorSchemeOf, cursorColorOf, fontStep, lookOf, readSettingsView, rootFontPx, tokenEntries,
+  DEFAULT_FONT_SIZE, colorSchemeOf, cursorColorOf, fontStep, lookOf, readSettingsView, rootFontPx, themeLabel, tokenEntries,
 } from "./settings-model.js";
 import type { Look, SettingsView, ThemeInfo } from "./settings-model.js";
+import { reasonOf } from "./reasons.js";
+import type { ReasonCode } from "./reasons.js";
 import { openSettings } from "./settings-ui.js";
 import { state } from "./state.js";
 
@@ -192,7 +194,7 @@ function syncThemeActions(themes: ThemeInfo[]): void {
   for (const t of themes) {
     replaceAction({
       id: themeActionId(t.name),
-      title: `Theme: ${t.name}`,
+      title: `Theme: ${themeLabel(t.name, t.builtin)}`,
       run: () => void change("theme", () => t.name),
     });
   }
@@ -230,16 +232,17 @@ let queue: Promise<unknown> = Promise.resolve();
 
 /**
  * Ask the core to set `key` to `value()` (read when the request is sent, after earlier requests were answered).
- * Resolves to null on success and to the core's reason on failure; it never rejects. The view in the answer is
+ * Resolves to null on success and to the code of the reason on failure (docs/design.md 6.37: the core's own text is not kept, and a
+ * refusal that matches no known sentence is `setting_refused`); it never rejects. The view in the answer is
  * what the page then shows: a number the core clamped is shown clamped, a refused value changes nothing.
  */
-export function change(key: string, value: () => unknown): Promise<string | null> {
+export function change(key: string, value: () => unknown): Promise<ReasonCode | null> {
   const run = queue.then(async () => {
     try {
       accept(await call<unknown>("set_setting", { key, value: value() }));
       return null;
     } catch (e) {
-      return typeof e === "string" ? e : e instanceof Error ? e.message : "the setting could not be changed";
+      return reasonOf(e, "setting_refused");
     }
   });
   queue = run;
@@ -247,12 +250,12 @@ export function change(key: string, value: () => unknown): Promise<string | null
 }
 
 /** Ask the core to look at the settings and theme files now. Resolves like `change`; a view that changed is applied. */
-export async function reload(): Promise<string | null> {
+export async function reload(): Promise<ReasonCode | null> {
   try {
     accept(await call<unknown>("reload_settings"));
     return null;
   } catch (e) {
-    return typeof e === "string" ? e : e instanceof Error ? e.message : "the settings could not be reloaded";
+    return reasonOf(e, "files_unreadable");
   }
 }
 

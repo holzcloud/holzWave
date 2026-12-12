@@ -5,6 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   DIVIDER_HIT,
+  HEADER_MIN_PX,
   HEADER_REM,
   PAD,
   cellAt,
@@ -65,21 +66,39 @@ test("a header height that is not a length counts as no header", () => {
   assert.deepEqual(gridRect(M, FULL, Number.POSITIVE_INFINITY), none);
 });
 
-test("the header height follows the root font size and snaps to device pixels", () => {
-  assert.equal(HEADER_REM, 24 / 12);
-  assert.equal(headerHeight(12, 1), 24, "UI scale 100 %");
-  assert.equal(headerHeight(18, 1), 36, "UI scale 150 %");
-  assert.equal(headerHeight(24, 1), 48);
-  assert.equal(headerHeight(13.3, 1), 27, "26.6 px snaps to a whole device pixel");
-  assert.equal(headerHeight(13.25, 2), 26.5, "a half CSS pixel is a whole device pixel at 2x");
-  assert.equal(headerHeight(12, 2), 24);
+test("the header height follows the root font size, snaps to device pixels and never goes under the hit floor", () => {
+  assert.equal(HEADER_REM, 28 / 12);
+  assert.equal(HEADER_MIN_PX, 28);
+  assert.equal(headerHeight(12, 1), 28, "UI scale 100 %");
+  assert.equal(headerHeight(9, 1), 28, "UI scale 75 %: the rem form alone would give 21 px, the floor holds");
+  assert.equal(headerHeight(18, 1), 42, "UI scale 150 %");
+  assert.equal(headerHeight(24, 1), 56, "UI scale 200 %");
+  assert.equal(headerHeight(13.3, 1), 31, "31.03 px snaps to a whole device pixel");
+  assert.equal(headerHeight(13.25, 2), 31, "30.92 px snaps to a whole device pixel at 2x");
+  assert.equal(headerHeight(12, 2), 28);
+  assert.equal(headerHeight(9, 2), 28, "the floor holds at 2x too");
+  const snapped = headerHeight(12.7, 1.5);
+  assert.equal(Math.round(snapped * 1.5), snapped * 1.5, "a whole device pixel at 1.5x");
+  assert.equal(headerHeight(12, 1, "desktop"), 28);
+  assert.equal(headerHeight(12, 1, "phone"), 28);
+});
+
+test("a coarse pointer makes the header 44 px at 100 % and follows `--hw-hit` (44/12 of the root size) above, as the tablet does", () => {
+  assert.equal(headerHeight(12, 1, undefined, true), 44);
+  assert.equal(headerHeight(9, 1, undefined, true), 44, "never under 44 px");
+  assert.equal(headerHeight(15, 1, undefined, true), 55, "125 %: the token is 55 px, so is the strip");
+  assert.equal(headerHeight(24, 1, undefined, true), 88, "200 %: the token is 88 px, so is the strip");
+  assert.equal(headerHeight(24, 1, undefined, false), 56, "a mouse keeps 28/12 of the root size");
+  assert.equal(headerHeight(24, 1, "tablet", true), headerHeight(24, 1, undefined, true), "the tablet and a touch screen agree");
+  assert.equal(headerHeight(12, 1, "tablet", true), 44);
+  assert.equal(headerHeight(12, 1, "desktop", false), 28);
 });
 
 test("the header height of a root size that is not a size is the base height", () => {
-  assert.equal(headerHeight(Number.NaN, 1), 24);
-  assert.equal(headerHeight(0, 1), 24);
-  assert.equal(headerHeight(-12, 1), 24);
-  assert.equal(headerHeight(12, 0), 24, "a device pixel ratio of 0 counts as 1");
+  assert.equal(headerHeight(Number.NaN, 1), 28);
+  assert.equal(headerHeight(0, 1), 28);
+  assert.equal(headerHeight(-12, 1), 28);
+  assert.equal(headerHeight(12, 0), 28, "a device pixel ratio of 0 counts as 1");
 });
 
 test("cellAt floors to cell indices relative to the grid below the header", () => {

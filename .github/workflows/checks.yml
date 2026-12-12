@@ -6,7 +6,8 @@
 #
 # Not in this workflow yet: the other Rust tests (they build libghostty with Zig 0.17.1, see docs/building.md), the notices check
 # (`sh scripts/third-party-notices.sh --check`, needs cargo-about 0.9.3) and the browser tests. They run on the owner's Mac.
-# This workflow was written without being run on GitHub: the first pull request shows whether each job works.
+# It has run on GitHub on pull requests only (read with `gh run list` on 2026-12-11: 16 runs, 12 succeeded and 4 failed). The jobs that
+# it does not have (the other Rust tests, the notices check and the browser tests) have never run there.
 name: checks
 
 on:

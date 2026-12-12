@@ -100,7 +100,7 @@ The modules of `holzwave-core` as built (`core/src/`):
 | `exec` | runs one command in a separate process with a scrubbed environment, a time limit and a kill of everything it started | ✅ |
 | `conn` | the `Link` trait a pane reads and writes (a PTY, an SSH shell, a session of a holzWave server, nothing for a block pane) and the connection state the page shows | ✅ |
 | `remote` | the client of a holzWave server's sessions (section 16): `proto` (the vocabulary and every bound of the device socket, shared with the server), `ws` (a bearer WebSocket over the core's own TLS stream), `hub` (the one socket of a device and the subscriptions on it) and `link` (a session as the `Link` of a pane) | built |
-| `server_link`, `server_signin` | the per-device link to a server (`server_link.json` and the keychain account `server:token`, a token type that prints only a marker) and the client of the device grant | built |
+| `server_link`, `server_signin`, `server_install` | the per-device link to a server (`server_link.json` and the keychain account `server:token`, a token type that prints only a marker), the client of the device grant, and the installation seed (`server_install.json`, owner-only, never synced) with the per-server value derived from it that lets a re-sign-in replace its earlier device once the app has kept the new token | built |
 | `ssh` | the SSH shell on a pooled connection (`SshLink`, with reconnect, and output that is taken no faster than the pane shows it), the login itself, the host key check (section 10, "SSH host keys"), and the exec primitive: one command on a saved connection without a terminal | ✅ |
 | `known_hosts` | the read-only lookup of a presented key in the person's own `~/.ssh/known_hosts`: lines parsed by `ssh-key`, names matched by OpenSSH's rules, hashed names with HMAC-SHA1 in constant time | ✅ |
 | `pool` | one login per saved SSH connection, shared by the pane's shell and the SFTP and exec channels: single-flight logins, a wait after a failed background login, idle close, at most 16 connections | ✅ |
@@ -170,6 +170,12 @@ thread and is driven over a channel (section 5). This shapes the whole concurren
   Replies to a program's own queries wait at most 256 KiB for the writer; past that whole replies are dropped, what
   the user typed or pasted never is. Only replies count towards that limit, so a program that asks something while a
   large paste drains into it still gets its answer.
+- **A paste that waits.** A caller waits at most two seconds for the engine thread. A paste that got no answer in that time
+  stays queued, ahead of anything typed after it, and the status line says `The pane is busy. The text is pasted when it is
+  free.`; a command put on the prompt from the history list, the sidebar or the chat's Insert at prompt takes the same place in
+  the queue. If the engine thread later finds that the text is written only with the person's yes (text that could run commands),
+  nobody is left to ask: it is not written and a line in the pane says so. This was tested with scripted panes, not with a real
+  busy program.
 - Frames are paced: at most one per 8 ms per pane, and none while nothing changed. The pace counts frames sent, not
   attempts, so a key that changes nothing does not delay the echo of the next one.
 - **Closing is explicit and ends in one place.** A pane ends by `close` (or by dropping the last handle), by the shell
@@ -937,10 +943,15 @@ All of it runs locally; GitHub builds only on request.
   with real pixel readback for the renderers, and fails a test on any page error or CSP violation. The renderer
   benchmark is built apart from the bundle (`npm run bench:build`).
 - **Policy:** `core/tests/project_policy.rs` makes the negative requirements executable.
-- **Performance budget:** parse ≥ 250 MiB/s, one frame ≤ 2 ms on a 160x50 grid, keystroke to screen p99 ≤ 5 ms.
-  The first measurement showed 289 MiB/s, 0.6 to 1.1 ms and 291 µs. The budget tests of the app are `#[ignore]` release tests
-  (`cargo test --release -p holzwave-core --offline --test budget -- --ignored --nocapture`). Measured on an Apple
-  M1 Max, macOS, `release` profile (thin LTO), on 2026-10-11:
+- **Performance budget:** one frame ≤ 2 ms on a 160x50 grid and keystroke to screen p99 ≤ 5 ms are tests; a parse rate of at
+  least 250 MiB/s was the aim of the first stage and is not a test. The first measurement (early in the project, before the
+  tests below existed) showed 289 MiB/s of parsing, 0.6 to 1.1 ms for a frame and 291 µs for a key. The 289 MiB/s came from an
+  input that was not kept, no test in the repository reproduces it, and it is not the figure the guard below records: that
+  one, `core.parse_mib_s`, is about 61 MiB/s on a different and much denser input. The two frame and key budgets are
+  `#[ignore]` release tests (`cargo test --release -p holzwave-core --offline --test budget -- --ignored --nocapture`;
+  `core/tests/budget.rs` has no parse test). Measured on an Apple
+  M1 Max, macOS, `release` profile (thin LTO), on 2026-10-11 (the run of 2026-12-11 on the same Mac passed both limits with
+  an average of 0.90 ms and a p99 of 4.89 ms, nearer the limits than in October, on a machine that may not have been idle):
 
   | Budget | Limit | Measured |
   |---|---|---|
@@ -948,14 +959,18 @@ All of it runs locally; GitHub builds only on request.
   | key to frame through the pane actor with `cat`, 200 samples, at the sink | p99 ≤ 5 ms | p50 0.15 ms, p99 0.86 ms, max 1.03 ms |
 
   Both are measured without the webview: the event path and the WebGL draw come on top, and are read from the status
-  line (draw time and fps) during the owner's own use. The parse rate was not
-  measured again on the desktop build. These two ceilings are coarse limits from that earlier stage; they stay as they are, and the guard below is
+  line (draw time and fps) during the owner's own use. The parse rate of the 250 MiB/s aim was not
+  measured again, on any input, in a test. These two ceilings are coarse limits from that earlier stage; they stay as they are, and the guard below is
   what judges a change.
 - **Baseline and guard.** The numbers of the machine are recorded in `perf/baseline-<os>-<arch>.json`, and
   `sh scripts/perf-check.sh [core|server|web|container|all]` measures again in release mode and compares each metric with that
   file. It prints `PERF OK`, or `PERF WORSE` and exits 1 when a metric is clearly worse, and exits 2 when it cannot judge (no
   baseline, a measurement that failed, a metric the file lacks). It sets no fixed target: the judge is the number recorded on the
-  same machine. Four groups are measured. *Core* (`core/tests/perf.rs`): parse and pane throughput, update plus encode of a
+  same machine. Four groups are measured. *Core* (`core/tests/perf.rs`): parse and pane throughput (`core.parse_mib_s` feeds the
+  engine alone, with no pty, 64 MiB of a seeded corpus in slices of 64 KiB with a frame update after each, on a 160x50 grid: lines
+  of 20 to 150 printable characters with a colour or attribute change every 12 characters on average, which is far denser than
+  ordinary output, so its figure is not comparable with the 289 MiB/s above; `core.pane_output_mib_s` is a shell printing 128 MiB
+  through the whole pane to a sink that drops the frames), update plus encode of a
   160x50 frame, key to frame (median and 99th percentile at the pane's sink) and pane start, and the memory of a pane empty, with
   a full scrollback and with pictures up to the default cap (`core.memory_pane_images_mib`: four engines fed twice the default
   64 MiB in distinct 1 MiB pictures, the growth of the resident set beyond an empty pane, per pane). *Server*
@@ -1075,19 +1090,19 @@ All of it runs locally; GitHub builds only on request.
   the frontend. `libghostty-rs` is pinned by git revision. On a Mac the Swift toolchain (Xcode or the Command Line Tools)
   builds the Apple bridge crate with the workspace; the Foundation Models code is compiled only when the installed SDK has
   the framework (Xcode 26 or newer), and an older SDK builds the app without the model ([building.md](building.md)).
-- Versions `0.0.1-alpha1` to `0.0.1-alpha3`, `0.0.1-beta1`, `0.0.1-beta2`, `0.0.1-beta3`, `0.0.1-beta4` (now), then `0.0.1`. Alpha and beta are GitHub prereleases.
+- Versions `0.0.1-alpha1` to `0.0.1-alpha3`, `0.0.1-beta1`, `0.0.1-beta2`, `0.0.1-beta3`, `0.0.1-beta4`, then `0.0.1` (now). Alpha, beta and every `0.0.x` release are GitHub pre-releases.
 - Local build and signing first; GitHub builds only on request. The release build is the manual workflow `release.yml` (see below).
 - Windows builds an unsigned per-user NSIS installer, Linux a deb, an rpm and an AppImage (`scripts/sign-linux.sh` signs the
   three with minisign and `scripts/verify-release.sh` checks them; see [signing.md](signing.md)), each on the owner's own machine
   ([build-windows.md](build-windows.md), [build-linux.md](build-linux.md)); Zig is exactly 0.17.1 and `scripts/env.sh` and
-  `scripts/env.ps1` find it. No guide builds on GitHub, and no tag or release is made by them. From `0.0.1-beta4` on the release build is the manual workflow `release.yml`: it builds the Windows installer (MSVC), the Linux x86_64 and aarch64 packages, the macOS DMG and the server image on GitHub-hosted runners, never signs and never publishes, and with `release=true` makes a draft pre-release with a build provenance attestation for each file and the image, which the owner publishes by hand ([building.md](building.md#the-release-run)). The manual `linux-packages.yml` workflow (Linux x86_64 only) built the Linux packages of `0.0.1-beta2` and still exists. `release.yml` was written without being run on GitHub; the first run proves it.
+  `scripts/env.ps1` find it. No guide builds on GitHub, and no tag or release is made by them. From `0.0.1-beta4` on the release build is the manual workflow `release.yml`: it builds the Windows installer (MSVC), the Linux x86_64 and aarch64 packages, the macOS DMG and the server image on GitHub-hosted runners, never signs and never publishes, and with `release=true` makes a draft pre-release with a build provenance attestation for each file and the image, which the owner publishes by hand ([building.md](building.md#the-release-run)). The manual `linux-packages.yml` workflow (Linux x86_64 only) built the Linux packages of `0.0.1-beta2`; it stays a manual fallback and is not part of the release run. `release.yml` ran five times on 2026-12-09 (three runs failed and were fixed, the last two succeeded); no person has installed or started a package it built except that the macOS disk image was checked for its checksum, attestation, ad hoc signature and version.
 - The server is one image built from `packaging/docker/Dockerfile` in three stages (the page with Node, the binaries with
   Zig and Rust, a slim runtime with `tini`), pinned by tag and digest. It runs as 10001 with a read-only root file system,
   drops every capability and adds CHOWN, KILL, SETGID and SETUID. `packaging/compose/` and `packaging/helm/holzwave/` are the
   two supported ways to run it ([server.md](server.md)). From `0.0.1-beta4` on, each release publishes the image on ghcr.io
   (`ghcr.io/holzcloud/holzwave-server:<version>`, linux/amd64 and linux/arm64, built from this Dockerfile by `release.yml` and
   attested), and building it yourself stays supported. The image is built and tested on a Docker host; nothing about it was run
-  on a cluster, and the author has not pulled it from the registry.
+  on a cluster. The author pulled the linux/arm64 variant of `0.0.1-beta4` from the registry once (2026-12-11, an empty Docker configuration) and started it on a Mac; the linux/amd64 variant was not started.
 - `scripts/web-container-test.sh` (modes `caps`, `isolation`, `image`, `multiarch`, `acme`, `all`) proves the image in
   containers, and `scripts/web-deploy-check.mjs` judges the Compose file and the chart against the rules with a self-test that
   breaks one rule at a time. `scripts/test-names.sh` proves that the desktop's test list only grew while the host crate was
@@ -1250,7 +1265,7 @@ Three methods can be switched on: passkeys (user verification required, discover
 passed through when the browser returns it), a password with a six-digit code of an authenticator app, and any number of
 OpenID Connect providers (authorization code with PKCE, `state` and `nonce`, a strict check of the ID token, an account matched
 by issuer and subject and never by e-mail, `allowed_domains` and `allowed_groups` as the only gate for a new identity: either list
-admits one, two empty lists admit none, and an identity linked earlier keeps signing in). A server with no account
+admits one, two empty lists are refused at start, and an identity linked earlier keeps signing in). A server with no account
 prints a one-time `hwb_` token on standard output at every start; it makes exactly one first administrator and expires after
 an hour. Administrators invite people with `hwi_` links that live seven days. A session is a 43-character token whose hash
 alone is stored; it ends after `sessions.idle` without input or `sessions.absolute` in total, and a change of a credential
@@ -1302,7 +1317,7 @@ with a real passkey or single sign-on approving a device, behind a real reverse 
 people, on Android, or across a server restart under a real workload.
 
 - **Two kinds of device access.** `DeviceOpen` routes take no credential (the start and the poll of the device grant, RFC 8628)
-  and `Device` routes take only a bearer token in the `Authorization` header (the sync routes, `/api/device/me` and the device
+  and `Device` routes take only a bearer token in the `Authorization` header (the sync routes, `/api/device/me`, `/api/device/me/kept` and the device
   socket). The person's side of the grant, the lists of devices and the switches are session routes that need a recent sign-in.
   A route has exactly one kind, so a cookie never authenticates a device route and a token never a session route.
 - **The gate in the edge.** One table (`server/src/http/features.rs`) names the prefix of every route of a feature:

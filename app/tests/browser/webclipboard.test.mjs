@@ -9,6 +9,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { callsOf, emit } from "./lib.mjs";
+import { headerPx } from "./mouse-lib.mjs";
 
 export const backends = ["ws"];
 export const backendNote = "the web paths of the clipboard exist only on the web backend; the desktop's are in paste.test.mjs and selection.test.mjs";
@@ -18,7 +19,6 @@ const golden = JSON.parse(readFileSync(new URL("../fixtures/protocol.json", impo
 const REFUSED = "The browser did not allow reading the clipboard.";
 const SETTLE_MS = 350; // longer than the page's wait for a `paste` event (100 ms) and its late-event window
 const PAD = 6; // CSS px between a pane's edge and its grid (geometry.ts)
-const HEADER = 24; // CSS px of a pane's header strip at the base font size
 const BG = 0x14091a;
 const MODES = { alt: false, bracketed_paste: false, mouse: false };
 
@@ -49,6 +49,7 @@ async function openGrid(page, url) {
     return { left: r.left, top: r.top, width: r.width };
   });
   const origin = (pane) => c.left + (pane === 1 ? 0 : c.width / 2) + PAD;
+  const HEADER = await headerPx(page); // the grid starts below the pane's header strip
   await emit(page, "frame", frame(1, 1, [], { full: true }));
   await emit(page, "frame", frame(2, 1, [], { full: true }));
   return { pt: (pane, cx, cy) => [origin(pane) + (cx + 0.5) * start.cell_w, c.top + HEADER + (cy + 0.5) * start.cell_h] };

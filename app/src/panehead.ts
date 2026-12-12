@@ -4,8 +4,9 @@
 // did) and the context, the working directory with the home prefix as `~`, right-aligned. The focused pane's strip
 // has the 1 px rose top line, and only while more than one pane is visible. State is never colour alone: the dot
 // is filled for the focused pane, hollow for the others and hollow with a dash for a pane that exited, which also
-// says "exited" in the context slot. A × at the right end closes the pane after a confirmation (chrome.ts); on a pane that shows a
-// session of a server it is `Detach session` and asks nothing, and the writer label with `Take over` sits before the context.
+// says "exited" in the context slot. The strip ends with two controls: a ⋯ that opens the pane menu (panemenu.ts) and a × that closes the
+// pane after a confirmation (chrome.ts); on a pane that shows a session of a server the × is `Detach session` and asks nothing, and
+// the writer label with `Take over` sits before the context.
 //
 // The strips live in the overlay (pointer events none, so the terminal below still gets every click) and are
 // keyed by pane id like the dividers: the same element is moved on every render. Everything is `textContent`.
@@ -19,6 +20,7 @@ import { DETACH, TAKE_OVER, WRITER_LABELS, connDot, connText, paneConns } from "
 import type { PaneConn } from "./connstate.js";
 import { shortenHome } from "./labels.js";
 import { paneState } from "./sessionstate.js";
+import { openPaneMenu, closePaneMenu, paneMenuOpenFor } from "./panemenu.js";
 import { startRename } from "./rename.js";
 import { state } from "./state.js";
 
@@ -35,6 +37,8 @@ interface Head {
   /** The writer label of a pane that shows a session of a server, and the `Take over` after it; made and removed like the chip. */
   writer: HTMLElement | null;
   take: HTMLButtonElement | null;
+  /** The `⋯` that opens the pane menu. */
+  more: HTMLButtonElement;
   close: HTMLButtonElement;
 }
 
@@ -56,8 +60,18 @@ function create(pane: number, parent: HTMLElement): Head {
   const ctx = el("span", "ph-ctx", root);
   el("span", "", ctx);
   title.addEventListener("dblclick", () => renamePane(pane));
-  // The × is the only part of the strip, besides the title, that takes the pointer. It is a button of its own, so a
-  // press on it is neither a drag of the pane (dragdrop.ts leaves `.close` alone) nor a click on the terminal below.
+  // The ⋯ and the × are the only parts of the strip, besides the title, that take the pointer. Each is a button of its own, so a
+  // press on one is neither a drag of the pane (dragdrop.ts leaves `.close` and `.ph-more` alone) nor a click on the terminal below.
+  const more = el("button", "ph-more", root);
+  more.type = "button";
+  more.title = "Pane actions";
+  more.setAttribute("aria-label", "Pane actions");
+  more.setAttribute("aria-haspopup", "menu");
+  more.setAttribute("aria-expanded", "false");
+  more.addEventListener("click", (e) => {
+    e.stopPropagation();
+    openPaneMenu(more, pane);
+  });
   const close = el("button", "close ph-close", root);
   close.type = "button";
   close.title = "Close pane";
@@ -66,7 +80,7 @@ function create(pane: number, parent: HTMLElement): Head {
     e.stopPropagation();
     closeHandler(pane);
   });
-  return { root, dot, title, sub, ctx, chip: null, writer: null, take: null, close };
+  return { root, dot, title, sub, ctx, chip: null, writer: null, take: null, more, close };
 }
 
 /** What a confirmed name is sent to; the chrome sets it, so this module does not import it. */
@@ -280,6 +294,7 @@ export function renderPaneHeads(): void {
   for (const [id, head] of heads) placeWriter(head, phone && id === view?.focus);
   for (const [id, head] of heads) {
     if (live.has(id)) continue;
+    if (paneMenuOpenFor(id)) closePaneMenu(false);
     head.writer?.remove();
     head.take?.remove();
     head.root.remove();

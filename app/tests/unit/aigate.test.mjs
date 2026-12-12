@@ -119,7 +119,10 @@ function cssRules(text) {
 }
 
 const STYLE_SHEETS = ["chat.css", "consent.css", "approval.css", "aisettings.css", "aisidebar.css", "inline.css", "ask.css"];
-const PX_WHITELIST = new Set([1, 2, 16, 28, 44, 640]);
+// 28 and 44 are not here: the floor of a target is `var(--hw-hit)`, written once in app.css (hit-token.test.mjs holds that).
+const PX_WHITELIST = new Set([1, 2, 16, 640]);
+/** Sheets whose narrow-screen rules were only the floor of a target, which the token now carries: they need no narrow block. */
+const NO_NARROW_BLOCK = new Set(["inline.css"]);
 /** The only places a shadow may be drawn: a sheet and the rule it is drawn in, with the reason. */
 const SHADOW_OK = [
   { sheet: "chat.css", at: "(max-width: 640px)", reason: "the picker of the chat is a sheet fixed to the bottom edge of a phone; a floating layer may have a shadow (design 4)" },
@@ -147,7 +150,7 @@ function styleProblems(name, text, shadows = SHADOW_OK) {
     if (!PX_WHITELIST.has(Number(m[1]))) found.push(`${name}: the pixel length ${m[0]} is not on the whitelist`);
   }
   if (!clean.includes("forced-colors")) found.push(`${name}: no forced-colors block`);
-  if (!/max-width:\s*640px/.test(clean)) found.push(`${name}: no narrow block (max-width: 640px)`);
+  if (!NO_NARROW_BLOCK.has(name) && !/max-width:\s*640px/.test(clean)) found.push(`${name}: no narrow block (max-width: 640px)`);
   return [...new Set(found)];
 }
 
@@ -281,8 +284,9 @@ test("the scanners can fail", () => {
   assert.ok(corpus.forbidden.elements.some((n) => widened.has(n)), "a list with img in it meets the forbidden list");
   assert.ok(!ELEMENTS.has("img"));
   // Stylesheets: a hex colour, a gradient, an odd pixel length, motion outside the rule, a shadow outside the narrow block.
-  const sheet = "@media (forced-colors: active) { a { color: CanvasText; } } @media (max-width: 640px) { b { min-height: 44px; } }";
+  const sheet = "@media (forced-colors: active) { a { color: CanvasText; } } @media (max-width: 640px) { b { font-size: 16px; } }";
   assert.deepEqual(styleProblems("t.css", sheet), []);
+  assert.ok(styleProblems("t.css", `${sheet} .x { min-height: 44px; }`).some((l) => l.includes("44px")), "a floor written in pixels is off the whitelist");
   assert.ok(styleProblems("t.css", `${sheet} .x { color: #ff00aa; }`).some((l) => l.includes("hex colour")));
   assert.ok(styleProblems("t.css", `${sheet} .x { background: linear-gradient(red, blue); }`).some((l) => l.includes("gradient")));
   assert.ok(styleProblems("t.css", `${sheet} .x { width: 13px; }`).some((l) => l.includes("13px")));

@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  DETACH, PHASES, TAKE_OVER, WRITERS, WRITER_LABELS, connDot, connSummary, connText, opensHere, paneConns, paneOfSession, readConnections,
+  DETACH, advancedSummary, PHASES, TAKE_OVER, WRITERS, WRITER_LABELS, connDot, connSummary, connText, opensHere, paneConns, paneOfSession, readConnections,
   readPaneConns, readRemote, setPaneConns,
 } from "../../dist/connstate.js";
 
@@ -190,4 +190,31 @@ test("a session of a server is not counted as an SSH connection, and its pane is
   assert.equal(paneOfSession(7, [1, 2]), null, "a pane of another window is not this window's");
   assert.equal(paneOfSession(8, [4]), null);
   paneConns.clear();
+});
+
+test("the ADVANCED summary joins the port, the jump host, the reconnect, the startup line and wsh in that order", () => {
+  const base = { port: 22, jump: null, attempts: 5, delay: 3, startup: "", wsh: false };
+  assert.equal(advancedSummary(base), "Port 22 · No jump host · Reconnect 5 × 3 s · wsh off");
+  assert.equal(advancedSummary({ ...base, port: 2222 }), "Port 2222 · No jump host · Reconnect 5 × 3 s · wsh off");
+  assert.equal(advancedSummary({ ...base, jump: "bastion" }), "Port 22 · Jump host bastion · Reconnect 5 × 3 s · wsh off");
+  assert.equal(advancedSummary({ ...base, attempts: 0 }), "Port 22 · No jump host · Reconnect off · wsh off", "no attempts: off, and no seconds");
+  assert.equal(advancedSummary({ ...base, attempts: 0, delay: 9 }), "Port 22 · No jump host · Reconnect off · wsh off");
+  assert.equal(advancedSummary({ ...base, startup: "tmux a" }), "Port 22 · No jump host · Reconnect 5 × 3 s · Startup line set · wsh off", "the startup line comes before wsh");
+  assert.equal(advancedSummary({ ...base, wsh: true }), "Port 22 · No jump host · Reconnect 5 × 3 s · wsh on");
+  assert.equal(advancedSummary({ ...base, startup: "x", wsh: true, jump: "b", attempts: 1, delay: 0 }), "Port 22 · Jump host b · Reconnect 1 × 0 s · Startup line set · wsh on");
+});
+
+test("the ADVANCED summary never prints the startup line and formats numbers itself", () => {
+  const out = advancedSummary({ port: 22, jump: null, attempts: 5, delay: 3, startup: "rm -rf / # secret", wsh: false });
+  assert.ok(!out.includes("rm") && !out.includes("secret"), "only the fact that a startup line is set is said");
+  // A value that is not a whole number reads as the default: the words never hold NaN or a fraction.
+  assert.equal(advancedSummary({ port: Number.NaN, jump: null, attempts: -2, delay: 1.7, startup: "", wsh: false }), "Port 22 · No jump host · Reconnect off · wsh off");
+  assert.equal(advancedSummary({ port: 80.9, jump: null, attempts: 2.4, delay: 1.7, startup: "", wsh: false }), "Port 80 · No jump host · Reconnect 2 × 1 s · wsh off");
+});
+
+test("the words of the ADVANCED summary are the record's", () => {
+  const form = record.slice(record.indexOf("7. `ADVANCED` (SSH only)"), record.indexOf("A WSL connection has `Type`"));
+  for (const part of ["`Port 22`", "`No jump host`", "`Jump host`", "`Reconnect 5 × 3 s`", "`Reconnect off`", "`Startup line set`", "`wsh off`", "`wsh on`"]) {
+    assert.ok(form.includes(part), `6.8 names ${part}`);
+  }
 });

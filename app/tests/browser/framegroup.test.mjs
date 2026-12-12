@@ -40,7 +40,8 @@ const ADVICE_WAYLAND =
   "Under Wayland the own frame has not been tried; if the window cannot be moved or resized, choose System in this dialog (open it from the palette).";
 const ADVICE_BUTTONS = "Auto follows the desktop: round on GNOME, flat on every other desktop.";
 const APPLIES_LATER = "Applies after the next start.";
-const FAILED = "The command failed.";
+/** The two sentences of `system_no_answer` (docs/design.md 6.37): the group says these, never the shell's own words. */
+const NO_ANSWER = "The system did not answer. Try again. If it keeps failing, restart holzWave.";
 
 /** The view that applies, with a member changed. */
 const VIEW = { applies: true, frame: "auto", buttons: "auto", pending: false };
@@ -96,11 +97,18 @@ async function closeSettings(page) {
   await settings(page).waitFor({ state: "detached" });
 }
 
+/** The group is in a panel of its own: wait until it is drawn, then choose its row of the rail (docs/design.md 6.38). */
+async function showGroup(page) {
+  await group(page).waitFor({ state: "attached" });
+  await settings(page).getByRole("tab", { name: LEGEND, exact: true }).click();
+  await group(page).waitFor();
+}
+
 /** Open the Settings dialog with the group present. */
 async function groupOn(page, url, opts = {}) {
   await open(page, url, opts);
   await openSettings(page);
-  await group(page).waitFor();
+  await showGroup(page);
 }
 
 /** The group as the page drew it. */
@@ -248,7 +256,7 @@ async function placementCase(page, url) {
     await page.waitForFunction(() => window.__MOCK__.callsOf("host_shell_status").length >= 1);
     assert.equal(await group(page).count(), 0, `${order}: nothing before an answer`);
     const release = (which) => page.evaluate((w) => window.__MOCK__[w].release(), which);
-    const waitFor = (selector) => page.locator(selector).waitFor();
+    const waitFor = (selector) => page.locator(selector).waitFor({ state: "attached" });
     if (order === "frame first") {
       await release("windowFrame");
       await waitFor("fieldset.set-fr");
@@ -261,7 +269,13 @@ async function placementCase(page, url) {
       await waitFor("fieldset.set-fr");
     }
     const shape = await snapshot(page);
-    assert.deepEqual(shape.legends.slice(-3), ["Accessibility", "Host shell", LEGEND], `${order}: the order of the groups`);
+    // The order of the rail is the same whichever answer comes first: Window frame, then Host shell (docs/design.md 6.38).
+    assert.deepEqual(shape.legends.slice(-3), ["Accessibility", LEGEND, "Host shell"], `${order}: the order of the groups`);
+    assert.deepEqual(
+      await settings(page).getByRole("tab").allTextContents(),
+      ["Appearance", "Terminal", "Accessibility", LEGEND, "Host shell"],
+      `${order}: the order of the rows`,
+    );
     assert.equal(shape.beforeActions, true, `${order}: before the buttons`);
     await closeSettings(page);
   }
@@ -300,7 +314,7 @@ async function pressCase(page, url) {
   await page.waitForFunction(() => document.querySelector('input[name="set-frame"]:checked')?.value === "system");
   await closeSettings(page);
   await openSettings(page);
-  await group(page).waitFor();
+  await showGroup(page);
   assert.deepEqual((await snapshot(page)).rows.map((r) => r.selected), [["system"], ["round"]]);
   await closeSettings(page);
 }
@@ -320,7 +334,8 @@ async function redrawCase(page, url) {
   // An answer that is not a view: the radios go back to the last answer and the plain sentence is said.
   await page.evaluate(() => window.__MOCK__.on("window_frame_set", () => 5));
   await radio(page, "frame", "own").click();
-  await page.waitForFunction(() => document.querySelector(".set-fr-line")?.textContent === "The command failed.");
+  await page.waitForFunction((t) => document.querySelector(".set-fr-line")?.textContent === t, NO_ANSWER);
+  assert.equal(await page.locator(".set-fr-line").getAttribute("data-reason"), "system_no_answer");
   shape = await snapshot(page);
   assert.deepEqual(shape.rows.map((r) => r.selected), [["system"], ["flat"]], "the radios are back");
 
@@ -354,51 +369,51 @@ async function pendingCase(page, url) {
   await closeSettings(page);
 }
 
-/** A refusal restores the radios and says why as a bounded plain line; a failure with no reason says the fixed sentence. */
+/** A refusal restores the radios and says why in the fixed sentences of its code, with nothing of the shell's text. */
 async function refusalCase(page, url) {
-  const hostile = "<img src=x onerror=boom()> no\u0007 permission\u0000\nhere";
+  const hostile = "<img src=x onerror=boom()> no\u0007 permission\u0000\nhere /home/someone/.config/holzwave";
   await groupOn(page, url, { os: "linux", view: { frame: "own", buttons: "flat" }, setFails: hostile });
   await radio(page, "frame", "system").click();
   await page.waitForFunction(() => document.querySelector(".set-fr-line")?.textContent !== "");
   let shape = await snapshot(page);
   assert.deepEqual(shape.rows.map((r) => r.selected), [["own"], ["flat"]], "the radios go back to what the shell holds");
-  assert.equal(shape.line, "<img src=x onerror=boom()> no  permission  here", "plain text, control characters as blanks");
+  assert.equal(shape.line, NO_ANSWER, "the two fixed sentences of the code");
   assert.equal(shape.lineRole, "status");
   assert.equal(shape.lineChildren, 0);
   assert.equal(await page.locator(".set-fr img").count(), 0);
   assert.equal(await page.locator('.set-fr input:disabled').count(), 0, "the radios can be pressed again");
+  const look = await page.locator(".set-fr-line").evaluate((n) => ({
+    reason: n.getAttribute("data-reason"), title: n.getAttribute("title"),
+    mark: getComputedStyle(n, "::before").content, decoration: getComputedStyle(n).textDecorationLine,
+    everything: [document.body.textContent, ...[...document.querySelectorAll(".settings, .settings *")].flatMap((m) => [...m.attributes].map((a) => a.value))].join("\n"),
+  }));
+  assert.equal(look.reason, "system_no_answer", "the code alone is kept");
+  assert.equal(look.title, null, "no title");
+  assert.equal(look.mark, '"! "', "the mark is the second cue");
+  assert.match(look.decoration, /underline/, "and so is the underline");
+  for (const part of ["<img", "onerror", "boom", "no  permission", "someone", ".config", "/home"]) {
+    assert.equal(look.everything.includes(part), false, `nothing of the shell's text (${part}) in the dialog`);
+  }
 
-  // A very long reason is shown bounded.
-  await page.evaluate(() => window.__MOCK__.windowFrame.setFails("x".repeat(5000)));
-  await radio(page, "buttons", "round").click();
-  await page.waitForFunction(() => document.querySelector(".set-fr-line")?.textContent.startsWith("xxx"));
-  const long = await page.locator(".set-fr-line").textContent();
-  assert.ok(long.length <= 240 && long.length > 100, `bounded: ${long.length}`);
-  assert.deepEqual((await snapshot(page)).rows.map((r) => r.selected), [["own"], ["flat"]]);
-
-  // Markup stays markup.
-  await page.evaluate(() => window.__MOCK__.windowFrame.setFails("<b>bold</b><script>boom()</script>"));
-  await radio(page, "frame", "system").click();
-  await page.waitForFunction(() => document.querySelector(".set-fr-line")?.textContent.startsWith("<b>"));
-  assert.equal(await page.locator(".set-fr-line").textContent(), "<b>bold</b><script>boom()</script>");
-  assert.equal(await page.locator(".set-fr-line *").count(), 0);
-
-  // A rejection that is not a string says the fixed sentence; a blank string does too.
-  for (const failure of [{ code: 7 }, 42, "   ", ""]) {
+  // A very long text, markup and a rejection that is no text are the same two sentences: nothing of them is kept.
+  for (const failure of ["x".repeat(5000), "<b>bold</b><script>boom()</script>", { code: 7 }, 42, "   ", ""]) {
     await page.evaluate((f) => {
       window.__MOCK__.windowFrame.setFails(f === "" ? " " : f);
       document.querySelector(".set-fr-line").textContent = "";
     }, failure);
     await radio(page, "frame", "system").click();
     await page.waitForFunction(() => document.querySelector(".set-fr-line")?.textContent !== "");
-    assert.equal(await page.locator(".set-fr-line").textContent(), FAILED, `a failure of ${JSON.stringify(failure)}`);
+    assert.equal(await page.locator(".set-fr-line").textContent(), NO_ANSWER, `a failure of ${JSON.stringify(failure).slice(0, 30)}`);
+    assert.equal(await page.locator(".set-fr-line *").count(), 0);
+    assert.deepEqual((await snapshot(page)).rows.map((r) => r.selected), [["own"], ["flat"]]);
   }
-  // A later press that works clears the line.
+  // A later press that works clears the line and its code.
   await page.evaluate(() => window.__MOCK__.windowFrame.setFails(null));
   await radio(page, "frame", "system").click();
   await page.waitForFunction(() => document.querySelector('input[name="set-frame"]:checked')?.value === "system");
   shape = await snapshot(page);
   assert.equal(shape.line, APPLIES_LATER);
+  assert.equal(await page.locator(".set-fr-line").getAttribute("data-reason"), null, "the code goes with the line");
   await closeSettings(page);
 }
 
@@ -468,21 +483,23 @@ async function keyboardCase(page, url) {
     option: document.querySelector(".set-fr-row .set-option").getBoundingClientRect().height,
     animation: getComputedStyle(document.querySelector(".set-fr")).animationName,
     transition: getComputedStyle(document.querySelector(".set-fr")).transitionDuration,
-    slot: getComputedStyle(document.querySelector(".set-fr-slot")).display,
+    slot: document.querySelectorAll(".set-fr-slot").length,
   }));
   assert.equal(sizes.root, 12);
   assert.ok(sizes.option >= 28, `the target is at least 28 px high: ${sizes.option}`);
   assert.equal(sizes.animation, "none");
   assert.equal(sizes.transition, "0s");
-  assert.equal(sizes.slot, "contents");
+  assert.equal(sizes.slot, 0, "the group is mounted into the panels, with no slot of its own");
 
   // Higher contrast and forced colours keep the group and its words.
   await page.evaluate(() => document.documentElement.classList.add("contrast-high"));
-  assert.equal(await group(page).evaluate((n) => getComputedStyle(n).borderTopStyle), "solid", "contrast-high: the group keeps its border");
+  const hairline = () => page.locator(".set-rail").evaluate((n) => getComputedStyle(n).borderRightStyle);
+  assert.equal(await hairline(), "solid", "contrast-high: the hairline of the rail stays (the panel is the box of the group)");
+  assert.equal(await group(page).evaluate((n) => getComputedStyle(n).borderTopStyle), "none", "the group has no box of its own");
   await page.evaluate(() => document.documentElement.classList.remove("contrast-high"));
   await page.emulateMedia({ forcedColors: "active" });
   try {
-    assert.equal(await group(page).evaluate((n) => getComputedStyle(n).borderTopStyle), "solid", "forced colours: the group keeps its border");
+    assert.equal(await hairline(), "solid", "forced colours: the hairline of the rail stays");
     assert.equal(await page.locator(".set-fr-advice").first().textContent(), `${ADVICE_FRAME} ${ADVICE_WAYLAND}`);
   } finally {
     await page.emulateMedia({ forcedColors: null });
@@ -503,7 +520,7 @@ async function readCountCase(page, url) {
   await settle(page);
   assert.equal((await calls(page, "window_frame_status")).length, 1, "none after the dialog closes");
   await openSettings(page);
-  await group(page).waitFor();
+  await showGroup(page);
   assert.equal((await calls(page, "window_frame_status")).length, 2, "one read per opening");
   await closeSettings(page);
 

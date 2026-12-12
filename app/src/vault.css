@@ -12,7 +12,7 @@
    hairline, `Not protected` a dashed hairline. High contrast takes the line and dim tokens from chrome.css; forced colours keeps the
    padlock, the word and the dashes. */
 
-:root { --vault-target: max(44px, calc(44rem / 12)); }
+:root { --vault-target: var(--hw-hit); } /* the one hit floor (app.css); the vault exists on Android only, where it is 44 px */
 
 /* ---- the chip ----------------------------------------------------------------------------------------
    The id is in the selectors so that they win over the phone strip's own button rule (`#phone-top button`). */

@@ -52,6 +52,14 @@ export const sessionCalls = (page, command) =>
   page.evaluate((c) => window.__MOCK__.remoteSessions.calls.filter((x) => x[0] === c).map((x) => x[1]), command);
 export const linkCalls = (page, command) =>
   page.evaluate((c) => window.__MOCK__.serverLink.calls.filter((x) => x[0] === c).map((x) => x[1]), command);
-export const rowButtons = (page) => page.locator(".conns .cx-srv-acts button").allTextContents();
+/** The words of the row's buttons as a person sees them: a button that asks twice holds two labels, and one is shown. */
+export const rowButtons = (page) =>
+  page.locator(".conns .cx-srv-acts button").evaluateAll((nodes) =>
+    nodes.map((n) =>
+      n.classList.contains("arm")
+        ? [...n.children].filter((c) => getComputedStyle(c).visibility !== "hidden").map((c) => c.textContent).join("")
+        : (n.textContent ?? ""),
+    ),
+  );
 export const sessionTitles = (page) => page.locator(".conns .cx-sess-title").allTextContents();
 export const status = (page) => page.locator(".conns .set-status").textContent();

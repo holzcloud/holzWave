@@ -50,6 +50,7 @@ against scratch directories and never touch the real one.
 | `host_shell.json` | whether panes start on the host computer instead of inside the sandbox (inside a Flatpak only) | when you switch Host shell | yes |
 | `window_frame.json` | which frame the window has and which window buttons are drawn (Windows and Linux only) | when you change them in the Settings | yes |
 | `server_link.json` | the holzWave server this device is signed in to: `version`, `url` (an `https` origin), `device_id` and `name`; the token is in the keychain (`server:token`), never here (at most 4 KiB) | when the app signs in to a server; `Sign out` keeps it | yes, never synced ([sync.md](sync.md#the-holzwave-server-as-the-target)) |
+| `server_install.json` | a random 256-bit number that names this installation to the servers it signs in to; the app sends a value derived from it for each server, never the number itself. It identifies and authenticates nothing; only you can read the file (at most 512 bytes) | the first time the app signs in to a server; made again when missing or damaged | yes, never synced ([server.md](server.md#device-sign-in-and-devices)) |
 | `remote_panes.json` | which pane shows which session of that server: pane ids and session numbers only, no address, title or token (at most 64 KiB and 1024 entries) | when a pane attaches to a session or closes | yes, never synced |
 | `connections.json` | the saved SSH, WSL and Docker connections, without secrets | when a connection is saved or deleted | no |
 | `pane_connections.json` | which pane runs which connection | when it changes | yes (the assignments travel inside the layout, see [sync.md](sync.md)) |
@@ -82,8 +83,8 @@ Rules that hold for every file:
   as `<name>.bad` before the next save can overwrite them. Keep a `.bad` copy if you want it: the next one replaces it.
 - **Hand edits are welcome.** An unknown key is ignored, so a file written by a newer version still loads. Edit while
   the app runs: when its window gains focus the page calls `reload_settings`, which looks at `settings.json` and
-  `themes/` (sizes and modification times only) and applies what changed. A half-saved edit that cannot be parsed leaves the settings in force and shows a
-  warning in the settings dialog.
+  `themes/` (sizes and modification times only) and applies what changed. A half-saved edit that cannot be parsed leaves the settings in force, and the settings dialog says in one fixed sentence
+  that the settings files could not be read (it never shows what a file says; `Reload from file` tries again).
 
 ## `settings.json`
 
@@ -172,15 +173,15 @@ also in `%SystemRoot%\System32`, with `.exe` added when the name has no extensio
 its full path. Anything else is unusable: a program that is not found, a directory, a file without the permission to
 run, and a relative path such as `./sh` or `~/bin/fish` (it is never looked up, and `~` is not expanded). Then the
 platform default above starts instead, the pane's first line says so (`holzWave: the shell setting "..." was not
-found; ... is used instead`), and the settings dialog lists the same sentence among its warnings for as long as the
-value stays unusable. Nothing is rewritten in `settings.json`: put a working program there, or delete the key. The
+found; ... is used instead`), and the settings dialog says, in its one fixed sentence about the settings files, that they could not be read for as long as
+the value stays unusable (it does not quote the setting). Nothing is rewritten in `settings.json`: put a working program there, or delete the key. The
 settings dialog has no row for it; edit the file.
 
 `link_schemes` lists the kinds of link that a click may act on, and the program that opens it checks the list at every
 click, whatever the page asked for; a change in the file is in force from the next click after the app has read it (above). A link whose scheme is not in
 the list is refused, and with an empty list no link does anything. Entries are lower-cased; a duplicate, an entry that is
 not a scheme name, and any of `javascript`, `data`, `vbscript`, `blob` and `about` are dropped when the file is read, each
-kind of drop with one warning in the settings dialog, so none of these can be turned on from the file or by hand. A
+kind of drop with one warning of the core (the settings dialog shows no warning's text, only its one fixed sentence that the settings files could not be read), so none of these can be turned on from the file or by hand. A
 link may be written in any letter case. Every scheme that you add is handed to the operating system's handler for that
 scheme, with the link text as written and as the only argument, so add a scheme only when you trust the program that
 handles it. Before that the program refuses, for every link, any control, blank or invisible character (a direction mark
@@ -223,8 +224,11 @@ real program that writes hyperlinks was run against this version, only the tests
 
 A theme is one JSON file in `themes/` (the directory is created by you). The three built-in themes are `aubergine`
 (the default, dark), `Schiefer` (neutral dark grey with the rose accent) and `Papier` (light, cream with aubergine
-ink). A user theme has the same shape and is listed after them in the settings dialog and the palette, in file name
-order.
+ink). The settings dialog and the palette show them as `aubergine`, `Slate` and `Paper`; the ids stay `aubergine`,
+`Schiefer` and `Papier`, so `settings.json` and a theme file keep writing and reading `Schiefer` and `Papier`, and a file
+written by an earlier version names the same theme. A user theme has the same shape and is listed after them in the
+settings dialog and the palette, in file name order; one whose `name` is `Slate` or `Paper` is shown as `Slate (yours)`
+or `Paper (yours)`, so that two entries never read the same.
 
 | Key | Meaning |
 |---|---|
@@ -355,7 +359,7 @@ pasteboard in process, bounded at 16 MiB; elsewhere the shell answers an error a
 clipboard), because the app's web view on macOS has no `navigator.clipboard`. A macOS version that asks before an app
 reads the pasteboard may ask the first time that fallback runs; the web view's own `paste` event, which is the usual
 route, never asks. Several lines still ask first, and a program that asked for bracketed paste gets it. In a text field
-of the page (search, a name, the palette) none of these shortcuts is the page's: copy and paste are the field's own.
+of the page (search, a name, the palette) none of these shortcuts is the page's: copy and paste are the field's own. While a dialog, a question, the palette or the phone's sheet is open, a paste does not reach the terminal behind it (a text field of that layer still takes it). This was tested in WebKit and Chromium and never in the built app.
 
 **Images.** The terminal never writes an image. When the clipboard holds an image and no text, `Cmd+V` makes the core send
 an empty bracketed paste (the start and the end of a bracketed paste with nothing between) to a program that asked for
@@ -523,6 +527,8 @@ pane, and `tab.move_to_new_window` the shown tab, a window beside this one (both
 keeps its shell, its scrollback and its name; a pane or tab that is alone in its window cannot be torn off, and moving
 the last pane out of a window closes that window. A tear-off that is refused (a lone pane or tab, no window to be had)
 leaves everything where it is and says why in the status line for a few seconds.
+
+A pane header also has `⋯` (named Pane actions) before its ×. It opens a menu of the pane's actions with their keys: split right and down, rename, move to the next or the previous tab (dim when the workspace has one tab), move to a new window, and close (a pane of a server session says detach instead). The arrow keys, `Home` and `End` move in it, `Enter` chooses and `Escape` closes it. The browser build does not list the move to a new window. It was tested in WebKit and Chromium and never in the built app on Windows or Linux.
 
 Every tab, workspace chip and pane header has a × at its right end, always visible, that closes it after a question: the
 name of what closes, how many shells end with it, and, when it is everything in the window, that the window closes (or
@@ -846,12 +852,29 @@ Three values are Android's own and are **not** keys of `settings.json`:
 
 ## Privacy
 
-holzWave has no telemetry and no account, anywhere (F33). It opens a network connection only when you ask for
-one: an SSH connection you start, the sync you set up, a link you click (handed to the platform's opener, `open`,
-`xdg-open` or `explorer`, for `http`, `https` and `mailto` links, and the file manager reveal of a path) and, if you set
-up a provider, the message you send to it. There is no update check, no crash report and no usage counter. Opening the
-app, a chat, the providers dialog or a pane makes no request; a name lookup of a provider that is given by a host name
-happens only when you press a control that needs its destination.
+holzWave has no telemetry, and it has no account with its publisher. A holzWave server that you run or choose has
+accounts of its own, which are kept on that server. holzWave opens a network connection only when you ask for one:
+
+- an SSH connection you start;
+- the sync you set up, to your Nextcloud or WebDAV folder or to the holzWave server you signed in to;
+- a link you click (handed to the platform's opener, `open`, `xdg-open` or `explorer`, for `http`, `https` and `mailto`
+  links, and the file manager reveal of a path);
+- if you set up a provider, the message you send to it;
+- a holzWave server you sign in to, for sync and remote sessions. What a sign-in as a device sends is listed in the
+  [privacy statement](../PRIVACY.md#when-holzwave-connects).
+
+There is no update check, no crash report and no usage counter. Opening the app, a chat, the providers dialog or a pane
+makes no request as long as you have saved no connection, set up no sync and signed in to no server. After that, some
+connections are opened without a separate command to connect:
+
+- a pane of a saved SSH connection, also a file browser or the system monitor on one, connects when it starts, so it does
+  so again when the app restores it;
+- a sync you set up runs shortly after the app starts and then every five minutes;
+- a server you signed in to is asked when you open the Connections view, or the sync popover with that server as the
+  target, and by a pane that shows one of its sessions, a restored one too.
+
+A name lookup of a provider that is given by a host name happens only when you press a control that needs its
+destination.
 
 That claim is a test, not a promise: `core/tests/project_policy.rs` fails when
 
@@ -1360,8 +1383,8 @@ Rules for the whole file:
 | `sessions.idle` | 30m | 1m to 30d | A session that is not used for this long ends. |
 | `sessions.absolute` | 1d | 5m to 90d | A session ends this long after it began, however busy; `idle` may not be longer. |
 | `sessions.step_up` | 5m | 30s to 1h | How long a fresh sign-in counts for a change of a credential. |
-| `workers.uid_min` | 20000 | 1000 or more, below `uid_max` | The first user id of the range a person's worker runs as. The range may not contain the user id of the server. |
-| `workers.uid_max` | 29999 | below the largest user id | The last user id of the range. The range is the most people the server can hold. |
+| `workers.uid_min` | 20000 | 1000 or more, below `uid_max` | The first user id of the range a person's worker runs as. The range may not contain the user id of the server. The image has a name (`u<id>`) for every id of the default range; for another range build it again with `--build-arg PERSON_UID_MIN=` and `--build-arg PERSON_UID_MAX=` set to the same two numbers as `uid_min` and `uid_max`, or a shell of an id outside the names shows a placeholder name (see [Limits of this build](server.md#limits-of-this-build)). |
+| `workers.uid_max` | 29999 | below the largest user id | The last user id of the range. The range is the most people the server can hold. The image names the ids 20000 to 29999; a range outside it needs the image built again with `--build-arg PERSON_UID_MIN=` and `--build-arg PERSON_UID_MAX=` set to the same two numbers as `uid_min` and `uid_max`, and the build accepts at most 100000 ids (see [Limits of this build](server.md#limits-of-this-build)). |
 | `workers.idle_timeout` | 1d | 1m to 90d | A worker, and with it every pane of the person, ends this long after the person's last socket closed. |
 | `workers.max_panes` | 64 | 1 to 1024 | The most panes one person holds. |
 | `workers.max_scrollback_lines` | 10000 | 100 to 1000000 | The scrollback lines of a pane. |
@@ -1457,16 +1480,16 @@ Each entry of `auth.oidc` has these keys:
 | `auth.oidc[].issuer` | none, required | an `https://` address | The issuer. The server fetches the provider's discovery document from it. |
 | `auth.oidc[].client_id` | none, required | not empty | The client id the provider gave the server. |
 | `auth.oidc[].client_secret_file` | none, required | a readable file | The file that holds the client secret. The secret is never a value in this file. |
-| `auth.oidc[].allowed_domains` | none | a list of domains | Admits a new identity by its domain: a verified e-mail address in one of these domains is enough. Either list is enough, so the two are joined by OR. With both lists empty the provider admits no new person, and the server warns at start; people already linked keep signing in. |
-| `auth.oidc[].allowed_groups` | none | a list of groups | Admits a new identity by its group: being a member of one of these groups is enough. Joined with `allowed_domains` by OR, so one list is enough; see there for two empty lists. |
+| `auth.oidc[].allowed_domains` | none | a list of domains | Admits a new identity by its domain: a verified e-mail address in one of these domains is enough. Either list is enough, so the two are joined by OR. At least one of the two lists is required: with both empty the server refuses to start. To admit nobody new, list a domain that ends in `.invalid`; people already linked keep signing in. |
+| `auth.oidc[].allowed_groups` | none | a list of groups | Admits a new identity by its group: being a member of one of these groups is enough. Joined with `allowed_domains` by OR, so one list is enough, and with both empty the server refuses to start; see there. |
 | `auth.oidc[].groups_claim` | `groups` | a claim name | The claim of the ID token that holds the groups. |
 
 A person who signs in through a provider gets a member account the first time, and is matched by the issuer and the
 subject of the ID token, never by the e-mail address.
 The two lists decide only who gets a new account. A person who is already linked (the issuer and the subject of the ID token
-were seen before) keeps signing in after a list changes or is emptied, and a provider with both lists empty makes no new
-account at all; the server writes one warning line at start for each such provider and does not refuse to start, because
-emptying both lists is a way to stop new accounts while the linked people keep signing in.
+were seen before) keeps signing in after a list changes. Both lists empty is a configuration mistake and the server refuses to
+start, naming the provider; to stop new accounts while the linked people keep signing in, list a domain that ends in `.invalid`
+(a name RFC 2606 reserves, which no verified address has).
 
 ### Examples
 

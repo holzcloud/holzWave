@@ -12,6 +12,7 @@ export default async function ({ page, url, errors }) {
   await actionsCase(page, url);
   await browserCase(page, url);
   await previewCase(page, url);
+  await failureCase(page, url);
   await editFlagCase(page, url);
   await pdfCase(page, url);
   await pdfCloseCase(page, url);
@@ -51,7 +52,7 @@ const VIEW = {
 async function open(page, url, blocks, data = {}) {
   await page.addInitScript(
     ([b, view, entries, talos, extra]) => {
-      Object.assign(window, extra);
+      Object.assign(window, { __LIST_ERR: null, __BLOCK_ERR: null }, extra); // an earlier case's script stays: the failures are off unless this one asks
       window.__BLOCKS = b;
       window.__MOCK__.on("file_open", () => { if (window.__OPEN instanceof Object && window.__OPEN.__throw) throw window.__OPEN.__throw; return structuredClone(window.__OPEN ?? null); });
       window.__MOCK__.on("file_save", () => { if (window.__SAVE_ERR) throw window.__SAVE_ERR; return window.__SAVE_ANSWER ?? { modified: 1760000099, digest: "b".repeat(64) }; });
@@ -59,7 +60,11 @@ async function open(page, url, blocks, data = {}) {
       window.__MOCK__.setView(view);
       window.__MOCK__.on("connections_list", () => [talos]);
       window.__MOCK__.on("pane_blocks", () => structuredClone(window.__BLOCKS));
-      window.__MOCK__.on("files_list", ({ path }) => ({ path, parent: path === "/" ? null : "/home", entries, truncated: false }));
+      window.__MOCK__.on("files_list", ({ path }) => {
+        if (window.__LIST_ERR) throw window.__LIST_ERR;
+        return { path, parent: path === "/" ? null : "/home", entries, truncated: false };
+      });
+      window.__MOCK__.on("block_open", () => { if (window.__BLOCK_ERR) throw window.__BLOCK_ERR; return window.__MOCK__.view(); });
     },
     [blocks, VIEW, ENTRIES, TALOS, data],
   );
@@ -192,8 +197,8 @@ async function editorCase(page, url, opened) {
   await page.evaluate(() => { window.__SAVE_ERR = "the file changed on disk since it was opened; save again to overwrite it"; });
   await page.keyboard.type("?");
   await page.keyboard.press("ControlOrMeta+s");
-  await page.waitForFunction(() => document.querySelector('.block[data-pane="2"] .bk-status').dataset.failed === "true");
-  assert.match(await status.textContent(), /changed on disk/);
+  await page.waitForFunction(() => document.querySelector('.block[data-pane="2"] .bk-status').dataset.reason === "file_not_saved");
+  assert.equal(await status.textContent(), FILE_NOT_SAVED, "the two sentences of the code, not the core's own words");
   await page.evaluate(() => { window.__SAVE_ERR = null; window.__SAVE_ANSWER = 1760000123; });
   await page.keyboard.press("ControlOrMeta+s");
   await page.waitForFunction(() => window.__MOCK__.callsOf("file_save").length === 4);
@@ -276,10 +281,53 @@ async function previewCase(page, url) {
   await page.waitForSelector(".bk-message");
   assert.match(await page.locator(".bk-message").textContent(), /No preview for this kind of file yet \(application\/octet-stream, 2 KB\)/);
 
-  // A failure is shown in words.
-  await open(page, url, [PREVIEW("/home/holz/a.txt")], { __OPEN: { __throw: "sftp: the request timed out" } });
-  await page.waitForFunction(() => document.querySelector(".bk-status")?.textContent.includes("timed out"));
-  assert.equal(await page.locator(".bk-status").getAttribute("data-failed"), "true");
+}
+
+/** The two sentences of the codes of docs/design.md 6.37 that a pane says: never the words of the core or of the other computer. */
+const FILE_UNREADABLE = "The file cannot be read. Check that it exists and that you may read it.";
+const FILE_NOT_SAVED = "The file could not be saved. Your changes are still in the editor. Try again.";
+const BLOCK_FAILED = "The block could not be opened. Check the source, then try again.";
+
+/** What the status line of a pane looks like when it says a failure, and everything of the page that a person could share. */
+const failureLook = (page, selector) =>
+  page.locator(selector).evaluate((n) => ({
+    reason: n.getAttribute("data-reason"), title: n.getAttribute("title"), text: n.textContent,
+    mark: getComputedStyle(n, "::before").content, decoration: getComputedStyle(n).textDecorationLine,
+    everything: [document.body.textContent, ...[...document.querySelectorAll("body *")].flatMap((m) => [...m.attributes].map((a) => a.value))].join("\n"),
+  }));
+
+/** A file that cannot be opened, a folder that cannot be listed and a preview that cannot be opened say their code, and nothing of the text. */
+async function failureCase(page, url) {
+  // A preview whose file cannot be opened: the body and the status line say the pair of `file_unreadable`.
+  await open(page, url, [PREVIEW("/home/holz/a.txt")], { __OPEN: { __throw: "sftp: the request timed out for /home/holz/a.txt" } });
+  await page.waitForFunction(() => document.querySelector(".bk-status")?.dataset.reason === "file_unreadable");
+  let look = await failureLook(page, ".bk-status");
+  assert.equal(look.text, FILE_UNREADABLE);
+  assert.equal(look.title, null, "no title");
+  assert.equal(look.mark, '"! "', "the mark is the second cue");
+  assert.match(look.decoration, /underline/, "and so is the underline");
+  assert.equal(await page.locator(".bk-message").textContent(), FILE_UNREADABLE);
+  for (const part of ["timed out", "sftp", "a.txt for", "/home/holz/a.txt"]) {
+    assert.equal(look.everything.includes(part), false, `nothing of the core's text (${part}) in the page`);
+  }
+
+  // A folder that cannot be listed: the status line of the file browser.
+  await open(page, url, [FILES], { __LIST_ERR: new Error("sftp: permission denied: /home/holz/secret") });
+  await page.waitForFunction(() => document.querySelector('.block[data-pane="1"] .bk-status')?.dataset.reason === "file_unreadable");
+  look = await failureLook(page, '.block[data-pane="1"] .bk-status');
+  assert.equal(look.text, FILE_UNREADABLE);
+  assert.equal(look.mark, '"! "');
+  assert.equal(look.everything.includes("permission denied"), false, "nothing of the core's text");
+  assert.equal(look.everything.includes("/home/holz/secret"), false, "no path of the core's text");
+
+  // A preview that the file browser cannot open: the browser's status line says the pair of `block_failed`.
+  await open(page, url, [FILES], { __BLOCK_ERR: "cannot start a preview at /home/holz/mockup.png: no space left" });
+  await page.waitForSelector(".bk-row");
+  await page.locator('.bk-row[data-kind="file"]').first().dblclick();
+  await page.waitForFunction(() => document.querySelector('.block[data-pane="1"] .bk-status')?.dataset.reason === "block_failed");
+  look = await failureLook(page, '.block[data-pane="1"] .bk-status');
+  assert.equal(look.text, BLOCK_FAILED);
+  assert.equal(look.everything.includes("no space left"), false, "nothing of the core's text");
 }
 
 // `wsh edit` opens a preview with the flag `edit`: a Markdown file goes to the editor at once, a text file is in the editor

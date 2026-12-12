@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 holzcloud.ch
 // SPDX-License-Identifier: GPL-3.0-only
 // Text the chrome shows, as pure functions: no DOM, no state, so node can import and test this module.
+import { REASONS } from "./reasons.js";
+import type { ReasonCode } from "./reasons.js";
 
 /** The label of a tab: its number (the digit of its Cmd chord), a space and its title. */
 export function tabLabel(index: number, title: string): string {
@@ -26,14 +28,15 @@ export function paneCountText(count: number): string {
 export const NOTICE_MS = 5000;
 
 /**
- * What the status line says when a pane or tab was not given a window of its own: `reason` is the shell's (a tab or pane
- * that is alone in its window, the window system's refusal); without one the shell only cancelled the gesture. Cut short
- * and stripped of control characters, because the status line is one line.
+ * What the status line says when a pane or tab was not given a window: `reason` is the code the reason table (docs/design.md
+ * 6.37) gave the shell's refusal, and the notice is the outcome and the first sentence of that code, never the shell's own text.
+ * Without a code the shell only cancelled the gesture (a tab or pane that is alone in its window): the page's own sentence.
+ * A value that is not a code of the table is no code.
  */
 export function refusalText(kind: "pane" | "tab", reason?: unknown): string {
   const what = kind === "pane" ? "Pane" : "Tab";
-  const text = typeof reason === "string" ? reason.replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, 80) : "";
-  return text === "" ? `${what} stays here: it cannot get a window of its own` : `${what} not moved: ${text}`;
+  if (typeof reason === "string" && Object.hasOwn(REASONS, reason)) return `${what} not moved. ${REASONS[reason as ReasonCode].what}`;
+  return `${what} stays here: it cannot get a window of its own`;
 }
 
 /** What each platform calls a user's home directory: the part up to and including the user name. */

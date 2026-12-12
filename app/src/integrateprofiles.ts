@@ -7,7 +7,7 @@
 // sentence. It builds no name, argument list, path or program, and it runs nothing. The page names no tool: the tools, their
 // names and the fields they select come from the core's list.
 import { call } from "./bridge.js";
-import { el, loadStyles, setText } from "./dom.js";
+import { armed, armedWords, el, loadStyles, setText } from "./dom.js";
 import {
   FIELD_WORDS, PROFILE_CAPS, PROFILE_WORDS, ROW_CAPS, duplicateName, fieldsFor, namedRow, profileSelectionText, profileToSave, readFault,
   readProfiles, slug, takesOwnFolder, uniqueId,
@@ -30,9 +30,8 @@ export function openIntegrationProfiles(): Promise<void> {
 }
 
 const CLOSE_TEXT = "Close";
-const CLOSE_ARMED = "Discard changes?";
+const CLOSE_ARMED = "Press again to discard changes";
 const DELETE_TEXT = "Delete";
-const DELETE_ARMED = "Delete?";
 
 /** A secret variable of the form: its name, what the core said about it, and the controls of its row. The value is in no member. */
 interface SecretRow {
@@ -203,8 +202,6 @@ async function show(): Promise<void> {
 
     const formActions = el("div", "aiset-form-actions", box);
     const deleteButton = el("button", "aiset-remove ip-delete", formActions);
-    deleteButton.type = "button";
-    deleteButton.textContent = DELETE_TEXT;
     deleteButton.hidden = true;
     const saveButton = el("button", "aiset-save ip-save", formActions);
     saveButton.type = "button";
@@ -212,8 +209,6 @@ async function show(): Promise<void> {
 
     const actions = el("div", "dlg-actions", box);
     const closeButton = el("button", "aiset-close dlg-ok", actions);
-    closeButton.type = "button";
-    closeButton.textContent = CLOSE_TEXT;
 
     // ---- state ---------------------------------------------------------------------------------------------------
 
@@ -232,8 +227,15 @@ async function show(): Promise<void> {
     let done = false;
     let busy = false;
     let shownUnsaved = false;
-    let closeArmed = false;
-    let deleteArmed = false;
+    /** The button `Close` asks now; its words are on the status line. */
+    let closeAsking = false;
+    /** One drawing, one signal: `finish` ends it and the two armed buttons with it. */
+    const life = new AbortController();
+    /** The two buttons' ways to take the question back, set where they are made armed. */
+    let dropClose: () => void = () => {};
+    /** Arms `Close` as a press would; set where the button is made armed. */
+    let armClose: () => void = () => {};
+    let dropDelete: () => void = () => {};
     let readNo = 0;
 
     let ownInput: HTMLInputElement | null = null;
@@ -342,7 +344,7 @@ async function show(): Promise<void> {
       envRows.length = 0;
       for (const r of profile?.env ?? []) addEnvRow(r.name, r.value);
       deleteButton.hidden = profile === null;
-      disarmDelete();
+      dropDelete();
       drawRowControls();
       clearError();
       filled = snapshot();
@@ -390,8 +392,8 @@ async function show(): Promise<void> {
 
     /** A person picked another row or `＋ New`: an edit that was not saved is lost, and the line says so. */
     function choose(id: string | null): void {
+      dropClose();
       status(dirty() ? "Changes were not saved." : "");
-      disarmClose(false);
       const profile = id === null ? null : (list.find((p) => p.id === id) ?? null);
       fill(profile);
       markChosen();
@@ -622,7 +624,7 @@ async function show(): Promise<void> {
 
     /** The status line follows the form: `unsaved` while it differs from what was saved. */
     const refreshDirty = (): void => {
-      if (busy || done || closeArmed) return;
+      if (busy || done || closeAsking) return;
       if (dirty()) {
         status("unsaved", "warn");
         shownUnsaved = true;
@@ -632,17 +634,18 @@ async function show(): Promise<void> {
       }
     };
 
-    function disarmClose(redraw = true): void {
-      if (!closeArmed) return;
-      closeArmed = false;
-      closeButton.removeAttribute("data-armed");
-      setText(closeButton, CLOSE_TEXT);
-      if (redraw) {
-        shownUnsaved = false;
-        refreshDirty();
-        if (!shownUnsaved) status("");
+    /** `Close` armed or went back: the line says the question while it is armed and follows the form when it is not. */
+    const closeChanged = (on: boolean): void => {
+      closeAsking = on;
+      if (done) return;
+      if (on) {
+        status("Unsaved changes. Close again to discard them.", "warn");
+        return;
       }
-    }
+      shownUnsaved = false;
+      refreshDirty();
+      if (!shownUnsaved) status("");
+    };
 
     // ---- save ----------------------------------------------------------------------------------------------------
 
@@ -695,7 +698,7 @@ async function show(): Promise<void> {
         return;
       }
       const body = saveBody(values);
-      disarmClose(false);
+      dropClose();
       setBusy(true);
       status("Saving…");
       // A name that leaves a saved profile takes its value out of the keychain first: saving a profile does not touch values.
@@ -738,24 +741,10 @@ async function show(): Promise<void> {
 
     // ---- delete --------------------------------------------------------------------------------------------------
 
-    function disarmDelete(): void {
-      if (!deleteArmed) return;
-      deleteArmed = false;
-      deleteButton.removeAttribute("data-armed");
-      setText(deleteButton, DELETE_TEXT);
-    }
-
     /** `Delete` asks on the first press and removes the profile, with its secrets, on the second. */
     const remove = async (): Promise<void> => {
       const id = selected;
       if (busy || done || id === null) return;
-      if (!deleteArmed) {
-        deleteArmed = true;
-        deleteButton.dataset.armed = "true";
-        setText(deleteButton, DELETE_ARMED);
-        return;
-      }
-      disarmDelete();
       clearError();
       setBusy(true);
       let raw: unknown;
@@ -794,7 +783,10 @@ async function show(): Promise<void> {
       nameInput.focus();
     });
     saveButton.addEventListener("click", () => void save());
-    deleteButton.addEventListener("click", () => void remove());
+    // The first press only asks; the second removes. A refusal is the core's sentence on the line under the profile (`showLine`).
+    dropDelete = armed(deleteButton, DELETE_TEXT, armedWords(DELETE_TEXT), box, life.signal, remove, {
+      released: () => (deleteButton.disabled = busy),
+    });
     secretAddButton.addEventListener("click", addSecretFromField);
     envAddButton.addEventListener("click", () => {
       if (envRows.length >= ROW_CAPS.env) return;
@@ -811,7 +803,7 @@ async function show(): Promise<void> {
       clearError();
       const row = envRows.find((r) => r.node.contains(target));
       if (row) clearRowError(row.error, row.name);
-      disarmClose(false);
+      dropClose();
       refreshDirty();
     };
     box.addEventListener("input", edited);
@@ -824,6 +816,7 @@ async function show(): Promise<void> {
     const finish = (): void => {
       if (done) return;
       done = true;
+      life.abort();
       pop();
       stopTools();
       backdrop.remove();
@@ -833,32 +826,45 @@ async function show(): Promise<void> {
     /** Close, or ask first when the form holds changes that were not saved; the second ask closes. */
     const requestClose = (): void => {
       if (done) return;
-      if (busy || !dirty() || closeArmed) {
+      if (busy || !dirty() || closeAsking) {
         finish();
         return;
       }
-      closeArmed = true;
-      closeButton.dataset.armed = "true";
-      setText(closeButton, CLOSE_ARMED);
-      status("Unsaved changes. Close again to discard them.", "warn");
+      // It arms the shared button as its first press does: the question is on the button's face and on the line.
+      armClose();
     };
-    closeButton.addEventListener("click", requestClose);
+    // A press on `Close` with nothing to ask (no changes, or a save is running) closes at once, before the shared button sees it.
+    closeButton.addEventListener("click", (e) => {
+      if (closeAsking || (dirty() && !busy)) return;
+      e.stopImmediatePropagation();
+      finish();
+    });
+    // The one place where a second Escape confirms (6.27): Escape asked, so the next Escape discards. This listener is added before the
+    // shared button adds its own, so it sees the key first.
+    window.addEventListener(
+      "keydown",
+      (e) => {
+        if (e.key !== "Escape" || !closeAsking || done) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        finish();
+      },
+      { capture: true, signal: life.signal },
+    );
+    dropClose = armed(closeButton, CLOSE_TEXT, CLOSE_ARMED, box, life.signal, async () => finish(), {
+      changed: closeChanged,
+      exposeArm: (arm) => {
+        armClose = arm;
+      },
+    });
     backdrop.addEventListener("pointerdown", (e) => {
       if (e.target === backdrop) requestClose();
     });
-    // Any other press, or a key typed in a field, takes the question back.
-    box.addEventListener(
-      "click",
-      (e) => {
-        if (e.target !== closeButton) disarmClose();
-        if (e.target !== deleteButton) disarmDelete();
-      },
-      true,
-    );
+    // A key typed in a field is another action: it takes the question back, as a press elsewhere does.
     box.addEventListener("keydown", (e) => {
       if (e.target instanceof HTMLInputElement && e.key !== "Tab" && e.key !== "Shift" && e.key !== "Escape") {
-        disarmClose();
-        disarmDelete();
+        dropClose();
+        dropDelete();
       }
     });
 
@@ -895,9 +901,8 @@ async function show(): Promise<void> {
     pop = pushKeyHandler((e) => {
       if (e.key === "Escape") {
         e.preventDefault();
-        // An armed delete is taken back first; the next Escape closes.
-        if (deleteArmed) disarmDelete();
-        else requestClose();
+        // An armed button was taken back by the shared component before this handler ran; this is the Escape of a form at rest.
+        requestClose();
       } else if (e.key === "Tab") {
         e.preventDefault();
         trap(e);

@@ -37,6 +37,13 @@ pub const MAX_PLATFORM: usize = 32;
 /// The fewest seconds between two writes of the activity of one device.
 pub const TOUCH_INTERVAL: i64 = 60;
 
+/// How long a device lives that an approval made for an app that names its installation, until the app confirms it, in seconds:
+/// ten minutes counted from the poll that delivered the token. It bounds the row of a sign-in that the app never kept (it was
+/// cancelled while the answer was on its way): the row ends by itself and stops counting against the cap of
+/// [`MAX_DEVICES_PER_ACCOUNT`]. A request with the token does not extend it; only the confirmation (`POST /api/device/me/kept`)
+/// gives the device the idle time of the server.
+pub const UNCONFIRMED_DEVICE_TTL: i64 = 600;
+
 /// What a device code starts with.
 pub const GRANT_PREFIX: &str = "hwg_";
 

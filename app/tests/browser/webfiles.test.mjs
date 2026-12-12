@@ -233,6 +233,7 @@ export default async function ({ page, url, errors }) {
     await dragCase(page, url);
     await uploadCase(page, url);
     await queueCase(page, url);
+    await coveredCase(page, url);
     await refusalCase(page, url);
     await quoteCase(page, url);
     await outsideCase(page, url);
@@ -446,6 +447,34 @@ async function queueCase(page, url) {
   assert.equal(only.prevented, true);
   await page.waitForFunction(() => window.__notices.at(-1) === "Folders are not uploaded.");
   assert.equal(log.length, n3, "nothing is sent for a folder");
+}
+
+/**
+ * A layer that opens while a file is on its way covers the terminal: the path is not typed behind it, as a paste is not, and the
+ * status line says so. The file is stored all the same, and a drop after the layer is gone types its path as before.
+ */
+async function coveredCase(page, url) {
+  const { log } = await open(page, url, {
+    answer: (e, n) => ({ delay: n === 0 ? 400 : 0, ...stored(decodeURIComponent(new URL(e.path, "http://x").searchParams.get("name")), 3) }),
+  });
+  const shell = await paneBox(page, 2);
+  await dropAt(page, shell, [file("late.txt")]);
+  await page.waitForFunction(() => window.__MOCK__.callsOf("paste").length === 0 && document.querySelector("#status .notice")?.textContent === "Uploading late.txt");
+  // The palette opens while the upload is on its way.
+  await page.evaluate(async () => (await import(new URL("actions.js", location.href).href)).runAction("palette.open"));
+  await page.locator(".palette-backdrop.open").waitFor();
+  await page.waitForFunction(() => window.__notices.at(-1)?.includes("Not typed"));
+  assert.equal(log.length, 1, "the file was sent");
+  assert.deepEqual(await pastes(page), [], "nothing reached the terminal behind the palette");
+  assert.deepEqual(await page.evaluate(() => window.__MOCK__.callsOf("key")), [], "and no key either");
+  assert.equal(await noticeNow(page), "Uploaded. Not typed into the terminal: a dialog was open.");
+  await closePalette(page);
+
+  // With the layer gone the next drop types its path like any other.
+  await dropAt(page, shell, [file("after.txt")], { key: "dt-after" });
+  await page.waitForFunction(() => window.__MOCK__.callsOf("paste").length === 1);
+  assert.deepEqual(await pastes(page), [{ pane: 2, text: `'${FOLDER}/after.txt'`, allow_unsafe: false }]);
+  await page.waitForFunction(() => window.__notices.at(-1) === "Uploaded");
 }
 
 /** Every refusal says why, in words, and types nothing; a network failure says the plain one. */

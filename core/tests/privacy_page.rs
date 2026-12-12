@@ -132,17 +132,27 @@ fn the_matcher_fails_when_a_key_sentence_is_removed() {
     assert_eq!(section("x\n## A\none\n## B\ntwo\n", "A").trim(), "one");
 }
 
-/// The four ways a connection is opened by the person: the words of the statement and the words of the Privacy section of
+/// The five ways a connection is opened by the person: the words of the statement and the words of the Privacy section of
 /// the configuration page. A change to either side fails the test until the other follows.
-const FOUR_CASES: [(&str, &str); 4] = [
+const FIVE_CASES: [(&str, &str); 5] = [
     ("an SSH connection you start", "an SSH connection you start"),
     ("the sync you set up", "the sync you set up"),
     ("a link you click", "a link you click"),
     ("a provider you set up", "set up a provider"),
+    (
+        "a holzWave server you sign in to, for sync and remote sessions",
+        "a holzWave server you sign in to, for sync and remote sessions",
+    ),
 ];
 
 /// Facts that both texts state, in the words each uses: (a phrase of the statement, a phrase of the configuration page).
-const SHARED_FACTS: [(&str, &str); 7] = [
+const SHARED_FACTS: [(&str, &str); 10] = [
+    ("no account with the developer", "no account with its publisher"),
+    ("to the holzWave server you signed in to", "to the holzWave server you signed in to"),
+    (
+        "as long as you have saved no connection, set up no sync and signed in to no server",
+        "as long as you have saved no connection, set up no sync and signed in to no server",
+    ),
     ("no telemetry", "no telemetry"),
     ("no crash report", "no crash report"),
     ("no usage counter", "no usage counter"),
@@ -153,9 +163,9 @@ const SHARED_FACTS: [(&str, &str); 7] = [
 ];
 
 #[test]
-fn the_statement_lists_the_four_connections_and_the_configuration_page_lists_the_same_four() {
+fn the_statement_lists_the_five_connections_and_the_configuration_page_lists_the_same_five() {
     let privacy = section(CONFIG, "Privacy");
-    for (statement, config) in FOUR_CASES {
+    for (statement, config) in FIVE_CASES {
         assert!(missing(PRIVACY, &[statement]).is_empty(), "PRIVACY.md lost the case {statement:?}");
         assert!(missing(privacy, &[config]).is_empty(), "the Privacy section of docs/config.md lost the case {config:?}");
     }
@@ -163,7 +173,7 @@ fn the_statement_lists_the_four_connections_and_the_configuration_page_lists_the
         assert!(missing(PRIVACY, &[statement]).is_empty(), "PRIVACY.md lost {statement:?}");
         assert!(missing(CONFIG, &[config]).is_empty(), "docs/config.md lost {config:?}");
     }
-    // The statement has no fifth way: nothing else in it says a connection is opened without being asked for.
+    // The statement has no sixth way: nothing else in it says a connection is opened without being asked for.
     assert!(missing(PRIVACY, &["only when you ask for one"]).is_empty());
 }
 
@@ -171,9 +181,13 @@ fn the_statement_lists_the_four_connections_and_the_configuration_page_lists_the
 fn the_comparison_fails_when_one_side_drops_a_case() {
     let privacy = section(CONFIG, "Privacy");
     let trimmed = without(privacy, "an SSH connection you start");
-    assert_eq!(missing(&trimmed, &[FOUR_CASES[0].1]), ["an SSH connection you start"]);
+    assert_eq!(missing(&trimmed, &[FIVE_CASES[0].1]), ["an SSH connection you start"]);
     let statement = without(PRIVACY, "a provider you set up");
-    assert_eq!(missing(&statement, &[FOUR_CASES[3].0]), ["a provider you set up"]);
+    assert_eq!(missing(&statement, &[FIVE_CASES[3].0]), ["a provider you set up"]);
+    // The server connection, dropped from either page.
+    let (statement_case, config_case) = FIVE_CASES[4];
+    assert_eq!(missing(&without(PRIVACY, statement_case), &[statement_case]), [statement_case]);
+    assert_eq!(missing(&without(privacy, config_case), &[config_case]), [config_case]);
 }
 
 #[test]

@@ -56,9 +56,18 @@ export default async function ({ page, url }) {
   const right = await paneBox(page, VIEW.panes[1][1]);
   const left = await paneBox(page, VIEW.panes[0][1]);
   const headerPoint = async (box) => {
-    // The right part of the header strip, left of the ×, is the canvas's (the title is a node of the page): both start a drag.
-    return { x: box.x + box.w - 60, y: box.y + 8 };
+    // The right part of the header strip, left of the ⋯ and the ×, is the canvas's (the title is a node of the page): both start a drag.
+    return { x: box.x + box.w - 100, y: box.y + 8 };
   };
+
+  // A press on the ⋯ or the × of a header is a press on a button: moving the pointer while it is down starts no drag and shows no outline.
+  for (const button of [".ph-more", ".ph-close"]) {
+    const b = await page.locator(`.panehead[data-pane="1"] ${button}`).boundingBox();
+    await drag(page, { x: b.x + b.width / 2, y: b.y + b.height / 2 }, { x: right.x + right.w / 2, y: right.y + right.h - 10 }, { release: false });
+    assert.equal(await page.locator(".drop-outline").count(), 0, `a press on ${button} starts no drag`);
+    await page.mouse.up();
+    assert.deepEqual(await sent(page, "move_pane"), [], `a press on ${button} moves no pane`);
+  }
 
   // A pane header dragged to the bottom edge of the other pane: one move_pane, edge bottom.
   await drag(page, await headerPoint(left), { x: right.x + right.w / 2, y: right.y + right.h - 10 }, { release: false });
@@ -213,9 +222,9 @@ async function releaseOutsideCase(page, url) {
   await drag(page, centre(await page.locator("#bar .tab").nth(1).boundingBox()), { x: width + 50, y: 200 });
   assert.equal(await notice(page), "Tab stays here: it cannot get a window of its own");
   await reset(page, VIEW);
-  await page.evaluate(() => window.__MOCK__.on("release_outside", () => { throw "cannot open a window: the window system refused"; }));
+  await page.evaluate(() => window.__MOCK__.on("release_outside", () => { throw "cannot open a window on /home/someone/display: the window system refused"; }));
   await drag(page, grip, { x: width + 40, y: 100 });
-  assert.equal(await notice(page), "Pane not moved: cannot open a window: the window system refused");
+  assert.equal(await notice(page), "Pane not moved. The system did not answer.", "the first sentence of the code, never the shell's own words");
   assert.deepEqual(await sent(page, "start_pane"), [], "nothing was forgotten");
 
   // A window that is going itself is refused with `no such window`: nothing is left to tell.
@@ -251,7 +260,7 @@ async function paletteCase(page, url) {
   await run("Move pane to new window");
   assert.equal((await sent(page, "tear_off_pane")).length, 2);
   assert.ok(await page.locator(".panehead").count() >= 2, "the layout is as it was");
-  assert.equal(await notice(page), "Pane not moved: a pane that is alone in its window cannot be torn off", "and the status line says why");
+  assert.equal(await notice(page), "Pane not moved. The system did not answer.", "and the status line says so in the first sentence of the code, not in the shell's words");
 }
 
 /**
@@ -412,7 +421,7 @@ async function noticeCase(page, url) {
   await page.evaluate(() => window.__MOCK__.on("tear_off_tab", () => { throw "this cannot be a window of its own"; }));
   assert.equal(await notice(page), "", "no notice before anything was refused");
   await run("Move tab to new window");
-  assert.equal(await notice(page), "Tab not moved: this cannot be a window of its own");
+  assert.equal(await notice(page), "Tab not moved. The system did not answer.");
   assert.equal(await page.locator("#status .seg.notice").getAttribute("role"), "status");
   await page.clock.fastForward(4000);
   assert.match(await notice(page), /^Tab not moved/, "still there after four seconds");

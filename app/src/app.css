@@ -55,9 +55,20 @@
   --hw-warn: #e8c15c;
   --hw-danger: #ec8272;
   --hw-info: #8fb8d8;
-  /* The height of a pane's header strip in CSS px; scene.ts sets it from the root font size on every fit. */
-  --hw-header: 24px;
+  /* The one shadow of the floating layers (docs/design.md section 4): the layer's own sheet reads this and never writes a shadow of its
+     own. In rem, so the UI scale moves it with the layer (12 px down and 40 px of blur at 100 %). */
+  --hw-shadow-float: 0 1rem 3.333rem rgb(0 0 0 / .5);
+  /* The height of a pane's header strip in CSS px; scene.ts sets it from the root font size on every fit. Until it has, the strip is
+     as high as the hit floor, which is what the scene derives for it at 100 %. */
+  --hw-header: var(--hw-hit);
+  /* The one hit floor (docs/design.md section 6): the smallest height of anything the person aims at. 28 px at 100 % and never
+     below 28 px at a smaller UI scale; the rules below raise it to 44 px for a finger. No other stylesheet writes a floor of its
+     own: it reads `var(--hw-hit)`. */
+  --hw-hit: max(28px, calc(28rem / 12));
 }
+/* A coarse pointer (a touch screen) and the tablet and phone layouts (a tablet with a mouse is still a tablet). */
+@media (pointer: coarse) { :root { --hw-hit: max(44px, calc(44rem / 12)); } }
+:root.layout-tablet, :root.layout-phone { --hw-hit: max(44px, calc(44rem / 12)); }
 
 /* The root font size is the UI scale: 12 px at 100 %. Every chrome size is in rem, so changing it scales the
    chrome and the pane headers together. */
@@ -68,6 +79,19 @@ html {
 html, body { margin: 0; height: 100%; background: var(--hw-ground); overflow: hidden; color: var(--hw-ink); }
 body { font: inherit; }
 button { font: inherit; color: inherit; }
+/* Visually hidden, still read: the polite live region of a dialog (docs/design.md 6.37). Out of the layout, so it moves nothing. */
+.vh { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; clip: rect(0 0 0 0);
+      clip-path: inset(50%); white-space: nowrap; }
+/* The armed confirm (docs/design.md 6.37): the plain label and the armed words share one grid cell, so the button is as wide as the longer
+   one whether it is armed or not; the label that is not shown is hidden and not read. Armed: the words, a danger border and an underline
+   (never rose), and under forced colours a 2 px outline. Nothing moves and nothing fades, so motion-reduce has nothing to remove. */
+/* `.dlg button` (dialogs.css) is a stronger rule than a class, so the dialogs' buttons are named here as well. */
+.arm, .dlg button.arm { display: inline-grid; justify-items: center; align-items: center; }
+.arm > .arm-plain, .arm > .arm-armed { grid-area: 1 / 1; white-space: nowrap; }
+.arm[data-armed="false"] > .arm-armed, .arm[data-armed="true"] > .arm-plain { visibility: hidden; }
+.arm[data-armed="true"], .dlg button.arm[data-armed="true"] { border-color: var(--hw-danger); color: var(--hw-danger); }
+.arm[data-armed="true"] > .arm-armed { text-decoration: underline; }
+@media (forced-colors: active) { .arm[data-armed="true"] { outline: 2px solid Mark; outline-offset: -2px; } }
 /* Labels: mono, 11 px at the base size, uppercase, tracked. */
 .label { font-size: calc(11rem / 12); text-transform: uppercase; letter-spacing: .1em; }
 #app { display: flex; flex-direction: column; height: 100%; }

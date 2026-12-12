@@ -6,9 +6,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { callsOf, emit } from "./lib.mjs";
+import { headerPx } from "./mouse-lib.mjs";
 
 const PAD = 6; // CSS px between a pane's edge and its grid (geometry.ts)
-const HEADER = 24; // CSS px of a pane's header strip at the base font size (state.headerPx); the grid starts below it
 const BG = 0x14091a;
 const MODES = { alt: false, bracketed_paste: false, mouse: false };
 const golden = JSON.parse(readFileSync(new URL("../fixtures/protocol.json", import.meta.url), "utf8"));
@@ -36,6 +36,7 @@ async function open(page, url) {
   });
   const cw = start.cell_w; // dpr 1
   const ch = start.cell_h;
+  const HEADER = await headerPx(page); // the grid starts below the pane's header strip
   // Pane 1 is the left half, pane 2 (focused) the right half of the stub's default layout.
   const origin = (pane) => c.left + (pane === 1 ? 0 : c.width / 2) + PAD;
   const geo = {
