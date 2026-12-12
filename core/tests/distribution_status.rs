@@ -469,3 +469,102 @@ fn the_release_text_of_this_version_says_what_changed_and_what_was_not_tested() 
         assert!(flat(&text).contains(phrase), "{version}: the release text does not say {phrase:?}");
     }
 }
+
+/// The names that the `## Not tested` section of every release text carries, so that a release that lists what changed
+/// cannot leave out what was never run. Compared in lower case with the white space made single.
+const NOT_TESTED_NAMES: [&str; 9] = [
+    "Windows installer",
+    "own window bar",
+    "Linux desktops",
+    "Linux aarch64",
+    "Windows ARM64",
+    "Android",
+    "reverse proxy",
+    "real Nextcloud",
+    "real cluster",
+];
+
+/// The first `@NAME@` marker of the notes template that `text` still holds.
+fn leftover_marker(text: &str) -> Option<String> {
+    let bytes = text.as_bytes();
+    let mut at = 0;
+    while let Some(start) = text[at..].find('@').map(|i| i + at) {
+        let name_len = bytes[start + 1..].iter().take_while(|b| b.is_ascii_uppercase() || **b == b'_').count();
+        if name_len > 0 && bytes.get(start + 1 + name_len) == Some(&b'@') {
+            return Some(text[start..start + name_len + 2].to_owned());
+        }
+        at = start + 1;
+    }
+    None
+}
+
+/// What the release text `text` of the file `name` lacks: the SPDX header, a list of changes, the three other sections, a
+/// marker left over from the template, and each name of [`NOT_TESTED_NAMES`] that its `## Not tested` section does not carry.
+fn release_text_problems(name: &str, text: &str) -> Vec<String> {
+    let mut problems = Vec::new();
+    if !text.starts_with("<!--") || !text.lines().take(4).any(|l| l.contains("SPDX-License-Identifier:")) {
+        problems.push(format!("{name}: no SPDX header comment"));
+    }
+    if !text.lines().any(|line| line.starts_with("## Changes since ")) {
+        problems.push(format!("{name}: no `## Changes since ` section"));
+    }
+    for title in ["Not tested", "Limits", "Upgrading"] {
+        if !text.lines().any(|line| line == format!("## {title}")) {
+            problems.push(format!("{name}: no `## {title}` section"));
+        }
+    }
+    if let Some(marker) = leftover_marker(text) {
+        problems.push(format!("{name}: the marker {marker} is left in the text"));
+    }
+    if text.lines().any(|line| line == "## Not tested") {
+        let tested = flat(section(text, "Not tested")).to_lowercase();
+        for missing in NOT_TESTED_NAMES.into_iter().filter(|n| !tested.contains(&n.to_lowercase())) {
+            problems.push(format!("{name}: the Not tested section does not name {missing:?}"));
+        }
+    }
+    problems
+}
+
+#[test]
+fn every_release_text_has_its_four_sections_and_names_what_was_not_tested() {
+    // The matcher first, on strings.
+    let names = NOT_TESTED_NAMES.map(|n| format!("- The {n} was never run.")).join("\n");
+    let full = format!(
+        "<!--\n  SPDX-FileCopyrightText: 2026 holzcloud.ch\n  SPDX-License-Identifier: GPL-3.0-only\n-->\n## Changes since 0.0.0\n\n- A change.\n\n## Not tested\n\n{names}\n\n## Limits\n\n- One.\n\n## Upgrading\n\n- Two.\n"
+    );
+    assert_eq!(release_text_problems("full", &full), Vec::<String>::new());
+    // Each name that is left out is reported by that name, and by no other.
+    for name in NOT_TESTED_NAMES {
+        let without = full.replace(&format!("- The {name} was never run.\n"), "");
+        let problems = release_text_problems("t", &without);
+        assert_eq!(problems.len(), 1, "{name}: {problems:?}");
+        assert!(problems[0].contains(&format!("{name:?}")), "{name}: {problems:?}");
+    }
+    // A name that stands in another section does not count, and a name that wraps over two lines does.
+    assert_eq!(release_text_problems("t", &full.replace("real Nextcloud", "r").replace("## Limits", "## Limits\n\nreal Nextcloud")).len(), 1);
+    assert!(release_text_problems("t", &full.replace("real Nextcloud", "real\nNextcloud")).is_empty());
+    // A missing header, a missing section and a marker left over are found.
+    assert_eq!(release_text_problems("t", &full.replacen("<!--", "<!-- x", 1).replace("SPDX-License-Identifier:", "")).len(), 1);
+    assert_eq!(release_text_problems("t", &full.replace("## Changes since 0.0.0", "## Changes")), ["t: no `## Changes since ` section"]);
+    assert_eq!(release_text_problems("t", &full.replace("## Limits", "## Limit")), ["t: no `## Limits` section"]);
+    assert_eq!(release_text_problems("t", &full.replace("## Upgrading", "## Upgrade")), ["t: no `## Upgrading` section"]);
+    assert_eq!(release_text_problems("t", &format!("{full}\n@VERSION@\n")), ["t: the marker @VERSION@ is left in the text"]);
+    assert_eq!(release_text_problems("t", &full.replace("- One.", "- Mail a@b.ch or @user.")), Vec::<String>::new());
+    assert_eq!(leftover_marker("a @x@ b @RUN_URL@"), Some("@RUN_URL@".to_owned()));
+    assert_eq!(leftover_marker("@@ @"), None);
+
+    // Then every file of the folder but the template: a later release text cannot drop a section or a name.
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("packaging").join("release");
+    let mut seen = 0;
+    for entry in std::fs::read_dir(&folder).unwrap_or_else(|error| panic!("{}: {error}", folder.display())) {
+        let path = entry.expect("a directory entry").path();
+        let name = path.file_name().and_then(|n| n.to_str()).expect("a file name").to_owned();
+        if name == "notes.md" || !name.ends_with(".md") {
+            continue;
+        }
+        seen += 1;
+        let problems = release_text_problems(&name, &release_file(&name));
+        assert!(problems.is_empty(), "{problems:#?}");
+    }
+    assert!(seen > 0, "packaging/release/ holds no release text");
+}
