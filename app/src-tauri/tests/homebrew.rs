@@ -72,31 +72,100 @@ fn the_template_and_the_committed_cask_say_the_same() {
     );
 }
 
-#[test]
-fn the_pre_release_sentence_depends_on_a_hyphen_in_the_version() {
-    let script = squash(RELEASE_SCRIPT);
-    // The sentence is produced by a `case` on the version, the way the stable cask is decided, and only for a hyphen.
-    assert!(
-        script.contains(&format!("case \"$version\" in *-*) pre_note=")),
-        "the template does not set the pre-release note for a version with a hyphen"
-    );
-    assert!(script.contains(PRE_RELEASE), "the script does not carry the pre-release sentence");
-    // The note is empty first, so a plain version gets no sentence.
-    assert!(script.contains("pre_note="), "pre_note is not initialised");
-    let init = script.find("pre_note= ").expect("pre_note is initialised empty before the case");
-    let set = script.find("*-*) pre_note=").expect("pre_note is set in a case");
-    assert!(init < set, "pre_note must be emptied before the case sets it");
-    // The committed cask is of a version with a hyphen (0.0.1-beta2 at the time of writing), so it carries the sentence.
-    let version = PREVIEW_CASK
-        .lines()
+/// The lines of the script that decide something by the version. Each is a `case` of one line.
+fn version_cases() -> Vec<&'static str> {
+    RELEASE_SCRIPT.lines().map(str::trim).filter(|line| line.contains("case \"$version\" in")).collect()
+}
+
+/// The rule the release workflow has too: a version with a hyphen or one that starts with `0.0.` is a pre-release.
+fn is_pre_release(version: &str) -> bool {
+    version.contains('-') || version.starts_with("0.0.")
+}
+
+/// The version a cask states.
+fn cask_version(cask: &str) -> &str {
+    cask.lines()
         .find_map(|line| line.trim().strip_prefix("version \""))
         .and_then(|rest| rest.strip_suffix('"'))
-        .expect("the cask has a version");
+        .expect("the cask has a version")
+}
+
+/// The committed stable cask. None until a plain version was released.
+fn stable_cask() -> Option<String> {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Casks/holzwave.rb");
+    path.exists().then(|| std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display())))
+}
+
+#[test]
+fn a_hyphen_or_a_0_0_version_is_a_pre_release() {
+    // The three places that decide by the version, and no other: the flag of the draft, the sentence of the casks, and
+    // the stable cask, which follows a version without a hyphen.
+    let cases = version_cases();
+    assert_eq!(cases.len(), 3, "the script decides something else by the version: {cases:#?}");
+    assert_eq!(cases[0], "case \"$version\" in *-* | 0.0.*) flag=--prerelease ;; esac");
+    assert_eq!(cases[1], "case \"$version\" in *-* | 0.0.*) pre_note=$(printf '\\n    This is a pre-release.') ;; esac");
+    assert!(
+        cases[2].starts_with("case \"$version\" in *-*) ;; *) write_cask \"holzwave\" \"Casks/holzwave.rb\" "),
+        "the stable cask no longer follows a version without a hyphen: {}",
+        cases[2]
+    );
+    assert_eq!(RELEASE_SCRIPT.matches("--prerelease").count(), 1, "the flag is set in a second place");
+    assert_eq!(RELEASE_SCRIPT.matches("pre_note=").count(), 2, "the note is set in a second place");
+    // The note is empty first, so a normal release gets no sentence.
+    let init = RELEASE_SCRIPT.find("pre_note=\n").expect("pre_note is initialised empty before the case");
+    let set = RELEASE_SCRIPT.find("pre_note=$(").expect("pre_note is set in a case");
+    assert!(init < set, "pre_note must be emptied before the case sets it");
+}
+
+/// What the three `case` lines of the script do for a version, run by the shell: the draft flag, the sentence, and
+/// whether the stable cask is written.
+#[cfg(unix)]
+#[test]
+fn the_shell_decides_each_version_as_the_rule_says() {
+    let program = format!(
+        "version=$1\nflag=\npre_note=\nwrite_cask() {{ echo \"stable $1\"; }}\n{}\necho \"flag $flag\"\necho \"note $pre_note\"",
+        version_cases().join("\n")
+    );
+    // (version, pre-release, stable cask)
+    for (version, pre, stable) in [
+        ("0.0.1-beta4", true, false),
+        ("0.0.1", true, true),
+        ("0.0.12", true, true),
+        ("0.1.0-rc1", true, false),
+        ("0.1.0", false, true),
+        ("0.10.0", false, true),
+        ("1.0.0", false, true),
+        ("10.0.1", false, true),
+    ] {
+        let out = std::process::Command::new("/bin/sh").args(["-c", &program, "sh", version]).output().expect("sh runs");
+        assert!(out.status.success(), "{version}: the case lines fail in the shell");
+        let out = squash(&String::from_utf8_lossy(&out.stdout));
+        assert_eq!(out.contains("flag --prerelease"), pre, "{version}: the draft flag, {out:?}");
+        assert_eq!(out.contains(PRE_RELEASE), pre, "{version}: the sentence of the casks, {out:?}");
+        assert_eq!(out.contains("stable holzwave"), stable, "{version}: the stable cask, {out:?}");
+        assert_eq!(is_pre_release(version), pre, "{version}: the rule of this file");
+    }
+}
+
+#[test]
+fn a_committed_cask_agrees_with_the_rule() {
+    let version = cask_version(PREVIEW_CASK);
     assert_eq!(
         caveats(PREVIEW_CASK).contains(PRE_RELEASE),
-        version.contains('-'),
-        "the committed cask {version} and its pre-release sentence disagree"
+        is_pre_release(version),
+        "the committed preview cask {version} and its pre-release sentence disagree"
     );
+    let Some(stable) = stable_cask() else { return };
+    let version = cask_version(&stable);
+    assert!(!version.contains('-'), "the stable cask states {version}, which is not a plain version");
+    assert_eq!(
+        caveats(&stable).contains(PRE_RELEASE),
+        is_pre_release(version),
+        "the committed stable cask {version} and its pre-release sentence disagree"
+    );
+    let text = caveats(&stable).replace(PRE_RELEASE, "");
+    assert_four_facts(&text, "Casks/holzwave.rb");
+    assert_eq!(squash(&text), squash(&template_caveats()), "Casks/holzwave.rb differs from the template");
 }
 
 #[test]

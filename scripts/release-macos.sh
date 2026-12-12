@@ -10,10 +10,11 @@
 # --publish publishes nothing by itself: it makes a draft that the owner reads and publishes by hand. The draft holds the
 # DMG and its .sha256 file only, and it needs the release text of the version, packaging/release/<version>.md.
 #
-# <version> must equal the version in app/src-tauri/tauri.conf.json (the tag is v<version>). A version with a
-# hyphen (0.0.1-alpha1, 0.0.1-beta1) is a GitHub prerelease and goes to the preview cask `holzwave@preview`; a
-# version without one is a stable release and goes to `holzwave` and also to the preview cask, so the preview
-# channel never lags behind stable.
+# <version> must equal the version in app/src-tauri/tauri.conf.json (the tag is v<version>). A version with a hyphen
+# (0.0.1-alpha1, 0.0.1-beta1) or one that starts with 0.0. (0.0.1) is a GitHub pre-release, and the caveats of its
+# casks say so; a plain 0.1.0 or later is a normal release. The preview cask `holzwave@preview` follows every version.
+# The stable cask `holzwave` follows a version without a hyphen, 0.0.1 among them, so the preview channel never lags
+# behind it.
 #
 # The app is signed ad hoc only (no Developer ID, no notarisation: there is no Apple developer account, see
 # docs/signing.md), under the fixed identifier `ch.holzcloud.holzwave` (wsh: `ch.holzcloud.holzwave.wsh`), by the
@@ -89,7 +90,7 @@ echo "sha256 $sum"
 if [ "$publish" = 1 ]; then
   git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1 && { echo "tag $tag exists already" >&2; exit 1; }
   flag=
-  case "$version" in *-*) flag=--prerelease ;; esac
+  case "$version" in *-* | 0.0.*) flag=--prerelease ;; esac
   notes=$(mktemp)
   {
     echo "holzWave $version for macOS (Apple Silicon)."
@@ -111,10 +112,11 @@ if [ "$publish" = 1 ]; then
 fi
 
 if [ "$casks" = 1 ]; then
-  # A version with a hyphen is a pre-release; the caveats of its casks say so. The text of the caveats is pinned by
-  # app/src-tauri/tests/homebrew.rs and has to stay the same as in the committed Casks/holzwave@preview.rb.
+  # A version with a hyphen or one that starts with 0.0. is a pre-release, as in .github/workflows/release.yml; the
+  # caveats of its casks say so. The text of the caveats is pinned by app/src-tauri/tests/homebrew.rs and has to stay
+  # the same as in the committed Casks/holzwave@preview.rb.
   pre_note=
-  case "$version" in *-*) pre_note=$(printf '\n    This is a pre-release.') ;; esac
+  case "$version" in *-* | 0.0.*) pre_note=$(printf '\n    This is a pre-release.') ;; esac
   write_cask() { # <token> <file> <conflict>
     cat > "$2" <<CASK
 # $4
