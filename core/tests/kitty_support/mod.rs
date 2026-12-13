@@ -20,8 +20,9 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use libghostty_vt::alloc::Allocator;
+use libghostty_vt::effect::OnPtyWrite;
+use libghostty_vt::point::{Coordinate as PointCoordinate, Point};
 use libghostty_vt::render::{ImageIterator, ImageLayer, KittyPlacementKind};
-use libghostty_vt::terminal::{Point, PointCoordinate};
 use libghostty_vt::{RenderState, Terminal};
 
 /// The escape byte.
@@ -342,7 +343,7 @@ pub fn placeholder_row(image_id: u32, row: usize, cols: usize) -> Vec<u8> {
 
 /// A raw terminal with its render state, an image-placement iterator and the sink for what the terminal writes back.
 pub struct Raw {
-    pub terminal: Terminal<'static, 'static>,
+    pub terminal: Terminal<'static>,
     state: RenderState<'static>,
     images: ImageIterator<'static>,
     /// Everything the terminal wrote back to the program (Kitty replies, size reports, ...), in order.
@@ -380,7 +381,7 @@ pub fn raw_terminal_with_alloc(
     storage_limit: u64,
     alloc: &'static Allocator<'static>,
 ) -> Raw {
-    raw_from(Terminal::new_with_alloc(alloc, cols, rows).expect("terminal"), cols, rows, cell_px, storage_limit)
+    raw_from(Terminal::new_in(alloc, cols, rows).expect("terminal"), cols, rows, cell_px, storage_limit)
 }
 
 /// The allocator of Rust's global allocator as a libghostty allocator, leaked so that it lives for the process. With a
@@ -389,24 +390,31 @@ pub fn global_allocator() -> &'static Allocator<'static> {
     Box::leak(Box::new(Allocator::GLOBAL))
 }
 
+/// What the terminal writes back, collected. A callback inside the library: a plain push, no unwrap, no panic path.
+struct PtySink(Rc<RefCell<Vec<u8>>>);
+
+impl OnPtyWrite for PtySink {
+    fn on_pty_write<'t>(&mut self, _terminal: &'t Terminal<'_>, data: &'t [u8]) {
+        if let Ok(mut buf) = self.0.try_borrow_mut() {
+            buf.extend_from_slice(data);
+        }
+    }
+}
+
 fn raw_from(
-    mut terminal: Terminal<'static, 'static>,
+    mut terminal: Terminal<'static>,
     cols: u16,
     rows: u16,
     cell_px: (u32, u32),
     storage_limit: u64,
 ) -> Raw {
-    terminal.set_kitty_image_storage_limit(storage_limit).expect("storage limit");
+    terminal.set_kitty_image_storage_limit(Some(storage_limit)).expect("storage limit");
     terminal.resize(cols, rows, cell_px.0, cell_px.1).expect("resize");
     let replies: Rc<RefCell<Vec<u8>>> = Rc::default();
-    let sink = replies.clone();
-    // A callback inside the library: a plain push, no unwrap, no panic path.
     terminal
-        .on_pty_write(move |_t, data| {
-            if let Ok(mut buf) = sink.try_borrow_mut() {
-                buf.extend_from_slice(data);
-            }
-        })
+        .register_effects(PtySink(replies.clone()))
+        .expect("effects")
+        .with_on_pty_write()
         .expect("pty sink");
     Raw {
         terminal,
@@ -486,7 +494,7 @@ impl Raw {
 
     /// Whether an image with this id is stored (its pixels may still be pending).
     pub fn has_image(&self, id: u32) -> bool {
-        self.terminal.kitty_graphics().ok().and_then(|g| g.image(id)).is_some()
+        self.terminal.kitty_graphics().is_ok_and(|graphics| graphics.image(id).is_some())
     }
 
     /// The number of images in the storage of the active screen among ids `1..=max_id` (the storage has no count

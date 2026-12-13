@@ -294,12 +294,12 @@ fn animation_builders_play_frames_on_the_tick() {
     assert_eq!(replies, "\\x1b_Gi=5;OK\\x1b\\\\\\x1b_Gi=5,r=2;OK\\x1b\\\\\\x1b_Gi=5,r=3;OK\\x1b\\\\");
 
     // Frames alone do not animate: the control command starts the loop.
-    assert_eq!(t.terminal.kitty_graphics_animation_tick(0).unwrap(), None, "nothing plays before a=a,s=3");
+    assert_eq!(t.terminal.kitty_graphics().unwrap().tick_animation(0).unwrap(), None, "nothing plays before a=a,s=3");
     t.feed(&animation_control(5, "s=3,v=1"));
     let mut seen = Vec::new();
     let mut due = Vec::new();
     for now in [0u64, 10, 50, 100, 150] {
-        due.push(t.terminal.kitty_graphics_animation_tick(now).unwrap());
+        due.push(t.terminal.kitty_graphics().unwrap().tick_animation(now).unwrap());
         let graphics = t.terminal.kitty_graphics().unwrap();
         seen.push(graphics.image(5).unwrap().data().unwrap().unwrap().to_vec());
     }
