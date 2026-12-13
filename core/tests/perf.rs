@@ -28,7 +28,7 @@ use std::sync::{Arc, Mutex, MutexGuard, mpsc};
 use std::time::{Duration, Instant};
 
 use common::{Xorshift64, engine, wait_until};
-use holzwave_core::engine::{DomKey, Mods};
+use holzwave_core::engine::{DomKey, Mods, SearchOp};
 use holzwave_core::pane::{DEFAULT_SCROLLBACK, PaneEvent, PaneHandle, PaneSpec};
 use holzwave_core::wire::FrameEncoder;
 use holzwave_core::{GhosttyEngine, TerminalEngine};
@@ -92,6 +92,64 @@ fn perf_update_encode() {
         means_ms.push(total / f64::from(FRAMES) * 1000.0);
     }
     report("core.update_encode_ms", "ms", &means_ms);
+}
+
+/// The lines of history under a measured search, and the lines the limit leaves room for, so that the lines fed during
+/// the measurement push no match out.
+const SEARCH_LINES: usize = 10_000;
+const SEARCH_SCROLLBACK: usize = 10 * SEARCH_LINES;
+
+/// The metric of a frame while a search is open: `SEARCH_LINES` lines of which `hits` (spread evenly) hold the needle, the
+/// search set, then per frame one new line without it, the engine update and the wire encode. The mean of 200 frames per
+/// run after a warm-up frame, 5 runs; the time of a frame includes feeding its line.
+fn search_frame(metric: &str, hits: usize) {
+    let _one = exclusive();
+    const FRAMES: u32 = 200;
+    const RUNS: usize = 5;
+    const NEW_LINE: &[u8] = b"a line of new output without a hit\r\n";
+    let mut e = GhosttyEngine::new(COLS, ROWS, SEARCH_SCROLLBACK).expect("engine");
+    let every = SEARCH_LINES / hits;
+    for n in 1..=SEARCH_LINES {
+        let word = if n % every == 0 { "needle" } else { "pebble" };
+        e.feed(format!("{n:05} the quick brown fox jumps over the lazy dog, {word}\r\n").as_bytes());
+    }
+    assert_eq!(e.search(SearchOp::Set("needle".to_owned())).expect("search").total, hits);
+    let mut enc = FrameEncoder::new(1);
+    let mut frame_of_a_line = |e: &mut GhosttyEngine| {
+        e.feed(NEW_LINE);
+        let update = e.update().expect("update");
+        assert_eq!(update.search.expect("the search stays open").total, hits);
+        let frame = enc.encode(update).expect("a new line is a new frame");
+        black_box(frame);
+    };
+    // Warm up: the first update builds the library's render state.
+    frame_of_a_line(&mut e);
+
+    let mut means_ms = Vec::with_capacity(RUNS);
+    for _ in 0..RUNS {
+        let mut total = 0.0f64;
+        for _ in 0..FRAMES {
+            let started = Instant::now();
+            frame_of_a_line(&mut e);
+            total += started.elapsed().as_secs_f64();
+        }
+        means_ms.push(total / f64::from(FRAMES) * 1000.0);
+    }
+    report(metric, "ms", &means_ms);
+}
+
+/// A frame while a search with a hundred matches is open.
+#[test]
+#[ignore = "a measurement: sh scripts/perf-check.sh"]
+fn perf_search_frame_100() {
+    search_frame("core.search_frame_100_ms", 100);
+}
+
+/// A frame while a search with ten thousand matches is open.
+#[test]
+#[ignore = "a measurement: sh scripts/perf-check.sh"]
+fn perf_search_frame_10000() {
+    search_frame("core.search_frame_10000_ms", 10_000);
 }
 
 /// A fixed corpus of `bytes` or a little more, built from a seed so that every run and every machine feeds the same bytes:

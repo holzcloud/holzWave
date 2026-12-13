@@ -18,6 +18,14 @@
 // `--skip` is a comma separated list of name parts; a metric whose name contains one is `not-measured` as well (the container
 // does not judge the p99 metrics: the Docker VM moves its tail latency by a factor of 5 between sessions).
 //
+// `--percent <n>` is a second, strict mode: the owner's 10 % rule for a change of the terminal engine (`--percent 10`). It
+// compares two records of the same machine on the medians. The loss of a metric is how much slower, smaller in throughput
+// or larger in memory the second record is, in percent of the first, with no factor and no slack. A loss above n is
+// `worse`, up to and including n is `ok`, and a metric that only one record has, or whose unit differs, is `cannot-judge`.
+// It judges every metric, so it takes neither `--scope` nor `--skip`. Its lines read
+// `<verdict> <name> <baseline> -> <current> (loss <percent> %)`, a gain as a negative loss. The tolerance table above is
+// the guard's and is not used here.
+//
 // Output: one line per metric (`<verdict> <name> <baseline> -> <current> (limit <limit>)`), then `PERF OK` or `PERF WORSE`.
 // Exit status: 0 pass, 1 a metric is worse or cannot be judged, 2 a file that cannot be read or wrong arguments. Node
 // built-ins only.
@@ -103,9 +111,39 @@ export function compare(baseline, run, { scope = [""], skip = [] } = {}) {
   return { ok, results };
 }
 
+/** Room for the rounding of floating point numbers, so that a loss of exactly the limit stays within it. */
+const ROUNDING_PERCENT = 1e-9;
+
+/**
+ * The percent mode: `{ ok, results: [{ name, verdict, baseline, current, loss }] }`, the loss in percent or `null` when the
+ * metric cannot be judged. `ok` is false for `worse`, for `cannot-judge` and when there is no metric at all.
+ */
+export function comparePercent(baseline, run, limitPercent) {
+  checkSet(baseline, "baseline");
+  checkSet(run, "run");
+  if (!positiveFinite(limitPercent) || limitPercent > 100) throw new TypeError("the percent limit is above 0 and at most 100");
+  const metricOf = (set, name) => (Object.hasOwn(set.metrics, name) ? set.metrics[name] : null);
+
+  const results = [];
+  for (const name of new Set([...Object.keys(baseline.metrics), ...Object.keys(run.metrics)])) {
+    const b = metricOf(baseline, name);
+    const r = metricOf(run, name);
+    if (b === null || r === null || b.unit !== r.unit) {
+      results.push({ name, verdict: "cannot-judge", baseline: b?.median ?? null, current: r?.median ?? null, loss: null });
+      continue;
+    }
+    const change = TOLERANCE[b.unit].better === "lower" ? r.median - b.median : b.median - r.median;
+    const loss = (change / b.median) * 100;
+    const verdict = loss > limitPercent + ROUNDING_PERCENT ? "worse" : "ok";
+    results.push({ name, verdict, baseline: b.median, current: r.median, loss });
+  }
+  return { ok: results.length > 0 && results.every((x) => x.verdict === "ok"), results };
+}
+
 // ---- the command line ----------------------------------------------------------------------------------------------
 
-const USAGE = "usage: node scripts/perf-compare.mjs <baseline.json> <run.json> [--scope core.,server.] [--skip _p99_]\n";
+const USAGE = "usage: node scripts/perf-compare.mjs <baseline.json> <run.json> [--scope core.,server.] [--skip _p99_]\n" +
+  "       node scripts/perf-compare.mjs --percent <n> <baseline.json> <run.json>\n";
 
 function readJson(path, what) {
   let text;
@@ -127,6 +165,7 @@ function main(argv) {
   const files = [];
   let scope;
   let skip;
+  let percent;
   for (let i = 0; i < argv.length; i += 1) {
     if (argv[i] === "--scope") {
       i += 1;
@@ -142,12 +181,25 @@ function main(argv) {
         return 2;
       }
       skip = argv[i].split(",");
+    } else if (argv[i] === "--percent") {
+      i += 1;
+      const value = argv[i] ?? "";
+      const n = /^\d+(\.\d+)?$/.test(value) ? Number(value) : Number.NaN;
+      if (!(n > 0 && n <= 100) || percent !== undefined) {
+        process.stderr.write(`perf-compare: --percent needs one number above 0 and at most 100\n${USAGE}`);
+        return 2;
+      }
+      percent = n;
     } else if (argv[i].startsWith("--")) {
       process.stderr.write(`perf-compare: unknown option ${argv[i]}\n${USAGE}`);
       return 2;
     } else {
       files.push(argv[i]);
     }
+  }
+  if (percent !== undefined && (scope !== undefined || skip !== undefined)) {
+    process.stderr.write(`perf-compare: --percent judges every metric and takes neither --scope nor --skip\n${USAGE}`);
+    return 2;
   }
   if (files.length !== 2) {
     process.stderr.write(USAGE);
@@ -157,14 +209,19 @@ function main(argv) {
   try {
     const baseline = readJson(files[0], "baseline");
     const run = readJson(files[1], "run file");
-    result = compare(baseline, run, { ...(scope === undefined ? {} : { scope }), ...(skip === undefined ? {} : { skip }) });
+    result =
+      percent === undefined
+        ? compare(baseline, run, { ...(scope === undefined ? {} : { scope }), ...(skip === undefined ? {} : { skip }) })
+        : comparePercent(baseline, run, percent);
   } catch (e) {
     process.stderr.write(`perf-compare: ${e instanceof Error ? e.message : String(e)}\n`);
     return 2;
   }
   for (const r of result.results) {
-    const limit = r.limit === null ? "" : ` (limit ${show(r.limit)})`;
-    process.stdout.write(`${r.verdict} ${r.name} ${show(r.baseline)} -> ${show(r.current)}${limit}\n`);
+    let note = "";
+    if (percent === undefined) note = r.limit === null ? "" : ` (limit ${show(r.limit)})`;
+    else if (r.loss !== null) note = ` (loss ${r.loss.toFixed(1)} %)`;
+    process.stdout.write(`${r.verdict} ${r.name} ${show(r.baseline)} -> ${show(r.current)}${note}\n`);
   }
   process.stdout.write(result.ok ? "PERF OK\n" : "PERF WORSE\n");
   return result.ok ? 0 : 1;
