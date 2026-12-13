@@ -4,6 +4,9 @@
 /target/
 **/*.rs.bk
 
+# The terminal engine: downloads and builds of scripts/engine.sh, never in git
+.engine/
+
 # Node
 node_modules/
 dist/
