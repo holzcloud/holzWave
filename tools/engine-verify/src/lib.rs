@@ -19,7 +19,7 @@ use sha2::{Digest, Sha256};
 pub const MAX_ARCHIVE_BYTES: u64 = 64 * 1024 * 1024;
 
 /// Every key a pin holds, each exactly once.
-const KEYS: [&str; 13] = [
+const KEYS: [&str; 14] = [
     "version",
     "tag",
     "commit",
@@ -33,6 +33,7 @@ const KEYS: [&str; 13] = [
     "minisign-key",
     "optimize",
     "zig",
+    "binding-revision",
 ];
 
 /// One archive of the source release, as the pin names it.
@@ -56,6 +57,8 @@ pub struct Pin {
     pub minisign_key: PublicKey,
     pub optimize: String,
     pub zig: String,
+    /// The revision of the Rust binding that links this release, 40 lower-case hex digits.
+    pub binding_revision: String,
 }
 
 /// What did not match. Each variant displays as one sentence that names the expectation.
@@ -184,6 +187,7 @@ impl Pin {
             minisign_key,
             optimize: text_of("optimize")?,
             zig: text_of("zig")?,
+            binding_revision: hex_of("binding-revision", 40, "40 lower-case hex digits")?,
         })
     }
 

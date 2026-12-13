@@ -20,4 +20,5 @@ deps-sha256=a4165a3ad16193a0740eb77d1b1379d43cfd90f42d42a89bf74ce21794eb5ac8
 minisign-key=RWQlAjJC23149WL2sEpT/l0QKy7hMIFhYdQOFy0Z7z7PbneUgvlsnYcV
 optimize=ReleaseSafe
 zig=0.17.1
+# The revision of the Rust binding (libghostty-rs) that links this release, as core/Cargo.toml and Cargo.lock name it.
 binding-revision=0d92d01ea5da465961d82f33a3eacbdb40b38a56

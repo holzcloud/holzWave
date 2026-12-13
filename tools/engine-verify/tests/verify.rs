@@ -38,8 +38,10 @@ fn pin_text(data: &[u8]) -> String {
          deps-sha256={other}\n\
          minisign-key={key}\n\
          optimize=ReleaseSafe\n\
-         zig=0.0.0\n",
+         zig=0.0.0\n\
+         binding-revision={binding}\n",
         commit = "a".repeat(40),
+        binding = "b".repeat(40),
         bytes = data.len(),
         other = "0".repeat(64),
         key = KEY.trim(),
@@ -194,6 +196,7 @@ fn a_pin_with_a_value_that_is_malformed_in_another_way_is_refused() {
         ("source-file=good.bin", "source-file=deps.bin", "deps-file"),
         ("version=0.0.0", "version=0.0.0 1", "version"),
         ("commit=a", "commit=g", "commit"),
+        ("binding-revision=b", "binding-revision=B", "binding-revision"),
         ("minisign-key=", "minisign-key=A", "minisign-key"),
     ] {
         let error = pin_refusal(from, to);
