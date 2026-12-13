@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { collect } from "../../../scripts/perf-collect.mjs";
 import { compare, TOLERANCE } from "../../../scripts/perf-compare.mjs";
+import * as percentMode from "../../../scripts/perf-compare.mjs";
 import { BASELINE_KEYS, mergeBaseline, parseMachine } from "../../../scripts/perf-baseline.mjs";
 
 const script = (name) => fileURLToPath(new URL(`../../../scripts/${name}`, import.meta.url));
@@ -284,6 +285,94 @@ test("perf-collect.mjs writes the run file, and exits 2 without writing it for a
     assert.equal(bad.status, 2);
     assert.match(bad.stderr, /no PERF line/);
     assert.equal(existsSync(none), false);
+  });
+});
+
+// ---- the percent mode: the limit for an engine change -------------------------------------------------------------
+
+/** The verdict of one metric in percent mode with a 10 % limit, baseline median against current median. */
+function percentVerdict(unit, baseline, current) {
+  const name = "core.x";
+  const set = (median) => ({ metrics: { [name]: metric(unit, median) } });
+  const r = percentMode.comparePercent(set(baseline), set(current), 10);
+  assert.equal(r.ok, verdictOf(r, name) === "ok");
+  return verdictOf(r, name);
+}
+
+test("in percent mode a time loss of exactly 10.0 % is ok and 10.1 % is worse", () => {
+  assert.equal(percentVerdict("ms", 1.0, 1.1), "ok");
+  assert.equal(percentVerdict("ms", 1.0, 1.101), "worse");
+  assert.equal(percentVerdict("ms", 1.0, 0.2), "ok");
+});
+
+test("in percent mode lower throughput is the loss", () => {
+  assert.equal(percentVerdict("mib_s", 100, 90.0), "ok");
+  assert.equal(percentVerdict("mib_s", 100, 89.9), "worse");
+  assert.equal(percentVerdict("mib_s", 100, 500), "ok");
+});
+
+test("in percent mode memory above the limit is worse, without any slack", () => {
+  assert.equal(percentVerdict("mib", 2.0, 2.2), "ok");
+  assert.equal(percentVerdict("mib", 2.0, 2.21), "worse");
+});
+
+test("in percent mode a metric of only one record cannot be judged and fails", () => {
+  const one = { metrics: { "core.a_ms": metric("ms", 1) } };
+  const two = { metrics: { "core.a_ms": metric("ms", 1), "core.b_ms": metric("ms", 1) } };
+  for (const [baseline, current] of [[one, two], [two, one]]) {
+    const r = percentMode.comparePercent(baseline, current, 10);
+    assert.equal(verdictOf(r, "core.b_ms"), "cannot-judge");
+    assert.equal(verdictOf(r, "core.a_ms"), "ok");
+    assert.equal(r.ok, false);
+  }
+  assert.equal(percentMode.comparePercent({ metrics: {} }, { metrics: {} }, 10).ok, false, "nothing to judge is no pass");
+});
+
+test("in percent mode a unit that differs between the records fails", () => {
+  const baseline = { metrics: { "core.a_ms": metric("ms", 1) } };
+  const r = percentMode.comparePercent(baseline, { metrics: { "core.a_ms": metric("mib", 1) } }, 10);
+  assert.equal(verdictOf(r, "core.a_ms"), "cannot-judge");
+  assert.equal(r.ok, false);
+});
+
+test("the percent mode refuses a limit that is not above 0 and at most 100", () => {
+  const b = { metrics: { "core.a_ms": metric("ms", 1) } };
+  for (const bad of [0, -1, 101, Number.NaN, Number.POSITIVE_INFINITY, "10", undefined]) {
+    assert.throws(() => percentMode.comparePercent(b, b, bad), /percent/, String(bad));
+  }
+  assert.equal(percentMode.comparePercent(b, b, 100).ok, true);
+});
+
+test("perf-compare.mjs --percent prints the loss of every metric and the verdict", () => {
+  const b = { metrics: { "core.a_ms": metric("ms", 1), "core.p_mib_s": metric("mib_s", 100) } };
+  const atLimit = { metrics: { "core.a_ms": metric("ms", 1.1), "core.p_mib_s": metric("mib_s", 120) } };
+  const over = { metrics: { "core.a_ms": metric("ms", 1.101) } };
+  withFiles({ "b.json": b, "at.json": atLimit, "over.json": over }, (p) => {
+    const pass = run("perf-compare.mjs", ["--percent", "10", p["b.json"], p["at.json"]]);
+    assert.equal(pass.status, 0, pass.stderr);
+    assert.match(pass.stdout, /^ok core\.a_ms 1 -> 1\.1 \(loss 10\.0 %\)$/m);
+    assert.match(pass.stdout, /^ok core\.p_mib_s 100 -> 120 \(loss -20\.0 %\)$/m);
+    assert.match(pass.stdout, /^PERF OK$/m);
+    const fail = run("perf-compare.mjs", [p["b.json"], p["over.json"], "--percent", "10"]);
+    assert.equal(fail.status, 1, fail.stderr);
+    assert.match(fail.stdout, /^worse core\.a_ms 1 -> 1\.101 \(loss 10\.1 %\)$/m);
+    assert.match(fail.stdout, /^cannot-judge core\.p_mib_s 100 -> -$/m);
+    assert.match(fail.stdout, /^PERF WORSE$/m);
+  });
+});
+
+test("perf-compare.mjs exits 2 for a bad --percent and for --percent together with a scope", () => {
+  const b = { metrics: { "core.a_ms": metric("ms", 1) } };
+  withFiles({ "b.json": b }, (p) => {
+    const args = (...extra) => run("perf-compare.mjs", [p["b.json"], p["b.json"], ...extra]);
+    for (const extra of [["--percent"], ["--percent", ""], ["--percent", "0"], ["--percent", "101"], ["--percent", "-5"], ["--percent", "ten"]]) {
+      const out = args(...extra);
+      assert.equal(out.status, 2, extra.join(" "));
+      assert.match(out.stderr, /percent/);
+    }
+    assert.equal(args("--percent", "10", "--percent", "10").status, 2);
+    assert.equal(args("--percent", "10", "--scope", "core.").status, 2);
+    assert.equal(args("--percent", "10", "--skip", "_p99_").status, 2);
   });
 });
 
