@@ -1,0 +1,1 @@
+b"SearchState { total: 0, current: None }\nsearch None matches []"

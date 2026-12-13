@@ -1,0 +1,1 @@
+b"line: Some(\"0123456789abcdefghij-end\")\ndragged: Some(\"789abcdefghij-end\\nnext\")"

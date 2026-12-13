@@ -1,0 +1,1 @@
+b"before: scrollback 0 cursor Some((2, 3))\n$ make\nout one\nout two\n$\n\n\nafter: scrollback 4 cursor Some((0, 0))\n\n\n\n\n\n\n"

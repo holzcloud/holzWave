@@ -1,0 +1,1 @@
+b"mark : scrollback 0 cursor Some((12, 2))\nold output\n$ echo abcdefghijklmnopqr\nstuvwxyz0123\n\n\n\n\nmark \\x1b]133;A\\x07: scrollback 0 cursor Some((12, 2))\nold output\n$ echo abcdefghijklmnopqr\nstuvwxyz0123\n\n\n\n\nmark \\x1b]133;A;redraw=last\\x07: scrollback 0 cursor Some((12, 2))\nold output\n$ echo abcdefghijklmnopqr\n\n\n\n\n"

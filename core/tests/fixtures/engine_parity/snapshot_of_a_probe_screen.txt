@@ -1,0 +1,1 @@
+b"\x1b[?12h\x1b[3g\x1b[9G\x1bH\x1b[17G\x1bH\x1b[Hhistory 3\r\nhistory 4\r\nhistory 5\r\nhistory 6\r\nhistory 7\r\nhistory 8\r\n\x1b[0m\x1b[38;5;1mred\x1b[0m \x1b[0m\x1b[1mbold\x1b[0m \x1b[0m\x1b[48;5;25mindexed\x1b[0m\r\n\x1b[0m\x1b[38;2;1;2;3mtrue\x1b[0m \x1b]8;;https://example.org/a\x1b\\link\r\n\x1b]8;;\x1b\\wide \xe4\xb8\x96\xe7\x95\x8c end\x1b[2;5r\x1b[4;3H\x1b[0m\x1b[5 q"

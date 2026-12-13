@@ -1,0 +1,1 @@
+b"column 5: Some(\"two-three_four\")\ncolumn 20: Some(\"/usr/bin\")\ncolumn 30: Some(\"five\")\ncolumn 3: None"

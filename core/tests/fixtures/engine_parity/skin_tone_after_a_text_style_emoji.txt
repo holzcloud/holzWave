@@ -1,0 +1,1 @@
+b"cursor report \\x1b[1;3R\n0=\"\xe2\x98\x9d\xf0\x9f\x8f\xbd\"/Narrow 1=\"x\"/Narrow 2=\"\"/Narrow 3=\"\"/Narrow 4=\"\"/Narrow"

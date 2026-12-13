@@ -1,0 +1,1 @@
+b"row 0: Some(\"padded\")\nrow 1: Some(\"coloured\")\nrow 2: Some(\"indented\")\nrow 3: None\nall: Some(\"padded\\ncoloured\\n  indented\\n\\nlast\")"

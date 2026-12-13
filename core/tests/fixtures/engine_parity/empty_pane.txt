@@ -1,0 +1,1 @@
+b"scrollback 0 selection None text None\nsnapshot: \x1b[3g\x1b[9G\x1bH\x1b[17G\x1bH\x1b[H\r\n\r\n\r\n\r\n\x1b[1;1H\x1b[0m"
