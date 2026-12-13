@@ -1,0 +1,123 @@
+<!--
+  SPDX-FileCopyrightText: 2026 holzcloud.ch
+  SPDX-License-Identifier: GPL-3.0-only
+-->
+# Engine upgrade to libghostty-vt 1.1.0: performance record
+
+Throughput and memory of the terminal engine before and after the upgrade, on one machine. A loss of more than 10 % in
+throughput or in memory per pane is judged by the owner before the new engine is accepted.
+
+The record of the old engine is [`engine-old-darwin-arm64.json`](engine-old-darwin-arm64.json).
+
+## Machine
+
+| | |
+|---|---|
+| CPU | Apple M1 Max, 10 cores (8 performance, 2 efficiency) |
+| Memory | 32 GB |
+| System | macOS 27.2.1 (26B131) |
+| Power | mains, battery at 100 %, low power mode off |
+| Date | 2026-12-13 |
+
+A desktop session was open during the runs (applications idle, no compiler running).
+
+Every run started only when the 1-minute load average was below 2.0 and no compiler was running. The load average read
+before the runs that make up the record, and before their partners:
+
+| Run | Load average (1, 5, 15 minutes) | Part of the record |
+|---|---|---|
+| core, run 9 | 1.57, 2.15, 3.60 | yes |
+| core, run 4 | 1.94, 4.00, 4.96 | partner |
+| server, run 1 | 1.85, 4.79, 5.14 | yes |
+| server, run 2 | 1.93, 4.44, 5.05 | partner |
+
+## Build
+
+| | |
+|---|---|
+| Measured engine tree | commit `d55873e`: engine sources, pins, lock file and build scripts unchanged |
+| Checkout of the runs | commit `e7f5a9c`, which adds only tests, the two search metrics and the percent comparison; the record names it |
+| Binding | libghostty-rs `575ed6b8ceb79ffaf247ecf7e34333876b0d5be4` |
+| Engine | Ghostty `521cf2c5d30bd48028ca61546c64e7913764073d` |
+| Engine optimisation | Zig `ReleaseFast`, which the old binding chooses for a release profile |
+| Toolchain | rustc 1.100.1, Zig 0.17.1 |
+| Cargo profile | `release` (thin LTO, one codegen unit) |
+
+## Method
+
+```sh
+sh scripts/perf-check.sh --measure-only core
+node scripts/perf-baseline.mjs target/perf-run.json perf/engine-old-darwin-arm64.json
+sh scripts/perf-check.sh --measure-only server
+node scripts/perf-baseline.mjs target/perf-run.json perf/engine-old-darwin-arm64.json
+```
+
+The number of runs behind each median is the column "Runs" of the table below. `core.search_frame_100_ms` and
+`core.search_frame_10000_ms` are the mean time of one new line of output plus the next frame while a search with that many
+matches in 10,000 lines of history is open, at 160 by 50 cells.
+
+A core result counts when two runs agree within 5 % on every median. Runs 4 and 9 do (largest difference 2.8 %); the
+record is run 9. The two server runs agree within 2.1 %.
+
+It took ten core runs to find such a pair, because some timings repeat much worse than the rest. This is the noise floor
+of this machine, lowest and highest median over all runs:
+
+| Metric | Runs compared | Lowest | Highest | Spread |
+|---|---|---|---|---|
+| `core.key_to_frame_p50_ms` | 10 | 0.128 | 0.145 | 13.2 % |
+| `core.key_to_frame_p99_ms` | 10 | 0.518 | 0.983 | 89.9 % |
+| `core.memory_pane_empty_mib` | 10 | 0.934 | 0.936 | 0.2 % |
+| `core.memory_pane_images_mib` | 10 | 65.97 | 65.98 | 0.0 % |
+| `core.memory_pane_scrollback_mib` | 10 | 13.80 | 13.80 | 0.0 % |
+| `core.pane_output_mib_s` | 10 | 47.50 | 48.36 | 1.8 % |
+| `core.pane_start_ms` | 10 | 8.277 | 10.92 | 31.9 % |
+| `core.parse_mib_s` | 10 | 64.43 | 65.10 | 1.0 % |
+| `core.search_frame_10000_ms` | 10 | 0.666 | 0.704 | 5.8 % |
+| `core.search_frame_100_ms` | 10 | 0.481 | 0.511 | 6.3 % |
+| `core.update_encode_ms` | 10 | 0.424 | 0.428 | 1.0 % |
+| `server.key_to_frame_p50_ms` | 2 | 0.517 | 0.527 | 2.0 % |
+| `server.key_to_frame_p99_ms` | 2 | 1.154 | 1.174 | 1.7 % |
+| `server.memory_pane_empty_mib` | 2 | 0.430 | 0.431 | 0.2 % |
+| `server.memory_pane_scrollback_mib` | 2 | 6.700 | 6.703 | 0.0 % |
+| `server.reattach_ms` | 2 | 9.716 | 9.923 | 2.1 % |
+
+Memory and throughput repeat well within the 10 % limit. A difference of more than 10 % in `core.key_to_frame_p50_ms`,
+`core.key_to_frame_p99_ms` or `core.pane_start_ms` from a single run can be noise and needs repeated runs on both engines
+before it is judged.
+
+## Old engine
+
+| Metric | Median | p95 | Unit | Runs |
+|---|---|---|---|---|
+| `core.key_to_frame_p50_ms` | 0.129 | 0.141 | ms | 5 |
+| `core.key_to_frame_p99_ms` | 0.576 | 0.886 | ms | 5 |
+| `core.memory_pane_empty_mib` | 0.934 | 0.936 | mib | 5 |
+| `core.memory_pane_images_mib` | 65.98 | 65.99 | mib | 5 |
+| `core.memory_pane_scrollback_mib` | 13.80 | 13.80 | mib | 5 |
+| `core.pane_output_mib_s` | 48.19 | 48.34 | mib_s | 5 |
+| `core.pane_start_ms` | 9.774 | 12.74 | ms | 10 |
+| `core.parse_mib_s` | 64.55 | 64.63 | mib_s | 5 |
+| `core.search_frame_10000_ms` | 0.667 | 0.780 | ms | 5 |
+| `core.search_frame_100_ms` | 0.483 | 0.543 | ms | 5 |
+| `core.update_encode_ms` | 0.426 | 0.427 | ms | 5 |
+| `server.key_to_frame_p50_ms` | 0.517 | 0.573 | ms | 9 |
+| `server.key_to_frame_p99_ms` | 1.154 | 1.527 | ms | 9 |
+| `server.memory_pane_empty_mib` | 0.430 | 0.432 | mib | 5 |
+| `server.memory_pane_scrollback_mib` | 6.700 | 6.726 | mib | 5 |
+| `server.reattach_ms` | 9.716 | 10.08 | ms | 10 |
+
+## New engine
+
+Filled when the measurement on the new engine is done.
+
+## Comparison
+
+Filled when the measurement on the new engine is done, with `node scripts/perf-compare.mjs --percent 10`.
+
+## Behaviour differences
+
+Filled when the measurement on the new engine is done; the reference is `core/tests/engine_parity.rs`.
+
+## Platforms
+
+Filled when the measurement on the new engine is done. So far only macOS on arm64 is measured.
