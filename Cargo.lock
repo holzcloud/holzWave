@@ -80,12 +80,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "allocator-api2"
-version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c880a97d28a3681c0267bd29cff89621202715b065127cd445fa0f0fe0aa2880"
-
-[[package]]
 name = "ammonia"
 version = "4.2.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2423,7 +2417,6 @@ dependencies = [
 name = "holzwave-core"
 version = "0.0.1"
 dependencies = [
- "allocator-api2",
  "ammonia",
  "argon2",
  "chacha20poly1305",
@@ -3272,19 +3265,22 @@ dependencies = [
 [[package]]
 name = "libghostty-vt"
 version = "0.2.1"
-source = "git+https://github.com/Uzaaft/libghostty-rs?rev=575ed6b8ceb79ffaf247ecf7e34333876b0d5be4#575ed6b8ceb79ffaf247ecf7e34333876b0d5be4"
+source = "git+https://github.com/Uzaaft/libghostty-rs?rev=0d92d01ea5da465961d82f33a3eacbdb40b38a56#0d92d01ea5da465961d82f33a3eacbdb40b38a56"
 dependencies = [
- "allocator-api2",
  "bitflags 2.13.2",
  "int-enum",
  "libghostty-vt-sys",
  "png 0.18.1",
+ "rustversion",
 ]
 
 [[package]]
 name = "libghostty-vt-sys"
 version = "0.2.1"
-source = "git+https://github.com/Uzaaft/libghostty-rs?rev=575ed6b8ceb79ffaf247ecf7e34333876b0d5be4#575ed6b8ceb79ffaf247ecf7e34333876b0d5be4"
+source = "git+https://github.com/Uzaaft/libghostty-rs?rev=0d92d01ea5da465961d82f33a3eacbdb40b38a56#0d92d01ea5da465961d82f33a3eacbdb40b38a56"
+dependencies = [
+ "pkg-config",
+]
 
 [[package]]
 name = "libm"

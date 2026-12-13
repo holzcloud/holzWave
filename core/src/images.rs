@@ -13,9 +13,10 @@ use std::ptr::NonNull;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use allocator_api2::alloc::{AllocError, Allocator as RustAllocator, Global, Layout};
+use std::alloc::{AllocError, Allocator as RustAllocator, Global, Layout};
+
 use libghostty_vt::alloc::Allocator;
-use libghostty_vt::kitty::graphics::{DecodePng, DecodedImage, RustPngDecoder, set_png_decoder};
+use libghostty_vt::sys::{DecodePng, DecodedImage, PNG_DECODER, RustPngDecoder};
 
 pub use crate::engine::MAX_PLACEMENTS;
 
@@ -78,7 +79,7 @@ pub fn check_png_header(data: &[u8]) -> Option<(u32, u32)> {
 pub struct BoundedPng;
 
 impl DecodePng for BoundedPng {
-    fn decode_png<'alloc>(&mut self, alloc: &'alloc Allocator<'_>, data: &[u8]) -> Option<DecodedImage<'alloc>> {
+    fn decode_png<'alloc>(&self, alloc: &'alloc Allocator<'_>, data: &[u8]) -> Option<DecodedImage<'alloc>> {
         check_png_header(data)?;
         // The library's decoder allocates its output through `alloc`, which the library bounds, and only after it has
         // read the header again. The unwind guard is a second line: nothing in it should panic, and a panic here must
@@ -94,14 +95,9 @@ impl DecodePng for BoundedPng {
 /// header could claim gigabytes. Returns whether the decoder is installed.
 pub fn ensure_png_decoder() -> bool {
     static INSTALLED: OnceLock<bool> = OnceLock::new();
-    *INSTALLED.get_or_init(|| {
-        // SAFETY: `set_png_decoder` writes a process-global hook that libghostty does not synchronise, so no thread may
-        // be inside a libghostty call at that moment. This is the only place that writes it, it runs under the
-        // `OnceLock` (a thread that reaches it after the first waits until the hook is set), and every engine calls it
-        // before it makes its first terminal, so no libghostty object of this product exists before the hook is set and
-        // none is created without having passed here. The decoder is `Send + 'static` and never panics.
-        unsafe { set_png_decoder(Some(Box::new(BoundedPng))) }.is_ok()
-    })
+    // The hook is process-global and the binding refuses to set it once any library call has been made, so this is the
+    // first thing every engine does; a `false` here makes `GhosttyEngine::new` fail.
+    *INSTALLED.get_or_init(|| PNG_DECODER.install(&BoundedPng).is_ok())
 }
 
 /// What a terminal's allocator has seen, in bytes.
@@ -121,10 +117,10 @@ pub struct ImageMemory {
 /// live bytes and a bound on them.
 ///
 /// The library holds the data of a Kitty transmission that is still arriving in one growing buffer, and its zlib
-/// inflate and PNG decode write to buffers sized from what the program declares. Its own bound for one image is 400 MiB
-/// and it is applied only when the image is complete, so without this a program could make one pane hold 400 MiB for as
-/// long as it keeps a transmission open. A refused request makes the library drop that transmission and answer the
-/// program with an error; the terminal stays usable (tested with floods and a zlib bomb).
+/// inflate and PNG decode write to buffers sized from what the program declares. Since 1.1.0 the library itself bounds
+/// each chunk of a transmission against the image limit; this allocator still bounds the total of what one terminal
+/// holds, whatever the library's own accounting says. A refused request makes the library drop that transmission and
+/// answer the program with an error; the terminal stays usable (tested with floods and a zlib bomb).
 ///
 /// It is shared by nothing: every engine has its own, so one pane cannot use up the room of another. The count is exact
 /// for what the library allocates through it (the images and their loading buffers; the scrollback of the terminal is
@@ -250,7 +246,7 @@ mod tests {
 
     #[test]
     fn the_decoder_refuses_without_touching_the_library_when_the_header_is_bad() {
-        let mut decoder = BoundedPng;
+        let decoder = BoundedPng;
         let alloc = Allocator::GLOBAL;
         assert!(decoder.decode_png(&alloc, &header(30_000, 30_000)).is_none());
         assert!(decoder.decode_png(&alloc, b"not a png at all, but long enough to have 24 bytes").is_none());

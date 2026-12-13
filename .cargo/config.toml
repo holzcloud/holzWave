@@ -1,0 +1,8 @@
+# SPDX-FileCopyrightText: 2026 holzcloud.ch
+# SPDX-License-Identifier: GPL-3.0-only
+
+# The terminal engine that a native build links: the folder that `sh scripts/engine.sh build` writes for this machine.
+# Run it once before cargo. The folder name holds the version and the optimize mode of packaging/engine/pin.txt, so it
+# changes with the pin. Without `force`, a GHOSTTY_DIR in the environment wins: a cross or container build sets its own.
+[env]
+GHOSTTY_DIR = { value = ".engine/1.1.0-ReleaseSafe/native", relative = true }

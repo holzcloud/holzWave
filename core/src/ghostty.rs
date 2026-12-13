@@ -4,23 +4,27 @@
 use std::cell::{Cell as StdCell, RefCell};
 use std::rc::Rc;
 
-use libghostty_vt::fmt::{Format, Formatter, FormatterOptions};
+use libghostty_vt::alloc::{Allocator, Bytes};
+use libghostty_vt::color::{Palette, PaletteIndex, Rgb as RgbColor};
+use libghostty_vt::effect::{ClipboardMime, OnBell, OnPtyWrite, OnPwdChanged, OnSize, OnTitleChanged};
+use libghostty_vt::fmt::{Extras, Format, Formatter};
+use libghostty_vt::grid_ref::GridRef;
 use libghostty_vt::key::{self, Action, Key, OptionAsAlt};
+use libghostty_vt::kitty::graphics::ImageFormat;
+use libghostty_vt::mode::Mode;
 use libghostty_vt::mouse::{self, EncoderSize};
 use libghostty_vt::paste::Options as PasteOptions;
-use libghostty_vt::alloc::Allocator;
-use libghostty_vt::kitty::graphics::ImageFormat;
+use libghostty_vt::point::{Coordinate as PointCoordinate, Point, Space as PointSpace};
 use libghostty_vt::render::{
-    CellIterator, Colors, CursorVisualStyle, Dirty, ImageIteration, ImageIterator, ImageLayer as VtLayer, ImageProtocol,
-    RowIteration, RowIterator, Snapshot,
+    CellIterator, Colors, Dirty, ImageIteration, ImageIterator, ImageLayer as VtLayer, ImageProtocol, RowIteration,
+    RowIterator, Snapshot,
 };
-use libghostty_vt::screen::{CellSemanticContent, CellWide, GridRef, RowSemanticPrompt, Screen as VtScreen};
+use libghostty_vt::report::SizeReportSize;
+use libghostty_vt::screen::{CellSemanticContent, CellWide, RowSemanticPrompt, Screen as VtScreen};
 use libghostty_vt::search::{MatchBuffer, Scroll, Search};
-use libghostty_vt::selection::{FormatOptions, Order, SelectLineOptions, SelectWordOptions, Selection};
-use libghostty_vt::style::{Palette, PaletteIndex, RgbColor, StyleColor, Underline};
-use libghostty_vt::terminal::{
-    ClipboardMime, Mode, Point, PointCoordinate, PointSpace, ScrollViewport, SizeReportSize,
-};
+use libghostty_vt::selection::{Order, Selection};
+use libghostty_vt::style::{StyleColor, Underline};
+use libghostty_vt::terminal::{CursorStyle as VtCursorStyle, ScrollViewport};
 use libghostty_vt::{Error as VtError, RenderState, Terminal};
 
 use crate::attention::CommandMarks;
@@ -200,7 +204,7 @@ struct Visibility {
 }
 
 impl Visibility {
-    fn new(terminal: &Terminal<'_, '_>) -> Result<Self> {
+    fn new(terminal: &Terminal<'_>) -> Result<Self> {
         Ok(Self {
             palette: terminal.color_palette().map_err(eng)?,
             fg: terminal.fg_color().map_err(eng)?.map(color),
@@ -228,12 +232,12 @@ impl Visibility {
     }
 }
 
-/// The primary code point of a cell as text; empty when it is not a valid character.
+/// The primary code point of a cell as text.
 fn primary_char(cell: &libghostty_vt::screen::Cell) -> Result<String> {
-    Ok(char::from_u32(cell.codepoint().map_err(eng)?).map(String::from).unwrap_or_default())
+    Ok(String::from(cell.codepoint().map_err(eng)?))
 }
 
-fn color(c: libghostty_vt::style::RgbColor) -> Color {
+fn color(c: RgbColor) -> Color {
     Color { r: c.r, g: c.g, b: c.b }
 }
 
@@ -467,9 +471,9 @@ fn read_cursor(snapshot: &Snapshot<'static, '_>) -> Result<Option<Cursor>> {
         y: v.y,
         visible: c.visible,
         style: match c.visual_style {
-            CursorVisualStyle::Bar => CursorStyle::Bar,
-            CursorVisualStyle::Underline => CursorStyle::Underline,
-            CursorVisualStyle::BlockHollow => CursorStyle::Hollow,
+            VtCursorStyle::Bar => CursorStyle::Bar,
+            VtCursorStyle::Underline => CursorStyle::Underline,
+            VtCursorStyle::BlockHollow => CursorStyle::Hollow,
             _ => CursorStyle::Block,
         },
         blinking: c.blinking,
@@ -587,7 +591,7 @@ fn read_row(
     row: &RowIteration<'static, '_>,
     colors: &Colors,
     out: &mut Vec<Cell>,
-    links: Option<(&Terminal<'static, 'static>, u16)>,
+    links: Option<(&Terminal<'static>, u16)>,
 ) -> Result<Vec<LinkSpan>> {
     // A cell of a Kitty Unicode-placeholder image holds U+10EEEE and the combining marks that name its row and column;
     // its colour carries the image id. It is drawn as the picture and never reaches the consumer as text, so the cell
@@ -647,7 +651,7 @@ fn read_row(
 /// Every address goes through [`clean_uri`] before it can be a span. A library error, an address that does not fit the
 /// buffer (one byte more than [`MAX_URI_BYTES`] is an over-long address), an empty one and one that fails the cleaning
 /// are all "no link", and none of them carries text: nothing the program sent is repeated in an error.
-fn read_link(term: &Terminal<'static, 'static>, x: u16, y: u16, buf: &mut [u8; MAX_URI_BYTES + 1], builder: &mut SpanBuilder) {
+fn read_link(term: &Terminal<'static>, x: u16, y: u16, buf: &mut [u8; MAX_URI_BYTES + 1], builder: &mut SpanBuilder) {
     #[cfg(test)]
     ADDRESS_READS.with(|n| n.set(n.get() + 1));
     let Ok(at) = term.grid_ref(Point::Viewport(PointCoordinate { x, y: u32::from(y) })) else { return };
@@ -719,7 +723,7 @@ fn match_spans(start: Edge, end: Edge, cols: u16, rows: u16) -> Vec<(u16, u16, u
 /// Where a grid reference is in relation to a viewport of `rows` rows.
 ///
 /// The library answers `None` for a cell above the viewport and a row number past the last one for a cell below it.
-fn viewport_edge(term: &Terminal<'_, '_>, at: &GridRef<'_>, rows: u16) -> Result<Edge> {
+fn viewport_edge(term: &Terminal<'_>, at: GridRef<'_>, rows: u16) -> Result<Edge> {
     Ok(match term.point_from_grid_ref(at, PointSpace::Viewport).map_err(eng)? {
         None => Edge::Above,
         Some(p) if p.y < u32::from(rows) => Edge::In(p.x, p.y as u16),
@@ -730,26 +734,44 @@ fn viewport_edge(term: &Terminal<'_, '_>, at: &GridRef<'_>, rows: u16) -> Result
 /// The most `select_next` and `select_prev` steps spent putting a lost selection back (see [`restore_selection`]).
 const MAX_RESTORE_STEPS: usize = 4096;
 
-/// Put the selected match back after the library dropped it.
+/// The active search and what the engine knows about its selected match.
+///
+/// The library has no call that only reads the selected match: it comes with the step that selects it. So the engine
+/// keeps track of whether the library holds one, because the same steps from no selection would select something else.
+struct ActiveSearch {
+    search: Search<'static>,
+    /// The place in reading order (0 the oldest) of the current match as last seen, so that it can be put back when the
+    /// library drops its selection (a resize does).
+    memo: Option<usize>,
+    /// Per screen (main, alternate): the grid size at which the library was last seen holding a selected match there,
+    /// `None` while it holds none. The library drops the match when the size it searched at changes.
+    held: [Option<(u16, u16)>; 2],
+}
+
+/// The screen that is showing, as an index into [`ActiveSearch::held`].
+fn screen_index(terminal: &Terminal<'_>) -> Result<usize> {
+    Ok(usize::from(terminal.active_screen().map_err(eng)? == VtScreen::Alternate))
+}
+
+/// Put the selected match back after the library dropped it, and say whether one is selected now.
 ///
 /// A resize clears the library's selected match although the matches themselves survive, and a find bar that shows
 /// "- of 10" while the window is dragged is not what a search should do. `memo` is the place in reading order the
 /// engine last saw; it is re-selected by stepping from whichever end of the list is nearer (`select_prev` from no
 /// selection lands on the oldest match, `select_next` on the newest). A match list so long that this would take more
 /// than [`MAX_RESTORE_STEPS`] steps is left alone: the current match stays unset until the user moves.
-fn restore_selection(search: &mut Search<'_, '_>, terminal: &mut Terminal<'_, '_>, memo: Option<usize>) -> Result<()> {
-    let Some(place) = memo else { return Ok(()) };
-    if search.selected_index().map_err(eng)?.is_some() {
-        return Ok(());
-    }
+///
+/// Only called while the library holds no selection.
+fn restore_selection(search: &mut Search<'static>, terminal: &Terminal<'static>, memo: Option<usize>) -> Result<bool> {
+    let Some(place) = memo else { return Ok(false) };
     let total = search.total_matches().map_err(eng)?;
     if total == 0 {
-        return Ok(());
+        return Ok(false);
     }
     let place = place.min(total - 1);
     let (from_oldest, from_newest) = (place + 1, total - place);
     if from_oldest.min(from_newest) > MAX_RESTORE_STEPS {
-        return Ok(());
+        return Ok(false);
     }
     if from_oldest <= from_newest {
         for _ in 0..from_oldest {
@@ -760,7 +782,165 @@ fn restore_selection(search: &mut Search<'_, '_>, terminal: &mut Terminal<'_, '_
             search.select_next(terminal).map_err(eng)?;
         }
     }
-    Ok(())
+    Ok(true)
+}
+
+/// Make one step of the search and give the match it selected: its place in reading order (the library counts from the
+/// newest match) and its cells. `None` when there is no match to select.
+fn step<'t>(
+    search: &mut Search<'static>,
+    terminal: &'t Terminal<'static>,
+    newer: bool,
+) -> Result<Option<(usize, Selection<'t>)>> {
+    let total = search.total_matches().map_err(eng)?;
+    let moved = if newer { search.select_prev(terminal) } else { search.select_next(terminal) }.map_err(eng)?;
+    let Some(found) = moved else { return Ok(None) };
+    let newest_first = found.index().map_err(eng)?;
+    let Some(place) = total.checked_sub(newest_first + 1) else { return Ok(None) };
+    Ok(Some((place, found.selection().map_err(eng)?)))
+}
+
+impl ActiveSearch {
+    /// Put a dropped selection back before it is read or stepped from.
+    fn recover(&mut self, terminal: &Terminal<'static>, screen: usize, size: (u16, u16)) -> Result<()> {
+        if self.held[screen] != Some(size) {
+            self.held[screen] = None;
+            if restore_selection(&mut self.search, terminal, self.memo)? {
+                self.held[screen] = Some(size);
+            }
+        }
+        Ok(())
+    }
+
+    /// Step the selection (see [`step`]) and remember what it landed on.
+    fn select<'t>(
+        &mut self,
+        terminal: &'t Terminal<'static>,
+        screen: usize,
+        size: (u16, u16),
+        newer: bool,
+    ) -> Result<Option<(usize, Selection<'t>)>> {
+        let found = step(&mut self.search, terminal, newer)?;
+        if let Some((place, _)) = &found {
+            self.memo = Some(*place);
+        }
+        self.held[screen] = found.is_some().then_some(size);
+        Ok(found)
+    }
+
+    /// The selected match, `None` without one: one match older and back again, which ends where it started (the
+    /// engine sets `Scroll::None`, so the viewport does not move).
+    fn current<'t>(
+        &mut self,
+        terminal: &'t Terminal<'static>,
+        screen: usize,
+        size: (u16, u16),
+    ) -> Result<Option<(usize, Selection<'t>)>> {
+        self.recover(terminal, screen, size)?;
+        if self.held[screen].is_none() || self.select(terminal, screen, size, false)?.is_none() {
+            return Ok(None);
+        }
+        self.select(terminal, screen, size, true)
+    }
+}
+
+/// The first row of the viewport that shows `selected` centred, `None` when its first row is already on the viewport.
+fn reveal_top(terminal: &Terminal<'_>, selected: &Selection<'_>) -> Result<Option<usize>> {
+    let rows_u16 = terminal.rows().map_err(eng)?;
+    let rows = usize::from(rows_u16);
+    let start = selected.start();
+    if matches!(viewport_edge(terminal, start, rows_u16)?, Edge::In(..)) {
+        return Ok(None);
+    }
+    let Some(at) = terminal.point_from_grid_ref(start, PointSpace::Screen).map_err(eng)? else { return Ok(None) };
+    // A match near the end must not be centred past the last page.
+    let last_top = terminal.total_rows().map_err(eng)?.saturating_sub(rows);
+    Ok(Some((at.y as usize).saturating_sub(rows / 2).min(last_top)))
+}
+
+/// The plain text of `selection` as a person copies it: soft wraps joined, trailing blanks trimmed, no styles, links or
+/// other state. Every option is set here, because the library's defaults are not these.
+fn plain_text(terminal: &Terminal<'static>, selection: Selection<'_>) -> Result<Bytes<'static>> {
+    let mut formatter = Formatter::new(terminal).map_err(eng)?;
+    formatter
+        .set_format(Format::Plain)
+        .map_err(eng)?
+        .set_selection(Some(selection))
+        .map_err(eng)?
+        .set_unwrap(true)
+        .map_err(eng)?
+        .set_trim(true)
+        .map_err(eng)?
+        .set_extras(Extras::NONE)
+        .map_err(eng)?;
+    formatter.format_alloc(None).map_err(eng)
+}
+
+/// What the terminal calls while it parses program output, resizes or pastes.
+///
+/// The callbacks run synchronously inside those calls, and a panic inside one aborts the process: only plain pushes
+/// here, no unwrap, and a failed borrow cannot happen because the engine is single-threaded and the buffers are not
+/// borrowed across a library call. Deliberately not registered: the clipboard callbacks (OSC 52 stays inert, and the
+/// read callback would turn on Kitty paste events). Title reports stay disabled (a program could put text into its own
+/// input with them).
+struct EngineEffects {
+    /// Bytes the terminal wants written to the PTY.
+    replies: Rc<RefCell<Vec<u8>>>,
+    /// See [`GhosttyEngine::reply_cap`].
+    reply_cap: Rc<StdCell<Option<usize>>>,
+    events: Rc<RefCell<Vec<EngineEvent>>>,
+}
+
+impl OnPtyWrite for EngineEffects {
+    fn on_pty_write<'t>(&mut self, _terminal: &'t Terminal<'_>, data: &'t [u8]) {
+        let mut buf = self.replies.borrow_mut();
+        match self.reply_cap.get() {
+            // Whole replies only: a truncated sequence would corrupt what the program reads next.
+            Some(limit) if buf.len() + data.len() > limit => {}
+            _ => buf.extend_from_slice(data),
+        }
+    }
+}
+
+/// XTWINOPS 14, 16 and 18 t: answered from the terminal's own geometry. Without this callback the library stays silent.
+impl OnSize for EngineEffects {
+    fn on_size(&mut self, t: &Terminal<'_>) -> Option<SizeReportSize> {
+        let (cols, rows) = (t.cols().ok()?, t.rows().ok()?);
+        let (w, h) = (t.width_px().ok()?, t.height_px().ok()?);
+        Some(SizeReportSize {
+            rows,
+            columns: cols,
+            cell_width: if cols > 0 { w / u32::from(cols) } else { 0 },
+            cell_height: if rows > 0 { h / u32::from(rows) } else { 0 },
+        })
+    }
+}
+
+/// Title (OSC 0 and 2): a program-controlled string, sanitised here at the boundary (length cap, no control characters)
+/// before anything else sees it.
+impl OnTitleChanged for EngineEffects {
+    fn on_title_changed(&mut self, t: &Terminal<'_>) {
+        if let Ok(title) = t.title() {
+            push_event(&self.events, EngineEvent::Title(sanitize_program_bytes(title)));
+        }
+    }
+}
+
+/// Working directory (OSC 7): sanitised like the title.
+impl OnPwdChanged for EngineEffects {
+    fn on_pwd_changed(&mut self, t: &Terminal<'_>) {
+        if let Ok(pwd) = t.pwd() {
+            push_event(&self.events, EngineEvent::Pwd(sanitize_program_bytes(pwd)));
+        }
+    }
+}
+
+/// The bell (BEL) is an event too: a plain push, folded when it repeats; the pane gates it
+/// ([`crate::attention::Gate`]) and the window shows it as a mark on the tab (docs/design.md 6.23).
+impl OnBell for EngineEffects {
+    fn on_bell(&mut self, _terminal: &Terminal<'_>) {
+        push_event(&self.events, EngineEvent::Bell);
+    }
 }
 
 /// The most cells a word motion looks at before it gives up and leaves the cursor where it is.
@@ -803,15 +983,12 @@ struct CopyModeState {
 
 /// [`TerminalEngine`] backed by `libghostty-vt`.
 pub struct GhosttyEngine {
-    terminal: Terminal<'static, 'static>,
+    terminal: Terminal<'static>,
     /// The active search, from a non-empty needle until `Clear`. It borrows nothing: the terminal is passed to every
     /// call that needs it, and either may be dropped first.
-    search: Option<Search<'static, 'static>>,
+    search: Option<ActiveSearch>,
     /// Storage for the matches of one update, reused so a frame does not allocate.
     match_buf: MatchBuffer,
-    /// The place in reading order of the current match as last seen, so that it can be put back when the library
-    /// drops its selection (a resize does).
-    search_memo: Option<usize>,
     /// `Some` while copy mode is active.
     copy: Option<CopyModeState>,
     render: RenderState<'static>,
@@ -904,20 +1081,21 @@ impl GhosttyEngine {
         let image_alloc: &'static BoundedAlloc =
             Box::leak(Box::new(BoundedAlloc::new(images::image_memory_cap(image_bytes))));
         let vt_alloc: &'static Allocator<'static> = Box::leak(Box::new(Allocator::from(image_alloc)));
-        let mut terminal = Terminal::new_with_alloc(vt_alloc, cols, rows).map_err(eng)?;
+        let mut terminal = Terminal::new_in(vt_alloc, cols, rows).map_err(eng)?;
         // Kitty graphics: the limits are set before the first byte arrives and none of the results is ignored. The
         // three media that name data outside the stream are refused (the library's defaults, said out loud so that a
         // library bump cannot widen them), and the result is read back below.
-        terminal.set_kitty_image_storage_limit(image_bytes).map_err(eng)?;
+        terminal.set_kitty_image_storage_limit(Some(image_bytes)).map_err(eng)?;
         terminal.set_kitty_image_from_file_allowed(false).map_err(eng)?;
         terminal.set_kitty_image_temp_file_dir(None).map_err(eng)?;
         terminal.set_kitty_image_from_shared_mem_allowed(false).map_err(eng)?;
         terminal.set_apc_max_bytes_kitty(Some(KITTY_APC_MAX_BYTES)).map_err(eng)?;
         // libghostty-vt has two scrollback limits, lines and bytes, and the first one reached wins. A fresh terminal has
         // a byte limit of only 10 000 bytes (about 1 000 rows at 80 columns), which cut every pane to that whatever
-        // `max_scrollback` said. The byte limit is removed, so the line limit is the bound: libghostty-vt prunes whole
-        // pages and a page holds a fixed amount of memory, so the memory of the history stays bounded by the lines.
-        terminal.set_scrollback_max_bytes(None).map_err(eng)?;
+        // `max_scrollback` said. The byte limit is set to the largest value, so the line limit is the bound:
+        // libghostty-vt prunes whole pages and a page holds a fixed amount of memory, so the memory of the history
+        // stays bounded by the lines. `None` is not "no limit": it restores the 10 000-byte default.
+        terminal.set_scrollback_max_bytes(Some(usize::MAX)).map_err(eng)?;
         terminal.set_scrollback_max_lines(Some(max_scrollback)).map_err(eng)?;
         // Grapheme clustering (mode 2027) is off in a fresh libghostty terminal: every code point of a ZWJ family or a
         // flag gets a cell of its own, so the layout disagrees with Unicode. It is on from the start here, as the
@@ -927,64 +1105,23 @@ impl GhosttyEngine {
         let replies: Rc<RefCell<Vec<u8>>> = Rc::default();
         let reply_cap: Rc<StdCell<Option<usize>>> = Rc::default();
         let events: Rc<RefCell<Vec<EngineEvent>>> = Rc::default();
-        {
-            // Callbacks run synchronously inside `vt_write`, `resize` and `paste`, and a panic inside one aborts
-            // the process: only plain pushes here, no unwrap, and a failed borrow cannot happen because the
-            // engine is single-threaded and the buffer is not borrowed across a library call.
-            let sink = replies.clone();
-            let cap = reply_cap.clone();
-            terminal
-                .on_pty_write(move |_t, data| {
-                    let mut buf = sink.borrow_mut();
-                    match cap.get() {
-                        // Whole replies only: a truncated sequence would corrupt what the program reads next.
-                        Some(limit) if buf.len() + data.len() > limit => {}
-                        _ => buf.extend_from_slice(data),
-                    }
-                })
-                .map_err(eng)?;
-
-            // XTWINOPS 14, 16 and 18 t: answered from the terminal's own geometry. Without this callback the
-            // library stays silent.
-            terminal
-                .on_size(|t| {
-                    let (cols, rows) = (t.cols().ok()?, t.rows().ok()?);
-                    let (w, h) = (t.width_px().ok()?, t.height_px().ok()?);
-                    Some(SizeReportSize {
-                        rows,
-                        columns: cols,
-                        cell_width: if cols > 0 { w / u32::from(cols) } else { 0 },
-                        cell_height: if rows > 0 { h / u32::from(rows) } else { 0 },
-                    })
-                })
-                .map_err(eng)?;
-            // Title (OSC 0 and 2) and working directory (OSC 7): program-controlled strings, sanitised here at the
-            // boundary (length cap, no control characters) before anything else sees them. Same rule as above: plain
-            // pushes only, a panic in a callback aborts the process.
-            let queue = events.clone();
-            terminal
-                .on_title_changed(move |t| {
-                    if let Ok(title) = t.title() {
-                        push_event(&queue, EngineEvent::Title(sanitize_program_bytes(title)));
-                    }
-                })
-                .map_err(eng)?;
-            let queue = events.clone();
-            terminal
-                .on_pwd_changed(move |t| {
-                    if let Ok(pwd) = t.pwd() {
-                        push_event(&queue, EngineEvent::Pwd(sanitize_program_bytes(pwd)));
-                    }
-                })
-                .map_err(eng)?;
-            // The bell (BEL) is an event too: a plain push, folded when it repeats; the pane gates it
-            // ([`crate::attention::Gate`]) and the window shows it as a mark on the tab (docs/design.md 6.23).
-            let queue = events.clone();
-            terminal.on_bell(move |_| push_event(&queue, EngineEvent::Bell)).map_err(eng)?;
-            // Deliberately not installed: on_clipboard_read and on_clipboard_write (OSC 52 stays inert, and the read
-            // callback would turn on Kitty paste events), and title reports stay disabled (a program could put text
-            // into its own input with them).
-        }
+        terminal
+            .register_effects(EngineEffects {
+                replies: replies.clone(),
+                reply_cap: reply_cap.clone(),
+                events: events.clone(),
+            })
+            .map_err(eng)?
+            .with_on_pty_write()
+            .map_err(eng)?
+            .with_on_size()
+            .map_err(eng)?
+            .with_on_title_changed()
+            .map_err(eng)?
+            .with_on_pwd_changed()
+            .map_err(eng)?
+            .with_on_bell()
+            .map_err(eng)?;
         let engine = Self {
             terminal,
             render: RenderState::new().map_err(eng)?,
@@ -1007,7 +1144,6 @@ impl GhosttyEngine {
             command_marks: CommandMarks::new(),
             search: None,
             match_buf: MatchBuffer::new(),
-            search_memo: None,
             copy: None,
             image_iter: ImageIterator::new().map_err(eng)?,
             last_images: None,
@@ -1077,10 +1213,7 @@ impl GhosttyEngine {
         let Some(sel) = self.output_selection(screen_row)? else {
             return Ok(None);
         };
-        let options = FormatOptions::new().with_selection(&sel).with_unwrap(true).with_trim(true);
-        let Some(bytes) = self.terminal.format_selection_alloc(None, options).map_err(eng)? else {
-            return Ok(None);
-        };
+        let bytes = plain_text(&self.terminal, sel)?;
         let text = String::from_utf8_lossy(bytes.as_ref());
         let text = text.trim_end_matches('\n');
         if text.is_empty() {
@@ -1151,19 +1284,27 @@ impl GhosttyEngine {
             .terminal
             .grid_ref(Point::Active(PointCoordinate { x: cols - 1, y: u32::from(rows) - 1 }))
             .map_err(eng)?;
-        let range = Selection::new(start, end, false);
-        let options = FormatterOptions::new()
-            .with_format(Format::Vt)
-            .with_selection(&range)
-            .with_unwrap(true)
-            .with_modes(true)
-            .with_scrolling_region(true)
-            .with_tabstops(true)
-            .with_pwd(true)
-            .with_keyboard(true)
-            .with_cursor(true)
-            .with_style(true);
-        let mut formatter = Formatter::new(&self.terminal, options).map_err(eng)?;
+        let range = Selection::new(&self.terminal, start, end, false);
+        // Every option is set: the library's defaults trim the rows and carry the palette.
+        let carried = Extras::MODES
+            | Extras::SCROLLING_REGION
+            | Extras::TABSTOPS
+            | Extras::PWD
+            | Extras::KEYBOARD
+            | Extras::CURSOR
+            | Extras::STYLE;
+        let mut formatter = Formatter::new(&self.terminal).map_err(eng)?;
+        formatter
+            .set_format(Format::Vt)
+            .map_err(eng)?
+            .set_selection(Some(range))
+            .map_err(eng)?
+            .set_unwrap(true)
+            .map_err(eng)?
+            .set_trim(false)
+            .map_err(eng)?
+            .set_extras(carried)
+            .map_err(eng)?;
         let mut sink = BoundedSink { bytes: Vec::new(), max: max_bytes, over: false };
         // SAFETY: the sink only appends to its own buffer; it never reaches the formatter or the terminal.
         let written = unsafe { formatter.format_write(&mut sink) };
@@ -1173,8 +1314,8 @@ impl GhosttyEngine {
         written.map_err(eng)?;
         let mut bytes = sink.bytes;
         let base = match shape {
-            CursorVisualStyle::Underline => Some(3),
-            CursorVisualStyle::Bar => Some(5),
+            VtCursorStyle::Underline => Some(3),
+            VtCursorStyle::Bar => Some(5),
             _ => None,
         };
         if let Some(base) = base {
@@ -1210,23 +1351,20 @@ impl GhosttyEngine {
         }
         let Some(selection) = self.terminal.selection().map_err(eng)? else { return Ok(None) };
         let rows = self.terminal.rows().map_err(eng)?;
-        Ok(match viewport_edge(&self.terminal, &selection.end(), rows)? {
+        Ok(match viewport_edge(&self.terminal, selection.end(), rows)? {
             Edge::In(x, y) => Some((x, y)),
             Edge::Above | Edge::Below => None,
         })
     }
 
-    /// The state of the active search, `None` without one. Reads what the library last saw: callers that need it
-    /// current have run the search first.
-    fn search_state(&mut self) -> Result<Option<SearchState>> {
-        let Some(search) = &self.search else { return Ok(None) };
-        let total = search.total_matches().map_err(eng)?;
-        // The library counts from the newest match; the engine's contract counts in reading order.
-        let current = search.selected_index().map_err(eng)?.and_then(|newest_first| total.checked_sub(newest_first + 1));
-        if current.is_some() {
-            self.search_memo = current;
-        }
-        Ok(Some(SearchState { total, current }))
+    /// The state of the active search, `None` without one, as the library and the engine last saw it: callers that
+    /// need it current have run the search first.
+    fn search_state(&self) -> Result<Option<SearchState>> {
+        let Some(active) = &self.search else { return Ok(None) };
+        let total = active.search.total_matches().map_err(eng)?;
+        let size = self.size()?;
+        let held = active.held[screen_index(&self.terminal)?] == Some(size);
+        Ok(Some(SearchState { total, current: active.memo.filter(|place| held && *place < total) }))
     }
 
     /// Catch the search up with the terminal and read the matches that are on the viewport.
@@ -1234,28 +1372,26 @@ impl GhosttyEngine {
     /// Done before the render state is read, so the terminal borrows never overlap. The library lists matches page
     /// by page, so the list can reach past the viewport; every match is converted to viewport rows and clipped.
     fn search_view(&mut self) -> Result<(Vec<MatchSpan>, Option<SearchState>)> {
-        let Some(search) = self.search.as_mut() else { return Ok((Vec::new(), None)) };
-        let cols = self.terminal.cols().map_err(eng)?;
-        let rows = self.terminal.rows().map_err(eng)?;
+        let size = self.size()?;
+        let (cols, rows) = size;
+        let screen = screen_index(&self.terminal)?;
+        let Some(active) = self.search.as_mut() else { return Ok((Vec::new(), None)) };
         // Output, resizes and screen switches reach the search only through a feed; `run` feeds and ticks until the
         // search has caught up with the terminal.
-        search.run(&mut self.terminal).map_err(eng)?;
-        restore_selection(search, &mut self.terminal, self.search_memo)?;
-        let total = search.total_matches().map_err(eng)?;
-        let current = search.selected_index().map_err(eng)?.and_then(|newest_first| total.checked_sub(newest_first + 1));
-        if current.is_some() {
-            self.search_memo = current;
-        }
-
-        let snapshot = search.snapshot(&mut self.terminal).map_err(eng)?;
-        let term = snapshot.terminal();
-        let selected = match snapshot.selected_match().map_err(eng)? {
-            Some(sel) => Some((viewport_edge(term, &sel.start(), rows)?, viewport_edge(term, &sel.end(), rows)?)),
+        active.search.run(&self.terminal).map_err(eng)?;
+        let selected = match active.current(&self.terminal, screen, size)? {
+            Some((_, found)) => Some((
+                viewport_edge(&self.terminal, found.start(), rows)?,
+                viewport_edge(&self.terminal, found.end(), rows)?,
+            )),
             None => None,
         };
         let mut spans = Vec::new();
-        for found in snapshot.viewport_matches(&mut self.match_buf).map_err(eng)? {
-            let edges = (viewport_edge(term, &found.start(), rows)?, viewport_edge(term, &found.end(), rows)?);
+        for found in active.search.viewport_matches(&self.terminal, &mut self.match_buf).map_err(eng)? {
+            let edges = (
+                viewport_edge(&self.terminal, found.start(), rows)?,
+                viewport_edge(&self.terminal, found.end(), rows)?,
+            );
             let is_current = selected == Some(edges);
             spans.extend(
                 match_spans(edges.0, edges.1, cols, rows)
@@ -1264,32 +1400,7 @@ impl GhosttyEngine {
             );
         }
         spans.sort_by_key(|m| (m.y, m.x0));
-        Ok((spans, Some(SearchState { total, current })))
-    }
-
-    /// Scroll so that the selected match is visible: untouched when its first row is already on the viewport,
-    /// centred on that row otherwise. Without a search or a selected match nothing happens.
-    fn reveal_selected(&mut self) -> Result<()> {
-        let Some(search) = self.search.as_mut() else { return Ok(()) };
-        let rows_u16 = self.terminal.rows().map_err(eng)?;
-        let rows = usize::from(rows_u16);
-        let top = {
-            let snapshot = search.snapshot(&mut self.terminal).map_err(eng)?;
-            let Some(selected) = snapshot.selected_match().map_err(eng)? else { return Ok(()) };
-            let term = snapshot.terminal();
-            let start = selected.start();
-            if matches!(viewport_edge(term, &start, rows_u16)?, Edge::In(..)) {
-                return Ok(());
-            }
-            let Some(at) = term.point_from_grid_ref(&start, PointSpace::Screen).map_err(eng)? else {
-                return Ok(());
-            };
-            (at.y as usize).saturating_sub(rows / 2)
-        };
-        // A match near the end must not be centred past the last page.
-        let last_top = self.terminal.total_rows().map_err(eng)?.saturating_sub(rows);
-        self.terminal.scroll_viewport(ScrollViewport::Row(top.min(last_top)));
-        Ok(())
+        Ok((spans, self.search_state()?))
     }
 
     /// The grid reference of a screen cell.
@@ -1298,7 +1409,7 @@ impl GhosttyEngine {
     }
 
     /// A reference converted to screen coordinates; `None` when the library cannot place it.
-    fn screen_point(&self, at: &GridRef<'_>) -> Result<Option<ScreenCell>> {
+    fn screen_point(&self, at: GridRef<'_>) -> Result<Option<ScreenCell>> {
         let point = self.terminal.point_from_grid_ref(at, PointSpace::Screen).map_err(eng)?;
         Ok(point.map(|p| (p.x, p.y)))
     }
@@ -1316,7 +1427,7 @@ impl GhosttyEngine {
         if !cell.has_text().map_err(eng)? {
             return Ok(true);
         }
-        Ok(char::from_u32(cell.codepoint().map_err(eng)?).is_none_or(char::is_whitespace))
+        Ok(cell.codepoint().map_err(eng)?.is_whitespace())
     }
 
     /// The text of the screen cells from `from` to `to` as a bounded read.
@@ -1443,13 +1554,13 @@ impl GhosttyEngine {
             TextRegion::Selection => {
                 let Some(selection) = self.terminal.selection().map_err(eng)? else { return Ok(None) };
                 // Only looked at, never replaced: the ordered copy is a snapshot.
-                let ordered = selection.to_ordered(&self.terminal, Order::Forward).map_err(eng)?;
+                let ordered = selection.to_ordered(Order::Forward).map_err(eng)?;
                 let (Some(from), Some(to)) =
-                    (self.screen_point(&ordered.start())?, self.screen_point(&ordered.end())?)
+                    (self.screen_point(ordered.start())?, self.screen_point(ordered.end())?)
                 else {
                     return Ok(None);
                 };
-                self.read_cells(from, to, ordered.is_rectangle(), Cut::KeepHead, max_bytes)
+                self.read_cells(from, to, ordered.rectangle(), Cut::KeepHead, max_bytes)
             }
             TextRegion::LastRows(n) => {
                 let n = u32::from(n.min(MAX_READ_ROWS));
@@ -1466,9 +1577,9 @@ impl GhosttyEngine {
             TextRegion::LastOutput => {
                 let Some(row) = self.last_output_row()? else { return Ok(None) };
                 let Some(selection) = self.output_selection(row)? else { return Ok(None) };
-                let ordered = selection.to_ordered(&self.terminal, Order::Forward).map_err(eng)?;
+                let ordered = selection.to_ordered(Order::Forward).map_err(eng)?;
                 let (Some(from), Some(to)) =
-                    (self.screen_point(&ordered.start())?, self.screen_point(&ordered.end())?)
+                    (self.screen_point(ordered.start())?, self.screen_point(ordered.end())?)
                 else {
                     return Ok(None);
                 };
@@ -1480,13 +1591,13 @@ impl GhosttyEngine {
     /// The copy cursor in screen coordinates: the end of the terminal's selection.
     fn copy_cursor_cell(&self) -> Result<Option<ScreenCell>> {
         let Some(selection) = self.terminal.selection().map_err(eng)? else { return Ok(None) };
-        self.screen_point(&selection.end())
+        self.screen_point(selection.end())
     }
 
     /// Install the copy selection from `anchor` to `cursor` (both on the screen). The cursor is the end that moves.
     fn install_copy_selection(&self, anchor: ScreenCell, cursor: ScreenCell) -> Result<()> {
-        let selection = Selection::new(self.screen_ref(anchor)?, self.screen_ref(cursor)?, false);
-        self.terminal.set_selection(Some(&selection)).map_err(eng)?;
+        let selection = Selection::new(&self.terminal, self.screen_ref(anchor)?, self.screen_ref(cursor)?, false);
+        self.terminal.set_selection(Some(selection)).map_err(eng)?;
         Ok(())
     }
 
@@ -1501,7 +1612,7 @@ impl GhosttyEngine {
         } else {
             return Ok(());
         };
-        self.terminal.scroll_viewport(ScrollViewport::Row(usize::try_from(top).unwrap_or(usize::MAX)));
+        self.terminal.scroll_viewport(ScrollViewport::Row(usize::try_from(top).unwrap_or(usize::MAX))).map_err(eng)?;
         Ok(())
     }
 
@@ -1518,7 +1629,7 @@ impl GhosttyEngine {
             PointCoordinate { x: 0, y: u32::from(rows.saturating_sub(1)) }
         };
         let start = self.terminal.grid_ref(Point::Active(at)).map_err(eng)?;
-        let Some(cell) = self.screen_point(&start)? else {
+        let Some(cell) = self.screen_point(start)? else {
             return Err(Error::Engine("the cursor is not on the screen".into()));
         };
         self.install_copy_selection(cell, cell)?;
@@ -1529,10 +1640,10 @@ impl GhosttyEngine {
     /// The word under `at`, as its first and last cell (the library's own notion of a word, which also covers soft
     /// wraps). A run of blanks or of separators is a "word" of its own; a cell that was never written has none.
     fn word_at(&self, at: ScreenCell) -> Result<Option<(ScreenCell, ScreenCell)>> {
-        let Some(word) = self.terminal.select_word(SelectWordOptions::new(self.screen_ref(at)?)).map_err(eng)? else {
+        let Some(word) = self.terminal.select_word(self.screen_ref(at)?).finish().map_err(eng)? else {
             return Ok(None);
         };
-        Ok(self.screen_point(&word.start())?.zip(self.screen_point(&word.end())?))
+        Ok(self.screen_point(word.start())?.zip(self.screen_point(word.end())?))
     }
 
     /// The first (`last` false) or last non-blank cell of a row.
@@ -1640,9 +1751,9 @@ impl GhosttyEngine {
     }
 
     /// Move the viewport for a wheel event. No cap: a viewport move costs the same for any distance.
-    fn scroll_locally(&mut self, rows: i32) -> WheelOutcome {
-        self.terminal.scroll_viewport(ScrollViewport::Delta(rows as isize));
-        WheelOutcome::Scrolled
+    fn scroll_locally(&mut self, rows: i32) -> Result<WheelOutcome> {
+        self.terminal.scroll_viewport(ScrollViewport::Delta(rows as isize)).map_err(eng)?;
+        Ok(WheelOutcome::Scrolled)
     }
 
     /// Encode one pointer event against the terminal's live mouse modes.
@@ -1739,6 +1850,7 @@ impl GhosttyEngine {
         self.mouse_encoder
             .set_options_from_terminal(&self.terminal)
             .set_size(size)
+            .map_err(eng)?
             .set_any_button_pressed(self.buttons != 0)
             .encode_to_vec(&self.mouse_event, &mut out)
             .map_err(eng)?;
@@ -1761,15 +1873,15 @@ impl TerminalEngine for GhosttyEngine {
     }
 
     fn resize(&mut self, cols: u16, rows: u16, cell_px: (u32, u32)) -> Result<()> {
-        // The pinned libghostty revision trips its PageList integrity assertion (an abort of the whole process in a
-        // debug build, an inconsistent viewport otherwise) when the row count grows while the viewport is scrolled
-        // into history and the grown screen needs more rows than exist. Measured: it needs rows to grow, the view to
-        // be scrolled back and too little content; shrinking and column changes never trigger it. Growing from the
-        // live screen is safe, so a grow while scrolled back first returns to the live screen.
+        // The libghostty commit pinned before engine 1.1.0 tripped its PageList integrity assertion (an abort of the
+        // whole process in a debug build, an inconsistent viewport otherwise) when the row count grew while the
+        // viewport was scrolled into history and the grown screen needed more rows than exist. Measured there: it
+        // needs rows to grow, the view to be scrolled back and too little content. Growing from the live screen is
+        // safe, so a grow while scrolled back first returns to the live screen; this is kept for 1.1.0.
         if rows > self.terminal.rows().map_err(eng)? {
             let sb = self.terminal.scrollbar().map_err(eng)?;
             if sb.offset + sb.len < sb.total {
-                self.terminal.scroll_viewport(ScrollViewport::Bottom);
+                self.terminal.scroll_viewport(ScrollViewport::Bottom).map_err(eng)?;
             }
         }
         self.terminal.resize(cols, rows, cell_px.0, cell_px.1).map_err(eng)?;
@@ -1785,11 +1897,11 @@ impl TerminalEngine for GhosttyEngine {
     }
 
     fn scroll(&mut self, rows: isize) {
-        self.terminal.scroll_viewport(ScrollViewport::Delta(rows));
+        degraded("scroll", self.terminal.scroll_viewport(ScrollViewport::Delta(rows)).map_err(eng), || ());
     }
 
     fn scroll_to_bottom(&mut self) {
-        self.terminal.scroll_viewport(ScrollViewport::Bottom);
+        degraded("scroll", self.terminal.scroll_viewport(ScrollViewport::Bottom).map_err(eng), || ());
     }
 
     fn screen(&mut self) -> Result<Screen> {
@@ -1870,7 +1982,7 @@ impl TerminalEngine for GhosttyEngine {
         // Shift is the escape hatch of every terminal: the wheel moves this terminal's own scrollback, whatever the
         // program asked for.
         if event.mods.contains(Mods::SHIFT) {
-            return Ok(self.scroll_locally(event.rows));
+            return self.scroll_locally(event.rows);
         }
 
         if self.terminal.is_mouse_tracking().map_err(eng)? {
@@ -1916,14 +2028,14 @@ impl TerminalEngine for GhosttyEngine {
             return Ok(WheelOutcome::Bytes(bytes));
         }
 
-        Ok(self.scroll_locally(event.rows))
+        self.scroll_locally(event.rows)
     }
 
     fn paste(&mut self, text: &str, allow_unsafe: bool) -> Result<PasteOutcome> {
         // The library decides: bracketed or not by mode 2004, control bytes replaced, and text that could inject
         // commands refused unless `allow_unsafe`. Nothing is written for an error. The output goes through the
         // same reply buffer as query replies and is not capped.
-        let mimes = [ClipboardMime::new("text/plain")];
+        let mimes = [ClipboardMime::new(b"text/plain")];
         let options = PasteOptions::new().with_allow_unsafe(allow_unsafe);
         match self.terminal.paste(options, &mimes, |_mime, out| out.write_all(text.as_bytes())) {
             Ok(true) => Ok(PasteOutcome::Written),
@@ -2092,27 +2204,23 @@ impl TerminalEngine for GhosttyEngine {
                 // word) falls back to the one cell under the pointer, so a drag that follows still has an anchor.
                 let derived = match mode {
                     SelectMode::Cell => None,
-                    SelectMode::Word => {
-                        self.terminal.select_word(SelectWordOptions::new(at.clone())).map_err(eng)?
-                    }
-                    SelectMode::Line => {
-                        self.terminal.select_line(SelectLineOptions::new(at.clone())).map_err(eng)?
-                    }
+                    SelectMode::Word => self.terminal.select_word(at).finish().map_err(eng)?,
+                    SelectMode::Line => self.terminal.select_line(at).finish().map_err(eng)?,
                 };
-                let selection = derived.unwrap_or_else(|| Selection::new(at.clone(), at, false));
-                self.terminal.set_selection(Some(&selection)).map_err(eng)?;
+                let selection = derived.unwrap_or_else(|| Selection::new(&self.terminal, at, at, false));
+                self.terminal.set_selection(Some(selection)).map_err(eng)?;
             }
             SelectOp::Extend { x, y } => {
                 // The terminal's own tracked anchor is the start of its current selection; nothing is cached here.
                 // Without a selection there is nothing to extend, which is not an error.
                 let Some(current) = self.terminal.selection().map_err(eng)? else { return Ok(()) };
                 let to = self.terminal.grid_ref(self.clamped_point(x, y)?).map_err(eng)?;
-                let extended = Selection::new(current.start(), to, current.is_rectangle());
-                self.terminal.set_selection(Some(&extended)).map_err(eng)?;
+                let extended = Selection::new(&self.terminal, current.start(), to, current.rectangle());
+                self.terminal.set_selection(Some(extended)).map_err(eng)?;
             }
             SelectOp::All => {
                 let all = self.terminal.select_all().map_err(eng)?;
-                self.terminal.set_selection(all.as_ref()).map_err(eng)?;
+                self.terminal.set_selection(all).map_err(eng)?;
             }
             SelectOp::Clear => {
                 self.terminal.set_selection(None).map_err(eng)?;
@@ -2133,44 +2241,49 @@ impl TerminalEngine for GhosttyEngine {
                 }
                 if needle.is_empty() {
                     self.search = None;
-                    self.search_memo = None;
                     return Ok(SearchState::default());
                 }
                 // A fresh search every time: results of an equal needle would be kept by the library, but the
                 // contract is that `Set` starts over on the newest match. The old search is replaced only when the
                 // new one is ready, so a failure leaves it alone.
-                let mut fresh = Search::new(&mut self.terminal).map_err(eng)?;
+                let size = self.size()?;
+                let screen = screen_index(&self.terminal)?;
+                let mut search = Search::new(&self.terminal).map_err(eng)?;
                 // The engine scrolls itself (centred); the library would put the match on the nearest edge.
-                fresh.set_scroll(Scroll::None).map_err(eng)?;
-                fresh.set_needle(&mut self.terminal, needle.as_bytes()).map_err(eng)?;
-                fresh.run(&mut self.terminal).map_err(eng)?;
+                search.set_scroll(Scroll::None).map_err(eng)?;
+                search.set_needle(&mut self.terminal, needle.as_bytes()).map_err(eng)?;
+                search.run(&self.terminal).map_err(eng)?;
+                let mut fresh = ActiveSearch { search, memo: None, held: [None; 2] };
                 // The first step goes to the newest match, the one nearest the prompt.
-                fresh.select_next(&mut self.terminal).map_err(eng)?;
+                let top = match fresh.select(&self.terminal, screen, size, false)? {
+                    Some((_, found)) => reveal_top(&self.terminal, &found)?,
+                    None => None,
+                };
                 self.search = Some(fresh);
-                self.search_memo = None;
-                self.reveal_selected()?;
+                if let Some(top) = top {
+                    self.terminal.scroll_viewport(ScrollViewport::Row(top)).map_err(eng)?;
+                }
             }
             SearchOp::Next | SearchOp::Prev => {
-                let Some(search) = self.search.as_mut() else { return Ok(SearchState::default()) };
+                let size = self.size()?;
+                let screen = screen_index(&self.terminal)?;
+                let Some(active) = self.search.as_mut() else { return Ok(SearchState::default()) };
                 // The selection may have been dropped by a resize since the last update; the step must count from
                 // where the user was.
-                search.run(&mut self.terminal).map_err(eng)?;
-                restore_selection(search, &mut self.terminal, self.search_memo)?;
+                active.search.run(&self.terminal).map_err(eng)?;
+                active.recover(&self.terminal, screen, size)?;
                 // The library orders from the newest match: its "next" is older, which is the engine's `Prev`.
-                let moved = if op == SearchOp::Next {
-                    search.select_prev(&mut self.terminal)
-                } else {
-                    search.select_next(&mut self.terminal)
-                }
-                .map_err(eng)?;
-                if moved {
-                    self.reveal_selected()?;
+                let top = match active.select(&self.terminal, screen, size, op == SearchOp::Next)? {
+                    Some((_, found)) => reveal_top(&self.terminal, &found)?,
+                    None => None,
+                };
+                if let Some(top) = top {
+                    self.terminal.scroll_viewport(ScrollViewport::Row(top)).map_err(eng)?;
                 }
             }
             SearchOp::Clear => {
                 // Dropping the search releases the library's tracked state. The viewport stays where it is.
                 self.search = None;
-                self.search_memo = None;
                 return Ok(SearchState::default());
             }
         }
@@ -2225,7 +2338,7 @@ impl TerminalEngine for GhosttyEngine {
                             let anchor = if state.selecting {
                                 let selection = self.terminal.selection().map_err(eng)?;
                                 match selection {
-                                    Some(selection) => self.screen_point(&selection.start())?.unwrap_or(to),
+                                    Some(selection) => self.screen_point(selection.start())?.unwrap_or(to),
                                     None => to,
                                 }
                             } else {
@@ -2253,14 +2366,13 @@ impl TerminalEngine for GhosttyEngine {
     }
 
     fn selection_text(&mut self) -> Result<Option<String>> {
-        // Soft wraps are joined and trailing blanks trimmed, so the text is what the user would paste.
-        let options = FormatOptions::new().with_unwrap(true).with_trim(true);
-        let bytes = self.terminal.format_selection_alloc(None, options).map_err(eng)?;
+        // Asked first: a formatter without a selection writes the whole screen.
+        let Some(selection) = self.terminal.selection().map_err(eng)? else { return Ok(None) };
+        let bytes = plain_text(&self.terminal, selection)?;
         // A selection of nothing but blanks has no text to copy: that is no text, like no selection.
         // The cells of a placeholder image show as blanks on the screen, so a copy holds blanks too, not U+10EEEE.
-        Ok(bytes
-            .map(|b| blank_placeholders(String::from_utf8_lossy(b.as_ref()).into_owned()))
-            .filter(|text| !text.is_empty()))
+        let text = blank_placeholders(String::from_utf8_lossy(bytes.as_ref()).into_owned());
+        Ok(Some(text).filter(|text| !text.is_empty()))
     }
 
     fn image_chunk(&mut self, id: u32, generation: u64, offset: usize, max: usize) -> Option<ImageChunk> {
@@ -2281,7 +2393,8 @@ impl TerminalEngine for GhosttyEngine {
         if !self.animation {
             return None;
         }
-        degraded("animation tick", self.terminal.kitty_graphics_animation_tick(now_ms).map_err(eng), || None)
+        let next = self.terminal.kitty_graphics().and_then(|mut graphics| graphics.tick_animation(now_ms));
+        degraded("animation tick", next.map_err(eng), || None)
     }
 
     fn snapshot_vt(&mut self, tail_rows: usize, max_bytes: usize) -> Result<Vec<u8>> {
@@ -2361,21 +2474,23 @@ mod tests {
         let mut engine = GhosttyEngine::new(20, 5, 100).expect("engine");
         engine.feed(b"abcdef\r\nghijkl\r\nmnopqr");
         let selection = Selection::new(
+            &engine.terminal,
             engine.screen_ref((1, 0)).expect("start"),
             engine.screen_ref((3, 2)).expect("end"),
             true,
         );
-        engine.terminal.set_selection(Some(&selection)).expect("select");
+        engine.terminal.set_selection(Some(selection)).expect("select");
         let read = engine.read_text(TextRegion::Selection, 4096).expect("read").expect("text");
         assert_eq!(read.text, "bcd\nhij\nnop", "three columns of three rows, the last row not run to the end");
         assert!(read.hidden.is_empty() && !read.truncated);
         // Dragged the other way round, the same cells.
         let reversed = Selection::new(
+            &engine.terminal,
             engine.screen_ref((3, 2)).expect("start"),
             engine.screen_ref((1, 0)).expect("end"),
             true,
         );
-        engine.terminal.set_selection(Some(&reversed)).expect("select");
+        engine.terminal.set_selection(Some(reversed)).expect("select");
         let read = engine.read_text(TextRegion::Selection, 4096).expect("read").expect("text");
         assert_eq!(read.text, "bcd\nhij\nnop");
     }
@@ -2436,7 +2551,7 @@ mod tests {
         // The wheel policy relies on it: less and vim get arrow keys from the wheel without any setup by the program
         //. A library bump that changes the default fails here instead of silently breaking the wheel.
         // The PNG hook is process-global and is set before the first terminal of the process: this test makes a raw one.
-        images::ensure_png_decoder();
+        assert!(images::ensure_png_decoder());
         let mut term = Terminal::new(10, 3).expect("terminal");
         assert!(term.mode(Mode::ALT_SCROLL).expect("mode"), "alternate scroll is off in a new terminal");
         term.vt_write(b"\x1b[?1007l");
@@ -2495,6 +2610,9 @@ mod tests {
 
     #[test]
     fn a_single_cluster_is_consumed_whole() {
+        // Any library call closes the process-global decoder hook, so a test that makes one without an engine sets the
+        // hook first.
+        assert!(images::ensure_png_decoder());
         for text in ["\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}", "\u{1F1E8}\u{1F1ED}", "e\u{0301}"] {
             let chars: Vec<char> = text.chars().collect();
             let (consumed, _) = libghostty_vt::unicode::grapheme_width(&chars);
