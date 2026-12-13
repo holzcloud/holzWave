@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: 2026 holzcloud.ch
+# SPDX-License-Identifier: GPL-3.0-only
+
+[package]
+name = "holzwave-engine-verify"
+description = "Checks a downloaded source archive of the terminal engine against the pin and the upstream signature"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+name = "holzwave_engine_verify"
+path = "src/lib.rs"
+
+[[bin]]
+name = "holzwave-engine-verify"
+path = "src/main.rs"
+
+[dependencies]
+# Verifies the upstream minisign signature (MIT, no dependencies, by the author of minisign). Exact version: security.
+minisign-verify = "=0.3.2"
+sha2 = "0.11"

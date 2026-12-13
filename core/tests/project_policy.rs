@@ -368,6 +368,17 @@ const WORKSPACE_ALLOWLIST: &[(&str, &[Dependency])] = &[
         ],
     ),
     (
+        "holzwave-engine-verify",
+        &[
+            (
+                "minisign-verify",
+                "verifies the upstream signature of the engine source release before it is unpacked; a signature check is \
+                 not written by hand. No dependencies, pinned to an exact version, never part of a shipped build",
+            ),
+            ("sha2", "the pinned checksum of the same archives"),
+        ],
+    ),
+    (
         "holzwave-apple-ai",
         &[
             (

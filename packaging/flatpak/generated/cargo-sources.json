@@ -4087,6 +4087,19 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/minisign-verify/minisign-verify-0.3.2.crate",
+        "sha256": "beec7eed7f5c4e28fcd0d431e33deda1cc005573e05cf652d00039e7a8877075",
+        "dest": "cargo/vendor/minisign-verify-0.3.2"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"beec7eed7f5c4e28fcd0d431e33deda1cc005573e05cf652d00039e7a8877075\", \"files\": {}}",
+        "dest": "cargo/vendor/minisign-verify-0.3.2",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
         "url": "https://static.crates.io/crates/miniz_oxide/miniz_oxide-0.8.9.crate",
         "sha256": "1fa76a2c86f704bdb222d66965fb3d63269ce38518b83cb0575fca855ebb6316",
         "dest": "cargo/vendor/miniz_oxide-0.8.9"

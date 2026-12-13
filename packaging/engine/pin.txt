@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: 2026 holzcloud.ch
+# SPDX-License-Identifier: GPL-3.0-only
+#
+# The pin of the terminal engine: the official source release of libghostty-vt that holzWave builds. The source is not
+# checked in: scripts/engine.sh fetches the two archives, and tools/engine-verify checks each against these values and
+# the upstream minisign signature before anything unpacks it. A mismatch fails the build.
+#
+# Hand-maintained. The minisign key is the one the Ghostty repository publishes in PACKAGING.md and
+# PACKAGING-LIBGHOSTTY.md at the tag below; compare it there, not on the release server, when it changes.
+version=1.1.0
+tag=vt-1.1.0
+commit=58deb5fb92503433c9da25047f9e7932b0ef1a2c
+base-url=https://release.files.ghostty.org/libghostty-vt/1.1.0/
+source-file=libghostty-vt-1.1.0.tar.gz
+source-bytes=4648103
+source-sha256=e6bc7f1299b57c74c61fbf8d8a05cc102974d0a848731dae568bb7a362eee570
+deps-file=libghostty-vt-1.1.0-deps.tar.gz
+deps-bytes=5865320
+deps-sha256=a4165a3ad16193a0740eb77d1b1379d43cfd90f42d42a89bf74ce21794eb5ac8
+minisign-key=RWQlAjJC23149WL2sEpT/l0QKy7hMIFhYdQOFy0Z7z7PbneUgvlsnYcV
+optimize=ReleaseSafe
+zig=0.17.1

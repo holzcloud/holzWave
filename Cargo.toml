@@ -3,7 +3,7 @@
 
 [workspace]
 resolver = "2"
-members = ["core", "ipc", "wsh", "app/src-tauri", "plugins/apple-ai", "plugins/local-network", "host", "server", "spawn-helper"]
+members = ["core", "ipc", "wsh", "app/src-tauri", "plugins/apple-ai", "plugins/local-network", "host", "server", "spawn-helper", "tools/engine-verify"]
 
 [workspace.package]
 version = "0.0.1"
