@@ -9,8 +9,9 @@
 #
 # Everything about the release comes from packaging/engine/pin.txt: the version, the two archives with their sizes and
 # SHA-256 values, the Zig version and the optimize mode. Nothing can override the optimize mode. tools/engine-verify
-# checks each archive against the pin and the upstream minisign signature before anything unpacks it, and the Zig build
-# reads its dependencies from the checked archive with an empty cache.
+# checks each archive against the pin and the upstream minisign signature before anything unpacks it. An archive with a
+# link, a special file or a name that leads outside is refused as well. The Zig build reads its dependencies from the
+# checked archive with an empty cache.
 #
 # `build` writes include/, lib/ and the stamp file holzwave-engine.txt into .engine/<version>-<optimize>/<name>, where
 # <name> is `native` without an argument and the Rust triple with one. Shared libraries are removed, so only the static
@@ -202,6 +203,20 @@ fetch_one() {
     part=''
 }
 
+# Lists an archive before it is unpacked: it may hold only plain files and folders whose names stay inside the folder
+# they are unpacked into. Links are refused too, because a later entry can be written through one.
+check_archive() {
+    listed=$(tar -tzf "$1") || fail "$1 cannot be listed; nothing was unpacked"
+    [ -n "$listed" ] || fail "$1 holds no entry; nothing was unpacked"
+    if printf '%s\n' "$listed" | grep -Eq '^/|(^|/)\.\.(/|$)'; then
+        fail "$1 holds an entry with an absolute path or a '..' part; nothing was unpacked"
+    fi
+    listed=$(tar -tvzf "$1") || fail "$1 cannot be listed; nothing was unpacked"
+    if printf '%s\n' "$listed" | grep -qv '^[-d]'; then
+        fail "$1 holds a link or a special file; nothing was unpacked"
+    fi
+}
+
 fetch() {
     command -v cargo >/dev/null 2>&1 || need "cargo is missing"
     fetch_one "$source_file" "$source_bytes"
@@ -228,6 +243,8 @@ build() {
         cp "$downloads/$archive" "$downloads/$archive.minisig" "$work/in/" || fail "cannot copy $archive"
         verify "$work/in" "$archive"
     done
+    check_archive "$work/in/$source_file"
+    check_archive "$work/in/$deps_file"
     tar -xzf "$work/in/$source_file" -C "$work/source" --no-same-owner || fail "unpacking $source_file failed"
     tar -xzf "$work/in/$deps_file" -C "$work/deps" --no-same-owner || fail "unpacking $deps_file failed"
     source_dir="$work/source/libghostty-vt-$version"
@@ -289,6 +306,13 @@ case "$command" in
         select_target "${1:-}"
         is_current || fail "no current build of the engine in $prefix; run: sh scripts/engine.sh build ${1:-}"
         printf '%s\n' "$prefix"
+        ;;
+    # Not in the usage line: the listing step of `build` alone, to try it on any archive.
+    check-archive)
+        [ "$#" -eq 1 ] || need "usage: sh scripts/engine.sh check-archive <file>"
+        command -v tar >/dev/null 2>&1 || need "tar is missing"
+        check_archive "$(absolute "$1")"
+        note "$1 holds only files and folders that stay inside"
         ;;
     *) need "$usage" ;;
 esac
