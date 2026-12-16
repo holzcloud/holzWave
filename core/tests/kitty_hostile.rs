@@ -509,27 +509,47 @@ fn hostile_an_escape_sequence_one_byte_over_the_cap_is_dropped() {
 
 #[test]
 fn the_allocator_refuses_a_flood_past_its_bound_and_the_terminal_survives() {
-    let mut case = Case::new("allocator_flood");
-    // Declared 5000 by 5000, 150 MB of chunks: far past the cap of 2 x 16 + 64 = 96 MiB.
-    let mut flood = FloodSource::new("a=T,f=32,s=5000,v=5000,i=1");
+    // By itself the library abandons a transmission whose data would pass the image limit, so one open transmission
+    // stays under the cap. The cap bounds the total: with 48 MiB stored on each of the two screens, 96 of its
+    // 2 x 64 + 64 = 192 MiB are taken, and a flood of legal chunks runs into it below the library's limit of 64 MiB.
+    let limit = 64 * MIB;
+    let mut case = Case::with_limit("allocator_flood", limit);
+    for screen in [&b""[..], b"\x1b[?1049h"] {
+        case.feed(screen);
+        feed_chunked(&mut case, "a=T,f=32,s=4096,v=3072,i=1,c=10,r=5", 4096 * 3072 * 4);
+        assert!(case.engine.image_generation(1).is_some(), "an image is stored on each screen");
+    }
+    let held = case.engine.image_memory();
+    assert_eq!(held.refused, 0, "the stored images are inside the cap: {held:?}");
+    let _ = case.replies_text();
+
+    let mut flood = FloodSource::new("a=T,f=32,s=5000,v=5000,i=3");
+    let mut refused_after = None;
     while flood.sent_payload() < 150_000_000 {
         case.feed_slice(&flood.next_slice());
+        if refused_after.is_none() && case.engine.image_memory().refused > 0 {
+            refused_after = Some(flood.sent_payload());
+        }
     }
     let memory = case.engine.image_memory();
-    assert_eq!(memory.cap, image_memory_cap(LIMIT));
+    assert_eq!(memory.cap, image_memory_cap(limit));
     assert!(memory.refused >= 1, "the allocator said no at least once: {memory:?}");
+    assert!(
+        refused_after.is_some_and(|sent| sent < limit),
+        "the cap said no before the library's limit: {refused_after:?}"
+    );
     assert!(memory.peak <= memory.cap, "{memory:?}");
     let replies = case.replies_text();
-    assert!(errors(&replies) >= 1 || case.replies > 0, "the program is told: {replies:?}");
+    assert!(replies.contains("i=3;ENOMEM"), "the program is told: {:?}", &replies[..replies.len().min(200)]);
     // The terminal survived: after a closing chunk a small valid image is accepted, and what the flood held is free.
     case.feed(&apc("m=0", &[]));
     let _ = case.replies_text();
     case.feed(&transmit_rgba(1, 1, "i=2,c=1,r=1", &[1, 2, 3, 4]));
     assert!(case.engine.image_generation(2).is_some(), "a small image is accepted after the refusal");
     let live = case.engine.image_memory().live;
-    assert!(live < 8 * MIB as usize, "the flood's buffer was freed, {live} bytes are live");
-    let out = case.finish(1..=2, 203);
-    assert_eq!(out.stored, 1);
+    assert!(live < held.live + 8 * MIB as usize, "the flood's buffer was freed, {live} bytes are live");
+    let out = case.finish(1..=4, 328);
+    assert_eq!(out.stored, 2);
 }
 
 #[test]

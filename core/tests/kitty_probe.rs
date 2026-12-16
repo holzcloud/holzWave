@@ -2,8 +2,8 @@
 // SPDX-FileCopyrightText: 2026 holzcloud.ch
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Facts about the Kitty graphics and OSC 8 support of the pinned engine (libghostty-rs 575ed6b, Ghostty 521cf2c5,
-//! Zig 0.17.0), measured through a raw `libghostty_vt::Terminal` that is fed scripted escape sequences.
+//! Facts about the Kitty graphics and OSC 8 support of the pinned engine (libghostty-vt 1.1.0 through libghostty-rs
+//! 0d92d01), measured through a raw `libghostty_vt::Terminal` that is fed scripted escape sequences.
 //!
 //! The always-run tests pin what the engine does, so that a bump of the engine revision that changes one of these
 //! facts fails here first. Where the engine does something other than the research assumed, the assertion states the
