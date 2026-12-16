@@ -129,6 +129,9 @@ What a program or a user sees differently with libghostty-vt 1.1.0. Each row is 
 | `reply_user_defined_keys` | `CSI ? 25 n` got no reply | `CSI ? 21 n` (locked) | upstream change | 1.1.0, status reports are answered | As above |
 | `reply_keyboard_status` | `CSI ? 26 n` got no reply | `CSI ? 27;0 n` | upstream change | 1.1.0, status reports are answered | As above |
 | `reply_locator_status` | `CSI ? 55 n` and `56 n` got no reply | `CSI ? 50 n` and `CSI ? 57;0 n` | upstream change | 1.1.0, status reports are answered | As above |
+| `prompt_mark_after_a_wrap` | A prompt mark at column 0 left the row above joined to the prompt row | The mark ends the soft wrap | upstream change | 1.1.0, `OSC 133;A` at column 0 ends the wrap | A copy, and a wider window, keep output and prompt on their own lines, also after zsh's padding to the line end |
+| `skin_tone_after_a_text_style_emoji` | U+261D U+1F3FD took one cell | two cells | upstream change | 1.0.2, a skin tone widens a text-style emoji | In every pane (grapheme clustering is on by default) the cursor moves one column further; a program that counts one cell can misalign that line |
+| `two_resizes_at_a_wrapped_command_line` | With `redraw=last`, a column resize cleared only the cursor's row of a wrapped command line | It clears every row of the line; the cursor column can differ | upstream change | 1.1.0, `redraw=last` clears the wrapped line | No stale copy of the command before the shell redraws it. holzWave's shell hooks do not send `redraw=last` |
 
 ## Platforms
 

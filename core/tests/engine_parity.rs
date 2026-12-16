@@ -351,6 +351,7 @@ fn a_locator_status_query_gets_this_reply() {
     golden("reply_locator_status", &record);
 }
 
+// libghostty-vt 1.0.2: with mode 2027, a skin tone makes an emoji that is text by default two cells wide.
 #[test]
 fn a_skin_tone_after_a_text_style_emoji_takes_these_cells() {
     let mut e = engine(20, 3);
@@ -385,6 +386,7 @@ fn erasing_the_screen_at_a_prompt_leaves_this_history() {
     golden("erase_screen_at_a_prompt", erase_screen_after(&setup).as_bytes());
 }
 
+// libghostty-vt 1.1.0: a prompt mark (OSC 133;A) at column 0 ends the soft wrap of the row above it.
 #[test]
 fn a_prompt_mark_at_the_first_column_after_a_wrap_copies_these_rows() {
     let record = [&b""[..], &b"\x1b]133;A\x07"[..]].map(|mark| {
@@ -399,6 +401,7 @@ fn a_prompt_mark_at_the_first_column_after_a_wrap_copies_these_rows() {
     golden("prompt_mark_after_a_wrap", record.join("\n").as_bytes());
 }
 
+// libghostty-vt 1.1.0: with redraw=last, a column resize clears every row of a wrapped command line, not one.
 #[test]
 fn two_quick_resizes_at_a_wrapped_command_line_redraw_like_this() {
     // The mark before the prompt; with one, the mark that ends the prompt follows it, as a shell integration sends them.
