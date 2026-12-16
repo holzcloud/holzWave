@@ -114,6 +114,44 @@ Filled when the measurement on the new engine is done.
 
 Filled when the measurement on the new engine is done, with `node scripts/perf-compare.mjs --percent 10`.
 
+## Search frames
+
+A frame while a search is open costs more on libghostty-vt 1.1.0 in one case and less in the other. Measured on
+2026-12-17 on the machine above, **under load**: these runs did not wait for a load average below 2.0. The 1-minute
+load average was between 7.1 and 8.2 during the runs of the first table and between 5.2 and 7.0 during those of the
+second (5-minute: 4.5 to 4.7), with a macOS system process keeping one core busy. The owner waived the limit for this
+measurement. The old engine was therefore also built and run again, alternating with the new one, so both sides saw the
+same load.
+
+The newest match current, the state right after typing a search (`core.search_frame_100_ms` and
+`core.search_frame_10000_ms`, median of 5 alternating invocations of 5 runs each):
+
+| Metric | Old engine, record | Old engine, same session | 1.1.0 | 1.1.0 against the record | against the same session |
+|---|---|---|---|---|---|
+| `core.search_frame_100_ms` | 0.483 ms | 0.482 ms | 0.426 ms | 11.7 % faster | 11.5 % faster |
+| `core.search_frame_10000_ms` | 0.667 ms | 0.672 ms | 0.584 ms | 12.5 % faster | 13.1 % faster |
+
+`node scripts/perf-compare.mjs --percent 10 --scope core.search_frame perf/engine-old-darwin-arm64.json <run.json>`
+prints `PERF OK`.
+
+An older match current, halfway back in the history (the same frame as above, 3 alternating invocations; a temporary
+test, not part of the tree):
+
+| Matches | Old engine | 1.1.0 | Loss |
+|---|---|---|---|
+| 100 | 0.488 ms | 0.561 ms | 15 % |
+| 10,000 | 0.669 ms | 1.053 ms | 57 % |
+
+This is above the 10 % limit, and the owner accepted it for 0.0.2. It applies to a frame that follows new output while a
+search is open and the current match is not the newest one, which includes the moment newer output contains a further
+match. A frame without new output does not pay it.
+
+The cause: the safe binding of 1.1.0 tells which match is selected only as the result of a step, so holzWave steps to
+the neighbouring match and back, and each step re-reads the live screen and walks the matches in the history. For the
+newest match holzWave can keep its remembered position instead, after checking that the list of matches still starts
+with it. For any other match it cannot derive the number safely without asking, because the list is not strictly in
+reading order while the search covers two pages of live screen. A remembered number would then be wrong.
+
 ## Behaviour differences
 
 What a program or a user sees differently with libghostty-vt 1.1.0. Each row is one golden of
