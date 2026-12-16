@@ -11,8 +11,8 @@
 mod common;
 
 use common::engine;
-use holzwave_core::TerminalEngine;
 use holzwave_core::engine::{MatchSpan, SearchOp, SearchState};
+use holzwave_core::{GhosttyEngine, TerminalEngine};
 
 /// Run a search operation and assert that the engine accepted it.
 fn run(e: &mut impl TerminalEngine, op: SearchOp) -> SearchState {
@@ -371,6 +371,95 @@ fn resizing_keeps_the_search_working_and_the_spans_inside_the_grid() {
     assert!(update.matches.iter().all(|m| m.y < 8 && m.x0 <= m.x1 && m.x1 < 30), "{:?}", update.matches);
     assert!(update.matches.iter().any(|m| m.current));
     assert_eq!(run(&mut e, SearchOp::Prev).current, Some(8));
+}
+
+#[test]
+fn a_resize_keeps_the_same_current_match_and_the_count() {
+    let mut e = engine(20, 8);
+    e.feed(b"hit 1\r\nhit 2\r\nhit 3\r\nhit 4\r\nhit 5");
+    assert_eq!(set(&mut e, "hit").total, 5);
+    run(&mut e, SearchOp::Prev);
+    let third = SearchState { total: 5, current: Some(2) };
+    assert_eq!(run(&mut e, SearchOp::Prev), third);
+    assert_eq!(current_row(&mut e).1, "hit 3");
+
+    for (cols, rows) in [(30, 8), (12, 9), (20, 8)] {
+        e.resize(cols, rows, (0, 0)).expect("resize");
+        assert_eq!(e.update().expect("update").search, Some(third), "at {cols}x{rows}");
+        assert_eq!(current_row(&mut e).1, "hit 3", "at {cols}x{rows}");
+    }
+}
+
+/// A 20x5 engine that keeps `limit` lines of history.
+fn engine_keeping(limit: usize) -> GhosttyEngine {
+    GhosttyEngine::new(20, 5, limit).expect("engine")
+}
+
+/// `count` lines without a needle, numbered from `from`.
+fn filler(from: usize, count: usize) -> Vec<u8> {
+    (from..from + count).flat_map(|n| format!("filler {n}\r\n").into_bytes()).collect()
+}
+
+#[test]
+fn one_feed_that_prunes_the_oldest_match_and_adds_one_keeps_the_current_match() {
+    const LIMIT: usize = 4000;
+    // Three matches far apart, the last one near the end, in a history that is about full.
+    let start = [b"hit old\r\n".to_vec(), filler(0, 2500), b"hit keep\r\n".to_vec(), filler(2500, 1400)].concat();
+    let start = [start, b"hit last\r\n".to_vec(), filler(3900, 20)].concat();
+
+    // The library prunes whole pages: a twin terminal finds the line at which the first one goes.
+    let mut twin = engine_keeping(LIMIT);
+    twin.feed(&start);
+    let mut before_prune = 0;
+    loop {
+        let rows = twin.scrollback_rows();
+        twin.feed(&filler(10_000 + before_prune, 1));
+        if twin.scrollback_rows() < rows {
+            break;
+        }
+        before_prune += 1;
+        assert!(before_prune < 100_000, "the history is never pruned");
+    }
+
+    let mut e = engine_keeping(LIMIT);
+    e.feed(&start);
+    assert_eq!(set(&mut e, "hit").total, 3);
+    run(&mut e, SearchOp::Prev);
+    assert_eq!(current_row(&mut e).1, "hit keep");
+    e.feed(&filler(10_000, before_prune));
+    assert_eq!(e.update().expect("update").search, Some(SearchState { total: 3, current: Some(1) }));
+
+    // One feed: the line that prunes the page of `hit old`, and a new match.
+    let rows = e.scrollback_rows();
+    e.feed(&[filler(20_000, 1), b"hit new".to_vec()].concat());
+    assert!(e.scrollback_rows() < rows, "the feed pruned a page");
+    assert_eq!(
+        e.update().expect("update").search,
+        Some(SearchState { total: 3, current: Some(0) }),
+        "the same total, and `hit keep` is now the oldest"
+    );
+    assert_eq!(current_row(&mut e).1, "hit keep");
+}
+
+/// The library reads the matches near the screen page by page. A selected match on such a page moves to the newest match
+/// when output takes the screen onto a later page. 0.0.1 did the same; keeping a match must not change it.
+#[test]
+fn a_current_match_that_output_carries_off_the_live_pages_moves_to_the_newest() {
+    let mut e = engine_keeping(100_000);
+    e.feed(b"hit A\r\nhit B\r\nhit C\r\n");
+    set(&mut e, "hit");
+    assert_eq!(run(&mut e, SearchOp::Prev), SearchState { total: 3, current: Some(1) });
+
+    let mut moved = None;
+    for n in 0..6000 {
+        e.feed(&filler(n, 1));
+        let search = e.update().expect("update").search.expect("the search goes on");
+        if search.current != Some(1) {
+            moved = Some(search);
+            break;
+        }
+    }
+    assert_eq!(moved, Some(SearchState { total: 3, current: Some(2) }));
 }
 
 #[test]
