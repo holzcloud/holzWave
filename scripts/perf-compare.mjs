@@ -4,6 +4,7 @@
 // The comparison of the performance guard: a run against the committed baseline of this machine.
 //
 //   node scripts/perf-compare.mjs <baseline.json> <run.json> [--scope core.,server.]
+//   node scripts/perf-compare.mjs --percent <n> <baseline.json> <run.json> [--scope core.search_frame]
 //
 // There is no fixed absolute target: a metric is judged by the baseline that was recorded on this machine, with the
 // tolerance table below (the one place that holds the numbers):
@@ -22,7 +23,8 @@
 // compares two records of the same machine on the medians. The loss of a metric is how much slower, smaller in throughput
 // or larger in memory the second record is, in percent of the first, with no factor and no slack. A loss above n is
 // `worse`, up to and including n is `ok`, and a metric that only one record has, or whose unit differs, is `cannot-judge`.
-// It judges every metric, so it takes neither `--scope` nor `--skip`. Its lines read
+// It judges every metric, or with `--scope` every metric of the named prefixes: a run that measured only a part says which,
+// the rest is `not-measured`, and a scope with no metric in it fails. It takes no `--skip`. Its lines read
 // `<verdict> <name> <baseline> -> <current> (loss <percent> %)`, a gain as a negative loss. The tolerance table above is
 // the guard's and is not used here.
 //
@@ -116,18 +118,24 @@ const ROUNDING_PERCENT = 1e-9;
 
 /**
  * The percent mode: `{ ok, results: [{ name, verdict, baseline, current, loss }] }`, the loss in percent or `null` when the
- * metric cannot be judged. `ok` is false for `worse`, for `cannot-judge` and when there is no metric at all.
+ * metric is not judged. `scope` is an array of name prefixes (default: all). `ok` is false for `worse`, for `cannot-judge`
+ * and when there is no metric in the scope.
  */
-export function comparePercent(baseline, run, limitPercent) {
+export function comparePercent(baseline, run, limitPercent, { scope = [""] } = {}) {
   checkSet(baseline, "baseline");
   checkSet(run, "run");
   if (!positiveFinite(limitPercent) || limitPercent > 100) throw new TypeError("the percent limit is above 0 and at most 100");
+  if (!Array.isArray(scope) || scope.some((p) => typeof p !== "string")) throw new TypeError("scope is a list of prefixes");
   const metricOf = (set, name) => (Object.hasOwn(set.metrics, name) ? set.metrics[name] : null);
 
   const results = [];
   for (const name of new Set([...Object.keys(baseline.metrics), ...Object.keys(run.metrics)])) {
     const b = metricOf(baseline, name);
     const r = metricOf(run, name);
+    if (!scope.some((prefix) => name.startsWith(prefix))) {
+      results.push({ name, verdict: "not-measured", baseline: b?.median ?? null, current: null, loss: null });
+      continue;
+    }
     if (b === null || r === null || b.unit !== r.unit) {
       results.push({ name, verdict: "cannot-judge", baseline: b?.median ?? null, current: r?.median ?? null, loss: null });
       continue;
@@ -137,13 +145,14 @@ export function comparePercent(baseline, run, limitPercent) {
     const verdict = loss > limitPercent + ROUNDING_PERCENT ? "worse" : "ok";
     results.push({ name, verdict, baseline: b.median, current: r.median, loss });
   }
-  return { ok: results.length > 0 && results.every((x) => x.verdict === "ok"), results };
+  const judged = results.filter((x) => x.verdict !== "not-measured");
+  return { ok: judged.length > 0 && judged.every((x) => x.verdict === "ok"), results };
 }
 
 // ---- the command line ----------------------------------------------------------------------------------------------
 
 const USAGE = "usage: node scripts/perf-compare.mjs <baseline.json> <run.json> [--scope core.,server.] [--skip _p99_]\n" +
-  "       node scripts/perf-compare.mjs --percent <n> <baseline.json> <run.json>\n";
+  "       node scripts/perf-compare.mjs --percent <n> <baseline.json> <run.json> [--scope core.search_frame]\n";
 
 function readJson(path, what) {
   let text;
@@ -197,8 +206,8 @@ function main(argv) {
       files.push(argv[i]);
     }
   }
-  if (percent !== undefined && (scope !== undefined || skip !== undefined)) {
-    process.stderr.write(`perf-compare: --percent judges every metric and takes neither --scope nor --skip\n${USAGE}`);
+  if (percent !== undefined && skip !== undefined) {
+    process.stderr.write(`perf-compare: --percent takes no --skip\n${USAGE}`);
     return 2;
   }
   if (files.length !== 2) {
@@ -212,7 +221,7 @@ function main(argv) {
     result =
       percent === undefined
         ? compare(baseline, run, { ...(scope === undefined ? {} : { scope }), ...(skip === undefined ? {} : { skip }) })
-        : comparePercent(baseline, run, percent);
+        : comparePercent(baseline, run, percent, scope === undefined ? {} : { scope });
   } catch (e) {
     process.stderr.write(`perf-compare: ${e instanceof Error ? e.message : String(e)}\n`);
     return 2;

@@ -343,6 +343,39 @@ test("the percent mode refuses a limit that is not above 0 and at most 100", () 
   assert.equal(percentMode.comparePercent(b, b, 100).ok, true);
 });
 
+test("in percent mode a scope judges only the metrics it names, and a scope with none is no pass", () => {
+  const baseline = { metrics: { "core.search_a_ms": metric("ms", 1), "core.other_ms": metric("ms", 1) } };
+  const current = { metrics: { "core.search_a_ms": metric("ms", 1.05), "server.b_ms": metric("ms", 9) } };
+  assert.equal(percentMode.comparePercent(baseline, current, 10).ok, false, "without a scope the run is incomplete");
+  const scoped = percentMode.comparePercent(baseline, current, 10, { scope: ["core.search"] });
+  assert.equal(scoped.ok, true);
+  assert.equal(verdictOf(scoped, "core.search_a_ms"), "ok");
+  assert.equal(verdictOf(scoped, "core.other_ms"), "not-measured");
+  assert.equal(verdictOf(scoped, "server.b_ms"), "not-measured");
+  assert.equal(percentMode.comparePercent(baseline, current, 10, { scope: ["web."] }).ok, false);
+  assert.equal(percentMode.comparePercent(baseline, current, 10, { scope: [] }).ok, false);
+  // A metric inside the scope that one record lacks still cannot be judged.
+  const half = percentMode.comparePercent(baseline, current, 10, { scope: ["core."] });
+  assert.equal(verdictOf(half, "core.other_ms"), "cannot-judge");
+  assert.equal(half.ok, false);
+  assert.throws(() => percentMode.comparePercent(baseline, current, 10, { scope: "core." }), /scope/);
+});
+
+test("perf-compare.mjs --percent with --scope judges the scope and exits by its verdict", () => {
+  const b = { metrics: { "core.a_ms": metric("ms", 1), "core.b_ms": metric("ms", 1) } };
+  const r = { metrics: { "core.a_ms": metric("ms", 1.05) } };
+  withFiles({ "b.json": b, "r.json": r }, (p) => {
+    const pass = run("perf-compare.mjs", ["--percent", "10", "--scope", "core.a", p["b.json"], p["r.json"]]);
+    assert.equal(pass.status, 0, pass.stderr);
+    assert.match(pass.stdout, /^ok core\.a_ms 1 -> 1\.05 \(loss 5\.0 %\)$/m);
+    assert.match(pass.stdout, /^not-measured core\.b_ms 1 -> -$/m);
+    assert.match(pass.stdout, /^PERF OK$/m);
+    const none = run("perf-compare.mjs", ["--percent", "10", "--scope", "web.", p["b.json"], p["r.json"]]);
+    assert.equal(none.status, 1);
+    assert.match(none.stdout, /^PERF WORSE$/m);
+  });
+});
+
 test("perf-compare.mjs --percent prints the loss of every metric and the verdict", () => {
   const b = { metrics: { "core.a_ms": metric("ms", 1), "core.p_mib_s": metric("mib_s", 100) } };
   const atLimit = { metrics: { "core.a_ms": metric("ms", 1.1), "core.p_mib_s": metric("mib_s", 120) } };
@@ -361,7 +394,7 @@ test("perf-compare.mjs --percent prints the loss of every metric and the verdict
   });
 });
 
-test("perf-compare.mjs exits 2 for a bad --percent and for --percent together with a scope", () => {
+test("perf-compare.mjs exits 2 for a bad --percent and for --percent together with a skip", () => {
   const b = { metrics: { "core.a_ms": metric("ms", 1) } };
   withFiles({ "b.json": b }, (p) => {
     const args = (...extra) => run("perf-compare.mjs", [p["b.json"], p["b.json"], ...extra]);
@@ -371,7 +404,6 @@ test("perf-compare.mjs exits 2 for a bad --percent and for --percent together wi
       assert.match(out.stderr, /percent/);
     }
     assert.equal(args("--percent", "10", "--percent", "10").status, 2);
-    assert.equal(args("--percent", "10", "--scope", "core.").status, 2);
     assert.equal(args("--percent", "10", "--skip", "_p99_").status, 2);
   });
 });
