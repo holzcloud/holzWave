@@ -3,7 +3,8 @@
 
 //! What the terminal does today, pinned byte for byte, so that an engine upgrade can be judged case by case.
 //!
-//! The goldens in `core/tests/fixtures/engine_parity/` were written by the engine before the upgrade. A mismatch is
+//! The goldens in `core/tests/fixtures/engine_parity/` were written by the engine before the upgrade; a test with a
+//! comment naming an upstream change holds what libghostty-vt 1.1.0 does instead. A mismatch is
 //! either a regression to fix or an upstream change to record: read the difference first, and rewrite a golden
 //! (`UPDATE_FIXTURES=1`) only once the change is a wanted one.
 //!
@@ -308,6 +309,7 @@ fn a_click_in_sgr_mouse_mode_sends_these_bytes() {
 
 // ---- cases that the upstream release notes and a probe of the new engine name as changed ----
 
+// libghostty-vt 1.1.0: XTQMODKEYS is answered with the modifyOtherKeys state instead of being ignored.
 #[test]
 fn a_modifier_keys_query_gets_this_reply() {
     let mut record = reply_to(b"", b"\x1b[?4m");
@@ -316,26 +318,31 @@ fn a_modifier_keys_query_gets_this_reply() {
     golden("reply_modifier_keys_query", &record);
 }
 
+// libghostty-vt 1.1.0: mode 9001 (win32-input-mode) is tracked, so DECRQM reports it as known instead of unknown.
 #[test]
 fn a_query_for_the_win32_input_mode_gets_this_reply() {
     golden("reply_win32_input_mode_query", &reply_to(b"", b"\x1b[?9001$p"));
 }
 
+// libghostty-vt 1.1.0: the printer status report is answered (no printer) instead of being ignored.
 #[test]
 fn a_printer_status_query_gets_this_reply() {
     golden("reply_printer_status", &reply_to(b"", b"\x1b[?15n"));
 }
 
+// libghostty-vt 1.1.0: the user-defined keys report is answered (locked) instead of being ignored.
 #[test]
 fn a_user_defined_keys_query_gets_this_reply() {
     golden("reply_user_defined_keys", &reply_to(b"", b"\x1b[?25n"));
 }
 
+// libghostty-vt 1.1.0: the keyboard status report is answered instead of being ignored.
 #[test]
 fn a_keyboard_status_query_gets_this_reply() {
     golden("reply_keyboard_status", &reply_to(b"", b"\x1b[?26n"));
 }
 
+// libghostty-vt 1.1.0: both locator reports are answered (no locator, unknown type) instead of being ignored.
 #[test]
 fn a_locator_status_query_gets_this_reply() {
     let mut record = reply_to(b"", b"\x1b[?55n");

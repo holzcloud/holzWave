@@ -116,7 +116,19 @@ Filled when the measurement on the new engine is done, with `node scripts/perf-c
 
 ## Behaviour differences
 
-Filled when the measurement on the new engine is done; the reference is `core/tests/engine_parity.rs`.
+What a program or a user sees differently with libghostty-vt 1.1.0. Each row is one golden of
+`core/tests/engine_parity.rs` that differs from the old engine. Every one is a change made upstream
+([libghostty-vt release notes](https://lib.ghostty.org/vt/release-notes.html)), and the owner accepted each on
+2026-12-16. None needed a change in holzWave's adapter.
+
+| Case (golden) | Old engine | 1.1.0 | Class | Upstream | What a user or a program sees |
+|---|---|---|---|---|---|
+| `reply_modifier_keys_query` | `CSI ? 4 m` got no reply | `CSI > 4;1 m`, or `4;2` when state 2 is on | upstream change | 1.1.0, XTQMODKEYS is answered | A program learns the modifyOtherKeys state |
+| `reply_win32_input_mode_query` | mode 9001 reported as unknown (`0`), also after a program set it | known and off (`2`), on (`1`) once set | upstream change | 1.1.0, mode 9001 is tracked | A program may set the mode; the bytes holzWave sends for keys do not change |
+| `reply_printer_status` | `CSI ? 15 n` got no reply | `CSI ? 13 n` (no printer) | upstream change | 1.1.0, status reports are answered | A program that waits no longer times out |
+| `reply_user_defined_keys` | `CSI ? 25 n` got no reply | `CSI ? 21 n` (locked) | upstream change | 1.1.0, status reports are answered | As above |
+| `reply_keyboard_status` | `CSI ? 26 n` got no reply | `CSI ? 27;0 n` | upstream change | 1.1.0, status reports are answered | As above |
+| `reply_locator_status` | `CSI ? 55 n` and `56 n` got no reply | `CSI ? 50 n` and `CSI ? 57;0 n` | upstream change | 1.1.0, status reports are answered | As above |
 
 ## Platforms
 
