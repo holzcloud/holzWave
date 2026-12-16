@@ -148,6 +148,26 @@ Other differences that no golden of that file holds, accepted the same way:
 - Named in the upstream release notes and not measured here: insert and delete lines keep soft wraps (1.0.2), and a
   column resize leaves fewer stale prompts (1.0.1).
 
+## Tests
+
+Run on 2026-12-16 on macOS on arm64 with libghostty-vt 1.1.0.
+
+| Suite | Passed | Failed | Ignored |
+|---|---|---|---|
+| `cargo test --workspace` | 5721 | 0 | 54 |
+| `cargo test -p holzwave-server --features in-process-workers` | 2001 | 0 | 8 |
+| `npm run build` | passes | | |
+| `npm test` | 1157 | 0 | 0 |
+| `npm run test:browser`, Chromium and WebKit | 588 | 0 | 0 |
+
+No test of the old engine's tree is missing from the Rust test list, and no `#[ignore]` was added.
+
+Known failures: none. An earlier workspace run on a heavily loaded machine had three timeouts in the picture-cap tests of
+`server/tests/worker.rs`; that target passed alone right after, and in the run above.
+
+These suites were not run on Linux. On Windows only the check named under "Platforms" ran, before the goldens were
+rewritten.
+
 ## Platforms
 
 Filled when the measurement on the new engine is done. So far only macOS on arm64 is measured.
