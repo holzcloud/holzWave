@@ -59,9 +59,9 @@ before anything is unpacked, and builds them with Zig 0.17.1. Run it once before
 when the pin changes. `scripts\release-windows.ps1` runs it on its own for the target it builds. `scripts\engine.ps1 path`
 prints the folder of a finished build.
 
-This MSVC build of the engine has **not been run yet**: not on Windows hardware and not on a Windows runner. The workflow
-`windows-engine.yml`, which the owner starts by hand, is the check of it on a GitHub Windows runner; a runner is not
-Windows hardware.
+This MSVC build of the engine was run once on a GitHub `windows-2025` runner (x86_64), through the workflow
+`windows-engine.yml` that the owner starts by hand. A runner is not Windows hardware: it has **not been run on Windows
+hardware**, and ARM64 was not built.
 
 ## Steps
 
@@ -317,9 +317,9 @@ unit tests that run on any host; the manifest was also parsed once by Python's X
 only. Not checked: `makeappx`, the certification kit, an install of the package, WebView2 on a clean machine, the per-user
 files under MSIX, the Store's acceptance, and any Store identity (none exists yet).
 
-**The engine script (written on the Mac, not run):** `scripts/engine.ps1` and the engine step of
-`scripts/release-windows.ps1` were written without a Windows host and without `pwsh`: they were not even parsed by a
-PowerShell parser.
+**The engine script (run on a GitHub runner):** `scripts/engine.ps1` and `scripts/release-windows.ps1` were run for
+x86_64 by `windows-engine.yml` on a `windows-2025` runner: the engine built, the engine tests of holzwave-core passed and
+the NSIS installer was packed. The installer was not installed or started.
 
 **ARM64 (read, not run):** `-Arch arm64` in `scripts/release-windows.ps1` and the ARM64 check in `scripts/env.ps1` were
 written without a Windows host and without `pwsh`, so they were only read. That `aarch64-pc-windows-msvc` becomes Zig's
@@ -327,7 +327,7 @@ written without a Windows host and without `pwsh`, so they were only read. That 
 Not checked: the ARM64 build, the ARM64 installer and the app on ARM64 hardware.
 
 **Not covered by the Mac checks:** that `env.ps1` finds `vswhere.exe` and the C++ tools, reads `rustc -vV` and runs
-`zig.exe` on Windows; Windows PowerShell 5.1 running it; the MSVC build of the terminal engine; the guide's commands in
+`zig.exe` on Windows; Windows PowerShell 5.1 running it; the guide's commands in
 this order from a clean user account; the installer, its install folder, SmartScreen, the uninstaller, the WebView2
 bootstrapper and the ConPTY tests. The author has installed and run the preview installer on a real Windows machine; the two `winget` ids and the long-path advice are still from memory.
 

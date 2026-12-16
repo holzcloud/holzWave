@@ -121,3 +121,9 @@ Filled when the measurement on the new engine is done; the reference is `core/te
 ## Platforms
 
 Filled when the measurement on the new engine is done. So far only macOS on arm64 is measured.
+
+**Windows x86_64 MSVC, build and test check (no measurement).** GitHub `windows-2025` runner, commit `c614053`, run
+`49821213155` of `windows-engine.yml`, 2026-12-16: the engine built from the checked source release, 56 tests of
+holzwave-core passed (`engine_version`, `engine_traps`, `png_hook_order`, `ghostty_engine`, `scrollback`, `search`,
+`kitty_hostile`) and the installer was packed. It was not installed or run on Windows hardware. Windows arm64 was not
+built.
