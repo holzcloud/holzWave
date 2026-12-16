@@ -54,6 +54,61 @@ fn device_and_status_queries_are_answered() {
     assert!(wrong.is_empty(), "rows that differ:\n{}", wrong.join("\n"));
 }
 
+/// The queries that libghostty-vt 1.1.0 started to answer and that `engine_parity.rs` holds no golden for.
+const MORE_ANSWERED_QUERIES: &[(&str, &[u8], &str)] = &[
+    ("macro space", b"\x1b[?62n", r"\x1b[0*{"),
+    ("memory checksum", b"\x1b[?63;7n", r"\x1bP7!~0000\x1b\\"),
+    ("data integrity", b"\x1b[?75n", r"\x1b[?70n"),
+    ("multiple sessions", b"\x1b[?85n", r"\x1b[?83n"),
+    ("DECRQSS XTQMODKEYS", b"\x1bP$q>4m\x1b\\", r"\x1bP1$r>4;1m\x1b\\"),
+];
+
+// libghostty-vt 1.1.0 answers these status reports and the DECRQSS form of XTQMODKEYS instead of ignoring them.
+#[test]
+fn the_further_status_queries_get_fixed_replies() {
+    let mut wrong = Vec::new();
+    for (name, query, expected) in MORE_ANSWERED_QUERIES {
+        let got = reply_to(&mut engine(80, 24), query);
+        if got != *expected {
+            wrong.push(format!("{name}: expected {expected}, got {got}"));
+        }
+    }
+    assert!(wrong.is_empty(), "rows that differ:\n{}", wrong.join("\n"));
+}
+
+#[test]
+fn a_flood_of_newly_answered_queries_stays_within_64_kib_of_whole_replies() {
+    let in_the_goldens: [&[u8]; 6] =
+        [b"\x1b[?4m", b"\x1b[?15n", b"\x1b[?25n", b"\x1b[?26n", b"\x1b[?55n", b"\x1b[?56n"];
+    for query in MORE_ANSWERED_QUERIES.iter().map(|row| row.1).chain(in_the_goldens) {
+        let mut e = engine(80, 24);
+        e.feed(query);
+        let one = e.take_replies();
+        assert!(!one.is_empty(), "no reply to {}", ascii(query));
+
+        // Enough queries for twice the cap.
+        e.feed(&query.repeat(2 * 64 * 1024 / one.len()));
+        let replies = e.take_replies();
+        assert!(replies.len() <= 64 * 1024, "{}: kept {} bytes", ascii(query), replies.len());
+        assert!(replies.len() + one.len() > 64 * 1024, "{}: the cap was not reached", ascii(query));
+        assert!(replies.chunks(one.len()).all(|reply| reply == one), "{}: a reply was cut", ascii(query));
+    }
+}
+
+#[test]
+fn the_memory_checksum_reply_stays_short_for_any_request_number() {
+    // The one new reply that repeats something the program sent: its request number.
+    let got = engine_reply_bytes(b"\x1b[?63;99999999999999999999n");
+    assert!(got.len() <= b"\x1bP65535!~0000\x1b\\".len(), "{}", ascii(&got));
+}
+
+/// What a fresh engine writes back after `input`, as bytes.
+fn engine_reply_bytes(input: &[u8]) -> Vec<u8> {
+    let mut e = engine(80, 24);
+    e.feed(input);
+    e.take_replies()
+}
+
 #[test]
 fn the_cursor_position_report_follows_the_cursor() {
     let mut e = engine(80, 24);
