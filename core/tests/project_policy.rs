@@ -1524,9 +1524,13 @@ fn no_ci_workflows_exist() {
 /// The workflows that may exist, each with the one trigger it may have. The Linux packages are built on a native amd64
 /// runner, started by hand. The release builds every package on GitHub-hosted runners, also started by hand, and only
 /// ever makes a draft. The checks run on a pull request and never on a push, a schedule or the fork-trusting
-/// `pull_request_target`.
-const WORKFLOWS: [(&str, &str); 3] =
-    [("checks.yml", "pull_request:"), ("linux-packages.yml", "workflow_dispatch:"), ("release.yml", "workflow_dispatch:")];
+/// `pull_request_target`. The Windows check of the terminal engine is started by hand.
+const WORKFLOWS: [(&str, &str); 4] = [
+    ("checks.yml", "pull_request:"),
+    ("linux-packages.yml", "workflow_dispatch:"),
+    ("release.yml", "workflow_dispatch:"),
+    ("windows-engine.yml", "workflow_dispatch:"),
+];
 
 fn workflow_triggers(source: &str) -> Vec<String> {
     let on = source.split("\non:\n").nth(1).expect("the workflow has an `on:` block");

@@ -16,10 +16,10 @@ author has no code-signing certificate (the reason is in [signing.md](signing.md
 
 ## Rules of this build
 
-- **Zig is exactly 0.17.1.** The pinned Ghostty commit builds the terminal engine with its own `build.zig`, and its
-  `build.zig.zon` says `minimum_zig_version = "0.17.0"` (the commit before the pin needed 0.16.0, so the version moved
-  with the pin). `winget`, Scoop, Chocolatey and every other package manager hand out the newest Zig, which will not stay
-  0.17.1, so none of them is used: `scripts/env.ps1` installs and checks the exact version.
+- **Zig is exactly 0.17.1.** The terminal engine (libghostty-vt 1.1.0) builds with its own `build.zig`, and
+  `packaging/engine/pin.txt` names the Zig that builds it. `winget`, Scoop, Chocolatey and every other package manager
+  hand out the newest Zig, which will not stay 0.17.1, so none of them is used: `scripts/env.ps1` installs and checks the
+  exact version.
 - **Everything else is the newest version**: Rust stable, Node, npm, git, Visual Studio Build Tools.
 - **Build only locally**, on your own machine.
 - x64 is the build that has been run. `scripts\release-windows.ps1 -Arch arm64` can build a Windows ARM64 installer
@@ -33,18 +33,35 @@ author has no code-signing certificate (the reason is in [signing.md](signing.md
 | Visual Studio Build Tools, workload **Desktop development with C++** | The MSVC build of the terminal engine needs the MSVC compiler, its C and C++ headers and the Windows SDK. Zig cannot get these from another host: it fails on a Mac for exactly that reason, so this step exists only on Windows. Download "Build Tools for Visual Studio" from <https://visualstudio.microsoft.com/downloads/> and tick that workload (the Windows SDK is part of it). A full Visual Studio with the same workload works too. |
 | Rust stable with the **MSVC** host | From <https://rustup.rs>; the host triple must be `x86_64-pc-windows-msvc` (the default on Windows). A GNU toolchain cannot link the engine. `rustup update` keeps it current. |
 | Node 26 or newer, with npm | <https://nodejs.org>. Used for the page (TypeScript) and the Tauri CLI. |
-| git | <https://git-scm.com>. The engine's build clones Ghostty at the pinned commit the first time. |
+| git | <https://git-scm.com>. Used to get the code and by the release script. |
 | Zig **0.17.1** | Installed by `scripts\env.ps1 -InstallZig` below, never by a package manager. |
 | For the ARM64 build only: the Visual Studio component **MSVC ARM64/ARM64EC build tools** and the Rust target `aarch64-pc-windows-msvc` | Tick the individual component with the id `Microsoft.VisualStudio.Component.VC.Tools.ARM64` in the Visual Studio Installer (the id is the authority, the display name changes between releases), then `rustup target add aarch64-pc-windows-msvc`. The build host stays an x64 machine with the MSVC host triple; `scripts\env.ps1` checks the component when `HOLZWAVE_WINDOWS_ARCH` is `arm64`. Building on an ARM64 Windows host was not considered. |
 | WebView2 Evergreen runtime | Already on current Windows 10 and Windows 11. The installer downloads its bootstrapper when the runtime is missing, which needs the network at install time. |
-| Network on the first build | Cloning Ghostty and fetching its Zig packages (some come from codeberg.org). Later builds reuse what is cached. |
+| Network on the first build | The two source archives of the engine from `release.files.ghostty.org` and the crates. Later builds reuse what is there. |
 
 The package ids `Rustlang.Rustup`, `OpenJS.NodeJS` and `Git.Git` should work with `winget install` (unverified; the
 websites above are the authority). Open a new terminal after installing so `PATH` is current.
 
-**Use a short folder for the checkout**, for example `C:\src\holzWave`. Cargo's nested build folders plus Ghostty's own
-file names can exceed the 260 character path limit (the engine's build script clones with `core.longpaths=true` for this
-reason). Whether a long folder works here was not tried.
+**Use a short folder for the checkout**, for example `C:\src\holzWave`. Cargo's nested build folders plus the engine's
+own file names can exceed the 260 character path limit. Whether a long folder works here was not tried.
+
+## The terminal engine
+
+holzWave links libghostty-vt, which `scripts\engine.ps1` builds from the official upstream source release, in
+`ReleaseSafe`:
+
+```powershell
+.\scripts\engine.ps1 build      # into .engine\, where cargo finds it (.cargo\config.toml); does nothing when it is current
+```
+
+It downloads the two archives named in `packaging\engine\pin.txt`, checks their size, SHA-256 and upstream signature
+before anything is unpacked, and builds them with Zig 0.17.1. Run it once before the first `cargo` command and again
+when the pin changes. `scripts\release-windows.ps1` runs it on its own for the target it builds. `scripts\engine.ps1 path`
+prints the folder of a finished build.
+
+This MSVC build of the engine has **not been run yet**: not on Windows hardware and not on a Windows runner. The workflow
+`windows-engine.yml`, which the owner starts by hand, is the check of it on a GitHub Windows runner; a runner is not
+Windows hardware.
 
 ## Steps
 
@@ -88,11 +105,12 @@ What `env.ps1` does, and does not do:
   gets one line that says what to install. If a Zig other than 0.17.1 is on your `PATH`, it does no harm: the checked one
   is put in front of it.
 
-### 3. Install the page's tools and build the page
+### 3. Install the page's tools, build the page and the engine
 
 ```powershell
 npm --prefix app ci                # the Tauri CLI, TypeScript and the browser-test driver; nothing else
 npm --prefix app run build         # compiles the page into app\dist (the app build needs it)
+.\scripts\engine.ps1 build         # the terminal engine (see above); cargo needs it
 ```
 
 ### 4. Run the tests
@@ -102,8 +120,8 @@ cargo test --workspace
 npm --prefix app test
 ```
 
-The first `cargo` command builds the terminal engine with the MSVC toolchain through Zig. **This is the long step**
-(minutes on the first run; the number was not measured here), and it is the one that cannot be tried on a Mac.
+The engine of step 3 must be there: `cargo` links it and builds none itself. The first build of the engine takes
+minutes (the number was not measured on Windows), and the MSVC build of it cannot be tried on a Mac.
 
 What the output means on Windows:
 
@@ -184,8 +202,8 @@ No release is made by this guide.
 `HOLZWAVE_WINDOWS_ARCH=arm64` for the environment check, requires the Rust target `aarch64-pc-windows-msvc` (it stops with the
 `rustup target add` line when it is missing), builds `wsh.exe` for that target, runs the Tauri build with
 `--target aarch64-pc-windows-msvc` and names the result `holzWave_<version>_arm64-setup.exe` with its `.sha256` file, under
-`target\release\bundle\release`. The terminal engine is built through Zig for `aarch64-windows-msvc` (the engine's build
-script maps the Rust target to it), and the Zig 0.17.1 `aarch64-windows` archive is already in the table of `env.ps1`, so
+`target\release\bundle\release`. The terminal engine is built through Zig for `aarch64-windows-msvc` (`scripts\engine.ps1`
+maps the Rust target to it), and the Zig 0.17.1 `aarch64-windows` archive is already in the table of `env.ps1`, so
 nothing new is downloaded. The Linux `wsh` resources that the installer carries are the same on both architectures.
 
 The app is a native ARM64 program. The NSIS installer program itself is an x86 program, which Windows on ARM runs under
@@ -299,9 +317,13 @@ unit tests that run on any host; the manifest was also parsed once by Python's X
 only. Not checked: `makeappx`, the certification kit, an install of the package, WebView2 on a clean machine, the per-user
 files under MSIX, the Store's acceptance, and any Store identity (none exists yet).
 
+**The engine script (written on the Mac, not run):** `scripts/engine.ps1` and the engine step of
+`scripts/release-windows.ps1` were written without a Windows host and without `pwsh`: they were not even parsed by a
+PowerShell parser.
+
 **ARM64 (read, not run):** `-Arch arm64` in `scripts/release-windows.ps1` and the ARM64 check in `scripts/env.ps1` were
-written without a Windows host and without `pwsh`, so they were only read. That the engine's build script maps
-`aarch64-pc-windows-msvc` to Zig's `aarch64-windows-msvc` target was read in the pinned source of the engine's build script.
+written without a Windows host and without `pwsh`, so they were only read. That `aarch64-pc-windows-msvc` becomes Zig's
+`aarch64-windows-msvc` target was read in `scripts/engine.ps1`.
 Not checked: the ARM64 build, the ARM64 installer and the app on ARM64 hardware.
 
 **Not covered by the Mac checks:** that `env.ps1` finds `vswhere.exe` and the C++ tools, reads `rustc -vV` and runs

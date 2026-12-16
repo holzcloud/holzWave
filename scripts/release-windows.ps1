@@ -14,6 +14,10 @@
 # info", "Run anyway"). Needs the toolchain of docs/build-windows.md (. .\scripts\env.ps1 checks it) and, for -Upload, the
 # gh CLI logged in.
 #
+# Engine: before the first cargo call the script builds the terminal engine for the installer's target with
+# scripts\engine.ps1 (the checked upstream source release, see that script) and points GHOSTTY_DIR at it until the last
+# build step is done.
+#
 # wsh: the script builds wsh.exe for x86_64-pc-windows-msvc into app/src-tauri/binaries and passes the overlay
 # app/src-tauri/tauri.wsh.conf.json (only release scripts pass it, so cargo test needs no binary), which installs wsh.exe
 # beside holzwave-app.exe: the folder of the executable is the folder a pane's PATH gets. The two static Linux wsh builds
@@ -74,6 +78,12 @@ if ($Arch -eq 'arm64') {
     if ($installed -notcontains $triple) { Fail "the Rust target $triple is not installed: run  rustup target add $triple" }
 }
 
+# The terminal engine of this target. GHOSTTY_DIR wins over the native folder that .cargo/config.toml names.
+$engine = @(& (Join-Path $PSScriptRoot 'engine.ps1') build -Target $triple) | Select-Object -Last 1
+if ($LASTEXITCODE -ne 0 -or -not $engine) { Fail 'the terminal engine could not be built (engine.ps1 says why above)' }
+$ghosttyDirBefore = $env:GHOSTTY_DIR
+$env:GHOSTTY_DIR = $engine
+
 npm --prefix app ci
 if ($LASTEXITCODE -ne 0) { Fail 'npm ci failed' }
 npm --prefix app run build
@@ -113,6 +123,8 @@ if ($Arch -eq 'arm64') {
 }
 npm --prefix app run tauri -- build --bundles nsis @targetArgs @overlays
 if ($LASTEXITCODE -ne 0) { Fail 'tauri build failed' }
+# The last cargo build is done: the session gets back the GHOSTTY_DIR it had (none, as a rule).
+if ($ghosttyDirBefore) { $env:GHOSTTY_DIR = $ghosttyDirBefore } else { Remove-Item Env:\GHOSTTY_DIR }
 git checkout -- app/src-tauri/Cargo.toml   # the Tauri CLI rewrites feature lists there; the commit stays as it is
 
 $found = Get-ChildItem (Join-Path $releaseDir 'bundle/nsis') -Filter '*-setup.exe' |
