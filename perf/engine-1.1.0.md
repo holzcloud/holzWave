@@ -132,6 +132,21 @@ What a program or a user sees differently with libghostty-vt 1.1.0. Each row is 
 | `prompt_mark_after_a_wrap` | A prompt mark at column 0 left the row above joined to the prompt row | The mark ends the soft wrap | upstream change | 1.1.0, `OSC 133;A` at column 0 ends the wrap | A copy, and a wider window, keep output and prompt on their own lines, also after zsh's padding to the line end |
 | `skin_tone_after_a_text_style_emoji` | U+261D U+1F3FD took one cell | two cells | upstream change | 1.0.2, a skin tone widens a text-style emoji | In every pane (grapheme clustering is on by default) the cursor moves one column further; a program that counts one cell can misalign that line |
 | `two_resizes_at_a_wrapped_command_line` | With `redraw=last`, a column resize cleared only the cursor's row of a wrapped command line | It clears every row of the line; the cursor column can differ | upstream change | 1.1.0, `redraw=last` clears the wrapped line | No stale copy of the command before the shell redraws it. holzWave's shell hooks do not send `redraw=last` |
+| `erase_screen_right_after_a_command_line` | Erase display right after a command line pushed the screen into the history (3 rows in the case) | The screen is erased, nothing goes into the history | upstream change | 1.1.0, `ED 2` no longer scrolls while a command runs | With shell marks, after `tput clear` or `CSI H CSI 2J` the text that was on the screen can no longer be scrolled back to; macOS `clear` now leaves history and screen empty |
+
+About the last row: it was measured with the three byte sequences `H 2J` (as `tput clear`), `H 2J 3J` (Linux `clear`)
+and `3J H 2J` (macOS `clear`), not by running those programs. Linux `clear` left nothing on either engine, Ctrl+L at a
+prompt still keeps the screen in the history, and without shell marks the old engine already behaved like 1.1.0.
+
+Other differences that no golden of that file holds, accepted the same way:
+
+- 1.1.0 also answers the macro space (`CSI ? 62 n`), memory checksum (`CSI ? 63 ; Pid n`, always `0000`), data
+  integrity (`CSI ? 75 n`) and multiple sessions (`CSI ? 85 n`) reports and the DECRQSS form of XTQMODKEYS
+  (`DCS $ q > 4 m ST`), all silent before. `core/tests/replies.rs` pins them.
+- A chunked Kitty image over the storage limit is refused as soon as one chunk would pass it, not at the last chunk
+  (`core/tests/kitty_hostile.rs`).
+- Named in the upstream release notes and not measured here: insert and delete lines keep soft wraps (1.0.2), and a
+  column resize leaves fewer stale prompts (1.0.1).
 
 ## Platforms
 

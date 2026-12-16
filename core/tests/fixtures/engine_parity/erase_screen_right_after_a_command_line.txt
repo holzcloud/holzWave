@@ -1,0 +1,1 @@
+b"before: scrollback 0 cursor Some((0, 3))\n$ ls\nkeep me\n$ tput clear\n\n\n\nafter: scrollback 0 cursor Some((0, 0))\n\n\n\n\n\n\n"

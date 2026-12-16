@@ -379,6 +379,15 @@ fn erasing_the_screen_while_a_command_runs_leaves_this_history() {
     golden("erase_screen_while_a_command_runs", erase_screen_after(RUNNING_COMMAND).as_bytes());
 }
 
+// libghostty-vt 1.1.0: erase display (ED 2) no longer pushes the screen into the history while a command runs, even
+// when the prompt's row is the last one written, as it is right after `tput clear` or `clear`.
+#[test]
+fn erasing_the_screen_right_after_a_command_line_leaves_this_history() {
+    let mut setup = b"\x1b]133;A\x07$ \x1b]133;B\x07ls\r\n\x1b]133;C\x07keep me\r\n\x1b]133;D;0\x07".to_vec();
+    setup.extend_from_slice(b"\x1b]133;A\x07$ \x1b]133;B\x07tput clear\r\n\x1b]133;C\x07");
+    golden("erase_screen_right_after_a_command_line", erase_screen_after(&setup).as_bytes());
+}
+
 #[test]
 fn erasing_the_screen_at_a_prompt_leaves_this_history() {
     let mut setup = RUNNING_COMMAND.to_vec();
