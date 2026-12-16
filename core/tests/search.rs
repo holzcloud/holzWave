@@ -463,6 +463,20 @@ fn a_current_match_that_output_carries_off_the_live_pages_moves_to_the_newest() 
 }
 
 #[test]
+fn a_current_match_overwritten_before_it_leaves_the_screen_is_not_kept() {
+    let mut e = engine(20, 5);
+    e.feed(b"hit A");
+    assert_eq!(set(&mut e, "hit").current, Some(0));
+    e.update().expect("update");
+
+    // One feed overwrites the match, writes another and scrolls both rows into the history: the count stays one.
+    e.feed(b"\x1b[Hgone \r\n2\r\nhit B\r\n4\r\n5\r\n6\r\n7\r\n8\r\n9");
+    assert_eq!(e.update().expect("update").search, Some(SearchState { total: 1, current: Some(0) }));
+    e.scroll(-100);
+    assert_eq!(current_row(&mut e).1, "hit B");
+}
+
+#[test]
 fn a_match_cut_by_the_viewport_edge_is_clipped_to_the_rows_on_screen() {
     // `a`, `b`, a `hello` that wraps (`hel` and `lo`), `c` and `d`: six rows in a three-row viewport.
     let mut e = engine(20, 3);

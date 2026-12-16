@@ -8,7 +8,7 @@ use libghostty_vt::alloc::{Allocator, Bytes};
 use libghostty_vt::color::{Palette, PaletteIndex, Rgb as RgbColor};
 use libghostty_vt::effect::{ClipboardMime, OnBell, OnPtyWrite, OnPwdChanged, OnSize, OnTitleChanged};
 use libghostty_vt::fmt::{Extras, Format, Formatter};
-use libghostty_vt::grid_ref::GridRef;
+use libghostty_vt::grid_ref::{GridRef, TrackedGridRef};
 use libghostty_vt::key::{self, Action, Key, OptionAsAlt};
 use libghostty_vt::kitty::graphics::ImageFormat;
 use libghostty_vt::mode::Mode;
@@ -672,6 +672,15 @@ thread_local! {
     static ADDRESS_READS: StdCell<usize> = const { StdCell::new(0) };
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many times [`step`] moved a search on this thread; the proof that an unchanged frame does not step.
+    static SEARCH_STEPS: StdCell<usize> = const { StdCell::new(0) };
+    /// Makes every frame on this thread step the search, as the engine did before it kept the selected match: what the
+    /// kept match is compared with.
+    static ALWAYS_STEP: StdCell<bool> = const { StdCell::new(false) };
+}
+
 /// Where a cell is in relation to the viewport.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Edge {
@@ -746,6 +755,68 @@ struct ActiveSearch {
     /// Per screen (main, alternate): the grid size at which the library was last seen holding a selected match there,
     /// `None` while it holds none. The library drops the match when the size it searched at changes.
     held: [Option<(u16, u16)>; 2],
+    /// The selected match as the last step read it, so that a frame it still holds for makes no step.
+    anchor: Option<Anchor>,
+}
+
+/// The selected match as a step last read it.
+///
+/// Reading it again takes two steps, and each step reads the screen and walks every match in the history. So the two
+/// cells are kept and used again while the steps are known to give them: until output reaches the terminal, and after
+/// output only for the match the library lists first (see [`Anchor::is_still_first`]). One match and a fixed number of
+/// values, whatever the size of the history.
+struct Anchor {
+    screen: usize,
+    size: (u16, u16),
+    /// Follows the first cell of the match, so that it shows rows that moved under it (pruned or cleared above).
+    first: TrackedGridRef<'static>,
+    start: ScreenCell,
+    end: ScreenCell,
+    /// It is the match the library lists first, where every new search starts.
+    listed_first: bool,
+    /// Output has reached the terminal since that step.
+    fed: bool,
+}
+
+impl Anchor {
+    /// Whether the match is still where it was read, on the same screen at the same size.
+    fn is_in_place(&self, screen: usize, size: (u16, u16)) -> Result<bool> {
+        #[cfg(test)]
+        if ALWAYS_STEP.with(StdCell::get) {
+            return Ok(false);
+        }
+        if self.screen != screen || self.size != size {
+            return Ok(false);
+        }
+        Ok(self.first.point(PointSpace::Screen).map_err(eng)?.map(|p| (p.x, p.y)) == Some(self.start))
+    }
+
+    /// Whether the library still has this match selected after output.
+    ///
+    /// Only asked for the match it listed first: whatever output does to the selection leaves it on the first entry
+    /// of the list, or moves it away from these cells. No such rule holds further down the list. The library moves a
+    /// selection near the screen to the first entry when output reaches a later page, and its list is not strictly in
+    /// reading order there, so a match that did not move can change its number.
+    fn is_still_first(
+        &self,
+        search: &Search<'static>,
+        terminal: &Terminal<'static>,
+        buf: &mut MatchBuffer,
+    ) -> Result<bool> {
+        if !self.listed_first {
+            return Ok(false);
+        }
+        let Some(first) = search.matches(terminal, buf).map_err(eng)?.next() else { return Ok(false) };
+        Ok(match_cells(terminal, &first)? == Some((self.start, self.end)))
+    }
+}
+
+/// The first and last cell of a match in screen coordinates, `None` when the library cannot place them.
+fn match_cells(terminal: &Terminal<'_>, found: &Selection<'_>) -> Result<Option<(ScreenCell, ScreenCell)>> {
+    let cell = |at| -> Result<Option<ScreenCell>> {
+        Ok(terminal.point_from_grid_ref(at, PointSpace::Screen).map_err(eng)?.map(|p| (p.x, p.y)))
+    };
+    Ok(cell(found.start())?.zip(cell(found.end())?))
 }
 
 /// The screen that is showing, as an index into [`ActiveSearch::held`].
@@ -792,6 +863,8 @@ fn step<'t>(
     terminal: &'t Terminal<'static>,
     newer: bool,
 ) -> Result<Option<(usize, Selection<'t>)>> {
+    #[cfg(test)]
+    SEARCH_STEPS.with(|n| n.set(n.get() + 1));
     let total = search.total_matches().map_err(eng)?;
     let moved = if newer { search.select_prev(terminal) } else { search.select_next(terminal) }.map_err(eng)?;
     let Some(found) = moved else { return Ok(None) };
@@ -812,7 +885,7 @@ impl ActiveSearch {
         Ok(())
     }
 
-    /// Step the selection (see [`step`]) and remember what it landed on.
+    /// Step the selection (see [`step`]) and remember what it landed on. The caller anchors the match it keeps.
     fn select<'t>(
         &mut self,
         terminal: &'t Terminal<'static>,
@@ -820,6 +893,7 @@ impl ActiveSearch {
         size: (u16, u16),
         newer: bool,
     ) -> Result<Option<(usize, Selection<'t>)>> {
+        self.anchor = None;
         let found = step(&mut self.search, terminal, newer)?;
         if let Some((place, _)) = &found {
             self.memo = Some(*place);
@@ -828,19 +902,55 @@ impl ActiveSearch {
         Ok(found)
     }
 
-    /// The selected match, `None` without one: one match older and back again, which ends where it started (the
-    /// engine sets `Scroll::None`, so the viewport does not move).
-    fn current<'t>(
+    /// Keep what a step just selected for the frames to come. Best effort: without it the next frame steps again.
+    fn anchor(
         &mut self,
-        terminal: &'t Terminal<'static>,
+        terminal: &Terminal<'static>,
         screen: usize,
         size: (u16, u16),
-    ) -> Result<Option<(usize, Selection<'t>)>> {
+        place: usize,
+        selected: &Selection<'_>,
+    ) -> Result<()> {
+        let Some((start, end)) = match_cells(terminal, selected)? else { return Ok(()) };
+        // The library takes the memory for a tracked cell from the terminal's bounded allocator, which images may have
+        // filled: that costs the steps of the next frame, not the frame.
+        let at = Point::Screen(PointCoordinate { x: start.0, y: start.1 });
+        let Ok(first) = terminal.track_grid_ref(at) else { return Ok(()) };
+        let listed_first = place + 1 == self.search.total_matches().map_err(eng)?;
+        self.anchor = Some(Anchor { screen, size, first, start, end, listed_first, fed: false });
+        Ok(())
+    }
+
+    /// The first and last cell of the selected match, `None` without one. Taken from the anchor while that holds; else
+    /// one match older and back again, which ends where it started (the engine sets `Scroll::None`, so the viewport
+    /// does not move).
+    fn selected_cells(
+        &mut self,
+        terminal: &Terminal<'static>,
+        screen: usize,
+        size: (u16, u16),
+        buf: &mut MatchBuffer,
+    ) -> Result<Option<(ScreenCell, ScreenCell)>> {
+        if let Some(anchor) = &mut self.anchor
+            && anchor.is_in_place(screen, size)?
+        {
+            if !anchor.fed {
+                return Ok(Some((anchor.start, anchor.end)));
+            }
+            if anchor.is_still_first(&self.search, terminal, buf)? {
+                // The first entry is the newest in reading order: matches listed after it raise its place.
+                self.memo = self.search.total_matches().map_err(eng)?.checked_sub(1);
+                anchor.fed = false;
+                return Ok(Some((anchor.start, anchor.end)));
+            }
+        }
         self.recover(terminal, screen, size)?;
         if self.held[screen].is_none() || self.select(terminal, screen, size, false)?.is_none() {
             return Ok(None);
         }
-        self.select(terminal, screen, size, true)
+        let Some((place, found)) = self.select(terminal, screen, size, true)? else { return Ok(None) };
+        self.anchor(terminal, screen, size, place, &found)?;
+        match_cells(terminal, &found)
     }
 }
 
@@ -1379,11 +1489,14 @@ impl GhosttyEngine {
         // Output, resizes and screen switches reach the search only through a feed; `run` feeds and ticks until the
         // search has caught up with the terminal.
         active.search.run(&self.terminal).map_err(eng)?;
-        let selected = match active.current(&self.terminal, screen, size)? {
-            Some((_, found)) => Some((
-                viewport_edge(&self.terminal, found.start(), rows)?,
-                viewport_edge(&self.terminal, found.end(), rows)?,
-            )),
+        let selected = match active.selected_cells(&self.terminal, screen, size, &mut self.match_buf)? {
+            Some((start, end)) => {
+                let edge = |(x, y): ScreenCell| {
+                    let at = self.terminal.grid_ref(Point::Screen(PointCoordinate { x, y })).map_err(eng)?;
+                    viewport_edge(&self.terminal, at, rows)
+                };
+                Some((edge(start)?, edge(end)?))
+            }
             None => None,
         };
         let mut spans = Vec::new();
@@ -1870,6 +1983,9 @@ impl TerminalEngine for GhosttyEngine {
         self.reply_cap.set(Some(REPLY_CAP));
         self.terminal.vt_write(bytes);
         self.reply_cap.set(None);
+        if let Some(anchor) = self.search.as_mut().and_then(|active| active.anchor.as_mut()) {
+            anchor.fed = true;
+        }
     }
 
     fn resize(&mut self, cols: u16, rows: u16, cell_px: (u32, u32)) -> Result<()> {
@@ -1883,6 +1999,10 @@ impl TerminalEngine for GhosttyEngine {
             if sb.offset + sb.len < sb.total {
                 self.terminal.scroll_viewport(ScrollViewport::Bottom).map_err(eng)?;
             }
+        }
+        // Reflow moves every match, also when the size is back to this one before the next frame.
+        if let Some(active) = self.search.as_mut() {
+            active.anchor = None;
         }
         self.terminal.resize(cols, rows, cell_px.0, cell_px.1).map_err(eng)?;
         self.cell_px = cell_px;
@@ -2253,10 +2373,13 @@ impl TerminalEngine for GhosttyEngine {
                 search.set_scroll(Scroll::None).map_err(eng)?;
                 search.set_needle(&mut self.terminal, needle.as_bytes()).map_err(eng)?;
                 search.run(&self.terminal).map_err(eng)?;
-                let mut fresh = ActiveSearch { search, memo: None, held: [None; 2] };
+                let mut fresh = ActiveSearch { search, memo: None, held: [None; 2], anchor: None };
                 // The first step goes to the newest match, the one nearest the prompt.
                 let top = match fresh.select(&self.terminal, screen, size, false)? {
-                    Some((_, found)) => reveal_top(&self.terminal, &found)?,
+                    Some((place, found)) => {
+                        fresh.anchor(&self.terminal, screen, size, place, &found)?;
+                        reveal_top(&self.terminal, &found)?
+                    }
                     None => None,
                 };
                 self.search = Some(fresh);
@@ -2274,7 +2397,10 @@ impl TerminalEngine for GhosttyEngine {
                 active.recover(&self.terminal, screen, size)?;
                 // The library orders from the newest match: its "next" is older, which is the engine's `Prev`.
                 let top = match active.select(&self.terminal, screen, size, op == SearchOp::Next)? {
-                    Some((_, found)) => reveal_top(&self.terminal, &found)?,
+                    Some((place, found)) => {
+                        active.anchor(&self.terminal, screen, size, place, &found)?;
+                        reveal_top(&self.terminal, &found)?
+                    }
                     None => None,
                 };
                 if let Some(top) = top {
@@ -2416,6 +2542,143 @@ mod tests {
 
     fn reads() -> usize {
         ADDRESS_READS.with(StdCell::get)
+    }
+
+    fn steps() -> usize {
+        SEARCH_STEPS.with(StdCell::get)
+    }
+
+    fn searching(cols: u16, rows: u16, output: &[u8]) -> GhosttyEngine {
+        let mut engine = GhosttyEngine::new(cols, rows, 100_000).expect("engine");
+        engine.feed(output);
+        engine.search(SearchOp::Set("hit".to_string())).expect("search");
+        engine
+    }
+
+    fn steps_of_a_frame(engine: &mut GhosttyEngine) -> (usize, Option<SearchState>) {
+        let before = steps();
+        let search = engine.update().expect("update").search;
+        (steps() - before, search)
+    }
+
+    #[test]
+    fn frames_without_new_output_do_not_step_the_search() {
+        let mut engine = searching(20, 5, b"hit A\r\nhit B\r\nhit C");
+        engine.search(SearchOp::Prev).expect("prev");
+        let before = steps();
+        for n in 0..10 {
+            engine.scroll(if n % 2 == 0 { -1 } else { 1 });
+            engine.request_full();
+            let search = engine.update().expect("update").search;
+            assert_eq!(search, Some(SearchState { total: 3, current: Some(1) }));
+        }
+        assert!(steps() - before <= 1, "ten frames stepped {} times", steps() - before);
+    }
+
+    #[test]
+    fn output_after_the_newest_match_in_the_history_does_not_step_the_search() {
+        let mut engine = searching(20, 5, b"hit A\r\nhit B\r\n");
+        for n in 0..10 {
+            engine.feed(format!("line {n}\r\n").as_bytes());
+        }
+        engine.update().expect("update");
+        for n in 0..1000 {
+            engine.feed(format!("more {n}\r\n").as_bytes());
+            let frame = steps_of_a_frame(&mut engine);
+            assert_eq!(frame, (0, Some(SearchState { total: 2, current: Some(1) })), "line {n}");
+        }
+        // A new match: it may be the current one now or not, so the search is asked.
+        engine.feed(b"hit C\r\n");
+        let (stepped, search) = steps_of_a_frame(&mut engine);
+        assert!(stepped > 0);
+        assert_eq!(search.map(|s| s.total), Some(3));
+    }
+
+    #[test]
+    fn output_after_any_other_match_steps_the_search_again() {
+        let mut engine = searching(20, 5, b"hit A\r\nhit B\r\n1\r\n2\r\n3\r\n4\r\n5\r\n6\r\n");
+        engine.search(SearchOp::Prev).expect("prev");
+        assert_eq!(steps_of_a_frame(&mut engine).0, 0);
+        engine.feed(b"7\r\n");
+        let (stepped, search) = steps_of_a_frame(&mut engine);
+        assert_eq!((stepped, search.and_then(|s| s.current)), (2, Some(0)));
+    }
+
+    /// One event of a random session: program output, or something a person does.
+    enum Event {
+        Output(Vec<u8>),
+        Resize(u16, u16),
+        Scroll(isize),
+        Search(SearchOp),
+    }
+
+    /// Events from `random`, weighted towards plain output; `needle` sets how often a line holds a match.
+    fn event(random: &mut impl FnMut(u64) -> u64, n: usize) -> Event {
+        let line = |random: &mut dyn FnMut(u64) -> u64, n: usize| {
+            let word = if random(8) == 0 { "hit" } else { "pebble" };
+            // Now and then long enough to wrap, so that a match can lie over two rows.
+            let pad = if random(5) == 0 { random(40) as usize } else { 0 };
+            format!("{n} {:-<pad$}{word}\r\n", "")
+        };
+        Event::Output(match random(24) {
+            0 => return Event::Resize(12 + random(30) as u16, 3 + random(8) as u16),
+            1 => return Event::Scroll(random(400) as isize - 200),
+            2 => return Event::Search(SearchOp::Prev),
+            3 => return Event::Search(SearchOp::Next),
+            // A burst long enough to start new pages and, with a short history, to prune old ones.
+            4 => (0..random(2000)).flat_map(|i| line(random, n + i as usize).into_bytes()).collect(),
+            5 => format!("\x1b[{};1H\x1b[2Khit {n}\x1b[999;1H", 1 + random(8)).into_bytes(),
+            6 => format!("\x1b[{};1H\x1b[2K... {n}\x1b[999;1H", 1 + random(8)).into_bytes(),
+            7 => b"\x1b[2J".to_vec(),
+            8 => b"\x1b[3J".to_vec(),
+            9 if random(4) == 0 => b"\x1bc".to_vec(),
+            10 => b"\x1b[?1049h\x1b[Hhit hit".to_vec(),
+            11 => b"\x1b[?1049l".to_vec(),
+            _ => (0..1 + random(5)).flat_map(|i| line(random, n + i as usize).into_bytes()).collect(),
+        })
+    }
+
+    #[test]
+    fn the_kept_match_is_the_one_a_step_on_every_frame_gives() {
+        let (mut kept, mut frames) = (0, 0);
+        for seed in 1..=48u64 {
+            let mut state = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+            let mut random = move |bound: u64| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                state % bound
+            };
+            let limit = [100, 3000, 100_000][seed as usize % 3];
+            let engine = || GhosttyEngine::new(20, 5, limit).expect("engine");
+            // The same events go to both; `always` steps the search on every frame.
+            let (mut memo, mut always) = (engine(), engine());
+            for e in [&mut memo, &mut always] {
+                e.feed(b"hit 0\r\nhit 1\r\nhit 2\r\n");
+                e.search(SearchOp::Set("hit".to_string())).expect("search");
+            }
+            for n in 0..400 {
+                let what = event(&mut random, n);
+                let apply = |e: &mut GhosttyEngine| match &what {
+                    Event::Output(bytes) => e.feed(bytes),
+                    Event::Resize(cols, rows) => e.resize(*cols, *rows, (0, 0)).expect("resize"),
+                    Event::Scroll(rows) => e.scroll(*rows),
+                    Event::Search(op) => drop(e.search(op.clone()).expect("search")),
+                };
+                apply(&mut memo);
+                ALWAYS_STEP.with(|a| a.set(true));
+                apply(&mut always);
+                let expected = always.update().expect("update");
+                ALWAYS_STEP.with(|a| a.set(false));
+                let before = steps();
+                let got = memo.update().expect("update");
+                frames += 1;
+                kept += usize::from(steps() == before && got.search.is_some_and(|s| s.current.is_some()));
+                assert_eq!((got.search, &got.matches), (expected.search, &expected.matches), "seed {seed}, event {n}");
+            }
+        }
+        // The comparison means nothing unless a fair share of the frames made no step.
+        assert!(kept * 10 > frames, "{kept} of {frames} frames kept the match");
     }
 
     #[test]
