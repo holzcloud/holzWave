@@ -2038,7 +2038,15 @@ impl TerminalEngine for GhosttyEngine {
         // whole process in a debug build, an inconsistent viewport otherwise) when the row count grew while the
         // viewport was scrolled into history and the grown screen needed more rows than exist. Measured there: it
         // needs rows to grow, the view to be scrolled back and too little content. Growing from the live screen is
-        // safe, so a grow while scrolled back first returns to the live screen; this is kept for 1.1.0.
+        // safe, so a grow while scrolled back first returns to the live screen.
+        //
+        // Measured again on 1.1.0 (the release source built in Debug, where the PageList integrity checks are on; they are
+        // compiled out of ReleaseSafe, so only such a build can show the fault): the guard is still needed. In 420
+        // combinations of content, scroll distance and new size, a 20x5 screen holding two 38-character lines, scrolled up
+        // one row and grown to 6, 8, 12 or 20 rows at 45 or 80 columns, aborted without the guard in `PageList.resizeCols`
+        // ("PageList integrity check failed", ViewportPinInsufficientRows) and did not with it. A shrink to 4 rows at the
+        // same widths aborts with or without it: the guard covers only a grow. Remove it only after repeating that run
+        // against a newer engine.
         if rows > self.terminal.rows().map_err(eng)? {
             let sb = self.terminal.scrollbar().map_err(eng)?;
             if sb.offset + sb.len < sb.total {

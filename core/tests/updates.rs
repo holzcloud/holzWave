@@ -426,3 +426,24 @@ fn growing_the_grid_while_scrolled_back_does_not_abort_and_shows_the_live_screen
     assert_eq!(u.changed.len(), 15);
     assert!(row_text(&u, 0).starts_with("line 0"), "row 0 is {:?}", row_text(&u, 0));
 }
+
+#[test]
+fn growing_and_widening_while_scrolled_back_leaves_a_consistent_viewport() {
+    // The case that still aborts a Debug build of engine 1.1.0 without the guard of `resize`: two long lines that wrap, the
+    // view scrolled up, then more rows and a wider grid (see the comment there). The shipped engine builds without the
+    // integrity checks, so this cannot fail on it by aborting; it checks what the page would see, a viewport that fits.
+    let mut e = engine(20, 5);
+    for i in 0..2 {
+        e.feed(format!("line {i} abcdefghijklmnopqrstuvwxyz0123456789\r\n").as_bytes());
+    }
+    update(&mut e);
+    e.scroll(-1);
+    update(&mut e);
+    e.resize(45, 8, (0, 0)).expect("resize");
+    let u = update(&mut e);
+    assert!(u.reset);
+    assert_eq!((u.cols, u.rows), (45, 8));
+    assert_eq!(u.changed.len(), 8);
+    assert_eq!(u.scrollbar.len, 8);
+    assert!(u.scrollbar.offset + u.scrollbar.len <= u.scrollbar.total, "the viewport leaves the screen: {:?}", u.scrollbar);
+}
