@@ -238,6 +238,14 @@ x86_64-unknown-linux-gnu` ran on the Mac and only that folder was mounted read-o
   container; `the_linked_engine_is_the_pinned_version_and_optimize_mode` passes on x86_64. About 25 minutes with a warm target
   volume.
 
+**macOS arm64 app and Windows (GNU ABI) installer, built on the Mac, 2026-12-17.** `sh scripts/cross-check.sh all` passed:
+`cargo check` of the core, the app and the host for the Linux and Windows GNU targets, each against the engine built for its own
+target. The build steps of `scripts/release-macos.sh` were run by hand in the script's order (the script itself refuses a `main`
+that differs from `origin/main`, so it was not run as a whole and no DMG was made): the app was signed ad hoc, `bundle-check-macos.sh`
+passed, and the app binary links the static 1.1.0 library (it holds no version record, because the linker drops the function that
+only the tests call). `sh scripts/release-windows-cross.sh 0.0.1` built the installer (13,648,371 bytes); its executable holds the
+engine's version record (library version 1.1.0, x86_64, windows, gnu). Neither the app nor the installer was started or installed.
+
 **Not run.** x86_64 Linux packages (they are built on a native amd64 machine only; the emulated package route was not run on the
 checked engine). Any Linux machine, desktop or display. The server and app suites on Linux, the Linux perf group, the Flatpak.
 

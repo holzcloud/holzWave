@@ -9,19 +9,79 @@ Preview installers exist for macOS, Windows and Linux (see Releases below); the 
 ```sh
 brew install rustup zig@0.17 node
 export PATH="/opt/homebrew/opt/zig@0.17/bin:$PATH"   # Zig 0.17.1 exactly (what zig@0.17 installs); see below
-rustup default stable
+rustup default stable                                # Rust 1.100 or newer; the project is built and tested with 1.100.1
 
 git clone https://github.com/holzcloud/holzwave
 cd holzwave
+sh scripts/engine.sh build                           # fetches, checks and builds the terminal engine into .engine/ (minutes, once)
 npm --prefix app ci && npm --prefix app run build    # the frontend, compiled by tsc
-cargo run -p holzwave-app                            # builds libghostty-vt with Zig, then starts the app
+cargo run -p holzwave-app                            # links the engine, then starts the app
 ```
 
-**Why Zig 0.17.1 exactly?** `libghostty-vt` is built by Ghostty's own `build.zig`; the pinned commit (521cf2c, through
-`libghostty-rs` 575ed6b) declares `minimum_zig_version = "0.17.0"` in its `build.zig.zon`, and the commit that was pinned
-before needed 0.16.0 (it fails on 0.17). We pin the patch release 0.17.1, which is what `brew install zig@0.17` installs now
-(the engine builds and the core tests pass with it on a Mac); 0.17.0 was the pin before and is refused by the scripts. A later Zig is not tried: every Zig release has so far changed the build API. The
-crate is pinned by git revision for the same reason, and the Zig version moves only together with that pin.
+## The terminal engine
+
+holzWave links **libghostty-vt 1.1.0**, the official source release of Ghostty's terminal library (tag `vt-1.1.0`, commit
+`58deb5f`), through the Rust binding libghostty-rs (revision `0d92d01`, pinned by git revision in `Cargo.lock`). The source is not in the
+repository. `packaging/engine/pin.txt` is the pin: the version, the two archives (the source and its Zig dependencies) with their sizes
+and SHA-256 values, the minisign key, the Zig version and the optimize mode.
+
+```sh
+sh scripts/engine.sh fetch              # download the two archives from release.files.ghostty.org and check them
+sh scripts/engine.sh build [rust-triple]   # build the static library for this machine, or for a target; does nothing when it is current
+sh scripts/engine.sh path [rust-triple]    # print the folder of a finished build
+```
+
+(`.\scripts\engine.ps1 build` does the same on Windows, see [build-windows.md](build-windows.md).) Each archive is checked against the pin
+and the upstream minisign signature by `tools/engine-verify` before anything is unpacked, and an archive with a link, a special
+file or a name that leads outside its folder is refused; a mismatch fails the build. The Zig build reads its dependencies from the
+checked dependency archive with an empty cache, so it fetches nothing from the network. The build runs in **`ReleaseSafe`** with
+**Zig 0.17.1**, and nothing can override that mode: a Zig safety check ends the app instead of letting it corrupt memory. That
+guarantee is for the Zig code of the engine. Its C and C++ libraries (Highway and simdutf) are compiled with
+`-fno-sanitize=undefined`, which `ReleaseSafe` does not change. What `ReleaseSafe` costs in speed and memory against the old engine
+(which was built `ReleaseFast`) is in [perf/engine-1.1.0.md](../perf/engine-1.1.0.md).
+
+The result is a static library in `.engine/<version>-<optimize>/<native or Rust triple>/` (a folder that git ignores). Cargo builds
+no engine itself: it links the folder `GHOSTTY_DIR` names, and `.cargo/config.toml` points that variable at the native folder, so run
+`engine.sh build` once before the first `cargo` command and again when the pin changes. A cross or container build sets its own
+`GHOSTTY_DIR` (`scripts/cross-check.sh`, the release scripts, `scripts/engine-container.sh`), and a `GHOSTTY_DIR` in the
+environment wins over the file. The scripts that run all gates (`scripts/all-gates.sh`, `scripts/perf-check.sh`) build the engine
+first.
+
+**Why Zig 0.17.1 exactly?** The engine is built by the release's own `build.zig`, whose `build.zig.zon` declares
+`minimum_zig_version = "0.17.0"`. The pin names the patch release 0.17.1, which is what `brew install zig@0.17` installs now (the
+engine builds and the core tests pass with it on a Mac), and `scripts/engine.sh` refuses any other version. A later Zig is not tried:
+every Zig release has so far changed the build API, and the Zig version moves only together with the engine pin.
+
+**Rust 1.100 or newer** is needed because the binding's allocator support (`allocator_api`, which holzWave uses to bound the memory of
+pictures) needs it; the container images and the server image install 1.100.1.
+
+Before a release, `sh scripts/engine-advisories.sh` lists every published security advisory of upstream Ghostty against the pinned
+commit ([release checklist](release-checklist.md)); the advisories that concern the library and that the pin does not contain stop
+the release.
+
+**What was built and run on this engine, and what was not** (the runs are in [perf/engine-1.1.0.md](../perf/engine-1.1.0.md),
+section Platforms; nothing here was run after the date named there):
+
+| Platform | Built | Tested | Not done |
+|---|---|---|---|
+| macOS, Apple Silicon | the engine, the app and its tests | the workspace tests, the page tests and the browser tests (2026-12-16) | an Intel Mac (not built) |
+| Linux aarch64 | in a native arm64 container: the engine, the deb, the rpm, the AppImage and the server image | the core suite (3057 tests) and the runtime checks of the server image in the container | the packages were not started, on no ARM Linux machine |
+| Linux x86_64 | the engine for it, on the Mac | the core suite (3057 tests) in an emulated amd64 container | the x86_64 packages were not built on this engine; no Linux machine ran anything |
+| Windows x86_64 (MSVC) | the engine and the installer, on a GitHub `windows-2025` runner (run `49821213155` of `windows-engine.yml`) | 56 tests of the core on that runner | the installer was not installed or run on Windows hardware |
+| Windows x86_64 (GNU ABI, cross build on the Mac) | the installer | nothing ran | the installer was not installed or run |
+| Windows arm64 | nothing | nothing | not built |
+| Android | nothing | nothing | not built on this engine ([build-android.md](build-android.md)) |
+| Flatpak | nothing | nothing | the manifest under `packaging/flatpak/` has not been moved to this engine and was not built on it |
+
+The release workflow `.github/workflows/release.yml` was changed for the new engine and checked with `actionlint`, `zizmor` and the
+policy tests only; no GitHub run was started for it, so its jobs first run in the next release run.
+
+**A difference you can see.** libghostty-vt 1.1.0 changes some behaviour that programs and people notice; the list with the golden
+test of each is in [perf/engine-1.1.0.md](../perf/engine-1.1.0.md). One of them removes text: with shell marks (the prompt
+integration), after `tput clear` or `clear -x` (the sequence `CSI H CSI 2J`) the text that was on the screen is no longer in the
+scrollback, so it can no longer be scrolled back to; macOS `clear` now leaves the history and the screen empty. Linux `clear`, Ctrl+L
+at a prompt and any pane without shell marks behave as before. This was measured by feeding those byte sequences to the engine, not by
+running the programs.
 
 Run the tests and the performance budget locally:
 
@@ -60,7 +120,8 @@ Windows and Linux are built from source as described in [build-windows.md](build
 ## The server image and its tests
 
 The web build ([server.md](server.md)) is one image built from `packaging/docker/Dockerfile` in three stages: the page with
-Node, the binaries with Zig and Rust, and a slim Debian runtime. Everything it fetches is pinned: the base images by tag and
+Node, the binaries with Zig and Rust, and a slim Debian runtime. Its builder stage builds the engine with `scripts/engine.sh`
+from archives that are checked again on every image build. Everything it fetches is pinned: the base images by tag and
 digest (Node 26.14.0 for the page, Debian trixie for the build and the runtime), Zig by the build argument `ZIG_VERSION` (0.17.1,
 with the checksum from ziglang.org's index verified before unpacking), rustup 1.29.3 with Rust 1.100.1, and the page's
 packages with `npm ci --ignore-scripts`. From the repository root:
@@ -91,16 +152,24 @@ from a file named next to it.
 
 ```sh
 brew install cargo-about cargo-deny      # cargo-about exactly 0.9.3: the script refuses another version
-sh scripts/third-party-notices.sh        # after any change of Cargo.lock, the Ghostty pin, the page's packages or the Android dependencies
+sh scripts/third-party-notices.sh        # after any change of Cargo.lock, the engine pin, the page's packages or the Android dependencies
 sh scripts/third-party-notices.sh --check   # before a release: exits 1 when the committed file is stale
 cargo deny check licenses                # the licence gate
 ```
 
 The generator runs offline (`--frozen`) from the template `packaging/notices/about.hbs` and the configuration
-`packaging/notices/about.toml`. The hand-written part is literal text in the template; when Ghostty, pdf.js, the editor
+`packaging/notices/about.toml`. The hand-written part is literal text in the template; when the engine, pdf.js, the editor
 packages or the Android dependencies change, update it from the files it names. `cargo test -p holzwave-app --test
-notices` fails when `Cargo.lock` and the file disagree, and when the Ghostty commit, the libghostty-rs revision, the
-pdf.js version, the editor packages, the Gradle dependencies or the source links are missing from it.
+notices` fails when `Cargo.lock` and the file disagree, and when the engine commit, tag and version of `packaging/engine/pin.txt`,
+its Zig version, the libghostty-rs revision, the five libraries of the engine's source release, the pdf.js version, the editor
+packages, the Gradle dependencies or the source links are missing from it.
+
+The libraries inside the engine are Highway, Wuffs, simdutf, uucode and translate_c (the list the source release itself gives in
+`deps/libghostty-vt-third-party.json`), the Zig compiler's own code and Ghostty. Each licence text was compared byte for byte with the
+file of the verified dependency archive and with the upstream repository at the commit or tag of the package (for Wuffs, the tag, because
+the archive's commit is not in the upstream repository). Two texts of uucode, the Hoehrmann licence and the Unicode licence, are not in its
+package and were read from its repository; the Unicode text carries the 2026 year of unicode.org because the data of this
+release is Unicode 18.0.0.
 
 Where a crate's licence text comes from: the licence file of its package (cargo-about reads it, or `about.toml` names it with
 a SHA-256 when cargo-about would not). For a crate whose package has none, from Cargo's git checkout (the two libghostty

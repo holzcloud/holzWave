@@ -139,7 +139,7 @@ Each boundary is a trait in `holzwave-core` with at least one real implementatio
 
 | Trait | Methods (sketch) | Implementations | Why a boundary |
 |---|---|---|---|
-| `TerminalEngine` ✅ | `feed`, `resize`, `scroll`, `update` (dirty rows), `take_replies`, `encode_key`, `encode_text`, `paste`, `mouse`, `wheel`, `select`, `search`, `copy_mode`, `set_theme` | `GhosttyEngine` ✅, `AlacrittyEngine` | `libghostty-vt` is young and its API moved already between 0.2.2 and master |
+| `TerminalEngine` ✅ | `feed`, `resize`, `scroll`, `update` (dirty rows), `take_replies`, `encode_key`, `encode_text`, `paste`, `mouse`, `wheel`, `select`, `search`, `copy_mode`, `set_theme` | `GhosttyEngine` ✅, `AlacrittyEngine` | `libghostty-vt` is young and its API moved already between 0.2.2, the pinned commit of 0.0.1 and the 1.1.0 release |
 | `Connection` (`core/src/pool.rs`) | `session(open)`, the shell channel (`SshLink::attach`), `sftp()`, exec channels through `SshExec::on`, `lease()` | SSH, through the pool: one login per saved profile. WSL and Docker are local commands that run in a pane (`wsl.exe -d`, `docker exec -it`) and have no file access yet (open) | the terminal, the files and the commands of a saved SSH connection share one login |
 | `SecretStore` | `get`, `set`, `delete` | macOS Keychain, Windows Credential Manager, Secret Service; on Android a vault: one file of ciphertext only, its data key wrapped by a key of the Android Keystore, with the states new, locked, unlocked and lost ([build-android.md](build-android.md#the-secret-store)) | secrets never reach a file in plaintext |
 | `Backend` (`core/src/sync/webdav.rs`) | `ensure`, `list`, `get`, `put` with a condition on the ETag (absent, match, any) | `WebDav` over `ureq` (Nextcloud and other WebDAV servers) and `ServerBackend` (a holzWave server, `core/src/sync/server.rs`) | the engine and the format do not know which target they talk to |
@@ -1087,10 +1087,27 @@ All of it runs locally; GitHub builds only on request.
 
 ## 13. Build and release
 
-- Toolchain: Rust stable, Zig 0.17.1 for `libghostty-vt` (the pinned Ghostty commit, 521cf2c, requires it in `build.zig.zon`), Node and `tsc` for
+- Toolchain: Rust 1.100 or newer (the project builds and tests with 1.100.1), Zig 0.17.1 for `libghostty-vt` (see the next paragraph), Node and `tsc` for
   the frontend. `libghostty-rs` is pinned by git revision. On a Mac the Swift toolchain (Xcode or the Command Line Tools)
   builds the Apple bridge crate with the workspace; the Foundation Models code is compiled only when the installed SDK has
   the framework (Xcode 26 or newer), and an older SDK builds the app without the model ([building.md](building.md)).
+- **The terminal engine** is libghostty-vt 1.1.0, the official source release (tag `vt-1.1.0`, commit `58deb5f`), reached through the
+  Rust binding libghostty-rs at revision `0d92d01`. The source is not in the repository: `scripts/engine.sh` downloads the source
+  archive and the archive of its Zig dependencies named in `packaging/engine/pin.txt`, checks size, SHA-256 and the upstream
+  minisign signature (`tools/engine-verify`) before it unpacks anything, and builds a static library with Zig 0.17.1 in
+  `ReleaseSafe` into `.engine/` (ignored by git), once for each target the build needs. Cargo links the folder that `GHOSTTY_DIR`
+  names (`.cargo/config.toml`, or the cross and container scripts for their own target) and builds no engine itself. `ReleaseSafe`
+  keeps the safety checks of the Zig code, so a bug in it ends the process instead of corrupting memory; the engine's C and C++
+  libraries (Highway, simdutf) are compiled without the undefined-behaviour sanitizer, so that guarantee does not cover them.
+  Only `ghostty.rs` and `images.rs` of `holzwave-core` see the library, and the adapter keeps its own bounds whatever the library
+  does: program-controlled replies wait in a queue of at most 64 KiB and pending events (titles, working directories) are capped at
+  64; a Kitty escape sequence over 8 MiB is refused; one decoder, with a header check (at most 128 MiB decoded and 10000 pixels in
+  either direction), is installed in front of the library's PNG decoder before the first terminal exists; and the memory a pane keeps
+  for pictures is bounded by an allocator that refuses a request past twice the setting plus 64 MiB. 1.1.0 changes some
+  behaviour that a program or a person sees; the list, with a golden test for each, is in
+  [perf/engine-1.1.0.md](../perf/engine-1.1.0.md), among them that with shell marks the text cleared by `tput clear` or `clear -x`
+  can no longer be scrolled back to. What was built and run on this engine, and what was not (Android, Windows arm64, Windows
+  hardware, the Flatpak, the x86_64 Linux packages), is in [building.md](building.md#the-terminal-engine).
 - Versions `0.0.1-alpha1` to `0.0.1-alpha3`, `0.0.1-beta1`, `0.0.1-beta2`, `0.0.1-beta3`, `0.0.1-beta4`, then `0.0.1` (now). Alpha, beta and every `0.0.x` release are GitHub pre-releases.
 - Local build and signing first; GitHub builds only on request. The release build is the manual workflow `release.yml` (see below).
 - Windows builds an unsigned per-user NSIS installer, Linux a deb, an rpm and an AppImage (`scripts/sign-linux.sh` signs the

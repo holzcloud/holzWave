@@ -250,8 +250,8 @@ asks. The files under `packaging/flatpak/` are references for the owner to read,
 ## Build from source
 
 macOS on Apple Silicon, Windows and Linux are the verified platforms; the steps below are for macOS, the others are in
-[docs/build-windows.md](docs/build-windows.md) and [docs/build-linux.md](docs/build-linux.md). You need Rust, Node and **Zig 0.17.1 exactly**, because
-the pinned `libghostty-vt` (Ghostty's `build.zig.zon` says `minimum_zig_version = "0.17.0"`) is built with that Zig. On a Mac the Swift toolchain (Xcode or the Command Line Tools) is also needed
+[docs/build-windows.md](docs/build-windows.md) and [docs/build-linux.md](docs/build-linux.md). You need Rust 1.100 or newer, Node and **Zig 0.17.1 exactly**, because
+the terminal engine, libghostty-vt 1.1.0 (the official source release, fetched, checked and built in `ReleaseSafe` by `sh scripts/engine.sh build`), is built with that Zig. On a Mac the Swift toolchain (Xcode or the Command Line Tools) is also needed
 for the bridge of the on-device model, and the model itself needs the Xcode 26 SDK; with an older SDK the app builds without
 it.
 
@@ -259,6 +259,7 @@ it.
 brew install rustup zig@0.17 node
 export PATH="/opt/homebrew/opt/zig@0.17/bin:$PATH"
 git clone https://github.com/holzcloud/holzwave && cd holzwave
+sh scripts/engine.sh build
 npm --prefix app ci && npm --prefix app run build
 cargo run -p holzwave-app
 ```
@@ -402,7 +403,7 @@ The names holzWave and holzcloud, the logo, icons, banner, screenshots, design i
 not under the GPL: see [the brand licence](LICENSES/LicenseRef-holzcloud-Brand.txt) and [TRADEMARKS.md](TRADEMARKS.md).
 
 [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) lists the licences and copyright notices of everything holzWave
-ships: the Rust crates, the Ghostty engine and the Zig code compiled into it, SQLite, the page's libraries and fonts and
+ships: the Rust crates, the Ghostty engine (libghostty-vt 1.1.0), its bundled libraries and the Zig code compiled into it, SQLite, the page's libraries and fonts and
 the Android libraries. Every package carries it next to LICENSE (how and where: [docs/building.md](docs/building.md),
 Third-party licences). The release workflow checks this in every deb, rpm, AppImage and installer, and the app inside the
 DMG, before it makes a draft. What a person saw in a built package of `0.0.1` is in the release notes of that release. The

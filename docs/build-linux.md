@@ -21,9 +21,9 @@ The result is a `.deb`, an `.rpm` and an AppImage, for x86_64 and for aarch64. T
 
 ## Rules of this build
 
-- **Zig is exactly 0.17.1.** The pinned Ghostty commit builds the terminal engine with its own `build.zig`, and its
-  `build.zig.zon` says `minimum_zig_version = "0.17.0"` (the commit before the pin needed 0.16.0, so the version moved
-  with the pin). A distribution's `zig` package, Snap, Homebrew on Linux and `zigup` hand out the newest Zig, which will
+- **Zig is exactly 0.17.1.** The terminal engine (libghostty-vt 1.1.0, the official source release) is built with its own
+  `build.zig` by `scripts/engine.sh`, whose `build.zig.zon` says `minimum_zig_version = "0.17.0"`; `packaging/engine/pin.txt`
+  names 0.17.1 and the script refuses any other. A distribution's `zig` package, Snap, Homebrew on Linux and `zigup` hand out the newest Zig, which will
   not stay 0.17.1, so none of them is used: download the exact version from ziglang.org as shown below.
 - **Everything else is the newest version**: Rust stable (from rustup, not the distribution's older `rustc`), Node,
   npm, git, the system libraries.

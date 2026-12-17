@@ -23,6 +23,17 @@ here costs money. The toolchain, the SDK, the NDK, the emulator and the system i
 > floor: the runs on that image that this guide reports used the app from before the floor was set. The notice on the Android 12
 > image is not run: the app with the boot check has not been built for Android yet.
 
+> [!WARNING]
+> **Not built on libghostty-vt 1.1.0, and untested there.** Everything in this guide that was built or run used the earlier engine
+> (a Ghostty commit that the binding's own build script compiled). The terminal engine has since moved to libghostty-vt 1.1.0, which
+> `scripts/engine.sh` builds from the checked source release ([building.md](building.md#the-terminal-engine)). That script knows
+> no Android target yet (its targets are macOS, Linux and Windows), so there is no engine folder for `aarch64-linux-android`, and
+> the `GHOSTTY_DIR` of `.cargo/config.toml` names the folder of the host. An Android build on the new engine needs an engine prefix
+> for that target from `scripts/engine.sh` (a target to add, with the NDK that the Zig build uses) and then every step below again.
+> `scripts/android-check.sh`, the APK builds, the APK check, the reproducibility run and the end to end checks have **not been run**
+> since the move; where this guide names the engine's build (the NDK, the 32-bit targets, the reproducibility run) it describes the
+> earlier one.
+
 Contents: [What to install](#what-to-install-all-free) · [arm64 only](#arm64-only-and-why) · [The WebView floor](#the-webview-floor) ·
 [Check it](#check-it) ·
 [Compile the Rust code](#compile-the-rust-code-for-android) · [Build the APK](#build-the-debug-apk) · [The emulator](#the-emulator) ·
@@ -75,8 +86,8 @@ act: an agent or a script must not accept them for you.
    rustup target add aarch64-linux-android
    ```
 
-6. **Zig stays 0.17.1 exactly**, as in [building.md](building.md): the terminal engine is built by Ghostty's own build script for
-   Android too. Homebrew's `zig@0.17` formula has since moved on to 0.17.1, so the check fails on a machine that only has that
+6. **Zig stays 0.17.1 exactly**, as in [building.md](building.md): the earlier engine was built by Ghostty's own build script for
+   Android too (the new one has no Android target yet, see the warning at the top). Homebrew's `zig@0.17` formula has since moved on to 0.17.1, so the check fails on a machine that only has that
    one. Unpack 0.17.1 to `$HOME/.holzwave/zig-0.17.1` (the steps and the checksum source are in
    [build-linux.md](build-linux.md#zig-0170-exactly); on a Mac the archive is `zig-aarch64-macos-0.17.1.tar.xz`), which
    `scripts/env.sh` puts first on `PATH`.
@@ -88,7 +99,7 @@ formula and cask index): `sdkmanager` checks each package it downloads against t
 
 The app is built for **arm64-v8a only**, which is the Rust target `aarch64-linux-android`. Two reasons:
 
-- The terminal engine cannot be built for 32-bit ARM or for 32-bit x86: its build script stops there.
+- The earlier terminal engine cannot be built for 32-bit ARM or for 32-bit x86: its build script stops there (not tried on 1.1.0).
 - An x86_64 build cannot be run on an Apple silicon Mac, because the emulator refuses an x86_64 system image on an arm64 host.
   It would be built and never run, and the project does not ship what it cannot run.
 
@@ -141,8 +152,8 @@ present, the Rust target `aarch64-linux-android` and Zig exactly 0.17.1. The las
 failed. **The check only reads** (`java -version`, `rustup target list --installed`, `zig version`, `adb version` and the
 `source.properties` files of the SDK packages): it never runs `sdkmanager --install`, `rustup target add`, `brew` or a download.
 
-**The NDK is pinned by its path**, not found. The engine's Zig build takes the newest NDK it finds when only `ANDROID_HOME` is
-set, so a second NDK on the machine would silently change the build. `ANDROID_NDK_HOME` and `NDK_HOME` are set to the one
+**The NDK is pinned by its path**, not found. The earlier engine's Zig build took the newest NDK it found when only `ANDROID_HOME` was
+set (not checked on 1.1.0), so a second NDK on the machine would silently change the build. `ANDROID_NDK_HOME` and `NDK_HOME` are set to the one
 pinned directory and the check prints it.
 
 The versions are a snapshot of 2026-11-05 and 2026-11-06 (NDK r30, platform 37.0, build-tools 37.0.0, platform-tools 37.0.1,
@@ -214,8 +225,8 @@ system keeps it hidden, and the touch checks need it). `start` boots without a w
 console port 5554 (`emulator-5554`; `HOLZWAVE_EMULATOR_PORT` changes it), never to a phone on the cable.
 
 **Why arm64 only.** The emulator on an Apple silicon Mac cannot run an x86_64 system image, because that would need x86 hardware
-support that the Mac does not have, and an x86_64 build would be built and never run. The terminal engine does not build for 32-bit
-ARM or 32-bit x86 at all.
+support that the Mac does not have, and an x86_64 build would be built and never run. The earlier terminal engine did not build for
+32-bit ARM or 32-bit x86 at all.
 
 ## The end to end check
 
@@ -804,6 +815,8 @@ registry paths of the form `/cargo-home/registry/...`; whether those stay the sa
 
 ## What was not tried
 
+- Anything on libghostty-vt 1.1.0: no Android engine was built, and no Rust check, APK, emulator run or reproducibility run was made
+  after the engine moved (see the warning at the top).
 - A real phone with any WebView, an Android 12 device with an updated WebView (125 or later, the only way the app runs on Android
   12 now), and any WebView between 91 and the floor (125): the floor and its notice were never seen on one.
 - The notice of the boot check on the Android 12 emulator image, and the `floor` section on any image: not run: the app with the boot check has not been built for Android yet.
