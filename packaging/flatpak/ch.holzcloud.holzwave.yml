@@ -14,8 +14,9 @@
 # archives each, a sha256 each), the terminal engine (the four files of the libghostty-vt release that packaging/engine/pin.txt
 # names: the source archive, the archive of its Zig packages and the signature of each, a sha256 each), the Cargo crates
 # (generated/cargo-sources.json) and the npm packages (generated/node-sources.json). The two JSON files are tool output: do not
-# edit them, regenerate them with scripts/flatpak-generate-sources.sh. The only network permission below is the one the running
-# app asks for.
+# edit them, regenerate them with scripts/flatpak-generate-sources.sh. Nothing is fetched from a git repository for the engine and
+# nothing generates its sources: the four files are written here with the values of the pin. The only network permission below is
+# the one the running app asks for.
 #
 # Runtime: the newest stable GNOME runtime of Flathub when this was written (org.gnome.Platform and org.gnome.Sdk 51,
 # on org.freedesktop 26.08), with the Rust and the Node SDK extensions of that freedesktop version. Sources: `flatpak
@@ -80,7 +81,7 @@ build-options:
     ZIG_GLOBAL_CACHE_DIR: /run/build/holzwave/.zig-cache
 
 modules:
-  # Zig exactly 0.17.1, which the Ghostty engine is built with (the pinned Ghostty commit requires it). A build tool
+  # Zig exactly 0.17.1, which the terminal engine is built with (the pin of the engine names it). A build tool
   # only: nothing of it stays in the app. One archive per architecture; the checksums are those of
   # https://ziglang.org/download/index.json, and both were also computed over the downloaded archives. The aarch64
   # archive lets the same manifest build on an ARM machine (for 0.0.1 only x86_64 is a target).
@@ -132,8 +133,7 @@ modules:
   # crates of cargo-sources.json. Cargo reads its crates from the vendor folder that cargo-sources.json lays out; npm reads its
   # packages from the cache that node-sources.json lays out. The page is built with `npm run build` and the app with the one
   # cargo command of generated/app-build-command.txt (it is the command the Tauri CLI runs for a release build, without the
-  # CLI, and it embeds the page: it is not a development build). The Ghostty git source and the generated Zig list below
-  # are no longer read by any build step.
+  # CLI, and it embeds the page: it is not a development build).
   - name: holzwave
     buildsystem: simple
     build-options:
@@ -182,13 +182,7 @@ modules:
         url: https://release.files.ghostty.org/libghostty-vt/1.1.0/libghostty-vt-1.1.0-deps.tar.gz.minisig
         sha256: 2148d264dc837a87f9d275fbbd507c2a30280d98e4d70a9779677c1ba7dfdd57
         dest: engine-downloads
-      # The old Ghostty git source and the generated Zig list stay declared, and no build step reads them.
-      - type: git
-        url: https://github.com/ghostty-org/ghostty.git
-        commit: 521cf2c5d30bd48028ca61546c64e7913764073d
-        dest: ghostty
-      # Tool output, see the header: the Zig packages, the Cargo crates and git dependency, the npm packages.
-      - generated/zig-sources.json
+      # Tool output, see the header: the Cargo crates and git dependency, the npm packages.
       - generated/cargo-sources.json
       - generated/node-sources.json
     build-commands:

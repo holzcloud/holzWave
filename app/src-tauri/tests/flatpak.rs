@@ -258,16 +258,16 @@ fn the_runtime_the_extensions_and_the_zig_archive_are_pinned() {
     );
     assert_eq!(manifest_scalar("command").as_deref(), Some("holzwave-app"), "the binary Tauri builds");
     // Every archive is Zig 0.17.1 (the engine pin requires it), from ziglang.org, with its sha256 in the next line. The manifest
-    // names five more addresses: the four engine files (a sha256 each, checked below) and the Ghostty git source, which is
-    // pinned by a commit and no build step reads; every other source is a generated file that is included by name.
+    // names four more addresses, the four engine files (a sha256 each, checked below); every other source is a generated file
+    // that is included by name.
     let lines: Vec<&str> = MANIFEST.lines().collect();
     let urls: Vec<usize> = (0..lines.len()).filter(|&i| lines[i].trim().starts_with("url:")).collect();
     let zig: Vec<usize> = urls.iter().copied().filter(|&i| lines[i].contains("ziglang.org")).collect();
     assert_eq!(zig.len(), 2, "one Zig archive per architecture");
     assert_eq!(
         urls.len(),
-        9,
-        "the two Zig archives, the two Rust archives, the four engine files and the old Ghostty source (no build step reads it) are the only addresses the manifest names"
+        8,
+        "the two Zig archives, the two Rust archives and the four engine files are the only addresses the manifest names"
     );
     for i in zig {
         let url = lines[i].trim().trim_start_matches("url:").trim();
@@ -325,7 +325,6 @@ fn the_rust_compiler_comes_from_two_pinned_archives_and_the_holzwave_module_refu
     }
 }
 
-const GHOSTTY_PIN: &str = include_str!("../../../packaging/flatpak/generated/ghostty-pin.txt");
 const APP_COMMAND: &str = include_str!("../../../packaging/flatpak/generated/app-build-command.txt");
 
 /// The value of `key=` in the pin of the terminal engine.
@@ -380,12 +379,11 @@ fn no_build_step_has_network_access_and_every_source_is_declared_and_pinned() {
     assert!(!MANIFEST.contains("build-args"), "a module asks for build arguments (the build network is one of them)");
     assert!(!MANIFEST.lines().any(|l| l.contains("--share=network") && !l.trim().starts_with('#') && l.trim() != "- --share=network"), "the network is named in another way");
     assert_eq!(network_items().len(), 1, "the network is a finish argument and nothing else");
-    // Every source of the holzwave module is one of: the local directory (marked), a file of the engine release, the old Ghostty
-    // git source at a commit (no build step reads it), or a generated file included by name.
+    // Every source of the holzwave module is one of: the local directory (marked), a file of the engine release, or a generated
+    // file included by name. No source is a git repository and no source is fetched at build time.
     let blocks = holzwave_sources();
-    assert_eq!(blocks.len(), 9, "the directory, the four engine files, the old Ghostty source and the three generated files: {blocks:?}");
+    assert_eq!(blocks.len(), 7, "the directory, the four engine files and the two generated files: {blocks:?}");
     let mut dirs = 0;
-    let mut gits = 0;
     let mut files = Vec::new();
     let mut included = Vec::new();
     let release = engine_pin("base-url");
@@ -403,22 +401,16 @@ fn no_build_step_has_network_access_and_every_source_is_declared_and_pinned() {
             assert_eq!(field("dest:").as_deref(), Some("engine-downloads"), "the engine files go to the folder scripts/engine.sh reads: {url}");
             assert!(block.iter().all(|l| !l.trim().starts_with("only-arches:")), "an engine file is the same on every architecture: {url}");
             files.push((name.to_owned(), sha));
-        } else if first == "type: git" {
-            gits += 1;
-            let text = block.join("\n");
-            assert!(text.contains("url: https://github.com/ghostty-org/ghostty.git"), "the git source is the Ghostty repository: {text}");
-            let commit = block.iter().find_map(|l| l.trim().strip_prefix("commit:")).map(str::trim).expect("a commit");
-            assert!(commit.len() == 40 && commit.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')), "the git source is pinned by a full commit: {commit}");
-            assert!(!text.contains("branch:") && !text.contains("tag:"), "a git source is pinned by its commit, not a branch: {text}");
         } else if let Some(file) = first.strip_prefix("generated/") {
             included.push(file.to_owned());
             assert!(first.ends_with(".json") && block.len() == 1, "an included source is a plain file name: {block:?}");
             assert!(packaging().join("flatpak").join(first).is_file(), "{first} is included but does not exist");
         } else {
-            panic!("a source that is neither the local directory, the Ghostty checkout nor a generated file: {block:?}");
+            panic!("a source that is neither the local directory, a file of the engine release nor a generated file: {block:?}");
         }
     }
-    assert_eq!((dirs, gits), (1, 1), "one local directory and one git source");
+    assert_eq!(dirs, 1, "one local directory");
+    assert_eq!(files.len(), 4, "the four files of the engine release");
     // The four files are those of the pin, by name and, for the two archives, by sha256 (the signatures are checked by the
     // script against the pin's key).
     let (source, deps) = (engine_pin("source-file"), engine_pin("deps-file"));
@@ -427,7 +419,7 @@ fn no_build_step_has_network_access_and_every_source_is_declared_and_pinned() {
     assert_eq!(files[0].1, engine_pin("source-sha256"), "the source archive has the pinned sha256");
     assert_eq!(files[2].1, engine_pin("deps-sha256"), "the dependency archive has the pinned sha256");
     assert_ne!(files[1].1, files[3].1, "two different signature files");
-    assert_eq!(included, ["zig-sources.json", "cargo-sources.json", "node-sources.json"], "the three generated files, in this order");
+    assert_eq!(included, ["cargo-sources.json", "node-sources.json"], "the two generated files, in this order");
     // The one `dir` source is the local recipe's and says what the owner replaces it with.
     let at = MANIFEST.lines().position(|l| l.trim() == "- type: dir").expect("the dir source");
     let comment = comment_above(at);
@@ -499,22 +491,32 @@ fn the_holzwave_module_builds_with_the_recorded_command_offline_and_fetches_noth
     assert!(global.contains("CARGO_HOME: /run/build/holzwave/cargo"), "the cargo home is where cargo-sources.json lays out the vendor folder and configuration");
     assert!(global.contains("CARGO_NET_OFFLINE: 'true'"), "cargo is told to stay offline");
     assert!(global.contains("npm_config_cache: /run/build/holzwave/flatpak-node/npm-cache"), "the npm cache is where node-sources.json lays it out");
-    // The destinations of the generated files lie below the folders the environment points at.
-    let dests = |text: &str, folder: &str| {
-        let entries: Vec<Value> = serde_json::from_str(text).expect("JSON");
-        entries.iter().filter(|e| e["type"] == "archive" || e["type"] == "git").all(|e| e["dest"].as_str().is_some_and(|d| d.starts_with(folder)))
-    };
-    assert!(dests(include_str!("../../../packaging/flatpak/generated/zig-sources.json"), "zig-pkgs/"), "the Zig packages go below zig-pkgs/");
     // The Zig compiler is a build tool of its own module and does not stay in the app.
     assert!(MANIFEST.contains("- /opt/zig"), "the Zig module is cleaned up");
 }
 
 #[test]
-fn the_ghostty_commit_of_the_manifest_is_the_one_of_the_pin_file() {
-    let pinned = GHOSTTY_PIN.lines().find_map(|l| l.strip_prefix("ghostty-commit=")).expect("a commit in ghostty-pin.txt");
-    let repository = GHOSTTY_PIN.lines().find_map(|l| l.strip_prefix("ghostty-repository=")).expect("a repository in ghostty-pin.txt");
-    assert!(MANIFEST.lines().any(|l| l.trim() == format!("commit: {pinned}")), "the manifest's Ghostty commit is not {pinned}");
-    assert!(MANIFEST.lines().any(|l| l.trim() == format!("url: {repository}")), "the manifest's Ghostty repository is not {repository}");
+fn the_engine_files_of_the_manifest_are_the_ones_of_the_pin() {
+    // The four `type: file` sources: each address is the base-url of the pin plus the file name, the two archives have the pinned
+    // sha256, and a signature file is the name of its archive plus `.minisig`.
+    let release = engine_pin("base-url");
+    let (source, deps) = (engine_pin("source-file"), engine_pin("deps-file"));
+    let blocks: Vec<Vec<&str>> = holzwave_sources().into_iter().filter(|b| b[0].trim().trim_start_matches("- ") == "type: file").collect();
+    let field = |block: &[&str], key: &str| block.iter().find_map(|l| l.trim().strip_prefix(key)).map(|v| v.trim().to_owned());
+    let files: Vec<(String, String)> = blocks
+        .iter()
+        .map(|b| (field(b, "url:").expect("a url"), field(b, "sha256:").expect("a sha256")))
+        .collect();
+    let expected = [source.clone(), format!("{source}.minisig"), deps.clone(), format!("{deps}.minisig")];
+    assert_eq!(files.len(), expected.len(), "four engine files: {files:?}");
+    for ((url, _), name) in files.iter().zip(&expected) {
+        assert_eq!(url, &format!("{release}{name}"), "the address of {name} is the pin's base-url plus the name");
+    }
+    assert_eq!(files[0].1, engine_pin("source-sha256"), "the source archive has the sha256 of the pin");
+    assert_eq!(files[2].1, engine_pin("deps-sha256"), "the dependency archive has the sha256 of the pin");
+    assert!(release.starts_with("https://") && release.ends_with('/'), "the release folder is an https folder: {release}");
+    // Nothing else of the manifest comes from the engine repository: no git source, no list of Zig packages.
+    assert!(!MANIFEST.lines().any(|l| l.trim() == "- type: git"), "the manifest has no git source");
 }
 
 #[test]
@@ -691,8 +693,8 @@ fn allowed_source(url: &str, text: &str) -> bool {
 /// digits), a sha512 (128) or, for a git source, a 40-character commit. An `inline` entry (a file the tool writes: the checksum
 /// files cargo wants, the vendoring configuration, the npm cache index) has no `url`, and a `script` or `shell` entry (copy
 /// commands) has none either and its commands do not run `curl` or `wget` and name no address. Such a file is the output of the
-/// source tools (`scripts/flatpak-zig-sources.sh`, `scripts/flatpak-generate-sources.sh`): its `url` fields are fetches, and each
-/// is pinned by content, so none of them needs to be listed by host. An entry without a pin, a pin of another length, an entry that
+/// source tool (`scripts/flatpak-generate-sources.sh`): its `url` fields are fetches, and each is pinned by content, so none of
+/// them needs to be listed by host. An entry without a pin, a pin of another length, an entry that
 /// fetches by another way, or a file that is not such an array fails. The rule is by context (the folder, the file kind and the
 /// pins), never by host.
 fn generated_sources_are_pinned(file: &Path, text: &str) -> bool {
@@ -840,7 +842,7 @@ fn only_fetches_are_scanned_and_an_unlisted_fetch_still_fails() {
 fn a_url_in_a_generated_sources_file_is_allowed_only_when_every_entry_is_pinned() {
     let sha = "a".repeat(64);
     let commit = "b".repeat(40);
-    let generated = packaging().join("flatpak/generated/zig-sources.json");
+    let generated = packaging().join("flatpak/generated/cargo-sources.json");
     let archive = |extra: &str| format!("{{\"type\": \"archive\", \"url\": \"https://example.net/x.tar.gz\"{extra}}}");
     let pinned_archive = archive(&format!(", \"sha256\": \"{sha}\""));
     let pinned_git = format!("{{\"type\": \"git\", \"url\": \"https://example.net/x.git\", \"commit\": \"{commit}\"}}");
@@ -884,9 +886,9 @@ fn a_url_in_a_generated_sources_file_is_allowed_only_when_every_entry_is_pinned(
     assert!(!generated_sources_are_pinned(&generated, &pinned_archive), "an object instead of a list");
     assert!(!generated_sources_are_pinned(&generated, "[{\"url\": "), "invalid JSON");
     // The rule is by context: the same pinned text elsewhere under packaging, or in a file that is not JSON, gets no pass.
-    let elsewhere = packaging().join("flatpak/zig-sources.json");
+    let elsewhere = packaging().join("flatpak/cargo-sources.json");
     assert!(!generated_sources_are_pinned(&elsewhere, &format!("[{pinned_archive}]")), "a pinned file outside generated/");
-    let not_json = packaging().join("flatpak/generated/zig-sources.txt");
+    let not_json = packaging().join("flatpak/generated/cargo-sources.txt");
     assert!(!generated_sources_are_pinned(&not_json, &format!("[{pinned_archive}]")), "a pinned file that is not JSON");
     // The scan itself, on a file as the tool writes it (one field per line): a pinned file has no unlisted fetch, an unpinned
     // entry puts every address of the file back under the host rules, and the same pinned text elsewhere is not excused.

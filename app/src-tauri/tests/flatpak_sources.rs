@@ -1,27 +1,24 @@
 // SPDX-FileCopyrightText: 2026 holzcloud.ch
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The generated source files of the Flatpak under `packaging/flatpak/generated/`: the Ghostty commit that the engine
-//! crate pins, the Zig packages that the engine build really fetches (each with a sha256 from two agreeing downloads), and
-//! how the app is compiled without the Tauri CLI. The files are tool output of `scripts/flatpak-zig-sources.sh` and
-//! `scripts/build-flatpak.sh`; these tests read them as text, so a hand edit, a lost hash or a drifted pin fails here.
+//! The source files of the Flatpak: the four files of the engine release that the manifest declares (checked against
+//! `packaging/engine/pin.txt`), the Cargo and npm source files under `packaging/flatpak/generated/`, and how the app is
+//! compiled without the Tauri CLI (`app-build-command.txt`). The generated files are tool output of
+//! `scripts/flatpak-generate-sources.sh` and `scripts/build-flatpak.sh`; these tests read them as text, so a hand edit, a lost
+//! hash or a drifted pin fails here. Nothing of the engine is fetched at build time except these pinned files.
 //!
-//! That the engine builds offline from these sources is shown by `sh scripts/build-flatpak.sh --engine-offline` (Docker, one
+//! That the engine builds offline from the declared files is shown by `sh scripts/build-flatpak.sh --engine-offline` (Docker, one
 //! architecture); that the app builds with the plain command is shown by `--app-cli-free`. Neither runs in `cargo test`.
 //!
 //! Status: unverified beyond one architecture (arm64 in the Docker VM of the owner's Mac). The x86_64 engine build was not run.
 
 use serde_json::Value;
 
-const PIN: &str = include_str!("../../../packaging/flatpak/generated/ghostty-pin.txt");
-const SOURCES: &str = include_str!("../../../packaging/flatpak/generated/zig-sources.json");
+const PIN: &str = include_str!("../../../packaging/engine/pin.txt");
+const MANIFEST: &str = include_str!("../../../packaging/flatpak/ch.holzcloud.holzwave.yml");
 const APP_COMMAND: &str = include_str!("../../../packaging/flatpak/generated/app-build-command.txt");
 const CARGO_LOCK: &str = include_str!("../../../Cargo.lock");
-const TOOL: &str = include_str!("../../../scripts/flatpak-zig-sources.sh");
 const SCRIPT: &str = include_str!("../../../scripts/build-flatpak.sh");
-
-/// How many Zig packages Ghostty lists in its own `build.zig.zon.json` at the pinned commit. The library build uses fewer.
-const GHOSTTY_LISTED_PACKAGES: usize = 37;
 
 fn is_hex(value: &str, length: usize) -> bool {
     value.len() == length && value.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f'))
@@ -32,85 +29,101 @@ fn setting(text: &str, key: &str) -> Option<String> {
     text.lines().filter(|l| !l.starts_with('#')).find_map(|l| l.strip_prefix(&format!("{key}="))).map(|v| v.trim().to_owned())
 }
 
-fn sources() -> Vec<Value> {
-    match serde_json::from_str::<Value>(SOURCES).expect("zig-sources.json is JSON") {
-        Value::Array(entries) => entries,
-        other => panic!("zig-sources.json is not a list of sources: {other}"),
-    }
-}
-
 #[test]
-fn the_pin_holds_a_ghostty_commit_and_an_engine_revision_that_cargo_lock_names() {
-    let commit = setting(PIN, "ghostty-commit").expect("a ghostty-commit line");
-    assert!(is_hex(&commit, 40), "the Ghostty commit is 40 lower-case hex digits: {commit}");
-    let revision = setting(PIN, "libghostty-rs-revision").expect("a libghostty-rs-revision line");
-    assert!(is_hex(&revision, 40), "the engine revision is 40 lower-case hex digits: {revision}");
-    // The revision is the one the app builds: both engine packages of the lock file carry it, so the Ghostty commit that the
-    // pin took from the crate's build script cannot belong to another revision.
+fn the_engine_pin_names_a_commit_and_a_binding_revision_that_cargo_lock_names() {
+    let commit = setting(PIN, "commit").expect("a commit line");
+    assert!(is_hex(&commit, 40), "the engine commit is 40 lower-case hex digits: {commit}");
+    let revision = setting(PIN, "binding-revision").expect("a binding-revision line");
+    assert!(is_hex(&revision, 40), "the binding revision is 40 lower-case hex digits: {revision}");
+    // The revision is the one the app builds: both engine packages of the lock file carry it, so the engine release of the pin
+    // cannot belong to another revision of the binding.
     let at = |name: &str| CARGO_LOCK.find(&format!("name = \"{name}\"")).unwrap_or_else(|| panic!("{name} is not in Cargo.lock"));
     for name in ["libghostty-vt", "libghostty-vt-sys"] {
         let block = &CARGO_LOCK[at(name)..];
         let source = block.lines().find(|l| l.starts_with("source = ")).expect("a source line");
         assert!(source.contains(&format!("rev={revision}#{revision}")), "Cargo.lock names another revision for {name}: {source}");
     }
-    assert!(setting(PIN, "ghostty-repository").is_some_and(|r| r.starts_with("https://github.com/")), "the repository line");
+    assert!(setting(PIN, "base-url").is_some_and(|r| r.starts_with("https://") && r.ends_with('/')), "the release folder line");
 }
 
-#[test]
-fn every_zig_source_is_pinned_by_content_and_goes_below_zig_pkgs() {
-    let entries = sources();
-    let mut dests = Vec::new();
-    for entry in &entries {
-        let url = entry["url"].as_str().expect("every entry has a url");
-        assert!(url.starts_with("https://"), "only https addresses: {url}");
-        let dest = entry["dest"].as_str().expect("every entry has a dest");
-        let name = dest.strip_prefix("zig-pkgs/").unwrap_or_else(|| panic!("a dest below zig-pkgs/: {dest}"));
-        assert!(
-            !name.is_empty() && !name.contains('/') && !name.starts_with('.') && name.chars().all(|c| c.is_ascii_alphanumeric() || "_-.".contains(c)),
-            "the dest is one folder named by the package hash: {dest}"
-        );
-        match entry["type"].as_str() {
-            Some("archive") => {
-                let sha = entry["sha256"].as_str().unwrap_or_else(|| panic!("an archive without a sha256: {url}"));
-                assert!(is_hex(sha, 64), "a sha256 is 64 lower-case hex digits: {url}: {sha}");
-                assert!(matches!(entry["strip-components"].as_u64(), Some(0 | 1)), "strip-components as Zig unpacks: {url}");
-            }
-            Some("git") => {
-                let commit = entry["commit"].as_str().unwrap_or_else(|| panic!("a git source without a commit: {url}"));
-                assert!(is_hex(commit, 40), "a git source is pinned by a 40-character commit: {url}");
-            }
-            other => panic!("a source that is neither archive nor git: {other:?} ({url})"),
+/// The `type: file` blocks of the manifest, each as the text of its lines.
+fn file_sources() -> Vec<Vec<&'static str>> {
+    let lines: Vec<&str> = MANIFEST.lines().collect();
+    let mut blocks: Vec<Vec<&str>> = Vec::new();
+    for (i, line) in lines.iter().enumerate() {
+        if line.trim() != "- type: file" {
+            continue;
         }
-        assert!(!dests.contains(&dest), "two sources share the dest {dest}");
-        dests.push(dest);
+        let depth = line.len() - line.trim_start().len();
+        let mut block = vec![*line];
+        for next in &lines[i + 1..] {
+            let t = next.trim();
+            if t.is_empty() || t.starts_with('#') {
+                continue;
+            }
+            if next.len() - next.trim_start().len() <= depth {
+                break;
+            }
+            block.push(next);
+        }
+        blocks.push(block);
     }
-    assert!(!entries.is_empty(), "no Zig package is listed");
+    blocks
 }
 
 #[test]
-fn the_derived_set_is_smaller_than_the_whole_list_of_ghostty() {
-    let used = sources().len();
-    assert!(used >= 1, "at least one package is used");
+fn every_declared_engine_file_is_pinned_by_content() {
+    let base = setting(PIN, "base-url").expect("a base-url line");
+    let blocks = file_sources();
+    assert_eq!(blocks.len(), 4, "the source archive, the dependency archive and a signature each: {blocks:?}");
+    for block in &blocks {
+        let field = |key: &str| block.iter().find_map(|l| l.trim().strip_prefix(key)).map(|v| v.trim().to_owned());
+        let url = field("url:").expect("every file source has a url");
+        assert!(url.starts_with("https://"), "only https addresses: {url}");
+        assert!(url.starts_with(&base) && !url[base.len()..].contains('/'), "{url} is not directly in the release folder {base} of the pin");
+        let sha = field("sha256:").unwrap_or_else(|| panic!("a file source without a sha256: {url}"));
+        assert!(is_hex(&sha, 64), "a sha256 is 64 lower-case hex digits: {url}: {sha}");
+        assert_eq!(field("dest:").as_deref(), Some("engine-downloads"), "the file goes to the folder scripts/engine.sh reads: {url}");
+    }
+    // No two sources are the same file.
+    let mut urls: Vec<String> = blocks.iter().filter_map(|b| b.iter().find_map(|l| l.trim().strip_prefix("url:")).map(|v| v.trim().to_owned())).collect();
+    urls.sort();
+    urls.dedup();
+    assert_eq!(urls.len(), 4, "two sources share an address");
+}
+
+#[test]
+fn the_engine_dependencies_are_one_pinned_archive_and_no_list_of_packages() {
+    // The dependencies of the engine (its Zig packages) are one signed archive of the release, not a list of downloads: the old
+    // check that a derived list was smaller than the whole list has no subject any more. This test pins the archive instead.
+    let deps = setting(PIN, "deps-file").expect("a deps-file line");
+    let sha = setting(PIN, "deps-sha256").expect("a deps-sha256 line");
+    assert!(is_hex(&sha, 64), "the pinned sha256 of the dependency archive: {sha}");
+    let base = setting(PIN, "base-url").expect("a base-url line");
+    let block = file_sources()
+        .into_iter()
+        .find(|b| b.iter().any(|l| l.trim() == format!("url: {base}{deps}")))
+        .unwrap_or_else(|| panic!("the manifest does not declare {deps}"));
+    assert!(block.iter().any(|l| l.trim() == format!("sha256: {sha}")), "the dependency archive has another sha256 than the pin: {block:?}");
     assert!(
-        used < GHOSTTY_LISTED_PACKAGES,
-        "{used} sources are not fewer than the {GHOSTTY_LISTED_PACKAGES} packages of Ghostty's list: the set must be derived from a build, not copied"
+        MANIFEST.lines().any(|l| l.trim() == format!("url: {base}{deps}.minisig")),
+        "the signature of the dependency archive is declared"
     );
+    assert!(!MANIFEST.contains("zig-pkgs") && !MANIFEST.contains("type: git"), "no Zig package is declared on its own and no git source");
 }
 
 #[test]
-fn the_tool_and_the_script_mode_say_that_the_files_are_generated_and_may_be_regenerated() {
+fn the_script_mode_and_the_pin_say_where_the_engine_comes_from_and_that_nothing_is_generated_for_it() {
     let head = |text: &str| text.lines().take_while(|l| l.starts_with('#')).collect::<Vec<_>>().join(" ").to_lowercase();
-    let tool = head(TOOL);
-    assert!(tool.contains("generated") && tool.contains("regenerate"), "the header of scripts/flatpak-zig-sources.sh: {tool}");
-    assert!(tool.contains("not hand-written") || tool.contains("do not edit"), "the tool says the files are not hand-written");
     // The header is read without its comment marks and with every run of whitespace as one space, so a line wrap cannot hide a phrase.
     let script = head(SCRIPT).replace('#', " ").split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(script.contains("--engine-offline"), "the header of scripts/build-flatpak.sh names the mode");
     assert!(script.contains("scripts/engine.sh"), "the mode says that the engine is built by scripts/engine.sh");
     assert!(script.contains("four declared release files"), "the mode says which files the engine is built from");
     assert!(script.contains("the mode generates no file"), "the mode says that it generates nothing");
-    // The pin file carries the same statement as its first lines.
-    assert!(PIN.lines().next().is_some_and(|l| l.starts_with("# GENERATED")), "the pin file starts with the statement");
+    // The pin is written by hand: nothing derives it.
+    let pin_head = head(PIN);
+    assert!(pin_head.contains("hand-maintained"), "the pin says that it is written by hand: {pin_head}");
     // Network off for the build itself, and the only mode that cuts it says so.
     assert!(SCRIPT.contains("--network none"), "stage B runs with the network cut");
     assert!(SCRIPT.contains("flatpak-engine-offline: ok"), "the last line of a passed run");
@@ -310,7 +323,7 @@ fn every_registry_crate_of_cargo_lock_is_a_hashed_source_and_every_git_source_is
     let downloads = sources.iter().filter(|s| s["type"] == "archive").count();
     assert_eq!(downloads, locked, "the sources hold {downloads} crate archives, Cargo.lock {locked} registry crates: a crate that left the lock file is still declared");
     // The git dependency of the lock file (the engine wrapper) is a git source at the same commit.
-    let engine = setting(PIN, "libghostty-rs-revision").expect("the engine revision of the pin");
+    let engine = setting(PIN, "binding-revision").expect("the binding revision of the pin");
     assert!(
         sources.iter().any(|s| s["type"] == "git" && s["commit"] == engine.as_str()),
         "the engine wrapper is not a git source at the commit of Cargo.lock ({engine})"
