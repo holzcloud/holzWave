@@ -231,6 +231,141 @@ real loss.
 Gains: scrollback memory (-10.7 % core, -21.8 % server), parse throughput (+9 %), search frames of the newest match (about -11 %)
 and reattach.
 
+## Cause
+
+Two of the losses over 10 % ("Comparison") were looked into: the memory of an empty pane and the cost of a frame. The shipped
+engine stays `ReleaseSafe`. For comparison only, the same two verified source archives were built once more by hand with the
+build command of `scripts/engine.sh` and `-Doptimize=ReleaseFast`, into a folder made by `mktemp -d` outside the repository
+(each archive checked against the pin and the upstream signature again by `holzwave-engine-verify`; Zig 0.17.1, target
+`aarch64-macos.13.0`, about two minutes). It was linked by one cargo call each with `GHOSTTY_DIR` set to that folder and a
+`CARGO_TARGET_DIR` of its own, so nothing else was built against it, and the folder is deleted. Nothing in `scripts/` or
+`packaging/engine/` names that mode, and no script, test or release links it. The version test refuses it:
+
+```text
+the linked libghostty-vt was built in ReleaseFast, packaging/engine/pin.txt names ReleaseSafe
+  left: "ReleaseFast"
+ right: "ReleaseSafe"
+test result: FAILED. 0 passed; 1 failed (the_linked_engine_is_the_pinned_version_and_optimize_mode)
+```
+
+Everything below was measured **under load** (the 1-minute load average was 5.4 to 9.7 for these runs; 5-minute 7.5 to 9.3), on
+the machine of "Machine".
+
+### The three engines side by side
+
+The core metrics of the memory and the frames (`core/tests/perf.rs`, the same tests and command as above, selected by name),
+seven rounds, each round running the shipped `ReleaseSafe` engine, the comparison `ReleaseFast` build and the old engine one
+after the other. Median of the seven run medians, lowest and highest run median in brackets:
+
+| Metric | 1.1.0 `ReleaseSafe` (shipped) | 1.1.0 `ReleaseFast` (comparison) | Old engine (`ReleaseFast`) |
+|---|---|---|---|
+| `core.memory_pane_empty_mib` | **2.258** [2.26 to 2.26] | 0.764 [0.762 to 0.770] | 0.930 [0.930 to 0.932] |
+| `core.memory_pane_scrollback_mib` | 12.32 [12.3 to 12.3] | 13.80 [13.8 to 13.8] | 13.80 [13.8 to 13.8] |
+| `core.update_encode_ms` | **0.549** [0.491 to 0.554] | 0.606 [0.548 to 0.619] | 0.485 [0.427 to 0.490] |
+| `core.key_to_frame_p50_ms` | 0.0395 [0.0378 to 0.0645] | 0.0421 [0.0387 to 0.228] | 0.0393 [0.0337 to 0.229] |
+| `core.key_to_frame_p99_ms` | 0.104 [0.098 to 3.89] | 0.103 [0.098 to 2.13] | 0.111 [0.095 to 2.11] |
+| `core.pane_start_ms` | 3.38 [3.22 to 8.38] | 3.16 [3.00 to 8.98] | 3.07 [2.98 to 3.80] |
+| `core.search_frame_100_ms` | 0.490 [0.437 to 0.506] | 0.508 [0.444 to 0.515] | 0.551 [0.482 to 0.612] |
+| `core.search_frame_10000_ms` | 0.679 [0.597 to 0.705] | 0.664 [0.569 to 0.673] | 0.772 [0.677 to 0.782] |
+
+Memory of an empty pane: `ReleaseSafe` is 143 % above the old engine and `ReleaseFast` of 1.1.0 is 18 % below it. Frame:
+`ReleaseSafe` is 13 % above the old engine and `ReleaseFast` of 1.1.0 is 25 % above it, 10 % above `ReleaseSafe`. The latency
+rows move between the two groups of "New engine" and say nothing here.
+
+### Memory: resident against dirty, and where it is
+
+A test process holding eight empty engines (160 by 50 cells, default scrollback, after the first frame was read), looked at with
+`footprint`, `vmmap` and a scan of its own resident pages (a temporary test, not in the tree). Three runs per build agree
+within 1 %; the figures are per engine, from the run that is listed:
+
+| | `ReleaseSafe` | `ReleaseFast` | Old engine |
+|---|---|---|---|
+| Dirty memory added by the engines (`footprint`) | 2,224 KiB | 712 KiB | 888 KiB |
+| Resident memory added (`ps`), difference to `ReleaseSafe` | 0 | 1,514 KiB less | 1,344 KiB less |
+| Dirty memory, difference to `ReleaseSafe` | 0 | 1,512 KiB less | 1,336 KiB less |
+| Swapped or compressed (`vmmap`) | 0 | 0 | 0 |
+| The library's own page memory (`vmmap`, tag 1): regions of 400 KiB | 32 (4 per engine) | 8 (1 per engine) | 8 (1 per engine) |
+| the same, virtual / resident / dirty | 12,800 / 12,800 / 12,800 KiB | 3,200 / 640 / 640 KiB | 3,200 / 640 / 640 KiB |
+| Bytes of `0xAA` in the resident pages of the process | 1,629 KiB per engine | 0 | 0 |
+
+Resident and dirty memory are the same pages here: the added memory is dirty anonymous memory, nothing is clean, shared,
+swapped or compressed, so counting dirty instead of resident changes no verdict. The figures of `footprint` (2,224, 712 and
+888 KiB) agree with the perf metric (2.258, 0.764 and 0.930 MiB) to within 40 KiB per engine.
+
+What the scan shows: in `ReleaseSafe` all four 400 KiB regions of an engine are fully resident; three of them hold nothing but
+the byte `0xAA` (1,200 KiB per engine; the fourth is the active page, zero-filled), and the rest of the `0xAA` bytes (about
+430 KiB) sit in ordinary heap blocks. In `ReleaseFast`, and in the old engine, the same regions exist but only the first one
+is touched (640 KiB resident for all eight engines, 80 KiB each).
+
+What the library's source says (Ghostty 1.1.0, `src/terminal/PageList.zig`): the page pool is preheated with
+`page_preheat = 4` pages and "pages are demand-paged ... so this only costs us address space"; and, where the first page
+is made, "in runtime safety modes we have to memset because the Zig allocator interface will always memset to 0xAA for
+undefined". So the allocator interface of Zig writes `0xAA` over every fresh allocation in a safety build, which touches
+the three preheated pages that nothing uses yet, and an explicit `memset` zero-fills the active one. In `ReleaseFast` neither
+happens and those pages cost address space only.
+
+Reading: the extra memory is real resident memory, but it is the **fill of memory by Zig's safety mode** on pages that nothing
+uses yet, not more live data. The library's page memory alone accounts for 1,520 KiB per engine of the 1,512 KiB the two builds
+differ by: 1,200 KiB of `0xAA` in the three preheated pages that nothing uses, and the 400 KiB of the first page, written
+with zeros, where the other build touches 80 KiB. It is paid at the first
+frame and paid back later: the pages the scrollback would take are already there. The two figures together, an empty pane and
+the same pane after 30,000 lines, give 2.258 + 12.324 = 14.58 MiB on 1.1.0 and 0.934 + 13.80 = 14.73 MiB on the old engine
+(the record's medians), so a pane that fills its history does not cost more in the end; only a pane that stays near-empty
+carries the 1.3 MiB. This confirms the assumption of the research (Zig fills undefined memory in safe modes) and shows
+that the preheat of four pages is what multiplies it.
+
+### Frame cost: the engine's update, not the safety mode
+
+The metric `core.update_encode_ms` is the engine update plus the wire encode. Timed apart (a temporary test, four rounds per
+build, median of five means of 200 forced full frames of 160 by 50 coloured cells):
+
+| | Old engine | 1.1.0 `ReleaseSafe` | 1.1.0 `ReleaseFast` |
+|---|---|---|---|
+| Engine update, ms | 0.290 (0.290 to 0.291) | 0.337 (0.334 to 0.344) | 0.399 (0.391 to 0.407) |
+| Wire encode, ms | 0.141 (0.139 to 0.142) | 0.139 (0.139 to 0.139) | 0.139 (0.138 to 0.139) |
+
+The encode is holzWave's own code and did not change (0.139 ms on all three). The whole difference is in `update()`:
+16 % above the old engine in `ReleaseSafe`, 38 % in `ReleaseFast`. So the safety checks of `ReleaseSafe` are not the cause:
+the build without them is slower.
+
+A sample of the loop of `update()` alone (`sample`, 1 ms, 5 s per build; one profile each, so only a direction), the share of the
+time of the active thread by where the function is:
+
+| Where the time is | Old engine | 1.1.0 `ReleaseSafe` | 1.1.0 `ReleaseFast` |
+|---|---|---|---|
+| The library's C functions (`ghostty_render_state_row_cells_get` and what it calls) | 37.4 % | 40.0 % | 27.3 % |
+| `malloc` and `free` (a text buffer per cell and the binding's vectors) | 30.0 % | 24.9 % | 22.6 % |
+| The Rust binding (`libghostty_vt`: style, graphemes, conversion) | 12.4 % | 18.9 % | 16.1 % |
+| holzWave's `read_row` (with parts of the binding inlined) | 20.2 % | 16.1 % | 33.8 % |
+| Frames in 9 s of the same loop | 24,177 | 20,752 | 18,489 |
+
+What it shows: in every build the time goes into the calls that read one cell at a time (about 8,000 cells per frame, with a
+handful of calls and one text allocation each; `read_row` in `core/src/ghostty.rs`). With 1.1.0 the binding adds work in that
+loop that the old one did not show as separate functions: the conversion of the style (`Style::try_from`, 3 % of the time) and
+the reading of the cell text (`graphemes_utf8`, 4 %), and its vectors grow with `RawVec::finish_grow`. The distribution between
+the three builds moves with the inlining of the Rust side, so the table does not name one function as the cause; it names the
+per-cell protocol. That `ReleaseFast` is slower than `ReleaseSafe` here was reproduced in every round and is not explained.
+
+### What holzWave could do about it, without leaving `ReleaseSafe`
+
+Options for the owner, none of them done and none measured beyond what is above:
+
+1. **Accept it and say so.** 1.3 MiB more for a pane that stays nearly empty (2.4 MiB more per pane in the server group, whose pane is the engine
+   plus the server's own state), nothing more for a pane that fills its history, and 16 % more engine time per full frame
+   (about 0.05 ms on a 0.29 ms update). The shipped mode keeps its safety traps.
+2. **Create an engine when its pane is first shown** and not when a session is restored. A restored window with many tabs
+   would not pay 1.5 MiB per hidden pane. Changes the order of startup; the cost of the first frame of a pane would grow by
+   the allocation.
+3. **Ask Ghostty to preheat fewer pages in safe builds, or not to fill a preheated page**, or to expose the preheat count. The
+   constant is compiled in (`page_preheat`) and neither the C headers of 1.1.0 nor the binding mention an option for it. Nothing was sent upstream. Patching the
+   pinned archive is not an option: the archive is checked against the pin and its signature.
+4. **Fewer calls per cell in `read_row`**: read the style once per run of cells with the same style, skip the text call for blank
+   cells, avoid one `String` per cell. Not tried; the safe binding has no row-wise getter, which an upstream request could
+   ask for.
+5. **`ReleaseFast` for the shipped engine** would give 18 % less memory than the old engine, but an engine update 38 % slower
+   than the old engine's and no safety trap in an engine that parses bytes from programs and the network. The owner's decision to ship
+   `ReleaseSafe` rules it out; it is listed only because it was measured.
+
 ## Search frames
 
 A frame while a search is open costs more on libghostty-vt 1.1.0 in one case and less in the other. Measured on
@@ -325,7 +460,7 @@ These suites were not run on Linux, except the core suite named under "Platforms
 
 ## Platforms
 
-Filled when the measurement on the new engine is done. So far only macOS on arm64 is measured. No Linux machine ran anything
+Speed was measured on macOS on arm64 only ("New engine", under load). No Linux machine ran anything
 below; every Linux row ran in a Docker container (Ubuntu, Rust 1.100.1, Zig 0.17.1) on the Apple Silicon Mac of "Machine",
 with a Docker VM of about 8 GiB and two cargo jobs. Nothing in this section is a measurement of speed.
 
