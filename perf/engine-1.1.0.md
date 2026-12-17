@@ -510,7 +510,7 @@ metainfo. The metainfo and the release versions were not changed by this work; t
 
 Known failures: none. Nothing was waived.
 
-The owner's decision on the engine had not been given when this section was written.
+The owner's decision on the engine is recorded under "Decision".
 
 ## Platforms
 
@@ -588,3 +588,37 @@ was started for it. These jobs and scripts first run on GitHub in the 0.0.2 rele
   arm64 on this Mac, never for amd64.
 - **`preflight`, `wsh-linux`, `notices`, `image-push`, `attest`, `release`.** Unchanged and not affected by the engine.
 
+## Decision
+
+2026-12-17. The owner accepted libghostty-vt 1.1.0, built `ReleaseSafe`, for 0.0.2 as it is ("accept"). The answer to the
+question "Accept libghostty-vt 1.1.0 (ReleaseSafe) for 0.0.2 with the values and differences shown?" was given through the
+selection dialog of the session and passed on by the coordinating agent; it is not a replacement of the baseline.
+
+What it was made on (all measured under load, see "New engine", "Comparison" and "Gate"):
+
+- Three losses over 10 % against the old engine: `core.memory_pane_empty_mib` 0.934 to 2.260 MiB (+142 %),
+  `server.memory_pane_empty_mib` 0.430 to 2.805 MiB (+553 %) and `core.update_encode_ms` 0.426 to 0.502 ms (+18 %), with the
+  cause under "Cause" (the safety fill of preheated pages, and the per-cell reads of the frame).
+- The ReleaseSafe cost is accepted as the price of keeping the safety traps; no change to the build mode, the preheat or
+  `read_row` was asked for.
+- The six library advisories that the 1.1.0 pin fixes (see "Gate"), and the behaviour differences listed under "Behaviour
+  differences", which the owner had already accepted one by one.
+
+What stays open and was not ruled on separately by this answer:
+
+- **Five metrics stay unmeasured**: `core.key_to_frame_p50_ms`, `core.key_to_frame_p99_ms`, `core.pane_start_ms`,
+  `server.key_to_frame_p50_ms` and `server.key_to_frame_p99_ms`. The load blurred them; the new engine's median was higher in
+  each and the size is not known (`core.pane_start_ms` most likely a real loss). They have not been repeated on an idle
+  machine.
+- The numbers above are from a loaded machine, not from the condition of the old record.
+- The "Untested paths" list stands: the changed `release.yml` jobs run for the first time in the 0.0.2 release run. The
+  platforms listed as not built or not run under "Platforms" are still not built or run.
+- The AppStream warning of `sh scripts/build-flatpak.sh --check` (`releases-not-in-order 0.0.1 << 0.0.1-beta4`) stays.
+- The Gate section's human check (starting the macOS app and comparing it with 0.0.1) was not done.
+
+For the 0.0.2 release notes: they must state that after `tput clear` or `clear -x` with shell marks the cleared text can no
+longer be scrolled back to (`ED 2` no longer scrolls into the history while a command runs), and that an empty pane takes
+about 1.3 MiB more memory (core) and about 2.4 MiB more (server), which a pane that fills its history does not pay in the
+end.
+
+`perf/baseline-darwin-arm64.json` was not replaced: the perf guard keeps judging against the baseline of 2026-11-04.
