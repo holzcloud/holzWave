@@ -8,6 +8,6 @@
 # The command below is that command with --offline and -p holzwave-app (the build is run from the repository root).
 # The build script output of the app has no cargo:rustc-cfg=dev line in either build, so the page is embedded and the
 # app does not wait for a development server.
-# Environment the build needs: CARGO_HOME (a folder inside the build directory), GHOSTTY_SOURCE_DIR (a writable
-# checkout of the pinned Ghostty commit), GHOSTTY_ZIG_SYSTEM_DIR (the packages of zig-sources.json), ZIG (Zig 0.17.1).
+# Environment the build needs: CARGO_HOME (a folder inside the build directory) and GHOSTTY_DIR (the engine prefix that
+# `sh scripts/engine.sh build` writes and `sh scripts/engine.sh path` prints).
 cargo build --locked --bins --features tauri/custom-protocol --release --offline -p holzwave-app

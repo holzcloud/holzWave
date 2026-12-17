@@ -11,10 +11,11 @@
 #     for the permissions and docs/flathub-submission.md for the steps that are the owner's.
 #
 # No build step has network access. Every source is declared and pinned by content: the Zig compiler (two archives, a sha256
-# each), the Ghostty checkout (a git source at one commit), the Zig packages of the terminal engine (generated/zig-sources.json),
-# the Cargo crates (generated/cargo-sources.json) and the npm packages (generated/node-sources.json). The three JSON files are
-# tool output: do not edit them, regenerate them with scripts/flatpak-zig-sources.sh and scripts/flatpak-generate-sources.sh.
-# The only network permission below is the one the running app asks for.
+# each), the terminal engine (the four files of the libghostty-vt release that packaging/engine/pin.txt names: the source
+# archive, the archive of its Zig packages and the signature of each, a sha256 each), the Cargo crates
+# (generated/cargo-sources.json) and the npm packages (generated/node-sources.json). The two JSON files are tool output: do not
+# edit them, regenerate them with scripts/flatpak-generate-sources.sh. The only network permission below is the one the running
+# app asks for.
 #
 # Runtime: the newest stable GNOME runtime of Flathub when this was written (org.gnome.Platform and org.gnome.Sdk 51,
 # on org.freedesktop 26.08), with the Rust and the Node SDK extensions of that freedesktop version. Sources: `flatpak
@@ -101,20 +102,27 @@ modules:
         only-arches: [aarch64]
 
   # holzWave itself, inside the SDK: a binary built outside the runtime could be ABI-incompatible with it. The build step has
-  # no network. The terminal engine (libghostty-vt) is built by Zig from the Ghostty checkout below, with the Zig packages of
-  # zig-sources.json as its only dependencies (GHOSTTY_ZIG_SYSTEM_DIR); Cargo reads its crates from the vendor folder that
-  # cargo-sources.json lays out; npm reads its packages from the cache that node-sources.json lays out. The page is built with
-  # `npm run build` and the app with the one cargo command of generated/app-build-command.txt (it is the command the Tauri CLI
-  # runs for a release build, without the CLI, and it embeds the page: it is not a development build).
+  # no network. The terminal engine (libghostty-vt) is built by scripts/engine.sh from the four files declared below (the
+  # source release and its Zig packages, each with its signature), offline: the script checks each file against
+  # packaging/engine/pin.txt and its upstream signature again before it unpacks anything, and builds the verifier from the
+  # crates of cargo-sources.json. Cargo reads its crates from the vendor folder that cargo-sources.json lays out; npm reads its
+  # packages from the cache that node-sources.json lays out. The page is built with `npm run build` and the app with the one
+  # cargo command of generated/app-build-command.txt (it is the command the Tauri CLI runs for a release build, without the
+  # CLI, and it embeds the page: it is not a development build). The Ghostty git source and the generated Zig list below
+  # are no longer read by any build step.
   - name: holzwave
     buildsystem: simple
     build-options:
       append-path: /app/opt/zig
       env:
-        # The Ghostty checkout is writable: Zig unpacks its packages into it.
-        GHOSTTY_SOURCE_DIR: /run/build/holzwave/ghostty
-        GHOSTTY_ZIG_SYSTEM_DIR: /run/build/holzwave/zig-pkgs
-        ZIG: /app/opt/zig/zig
+        # The engine: scripts/engine.sh builds it from the four files below, reads them from the first folder and writes below
+        # the second (the pin names the version and the optimize mode, so the folder GHOSTTY_DIR is the one `sh scripts/engine.sh
+        # path` prints; the second build command fails when it is not). The environment is here and not in an earlier command
+        # because each build command runs in a shell of its own.
+        HOLZWAVE_ENGINE_DOWNLOADS: /run/build/holzwave/engine-downloads
+        HOLZWAVE_ENGINE_OFFLINE: '1'
+        HOLZWAVE_ENGINE_ROOT: /run/build/holzwave/engine-root
+        GHOSTTY_DIR: /run/build/holzwave/engine-root/1.1.0-ReleaseSafe/native
     sources:
       # LOCAL RECIPE ONLY: this is the working tree of the repository, so that the recipe builds what is on disk. It is the one
       # `dir` source of the manifest. For a submission the owner replaces it with a `git` source of this repository whose `tag`
@@ -124,13 +132,32 @@ modules:
         skip:
           - .git
           - .planning
+          - .engine
           - target
           - node_modules
           - dist
           - .flatpak-builder
           - flatpak-build
           - flatpak-repo
-      # The Ghostty source that the engine crate pins (generated/ghostty-pin.txt): one commit, no branch.
+      # The terminal engine: the release files of packaging/engine/pin.txt, by name and sha256 (a test compares them with the
+      # pin). The signatures are checked by scripts/engine.sh, not by flatpak-builder.
+      - type: file
+        url: https://release.files.ghostty.org/libghostty-vt/1.1.0/libghostty-vt-1.1.0.tar.gz
+        sha256: e6bc7f1299b57c74c61fbf8d8a05cc102974d0a848731dae568bb7a362eee570
+        dest: engine-downloads
+      - type: file
+        url: https://release.files.ghostty.org/libghostty-vt/1.1.0/libghostty-vt-1.1.0.tar.gz.minisig
+        sha256: 92bf28d5c766eff8b5ae0a20dbff4b459849550ab6bbe9ce767895262870c255
+        dest: engine-downloads
+      - type: file
+        url: https://release.files.ghostty.org/libghostty-vt/1.1.0/libghostty-vt-1.1.0-deps.tar.gz
+        sha256: a4165a3ad16193a0740eb77d1b1379d43cfd90f42d42a89bf74ce21794eb5ac8
+        dest: engine-downloads
+      - type: file
+        url: https://release.files.ghostty.org/libghostty-vt/1.1.0/libghostty-vt-1.1.0-deps.tar.gz.minisig
+        sha256: 2148d264dc837a87f9d275fbbd507c2a30280d98e4d70a9779677c1ba7dfdd57
+        dest: engine-downloads
+      # The old Ghostty git source and the generated Zig list stay declared, and no build step reads them.
       - type: git
         url: https://github.com/ghostty-org/ghostty.git
         commit: 521cf2c5d30bd48028ca61546c64e7913764073d
@@ -140,6 +167,8 @@ modules:
       - generated/cargo-sources.json
       - generated/node-sources.json
     build-commands:
+      - sh scripts/engine.sh build
+      - test "$(sh scripts/engine.sh path)" = "$GHOSTTY_DIR"
       - npm --prefix app ci --offline --ignore-scripts --no-audit --no-fund
       - npm --prefix app run build
       - cargo build --locked --bins --features tauri/custom-protocol --release --offline -p holzwave-app

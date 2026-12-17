@@ -25,6 +25,7 @@ const TAURI_CONF: &str = include_str!("../tauri.conf.json");
 const FLATPAK_PAGE: &str = include_str!("../../../docs/flatpak.md");
 const SUBMISSION_PAGE: &str = include_str!("../../../docs/flathub-submission.md");
 const GENERATOR_PIN: &str = include_str!("../../../packaging/flatpak/generated/generator-pin.txt");
+const ENGINE_PIN: &str = include_str!("../../../packaging/engine/pin.txt");
 
 const HOST_PERMISSION: &str = "--talk-name=org.freedesktop.Flatpak";
 const NETWORK_PERMISSION: &str = "--share=network";
@@ -256,14 +257,18 @@ fn the_runtime_the_extensions_and_the_zig_archive_are_pinned() {
         ["org.freedesktop.Sdk.Extension.rust-stable", "org.freedesktop.Sdk.Extension.node26"]
     );
     assert_eq!(manifest_scalar("command").as_deref(), Some("holzwave-app"), "the binary Tauri builds");
-    // Every archive is Zig 0.17.1 (the pinned Ghostty commit requires it), from ziglang.org, with its sha256 in the next line. The
-    // manifest names one more address, the Ghostty git source, which is pinned by a commit (checked below); every other
-    // source is a generated file that is included by name.
+    // Every archive is Zig 0.17.1 (the engine pin requires it), from ziglang.org, with its sha256 in the next line. The manifest
+    // names five more addresses: the four engine files (a sha256 each, checked below) and the Ghostty git source, which is
+    // pinned by a commit and no build step reads; every other source is a generated file that is included by name.
     let lines: Vec<&str> = MANIFEST.lines().collect();
     let urls: Vec<usize> = (0..lines.len()).filter(|&i| lines[i].trim().starts_with("url:")).collect();
     let zig: Vec<usize> = urls.iter().copied().filter(|&i| lines[i].contains("ziglang.org")).collect();
     assert_eq!(zig.len(), 2, "one Zig archive per architecture");
-    assert_eq!(urls.len(), 3, "the two Zig archives and the Ghostty checkout are the only addresses the manifest names");
+    assert_eq!(
+        urls.len(),
+        7,
+        "the two Zig archives, the four engine files and the old Ghostty source (no build step reads it) are the only addresses the manifest names"
+    );
     for i in zig {
         let url = lines[i].trim().trim_start_matches("url:").trim();
         assert!(url.starts_with("https://ziglang.org/download/0.17.1/zig-"), "{url}");
@@ -277,6 +282,17 @@ fn the_runtime_the_extensions_and_the_zig_archive_are_pinned() {
 
 const GHOSTTY_PIN: &str = include_str!("../../../packaging/flatpak/generated/ghostty-pin.txt");
 const APP_COMMAND: &str = include_str!("../../../packaging/flatpak/generated/app-build-command.txt");
+
+/// The value of `key=` in the pin of the terminal engine.
+fn engine_pin(key: &str) -> String {
+    ENGINE_PIN
+        .lines()
+        .filter(|l| !l.starts_with('#'))
+        .find_map(|l| l.strip_prefix(&format!("{key}=")))
+        .unwrap_or_else(|| panic!("{key} is not in packaging/engine/pin.txt"))
+        .trim()
+        .to_owned()
+}
 
 /// The lines of the `holzwave` module (from its `- name: holzwave` line to the end of the file, it is the last module).
 fn holzwave_module() -> Vec<&'static str> {
@@ -319,17 +335,29 @@ fn no_build_step_has_network_access_and_every_source_is_declared_and_pinned() {
     assert!(!MANIFEST.contains("build-args"), "a module asks for build arguments (the build network is one of them)");
     assert!(!MANIFEST.lines().any(|l| l.contains("--share=network") && !l.trim().starts_with('#') && l.trim() != "- --share=network"), "the network is named in another way");
     assert_eq!(network_items().len(), 1, "the network is a finish argument and nothing else");
-    // Every source of the holzwave module is one of: the local directory (marked), the Ghostty git source at a commit, or a
-    // generated file included by name.
+    // Every source of the holzwave module is one of: the local directory (marked), a file of the engine release, the old Ghostty
+    // git source at a commit (no build step reads it), or a generated file included by name.
     let blocks = holzwave_sources();
-    assert_eq!(blocks.len(), 5, "the directory, the Ghostty checkout and the three generated files: {blocks:?}");
+    assert_eq!(blocks.len(), 9, "the directory, the four engine files, the old Ghostty source and the three generated files: {blocks:?}");
     let mut dirs = 0;
     let mut gits = 0;
+    let mut files = Vec::new();
     let mut included = Vec::new();
+    let release = engine_pin("base-url");
     for block in &blocks {
         let first = block[0].trim().trim_start_matches("- ");
         if first == "type: dir" {
             dirs += 1;
+        } else if first == "type: file" {
+            let field = |key: &str| block.iter().find_map(|l| l.trim().strip_prefix(key)).map(|v| v.trim().to_owned());
+            let url = field("url:").expect("a file source has a url");
+            let name = url.strip_prefix(release.as_str()).unwrap_or_else(|| panic!("{url} is not below the release folder {release} of the pin"));
+            assert!(!name.is_empty() && !name.contains('/'), "a file directly in the release folder: {url}");
+            let sha = field("sha256:").unwrap_or_else(|| panic!("an engine file without a sha256: {url}"));
+            assert!(sha.len() == 64 && sha.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')), "a sha256 is 64 lower-case hex digits: {url}: {sha}");
+            assert_eq!(field("dest:").as_deref(), Some("engine-downloads"), "the engine files go to the folder scripts/engine.sh reads: {url}");
+            assert!(block.iter().all(|l| !l.trim().starts_with("only-arches:")), "an engine file is the same on every architecture: {url}");
+            files.push((name.to_owned(), sha));
         } else if first == "type: git" {
             gits += 1;
             let text = block.join("\n");
@@ -346,6 +374,14 @@ fn no_build_step_has_network_access_and_every_source_is_declared_and_pinned() {
         }
     }
     assert_eq!((dirs, gits), (1, 1), "one local directory and one git source");
+    // The four files are those of the pin, by name and, for the two archives, by sha256 (the signatures are checked by the
+    // script against the pin's key).
+    let (source, deps) = (engine_pin("source-file"), engine_pin("deps-file"));
+    let names: Vec<&str> = files.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(names, [source.as_str(), &format!("{source}.minisig"), deps.as_str(), &format!("{deps}.minisig")], "the four files of the pin, in this order");
+    assert_eq!(files[0].1, engine_pin("source-sha256"), "the source archive has the pinned sha256");
+    assert_eq!(files[2].1, engine_pin("deps-sha256"), "the dependency archive has the pinned sha256");
+    assert_ne!(files[1].1, files[3].1, "two different signature files");
     assert_eq!(included, ["zig-sources.json", "cargo-sources.json", "node-sources.json"], "the three generated files, in this order");
     // The one `dir` source is the local recipe's and says what the owner replaces it with.
     let at = MANIFEST.lines().position(|l| l.trim() == "- type: dir").expect("the dir source");
@@ -388,16 +424,31 @@ fn the_holzwave_module_builds_with_the_recorded_command_offline_and_fetches_noth
             assert!(command.contains("--offline") && command.contains("--locked"), "a cargo command that may use the network or change the lock file: {command}");
         }
     }
-    // The environment names the app command file lists are all set, to folders that the declared sources fill.
+    // The engine is built first, by scripts/engine.sh, offline from the declared files; the next build command fails unless the
+    // folder `sh scripts/engine.sh path` prints is the GHOSTTY_DIR of the module (the module sets it, because each build command
+    // runs in a shell of its own, and the recorded cargo command reads it).
+    assert_eq!(commands[0], "sh scripts/engine.sh build", "the engine is the first build command: {commands:?}");
+    assert!(
+        commands[1].starts_with("test ") && commands[1].contains("sh scripts/engine.sh path") && commands[1].contains("$GHOSTTY_DIR"),
+        "the second command checks the folder of the engine: {}",
+        commands[1]
+    );
+    assert!(position("sh scripts/engine.sh build") < position("npm --prefix app ci"), "the engine comes before the npm and cargo lines");
+    // The environment of the engine build and of the recorded command is set, to folders that the declared sources fill.
     let module = holzwave_module().join("\n");
     let global = MANIFEST.split("\nmodules:").next().expect("the top of the manifest");
+    let prefix = format!("/run/build/holzwave/engine-root/{}-{}/native", engine_pin("version"), engine_pin("optimize"));
     for (name, value) in [
-        ("GHOSTTY_SOURCE_DIR", "/run/build/holzwave/ghostty"),
-        ("GHOSTTY_ZIG_SYSTEM_DIR", "/run/build/holzwave/zig-pkgs"),
-        ("ZIG", "/app/opt/zig/zig"),
+        ("HOLZWAVE_ENGINE_DOWNLOADS", "/run/build/holzwave/engine-downloads"),
+        ("HOLZWAVE_ENGINE_OFFLINE", "'1'"),
+        ("HOLZWAVE_ENGINE_ROOT", "/run/build/holzwave/engine-root"),
+        ("GHOSTTY_DIR", prefix.as_str()),
     ] {
         assert!(module.contains(&format!("{name}: {value}")), "the module does not set {name}: {value}");
     }
+    // Where the engine files are declared to land is the folder the engine script reads.
+    assert!(module.contains("dest: engine-downloads"), "the engine files land in engine-downloads, below the build folder");
+    assert!(MANIFEST.lines().any(|l| l.trim() == "- .engine"), "the local engine build folder is not copied into the sandbox");
     assert!(global.contains("CARGO_HOME: /run/build/holzwave/cargo"), "the cargo home is where cargo-sources.json lays out the vendor folder and configuration");
     assert!(global.contains("CARGO_NET_OFFLINE: 'true'"), "cargo is told to stay offline");
     assert!(global.contains("npm_config_cache: /run/build/holzwave/flatpak-node/npm-cache"), "the npm cache is where node-sources.json lays it out");
@@ -520,11 +571,61 @@ fn fetched_urls(text: &str) -> Vec<String> {
 /// The one address besides the Zig archive that the packaging may fetch from: the pinned `rustup-init` of the server image.
 const RUSTUP_INIT_URL: &str = "https://static.rust-lang.org/rustup/archive/${RUSTUP_VERSION}/${triple}";
 
+/// The folder of the engine release that the pin names, where the four engine files of the manifest come from.
+fn engine_release_folder() -> String {
+    engine_pin("base-url")
+}
+
+/// The folder of the official Rust release archives. An archive of the compiler is `rust-<version>-<triple>.tar.xz` in it.
+const RUST_RELEASE_FOLDER: &str = "https://static.rust-lang.org/dist/rust-";
+
+/// The lines of the manifest item (a `- ` entry of a list) that holds the `url:` line of `url`, or none when the text has no
+/// such line. The item starts at the nearest `- ` line that is indented less than the url line, and runs to the next
+/// non-empty, non-comment line that is not indented deeper than that start.
+fn manifest_item_of(url: &str, text: &str) -> Option<Vec<String>> {
+    let lines: Vec<&str> = text.lines().collect();
+    let indent = |line: &str| line.len() - line.trim_start().len();
+    let at = lines.iter().position(|l| l.trim().trim_start_matches("- ") == format!("url: {url}"))?;
+    let start = (0..=at).rev().find(|&i| lines[i].trim().starts_with("- ") && (i == at || indent(lines[i]) < indent(lines[at])))?;
+    let depth = indent(lines[start]);
+    let mut item = vec![lines[start].to_owned()];
+    for next in &lines[start + 1..] {
+        let t = next.trim();
+        if t.is_empty() || t.starts_with('#') {
+            continue;
+        }
+        if indent(next) <= depth {
+            break;
+        }
+        item.push((*next).to_owned());
+    }
+    Some(item)
+}
+
+/// Whether the manifest item of `url` in `text` has a `sha256:` of 64 lower-case hex digits.
+fn item_is_pinned_by_sha256(url: &str, text: &str) -> bool {
+    manifest_item_of(url, text).is_some_and(|item| {
+        item.iter().any(|l| {
+            l.trim().trim_start_matches("- ").strip_prefix("sha256:").is_some_and(|v| {
+                let v = v.trim();
+                v.len() == 64 && v.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f'))
+            })
+        })
+    })
+}
+
 /// Whether `url` in a file with this `text` is allowed. The rustup-init address counts only when the same file pins the
-/// rustup version (`ARG RUSTUP_VERSION=` with a plain x.y.z) and checks the download against a sha256 with `sha256sum -c`.
+/// rustup version (`ARG RUSTUP_VERSION=` with a plain x.y.z) and checks the download against a sha256 with `sha256sum -c`. A
+/// file of the engine release folder of the pin, and a Rust compiler archive of the official release folder (`.tar.xz`), count
+/// only as an item of a manifest that has a 64-hex `sha256:` of its own.
 fn allowed_source(url: &str, text: &str) -> bool {
     if url.starts_with("https://ziglang.org/download/") || url == "https://holzcloud.ch/holzwave" {
         return true;
+    }
+    let engine_file = url.strip_prefix(&engine_release_folder()).is_some_and(|name| !name.is_empty() && !name.contains('/'));
+    let rust_archive = url.strip_prefix(RUST_RELEASE_FOLDER).is_some_and(|name| name.ends_with(".tar.xz") && !name.contains('/'));
+    if engine_file || rust_archive {
+        return item_is_pinned_by_sha256(url, text);
     }
     if url != RUSTUP_INIT_URL {
         return false;
@@ -652,6 +753,29 @@ fn only_fetches_are_scanned_and_an_unlisted_fetch_still_fails() {
     assert!(bad("ADD https://evil.test/x.tar.xz /opt/"), "ADD from an unlisted host");
     assert!(bad("  - url: https://evil.test/x.tar.xz\n    sha256: 00"), "a manifest url field");
     assert!(bad("RUN base=\"https://sh.rustup.rs\"; \\\n    curl -fsSL \"$base\" | sh"), "a fetch whose address is set on an earlier line");
+    // The files of the engine release and the Rust compiler archives are allowed only as an item with a sha256 of their own.
+    let sha = "e".repeat(64);
+    let engine = format!("{}libghostty-vt-1.1.0.tar.gz", engine_release_folder());
+    let rust = "https://static.rust-lang.org/dist/rust-1.100.1-x86_64-unknown-linux-gnu.tar.xz";
+    let item = |url: &str, fields: &str| format!("    sources:\n      - type: file\n        url: {url}\n{fields}      - other.json\n");
+    for url in [engine.as_str(), rust] {
+        assert!(!bad(&item(url, &format!("        sha256: {sha}\n"))), "a pinned item: {url}");
+        assert!(!bad(&item(url, &format!("        # why\n        dest: x\n        sha256: {sha}\n"))), "a comment and a field between: {url}");
+        assert!(bad(&item(url, "")), "no sha256: {url}");
+        assert!(bad(&item(url, "        sha256: 00\n")), "a short sha256: {url}");
+        assert!(bad(&item(url, &format!("        sha256: {}\n", "E".repeat(64)))), "an upper-case sha256: {url}");
+        assert!(bad(&item(url, &format!("        sha512: {}\n", "e".repeat(128)))), "another hash is not the pin: {url}");
+        assert!(bad(&format!("RUN curl -fsSL {url} -o /tmp/x\nsha256: {sha}\n")), "a curl line is no manifest item: {url}");
+        // The sha256 of the next item does not pin this one.
+        let neighbour = format!("    sources:\n      - type: file\n        url: {url}\n      - type: file\n        url: https://example.net/y\n        sha256: {sha}\n");
+        assert!(bad(&neighbour), "the sha256 of a neighbour item: {url}");
+    }
+    assert!(bad(&item("https://release.files.ghostty.org/other/x.tar.gz", &format!("        sha256: {sha}\n"))), "another path on the release host");
+    assert!(bad(&item(&format!("{}sub/x.tar.gz", engine_release_folder()), &format!("        sha256: {sha}\n"))), "a folder below the release folder");
+    assert!(bad(&item("https://static.rust-lang.org/dist/channel-rust-1.100.1.toml", &format!("        sha256: {sha}\n"))), "another file of the Rust dist folder");
+    assert!(bad(&item("https://static.rust-lang.org/dist/rust-1.100.1-x86_64-unknown-linux-gnu.tar.gz", &format!("        sha256: {sha}\n"))), "not a .tar.xz archive");
+    assert!(bad(&item("https://static.rust-lang.org/rustup/dist/x/rustup-init", &format!("        sha256: {sha}\n"))), "another path on the Rust host");
+    assert!(bad(&item("https://example.net/libghostty-vt-1.1.0.tar.gz", &format!("        sha256: {sha}\n"))), "the file name on another host");
     // The metadata and example values of the packaging are not fetches.
     for text in [
         "LABEL org.opencontainers.image.source=\"https://github.com/holzcloud/holzWave\" \\\n      a=b",
