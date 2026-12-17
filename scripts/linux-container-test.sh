@@ -102,18 +102,40 @@ if ! docker info >/dev/null 2>&1; then
     exit 2
 fi
 
+# The SHA-256 of the Zig archive for one machine, from packaging/engine/zig-pin.txt (the image build has no copy of the tree). An empty value
+# reaches the image build, which refuses it too.
+zig_pinned() {
+    sha=$(sed -n "s/^$1=//p" "$root/packaging/engine/zig-pin.txt")
+    case "$sha" in
+        *[!0-9a-f]* | "")
+            echo "linux-container-test: packaging/engine/zig-pin.txt has no plain checksum for $1: '$sha'" >&2
+            return 1
+            ;;
+    esac
+    [ "${#sha}" -eq 64 ] || {
+        echo "linux-container-test: packaging/engine/zig-pin.txt has a checksum of the wrong length for $1" >&2
+        return 1
+    }
+    printf '%s\n' "$sha"
+}
+
 # The image of the Linux runs, built once. Plan 06 builds on the same image.
 #
-# The Zig tarball is checked against the sha256 of ziglang.org's published index before it is unpacked, and rustup-init is
+# The Zig tarball is checked against the sha256 of packaging/engine/zig-pin.txt (reviewed with the code, not read from the
+# server that also serves the archive) before it is unpacked, and rustup-init is
 # the one of a pinned rustup, checked against the sha256 that rust-lang.org publishes next to it before it runs (never an
 # installer script piped into a shell, which nothing checks). Nothing downloaded here enters the repository.
 build_image() {
     echo "+ docker build -t $IMAGE (Dockerfile from stdin)"
     docker build ${PLATFORM:+--platform "$PLATFORM"} -t "$IMAGE" --build-arg "BASE_IMAGE=$BASE_IMAGE" --build-arg "ZIG_VERSION=$ZIG_VERSION" \
-        --build-arg "RUST_VERSION=$RUST_VERSION" --build-arg "RUSTUP_VERSION=$RUSTUP_VERSION" - <<'DOCKERFILE'
+        --build-arg "RUST_VERSION=$RUST_VERSION" --build-arg "RUSTUP_VERSION=$RUSTUP_VERSION" \
+        --build-arg "ZIG_SHA256_X86_64_LINUX=$(zig_pinned x86_64-linux)" --build-arg "ZIG_SHA256_AARCH64_LINUX=$(zig_pinned aarch64-linux)" \
+        - <<'DOCKERFILE'
 ARG BASE_IMAGE
 FROM ${BASE_IMAGE}
 ARG ZIG_VERSION
+ARG ZIG_SHA256_X86_64_LINUX
+ARG ZIG_SHA256_AARCH64_LINUX
 ARG RUSTUP_VERSION
 ARG RUST_VERSION
 ENV DEBIAN_FRONTEND=noninteractive
@@ -124,12 +146,10 @@ RUN apt-get update \
 RUN set -eu; \
     case "$(uname -m)" in aarch64) key=aarch64-linux ;; x86_64) key=x86_64-linux ;; \
         *) echo "unsupported architecture $(uname -m)" >&2; exit 1 ;; esac; \
-    index=$(curl --proto '=https' --tlsv1.2 -fsSL https://ziglang.org/download/index.json); \
-    url=$(printf '%s' "$index" | jq -r --arg v "$ZIG_VERSION" --arg k "$key" '.[$v][$k].tarball'); \
-    sha=$(printf '%s' "$index" | jq -r --arg v "$ZIG_VERSION" --arg k "$key" '.[$v][$k].shasum'); \
-    case "$url" in https://ziglang.org/download/*) ;; *) echo "unexpected Zig url: $url" >&2; exit 1 ;; esac; \
-    case "$sha" in *[!0-9a-f]* | "") echo "unexpected Zig checksum: $sha" >&2; exit 1 ;; esac; \
-    curl --proto '=https' --tlsv1.2 -fsSL -o /tmp/zig.tar.xz "$url"; \
+    case "$(uname -m)" in aarch64) sha="$ZIG_SHA256_AARCH64_LINUX" ;; x86_64) sha="$ZIG_SHA256_X86_64_LINUX" ;; esac; \
+    case "$sha" in *[!0-9a-f]* | "") echo "no plain Zig checksum for $key: $sha" >&2; exit 1 ;; esac; \
+    test "${#sha}" -eq 64; \
+    curl --proto '=https' --tlsv1.2 -fsSL -o /tmp/zig.tar.xz "https://ziglang.org/download/${ZIG_VERSION}/zig-${key}-${ZIG_VERSION}.tar.xz"; \
     echo "$sha  /tmp/zig.tar.xz" | sha256sum -c -; \
     mkdir /opt/zig; \
     tar -xJf /tmp/zig.tar.xz -C /opt/zig --strip-components=1; \

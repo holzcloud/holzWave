@@ -11,6 +11,8 @@
 //! same compiler as archives, so those places are compared with each other.
 
 const PIN: &str = include_str!("../../../packaging/engine/pin.txt");
+const ZIG_PIN: &str = include_str!("../../../packaging/engine/zig-pin.txt");
+const DOCKERIGNORE: &str = include_str!("../../../packaging/docker/Dockerfile.dockerignore");
 const DOCKERFILE: &str = include_str!("../../../packaging/docker/Dockerfile");
 const LINUX_CONTAINER: &str = include_str!("../../../scripts/linux-container-test.sh");
 const RELEASE: &str = include_str!("../../../.github/workflows/release.yml");
@@ -174,6 +176,62 @@ fn the_rust_of_the_container_the_release_workflow_and_the_flatpak_is_one_version
         assert!(url.starts_with(&format!("rust-{rust}-")), "a Rust archive of the manifest is not {rust}: {url}");
     }
     assert!(BUILDING.contains(&rust) || include_str!("../../../docs/flatpak.md").contains(&format!("Rust {rust}")), "no document names Rust {rust}");
+}
+
+/// The SHA-256 that `packaging/engine/zig-pin.txt` pins for the Zig archive of one machine (a key of ziglang.org's index).
+fn zig_sha(key: &str) -> String {
+    ZIG_PIN
+        .lines()
+        .filter(|l| !l.starts_with('#'))
+        .find_map(|l| l.strip_prefix(&format!("{key}=")))
+        .unwrap_or_else(|| panic!("{key} is not in packaging/engine/zig-pin.txt"))
+        .trim()
+        .to_owned()
+}
+
+#[test]
+fn the_zig_archives_are_pinned_by_checksum_in_the_repository_and_nothing_reads_the_servers_own_index() {
+    // The pin names exactly the machines the build scripts install for, each with a SHA-256.
+    let lines: Vec<&str> = ZIG_PIN.lines().filter(|l| !l.is_empty() && !l.starts_with('#')).collect();
+    let mut keys: Vec<&str> = lines.iter().map(|l| l.split('=').next().unwrap_or("")).collect();
+    keys.sort_unstable();
+    assert_eq!(keys, ["aarch64-linux", "aarch64-macos", "aarch64-windows", "x86_64-linux", "x86_64-windows"], "the machines of zig-pin.txt");
+    for key in &keys {
+        let sha = zig_sha(key);
+        assert!(sha.len() == 64 && sha.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')), "the checksum of {key} is not 64 lower-case hex digits: {sha}");
+    }
+    // The Flatpak manifest pins the same two Linux archives: one checksum per architecture, equal to the pin's.
+    let lines: Vec<&str> = MANIFEST.lines().map(str::trim).collect();
+    let zig = pin("zig");
+    for arch in ["x86_64", "aarch64"] {
+        let url = format!("url: https://ziglang.org/download/{zig}/zig-{arch}-linux-{zig}.tar.xz");
+        let at = lines.iter().position(|l| *l == url).unwrap_or_else(|| panic!("the manifest has no {url}"));
+        let sha = lines[at + 1..].iter().find_map(|l| l.strip_prefix("sha256: ")).expect("a sha256 after the Zig address");
+        assert_eq!(sha, zig_sha(&format!("{arch}-linux")), "the manifest's sha256 of the {arch} Zig archive is not the one of packaging/engine/zig-pin.txt");
+    }
+    // Every build script that installs Zig reads the pin, and none reads the index of the server that serves the archive.
+    let code = |text: &str| text.lines().filter(|l| !l.trim_start().starts_with('#')).collect::<Vec<_>>().join("\n");
+    for (name, text) in [
+        ("packaging/docker/Dockerfile", DOCKERFILE),
+        ("scripts/linux-container-test.sh", LINUX_CONTAINER),
+        ("scripts/install-zig.sh", INSTALL_ZIG),
+        ("scripts/env.ps1", ENV_PS1),
+    ] {
+        assert!(text.contains("zig-pin.txt"), "{name} does not name packaging/engine/zig-pin.txt");
+        assert!(!code(text).contains("index.json"), "{name} reads ziglang.org's own index for the checksum of the compiler");
+    }
+    assert!(DOCKERFILE.contains("COPY packaging/engine/zig-pin.txt "), "the Dockerfile does not bring the Zig pin into the image build");
+    assert!(DOCKERIGNORE.lines().any(|l| l == "!packaging/engine/zig-pin.txt"), "Dockerfile.dockerignore keeps the Zig pin out of the build context");
+    // The machines the scripts ask for are lines of the pin.
+    for key in ["aarch64-macos", "x86_64-linux", "aarch64-linux"] {
+        assert!(INSTALL_ZIG.contains(&format!("key={key}")), "scripts/install-zig.sh does not install for {key}");
+    }
+    for key in ["x86_64-windows", "aarch64-windows"] {
+        assert!(ENV_PS1.contains(&format!("return '{key}'")), "scripts/env.ps1 does not install for {key}");
+    }
+    for key in ["x86_64-linux", "aarch64-linux"] {
+        assert!(LINUX_CONTAINER.contains(&format!("zig_pinned {key}")), "scripts/linux-container-test.sh does not pass the checksum for {key}");
+    }
 }
 
 #[test]

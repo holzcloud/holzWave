@@ -93,8 +93,9 @@ Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned
 
 What `env.ps1` does, and does not do:
 
-- `-InstallZig` fetches the 0.17.1 archive for your machine from ziglang.org, compares its sha256 with the value in the
-  published index at <https://ziglang.org/download/index.json> **before anything is unpacked**, and stops on a mismatch.
+- `-InstallZig` fetches the 0.17.1 archive for your machine from ziglang.org, compares its sha256 with the value in
+  `packaging\engine\zig-pin.txt` (the repository's own pin, not a value read from ziglang.org) **before anything is unpacked**,
+  and stops on a mismatch.
   It overwrites nothing: if `$HOME\.holzwave\zig-0.17.1` exists, it says so and leaves it.
 - Sourced (`. .\scripts\env.ps1`), it finds Zig in `$env:HOLZWAVE_ZIG_DIR` or in `$HOME\.holzwave\zig-0.17.1`, accepts
   only exactly `0.17.1`, puts it first on `PATH` of this window and prints `zig version`. It checks that Rust's host is
@@ -308,7 +309,7 @@ Verified on a Mac, with a tool that exists there:
 |---|---|
 | The installer configuration: NSIS only, per user, no signing key of any kind, no WiX section, `icons/icon.ico` listed and present, no install hook, base file unchanged | `app/src-tauri/tests/bundle.rs` reads `tauri.windows.conf.json` and the base file |
 | `scripts/env.ps1` parses with the PowerShell parser of PowerShell 7.6.6; sourced on a Mac it returns with a message and does not close the shell; it leaves no function or variable behind | run with `pwsh` |
-| The Zig install path: the published index is read (the entry of 0.17.0 for both Windows architectures), a foreign address or a malformed checksum in the index is refused, a download whose sha256 differs is deleted and nothing is unpacked, the archive's real checksum equals the index and its layout is the one the script expects, a Zig of another version is refused | run with `pwsh` on the Mac against the real ziglang.org download, and with a tampered checksum |
+| The Zig install path as it was before the checksum moved from the published index into `packaging\engine\zig-pin.txt`: the index entry of 0.17.0 for both Windows architectures was read, a foreign address or a malformed checksum was refused, a download whose sha256 differed was deleted and nothing was unpacked, the archive's real checksum equalled the index and its layout was the one the script expects, a Zig of another version was refused. **Not repeated** for the pin (the 0.17.1 checksums of both Windows archives were compared with the index on 2026-12-17, nothing was run under `pwsh`) | run with `pwsh` on the Mac against the real ziglang.org download, and with a tampered checksum |
 | The core and the app compile for `x86_64-pc-windows-gnu`, including every test target | `sh scripts/cross-check.sh all` |
 | The preview installer: the GNU-ABI release build links, the executable is a 64-bit GUI PE file that imports no mingw runtime DLL, the NSIS installer holds the executable and `WebView2Loader.dll`, both read back out of it | `sh scripts/release-windows-cross.sh <version>` on a Mac (mingw-w64 from Homebrew, NSIS in Docker) |
 
@@ -337,4 +338,5 @@ for `x86_64-windows` and `aarch64-windows`, the sha256 of both downloaded `.zip`
 (`zig-<key>-0.17.0`, which `env.ps1` expects). Not checked: `env.ps1 -InstallZig` and the sourced `env.ps1` on Windows, and the
 MSVC build of the terminal engine with Zig 0.17.0. The GNU-ABI cross build (`scripts/cross-check.sh`) is the only Windows build
 that was run with Zig 0.17.0. The move to 0.17.1 (2026-11-06) was not run on Windows at all; `env.ps1`
-reads the checksum from the published index, so it holds no checksum of its own.
+now reads the checksum from `packaging\engine\zig-pin.txt` (it no longer reads ziglang.org's index), and that change was
+not run on Windows or under `pwsh` either.

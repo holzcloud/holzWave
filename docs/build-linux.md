@@ -97,16 +97,14 @@ Open a new terminal afterwards (or `. "$HOME/.cargo/env"`). Node 26 or newer wit
 cd "$(mktemp -d)"
 arch=$(uname -m)                         # x86_64 or aarch64
 curl --proto '=https' --tlsv1.2 -fLO "https://ziglang.org/download/0.17.1/zig-$arch-linux-0.17.1.tar.xz"
-# The checksum comes from ziglang.org's published index. With jq:
-curl --proto '=https' --tlsv1.2 -fsSL https://ziglang.org/download/index.json | jq -r ".[\"0.17.1\"][\"$arch-linux\"].shasum"
+# The checksum is the one in the repository: packaging/engine/zig-pin.txt (not a value read from ziglang.org).
+sed -n "s/^$arch-linux=//p" packaging/engine/zig-pin.txt
 sha256sum "zig-$arch-linux-0.17.1.tar.xz"      # the two lines must be equal; stop if they are not
 mkdir -p "$HOME/.holzwave/zig-0.17.1"
 tar -xJf "zig-$arch-linux-0.17.1.tar.xz" -C "$HOME/.holzwave/zig-0.17.1" --strip-components=1
 ```
 
-For orientation, the index of 2026-11-01 gave `1cbe9df9f27e6b78d14ccbca43b6703a404ef79ef1c463de901d7f088d4e2026` for
-`x86_64-linux` and `9e8d11661d4ae3bd57702a3832781e23ad151dde5798e16a5ccd503f65234ff8` for `aarch64-linux`. The index
-is the authority; do not trust a copy of it, including this one, if they differ.
+`sh scripts/install-zig.sh 0.17.1` does these steps and refuses an archive whose checksum differs from the pin.
 
 ## Steps
 
@@ -389,7 +387,7 @@ earlier engine and Zig and were **not repeated**.
 | The same for x86_64: the release build, deb, rpm and AppImage in an amd64 container (Ubuntu 24.04, emulated); each is read back as x86_64 and the AppImage is opened without being run. Made before the engine moved to 1.1.0; **not repeated** since | `sh scripts/release-linux-container.sh <version>` |
 | The same for aarch64: the release build, deb, rpm and AppImage in the native arm64 container, on libghostty-vt 1.1.0 built in the container; each is read back as aarch64 and the AppImage is opened without being run | `sh scripts/release-linux-arm64.sh <version>` |
 | The Debian family package names exist on Ubuntu 26.04; the Fedora family names exist on Fedora 44 | `apt-cache policy`, `dnf repoquery` in containers |
-| The commands that unpack Zig have the shape of the container image's own (checksum from the published index, `tar --strip-components=1`) | the image build of `scripts/linux-container-test.sh` |
+| The commands that unpack Zig have the shape of the container image's own (checksum from `packaging/engine/zig-pin.txt`, `tar --strip-components=1`) | the image build of `scripts/linux-container-test.sh` |
 | The graphics section's symptoms, variables and their order | the Tauri documentation page "Linux Graphics Issues" (<https://v2.tauri.app/develop/debug/linux-graphics/>), read on 2026-10-12 |
 
 **Not covered by the container checks:** every graphics statement as seen on a screen; X11 and Wayland runs; GNOME and

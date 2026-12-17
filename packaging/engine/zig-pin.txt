@@ -1,0 +1,17 @@
+# SPDX-FileCopyrightText: 2026 holzcloud.ch
+# SPDX-License-Identifier: GPL-3.0-only
+#
+# The pin of the Zig compiler that builds the terminal engine: the SHA-256 of each official archive of the Zig version that
+# packaging/engine/pin.txt names (zig=). The engine source is checked against its own pin and signature; this file does the same
+# for the compiler that builds it, so that the build scripts no longer take the checksum from the index on the server that also
+# serves the archive. scripts/install-zig.sh, scripts/env.ps1, packaging/docker/Dockerfile and scripts/linux-container-test.sh
+# read it, and app/src-tauri/tests/engine_pin.rs compares it with the checksums of the Flatpak manifest.
+#
+# Hand-maintained, one line per machine, `<key of ziglang.org's index>=<sha256 of the archive>`. Values from
+# https://ziglang.org/download/index.json (checked 2026-12-17); the aarch64-macos archive was also hashed after its download.
+# When the Zig version changes, change zig= in pin.txt and every line here from the new index in the same commit.
+aarch64-macos=75f1bc7a1e9852f17ec9a0c1895f767c4ec56d46bc8a834920eece1d0359dd8d
+x86_64-linux=3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a
+aarch64-linux=a1546d5646eb184437918d6635ca6b762a0e889eac09cef720ee7a1ed3fe7795
+x86_64-windows=b03f477a1943673e02aca0f570e8030dffd536ce1f45cbc4d3326ec31159562e
+aarch64-windows=4789895bdb1e312a2ea73b2a7c0a0cc8d2ab62ba6976e834a7c54cf443377c15

@@ -123,7 +123,7 @@ The web build ([server.md](server.md)) is one image built from `packaging/docker
 Node, the binaries with Zig and Rust, and a slim Debian runtime. Its builder stage builds the engine with `scripts/engine.sh`
 from archives that are checked again on every image build. Everything it fetches is pinned: the base images by tag and
 digest (Node 26.14.0 for the page, Debian trixie for the build and the runtime), Zig by the build argument `ZIG_VERSION` (0.17.1,
-with the checksum from ziglang.org's index verified before unpacking), rustup 1.29.3 with Rust 1.100.1, and the page's
+with the checksum of `packaging/engine/zig-pin.txt` verified before unpacking), rustup 1.29.3 with Rust 1.100.1, and the page's
 packages with `npm ci --ignore-scripts`. From the repository root:
 
 ```sh
@@ -136,7 +136,7 @@ cargo test --locked --offline -p holzwave-server --features in-process-workers  
 npm --prefix app run test:web                                                 # the page against the product's own server
 ```
 
-`HOLZWAVE_ZIG_VERSION=<version>` builds with another Zig than the Dockerfile's default, and `HOLZWAVE_WEB_CONTEXT=<directory>`
+`HOLZWAVE_ZIG_VERSION=<version>` builds with another Zig than the Dockerfile's default (its checksum is still the pin's, so another version fails the check unless the pin names it), and `HOLZWAVE_WEB_CONTEXT=<directory>`
 builds from another tree, such as an export of a commit. The commands and the machines they need are named above; what only an owner can
 run, such as a real cluster, was not run. Built and tested on the author's machines in Linux containers on
 an Apple Silicon Mac; nothing ran on a cluster.

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # What the image build does not need from the tree. The page is built in its own stage from app/ (without the built output),
 # the Rust build needs every member of the workspace (their manifests) and the lock files, and the engine step the script
-# that builds the terminal engine, the script it reads and the pin. This file, not the .dockerignore of the repository, is
+# that builds the terminal engine, the script it reads, the pin and the pin of the Zig compiler. This file, not the .dockerignore of the repository, is
 # the one the build of this Dockerfile uses.
 **/target
 .engine
@@ -24,3 +24,4 @@ scripts
 !scripts/env.sh
 packaging
 !packaging/engine/pin.txt
+!packaging/engine/zig-pin.txt

@@ -22,10 +22,10 @@
 #
 #   .\scripts\env.ps1 -InstallZig
 #
-# The only part that downloads anything: it fetches the Zig 0.17.1 archive for this machine's architecture from
-# ziglang.org, compares its sha256 with the value in ziglang.org's published index BEFORE anything is unpacked (a
-# mismatch deletes the download and stops), unpacks it to $HOME\.holzwave\zig-0.17.1 and overwrites nothing that
-# already exists. Afterwards source the script as above.
+# The only part that downloads anything: it fetches the Zig 0.17.1 archive for this machine's architecture from its fixed
+# address on ziglang.org, compares its sha256 with the value in packaging\engine\zig-pin.txt (reviewed with the code, not read
+# from the server that also serves the archive) BEFORE anything is unpacked (a mismatch deletes the download and stops),
+# unpacks it to $HOME\.holzwave\zig-0.17.1 and overwrites nothing that already exists. Afterwards source the script as above.
 #
 # Sourced, the script never calls `exit` (that would close the caller's window) and never changes strict mode or the
 # error preference of the session; it only returns. Run, it ends with exit code 0 (everything found), 1 (something
@@ -84,19 +84,26 @@ function Get-HolzwaveZigVersionOf([string]$Path) {
     }
 }
 
-# The pure part of the install check: the shasum and the URL from the published index must look the way they do on
-# ziglang.org before the script trusts them. Returns a hashtable with Url and Sha, or throws a message.
-function Resolve-HolzwaveZigEntry($Index, [string]$Key) {
-    $version = $Index.PSObject.Properties[$HolzwaveZigVersion]
-    if (-not $version) { throw "ziglang.org's index has no entry for Zig $HolzwaveZigVersion" }
-    $entry = $version.Value.PSObject.Properties[$Key]
-    if (-not $entry) { throw "ziglang.org's index has no Zig $HolzwaveZigVersion for $Key" }
-    $url = [string]$entry.Value.tarball
-    $sha = ([string]$entry.Value.shasum).ToLowerInvariant()
-    $expected = "https://ziglang.org/download/$HolzwaveZigVersion/zig-$Key-$HolzwaveZigVersion.zip"
-    if ($url -ne $expected) { throw "unexpected Zig archive address in the index: $url" }
-    if ($sha -notmatch '^[0-9a-f]{64}$') { throw "unexpected Zig checksum in the index: $sha" }
-    return @{ Url = $url; Sha = $sha }
+# The pinned sha256 of the Zig archive for $Key, from packaging\engine\zig-pin.txt next to this script's folder. Throws a message
+# when the file or the line is not there or the value is not 64 lower-case hex digits.
+function Get-HolzwaveZigPinnedSha([string]$Key) {
+    $pinFile = Join-Path (Split-Path -Parent $PSScriptRoot) 'packaging\engine\zig-pin.txt'
+    if (-not (Test-Path -LiteralPath $pinFile -PathType Leaf)) { throw "the Zig pin $pinFile is missing" }
+    foreach ($line in [System.IO.File]::ReadAllLines($pinFile)) {
+        if ($line.StartsWith("$Key=")) {
+            $sha = $line.Substring($Key.Length + 1).Trim().ToLowerInvariant()
+            if ($sha -notmatch '^[0-9a-f]{64}$') { throw "unexpected Zig checksum for $Key in the pin: $sha" }
+            return $sha
+        }
+    }
+    throw "the Zig pin $pinFile has no checksum for $Key"
+}
+
+# The pure part of the install check: the address is the fixed one for this version and machine, and the sha256 is the pinned
+# one. Returns a hashtable with Url and Sha, or throws a message.
+function Resolve-HolzwaveZigEntry([string]$Key) {
+    $sha = Get-HolzwaveZigPinnedSha $Key
+    return @{ Url = "https://ziglang.org/download/$HolzwaveZigVersion/zig-$Key-$HolzwaveZigVersion.zip"; Sha = $sha }
 }
 
 # True when the file's sha256 equals $Expected (lower case hex).
@@ -125,17 +132,15 @@ function Install-HolzwaveZig {
         [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
         $ProgressPreference = 'SilentlyContinue'
         New-Item -ItemType Directory -Path $work -Force | Out-Null
-        Write-HolzwaveLine 'reading the published index at https://ziglang.org/download/index.json'
-        $index = (Invoke-WebRequest -UseBasicParsing -Uri 'https://ziglang.org/download/index.json').Content | ConvertFrom-Json
-        $entry = Resolve-HolzwaveZigEntry $index $key
+        $entry = Resolve-HolzwaveZigEntry $key
         $archive = Join-Path $work 'zig.zip'
         Write-HolzwaveLine "downloading $($entry.Url)"
         Invoke-WebRequest -UseBasicParsing -Uri $entry.Url -OutFile $archive
         if (-not (Test-HolzwaveSha256 $archive $entry.Sha)) {
-            Write-HolzwaveLine "the sha256 of the download is not the one in the published index ($($entry.Sha)); nothing was unpacked"
+            Write-HolzwaveLine "the sha256 of the download is not the one in packaging\engine\zig-pin.txt ($($entry.Sha)); nothing was unpacked"
             return $false
         }
-        Write-HolzwaveLine 'sha256 matches the published index'
+        Write-HolzwaveLine 'sha256 matches packaging\engine\zig-pin.txt'
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         $unpacked = Join-Path $work 'unpacked'
         [System.IO.Compression.ZipFile]::ExtractToDirectory($archive, $unpacked)
@@ -331,7 +336,7 @@ $HolzwaveExit = [int]$HolzwaveResult
 $HolzwaveRun = -not $HolzwaveSourced
 Remove-Item -Path Function:\Write-HolzwaveLine, Function:\Test-HolzwaveWindows, Function:\Get-HolzwaveHome,
     Function:\Get-HolzwaveZigDefaultDir, Function:\Get-HolzwaveZigKey, Function:\Get-HolzwaveZigVersionOf,
-    Function:\Resolve-HolzwaveZigEntry, Function:\Test-HolzwaveSha256, Function:\Install-HolzwaveZig,
+    Function:\Get-HolzwaveZigPinnedSha, Function:\Resolve-HolzwaveZigEntry, Function:\Test-HolzwaveSha256, Function:\Install-HolzwaveZig,
     Function:\Add-HolzwaveFirst, Function:\Add-HolzwaveIfMissing, Function:\Find-HolzwaveZig,
     Function:\Get-HolzwaveFirstLine, Function:\Get-HolzwaveRustHost, Function:\Find-HolzwaveVisualStudio,
     Function:\Find-HolzwaveArm64Tools, Function:\Invoke-HolzwaveEnv -ErrorAction SilentlyContinue

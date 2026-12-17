@@ -51,20 +51,20 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends build-essential ca-certificates curl git jq pkg-config xz-utils \
     && rm -rf /var/lib/apt/lists/*
 
-# Zig: the address and the checksum come from ziglang.org's index, and the checksum is checked before the unpacking.
+# Zig: fetched from its fixed address on ziglang.org and checked, before the unpacking, against the checksum of
+# packaging/engine/zig-pin.txt (reviewed with the code), not against the index of the server that also serves the archive.
+COPY packaging/engine/zig-pin.txt /tmp/zig-pin.txt
 RUN set -eu; \
     case "$(uname -m)" in aarch64) key=aarch64-linux ;; x86_64) key=x86_64-linux ;; \
         *) echo "unsupported architecture $(uname -m)" >&2; exit 1 ;; esac; \
-    index=$(curl --proto '=https' --tlsv1.2 -fsSL https://ziglang.org/download/index.json); \
-    url=$(printf '%s' "$index" | jq -r --arg v "$ZIG_VERSION" --arg k "$key" '.[$v][$k].tarball'); \
-    sha=$(printf '%s' "$index" | jq -r --arg v "$ZIG_VERSION" --arg k "$key" '.[$v][$k].shasum'); \
-    case "$url" in https://ziglang.org/download/*) ;; *) echo "unexpected Zig url: $url" >&2; exit 1 ;; esac; \
-    case "$sha" in *[!0-9a-f]* | "") echo "unexpected Zig checksum: $sha" >&2; exit 1 ;; esac; \
-    curl --proto '=https' --tlsv1.2 -fsSL -o /tmp/zig.tar.xz "$url"; \
+    sha=$(sed -n "s/^${key}=//p" /tmp/zig-pin.txt); \
+    case "$sha" in *[!0-9a-f]* | "") echo "no plain Zig checksum for $key in packaging/engine/zig-pin.txt: $sha" >&2; exit 1 ;; esac; \
+    test "${#sha}" -eq 64; \
+    curl --proto '=https' --tlsv1.2 -fsSL -o /tmp/zig.tar.xz "https://ziglang.org/download/${ZIG_VERSION}/zig-${key}-${ZIG_VERSION}.tar.xz"; \
     echo "$sha  /tmp/zig.tar.xz" | sha256sum -c -; \
     mkdir /opt/zig; \
     tar -xJf /tmp/zig.tar.xz -C /opt/zig --strip-components=1; \
-    rm /tmp/zig.tar.xz; \
+    rm /tmp/zig.tar.xz /tmp/zig-pin.txt; \
     ln -s /opt/zig/zig /usr/local/bin/zig; \
     test "$(zig version)" = "$ZIG_VERSION"
 
