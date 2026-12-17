@@ -22,6 +22,7 @@ const ENV_PS1: &str = include_str!("../../../scripts/env.ps1");
 const ANDROID_ENV: &str = include_str!("../../../scripts/android-env.sh");
 const INSTALL_ZIG: &str = include_str!("../../../scripts/install-zig.sh");
 const WINDOWS_CROSS: &str = include_str!("../../../scripts/release-windows-cross.sh");
+const CARGO_CONFIG: &str = include_str!("../../../.cargo/config.toml");
 const MANIFEST: &str = include_str!("../../../packaging/flatpak/ch.holzcloud.holzwave.yml");
 const BUILDING: &str = include_str!("../../../docs/building.md");
 const NOTICES: &str = include_str!("../../../THIRD-PARTY-NOTICES.txt");
@@ -150,6 +151,14 @@ fn the_four_engine_files_of_the_flatpak_are_the_names_and_hashes_of_the_pin() {
     // GHOSTTY_DIR is the folder `scripts/engine.sh path` prints: version and optimize mode of the pin, below the engine root.
     let dir = after(MANIFEST, "GHOSTTY_DIR: ").expect("GHOSTTY_DIR in the manifest");
     assert!(dir.ends_with(&format!("/{}-{}/native", pin("version"), pin("optimize"))), "GHOSTTY_DIR of the manifest does not end in <version>-<optimize>/native of the pin: {dir}");
+}
+
+/// A pin bump that leaves `.cargo/config.toml` behind would keep linking the previous engine: its folder still exists on every
+/// developer machine, so a native build or the perf gate would go on without a message.
+#[test]
+fn the_engine_folder_of_the_cargo_config_is_the_version_and_optimize_mode_of_the_pin() {
+    let dir = after(CARGO_CONFIG, "GHOSTTY_DIR = { value = ").expect("GHOSTTY_DIR in .cargo/config.toml");
+    assert_eq!(dir, format!(".engine/{}-{}/native", pin("version"), pin("optimize")), "GHOSTTY_DIR of .cargo/config.toml is not the folder of the pin's version and optimize mode");
 }
 
 /// The places that name the Rust version.
