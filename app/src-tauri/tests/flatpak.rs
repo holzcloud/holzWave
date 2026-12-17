@@ -266,8 +266,8 @@ fn the_runtime_the_extensions_and_the_zig_archive_are_pinned() {
     assert_eq!(zig.len(), 2, "one Zig archive per architecture");
     assert_eq!(
         urls.len(),
-        7,
-        "the two Zig archives, the four engine files and the old Ghostty source (no build step reads it) are the only addresses the manifest names"
+        9,
+        "the two Zig archives, the two Rust archives, the four engine files and the old Ghostty source (no build step reads it) are the only addresses the manifest names"
     );
     for i in zig {
         let url = lines[i].trim().trim_start_matches("url:").trim();
@@ -277,7 +277,52 @@ fn the_runtime_the_extensions_and_the_zig_archive_are_pinned() {
         assert!(sha.len() == 64 && sha.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')), "{sha}");
     }
     let arches: Vec<&str> = lines.iter().filter(|l| l.contains("only-arches:")).map(|l| l.trim()).collect();
-    assert_eq!(arches, ["only-arches: [x86_64]", "only-arches: [aarch64]"], "both architectures are declared, on the Zig archives only");
+    assert_eq!(
+        arches,
+        ["only-arches: [x86_64]", "only-arches: [aarch64]", "only-arches: [x86_64]", "only-arches: [aarch64]"],
+        "both architectures are declared, on the Zig archives and the Rust archives only"
+    );
+}
+
+#[test]
+fn the_rust_compiler_comes_from_two_pinned_archives_and_the_holzwave_module_refuses_another_version() {
+    // The Rust SDK extension of Flathub is older than the binding of the engine needs, so the manifest brings the compiler of the
+    // release builds. The version is the one the Linux container image builds with.
+    let wanted = include_str!("../../../scripts/linux-container-test.sh")
+        .lines()
+        .find_map(|l| l.strip_prefix("RUST_VERSION="))
+        .expect("the Rust version of the container image")
+        .to_owned();
+    assert!(wanted.split('.').count() == 3 && wanted.split('.').all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit())), "{wanted}");
+    let lines: Vec<&str> = MANIFEST.lines().collect();
+    let at = lines.iter().position(|l| *l == "  - name: rust").expect("the rust module");
+    let end = lines[at + 1..].iter().position(|l| l.starts_with("  - name:")).map_or(lines.len(), |n| at + 1 + n);
+    let module = &lines[at..end];
+    for (arch, only) in [("x86_64", "only-arches: [x86_64]"), ("aarch64", "only-arches: [aarch64]")] {
+        let url = format!("https://static.rust-lang.org/dist/rust-{wanted}-{arch}-unknown-linux-gnu.tar.xz");
+        let i = module.iter().position(|l| l.trim() == format!("url: {url}")).unwrap_or_else(|| panic!("the module has no archive {url}"));
+        let sha = module[i + 1].trim().strip_prefix("sha256:").map(str::trim).expect("the sha256 follows the url");
+        assert!(sha.len() == 64 && sha.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')), "{sha}");
+        assert_eq!(module[i + 2].trim(), only, "one archive per architecture");
+        assert_eq!(module[i - 1].trim(), "- type: archive");
+    }
+    // Only the compiler, the package manager and the standard library of the machine's own target are installed, below /app/opt/rust
+    // (a build tool: it is cleaned up and does not ship).
+    let text = module.join("\n");
+    assert!(text.contains("--prefix=/app/opt/rust") && text.contains("--components=rustc,cargo,rust-std-$(uname -m)-unknown-linux-gnu"), "{text}");
+    assert!(text.contains("- /opt/rust"), "the compiler is cleaned up");
+    // The holzwave module puts it first on PATH and its first command fails unless the compiler is this version.
+    let holzwave = holzwave_module().join("\n");
+    assert!(holzwave.contains("prepend-path: /app/opt/rust/bin"), "the compiler of the archive comes first on PATH");
+    let commands = holzwave_build_commands();
+    assert_eq!(commands[0], format!("test \"$(rustc --version | cut -d' ' -f2)\" = {wanted}"), "the first build command checks the version of rustc");
+    // The module comes before the one that uses it, and it is named with the signature check it rests on.
+    let names: Vec<&str> = lines.iter().filter_map(|l| l.strip_prefix("  - name: ")).collect();
+    assert_eq!(names, ["zig", "rust", "holzwave"], "the compiler modules come before the app");
+    let comment = squashed(&lines[..at].iter().rev().take_while(|l| l.trim().starts_with('#')).map(|l| l.trim().trim_start_matches('#')).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join(" "));
+    for word in ["signature", "no unsigned fallback", "108f 6620 5eae b0aa a8dd 5e1c 85ab 96e6 fa1b e5fe", "sha256"] {
+        assert!(comment.contains(word), "the comment above the rust module does not say {word:?}: {comment}");
+    }
 }
 
 const GHOSTTY_PIN: &str = include_str!("../../../packaging/flatpak/generated/ghostty-pin.txt");
@@ -389,10 +434,10 @@ fn no_build_step_has_network_access_and_every_source_is_declared_and_pinned() {
     for word in ["local recipe only", "git", "submission", "tag", "commit", "no tag or commit is written here"] {
         assert!(comment.contains(word), "the comment above the dir source does not say {word:?}: {comment}");
     }
-    // The Zig compiler module has only archives with a sha256 each (the other test pins the version).
+    // The compiler modules have only archives with a sha256 each (the other tests pin the versions).
     let lines: Vec<&str> = MANIFEST.lines().collect();
     let archives = lines.iter().filter(|l| l.trim() == "- type: archive").count();
-    assert_eq!(archives, 2, "the Zig archives are the manifest's only archive sources");
+    assert_eq!(archives, 4, "the Zig and the Rust archives are the manifest's only archive sources");
     // No generated source file is hand-written: each is covered by the tests of its own file, and the pin file names the tool.
     assert!(GENERATOR_PIN.contains("flatpak-builder-tools-commit="), "the generated files come from a pinned tool");
 }
@@ -427,11 +472,13 @@ fn the_holzwave_module_builds_with_the_recorded_command_offline_and_fetches_noth
     // The engine is built first, by scripts/engine.sh, offline from the declared files; the next build command fails unless the
     // folder `sh scripts/engine.sh path` prints is the GHOSTTY_DIR of the module (the module sets it, because each build command
     // runs in a shell of its own, and the recorded cargo command reads it).
-    assert_eq!(commands[0], "sh scripts/engine.sh build", "the engine is the first build command: {commands:?}");
+    let engine = position("sh scripts/engine.sh build");
+    assert_eq!(commands[engine], "sh scripts/engine.sh build", "the engine build is a command of its own: {commands:?}");
+    assert!(position("test \"$(rustc --version") < engine, "the version of the compiler is checked before the engine verifier is built with it: {commands:?}");
     assert!(
-        commands[1].starts_with("test ") && commands[1].contains("sh scripts/engine.sh path") && commands[1].contains("$GHOSTTY_DIR"),
-        "the second command checks the folder of the engine: {}",
-        commands[1]
+        commands[engine + 1].starts_with("test ") && commands[engine + 1].contains("sh scripts/engine.sh path") && commands[engine + 1].contains("$GHOSTTY_DIR"),
+        "the command after the engine build checks its folder: {}",
+        commands[engine + 1]
     );
     assert!(position("sh scripts/engine.sh build") < position("npm --prefix app ci"), "the engine comes before the npm and cargo lines");
     // The environment of the engine build and of the recorded command is set, to folders that the declared sources fill.

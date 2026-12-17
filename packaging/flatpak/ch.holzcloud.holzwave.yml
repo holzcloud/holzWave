@@ -10,9 +10,9 @@
 #     builds on the owner's Linux machine and runs there, which has not happened yet. See docs/flatpak.md
 #     for the permissions and docs/flathub-submission.md for the steps that are the owner's.
 #
-# No build step has network access. Every source is declared and pinned by content: the Zig compiler (two archives, a sha256
-# each), the terminal engine (the four files of the libghostty-vt release that packaging/engine/pin.txt names: the source
-# archive, the archive of its Zig packages and the signature of each, a sha256 each), the Cargo crates
+# No build step has network access. Every source is declared and pinned by content: the Zig compiler and the Rust compiler (two
+# archives each, a sha256 each), the terminal engine (the four files of the libghostty-vt release that packaging/engine/pin.txt
+# names: the source archive, the archive of its Zig packages and the signature of each, a sha256 each), the Cargo crates
 # (generated/cargo-sources.json) and the npm packages (generated/node-sources.json). The two JSON files are tool output: do not
 # edit them, regenerate them with scripts/flatpak-generate-sources.sh. The only network permission below is the one the running
 # app asks for.
@@ -101,6 +101,30 @@ modules:
         sha256: a1546d5646eb184437918d6635ca6b762a0e889eac09cef720ee7a1ed3fe7795
         only-arches: [aarch64]
 
+  # Rust exactly 1.100.1, which the binding of the terminal engine needs: the Rust SDK extension of Flathub (rust-stable on
+  # org.freedesktop 26.08) ships 1.98.0, and its update to 1.100.1 was an open pull request when this was written (checked
+  # 2026-12-17), so the manifest brings its own compiler and puts it first on PATH for the holzwave module, which refuses to
+  # build with another version. A build tool only: nothing of it stays in the app. One archive per architecture, from
+  # static.rust-lang.org. Each archive was checked against its upstream signature (the Rust release signing key, fingerprint
+  # 108F 6620 5EAE B0AA A8DD 5E1C 85AB 96E6 FA1B E5FE, which the Rust infrastructure repository and keys.openpgp.org both name)
+  # before its sha256 was written here, and the sha256 is the one that the release publishes next to it. There is no unsigned
+  # fallback. When the extension ships 1.100 or later, this module and the PATH line of the holzwave module can go.
+  - name: rust
+    buildsystem: simple
+    build-commands:
+      - ./install.sh --prefix=/app/opt/rust --disable-ldconfig --components=rustc,cargo,rust-std-$(uname -m)-unknown-linux-gnu
+    cleanup:
+      - /opt/rust
+    sources:
+      - type: archive
+        url: https://static.rust-lang.org/dist/rust-1.100.1-x86_64-unknown-linux-gnu.tar.xz
+        sha256: cf0d1dc00dbccc0bc63ec0bdb3da8bafe3e969cb3fbfa36dc5e6205467a50fea
+        only-arches: [x86_64]
+      - type: archive
+        url: https://static.rust-lang.org/dist/rust-1.100.1-aarch64-unknown-linux-gnu.tar.xz
+        sha256: 480fe52727ce7372f0b2597c24e462bb3f25d1dc534a05c3e003cf7254e69153
+        only-arches: [aarch64]
+
   # holzWave itself, inside the SDK: a binary built outside the runtime could be ABI-incompatible with it. The build step has
   # no network. The terminal engine (libghostty-vt) is built by scripts/engine.sh from the four files declared below (the
   # source release and its Zig packages, each with its signature), offline: the script checks each file against
@@ -114,6 +138,7 @@ modules:
     buildsystem: simple
     build-options:
       append-path: /app/opt/zig
+      prepend-path: /app/opt/rust/bin
       env:
         # The engine: scripts/engine.sh builds it from the four files below, reads them from the first folder and writes below
         # the second (the pin names the version and the optimize mode, so the folder GHOSTTY_DIR is the one `sh scripts/engine.sh
@@ -167,6 +192,7 @@ modules:
       - generated/cargo-sources.json
       - generated/node-sources.json
     build-commands:
+      - test "$(rustc --version | cut -d' ' -f2)" = 1.100.1
       - sh scripts/engine.sh build
       - test "$(sh scripts/engine.sh path)" = "$GHOSTTY_DIR"
       - npm --prefix app ci --offline --ignore-scripts --no-audit --no-fund
