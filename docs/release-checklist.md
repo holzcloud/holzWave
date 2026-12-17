@@ -39,6 +39,14 @@ accepts it in writing; read the new advisory, add its line to that file and run 
 itself failed (no login, no network, an empty list); that is not a pass either. Also read the release notes of the engine
 for versions newer than the pin.
 
+The advisory check trusts the `commit=` line of the pin, and nothing relates that line to the source archive (the release
+tarball carries no git metadata). Whenever the pin changes, and before a release, compare it with the commit that the tag
+names; the two must be equal:
+
+```sh
+git ls-remote https://github.com/ghostty-org/ghostty 'refs/tags/<tag>^{}'    # <tag> is `tag=` of packaging/engine/pin.txt
+```
+
 `all-gates.sh` writes its result to `target/all-gates/series.log`. The last line there must say `ok` for the commit you are
 about to release.
 
