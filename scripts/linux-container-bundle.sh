@@ -29,14 +29,13 @@
 # The image `holzwave-linux-bundle` is the image of scripts/linux-container-test.sh plus the packaging tools and
 # Node (nodejs.org, verified against the sha256 it publishes for the container's architecture). The cargo
 # volumes of that script are reused, so a second run does not start from nothing; `docker volume rm
-# holzwave-linux-npm` forgets the npm cache. The release build of Ghostty fetches its Zig dependencies (some from
-# codeberg.org) into the target volume the first time. The container is arm64 on an Apple Silicon Mac: a proxy for x86_64
+# holzwave-linux-npm` forgets the npm cache. The container is arm64 on an Apple Silicon Mac: a proxy for x86_64
 # (package structure and dependencies, not the CPU). The packages are copied to target/linux-bundle/ (target is
 # not in the repository); nothing is tagged, signed or published.
 #
-# Ghostty's build fetches its Zig packages from the network (some from codeberg.org). When that host is down, set
-# GHOSTTY_ZIG_SYSTEM_DIR to a directory of prepared packages (one directory per package, named by its hash); it is
-# mounted read-only into the container and handed to the build, which then fetches nothing.
+# The terminal engine is built for Linux inside the container by scripts/engine.sh, from the archives the Mac fetched and
+# checked (see scripts/engine-container.sh); nothing downloads a Zig package, and the engine of the Mac never enters the
+# container. Cargo on the Mac is needed for the check of the archives.
 #
 # Exit status: 0 when every inspection passed (the last line is "bundle-check: ok"), 1 when a build or an
 # inspection failed, 2 when a tool (Docker, npm) is missing. A missing tool is a failed gate, never a skip.
@@ -67,6 +66,8 @@ IMAGE=holzwave-linux-bundle$SUFFIX
 
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(dirname "$here")
+# shellcheck source=scripts/engine-container.sh
+. "$here/engine-container.sh"
 
 if [ $# -gt 0 ]; then
     echo "usage: sh scripts/linux-container-bundle.sh" >&2
@@ -298,29 +299,38 @@ exit 0
 INNER
 )
 
-# The working tree as a tar stream. COPYFILE_DISABLE keeps macOS from adding ._ files.
-zig_system=""
-if [ -n "${GHOSTTY_ZIG_SYSTEM_DIR:-}" ]; then
-    [ -d "$GHOSTTY_ZIG_SYSTEM_DIR" ] || {
-        echo "bundle-check: GHOSTTY_ZIG_SYSTEM_DIR is not a directory: $GHOSTTY_ZIG_SYSTEM_DIR" >&2
-        exit 2
-    }
-    zig_system=$(cd "$GHOSTTY_ZIG_SYSTEM_DIR" && pwd)
+# The working tree as a tar stream. COPYFILE_DISABLE keeps macOS from adding ._ files; .engine is the engine of the Mac.
+# The Docker VM of a Mac has 8 GiB by default: with a job per core the linkers fill it, so the jobs are two below 12 GiB.
+if [ -z "${CARGO_BUILD_JOBS:-}" ]; then
+    memory=$(docker info --format '{{.MemTotal}}' 2>/dev/null)
+    case "$memory" in
+        "" | *[!0-9]*) ;;
+        *)
+            if [ "$memory" -lt 12884901888 ]; then
+                CARGO_BUILD_JOBS=2
+                echo "bundle-check: the Docker VM has less than 12 GiB of memory: CARGO_BUILD_JOBS=2"
+            fi
+            ;;
+    esac
 fi
 
+engine_container_prepare "${HOLZWAVE_LINUX_ARCH:-native}" || exit 1
+
 echo "+ docker run $IMAGE (build and inspect)"
-COPYFILE_DISABLE=1 tar -c -C "$root" --exclude target --exclude .git --exclude node_modules --exclude .planning . |
-    docker run --rm -i ${PLATFORM:+--platform "$PLATFORM"} \
+COPYFILE_DISABLE=1 tar -c -C "$root" --exclude target --exclude .git --exclude node_modules --exclude .planning --exclude .engine . |
+    engine_container_run --rm -i ${PLATFORM:+--platform "$PLATFORM"} \
         -v holzwave-linux-cargo-registry:/root/.cargo/registry \
         -v holzwave-linux-cargo-git:/root/.cargo/git \
         -v holzwave-linux-target$SUFFIX:/work/target \
         -v holzwave-linux-npm:/root/.npm \
         -v "$out":/out \
-        ${zig_system:+-v "$zig_system":/zig-system:ro -e GHOSTTY_ZIG_SYSTEM_DIR=/zig-system} \
         -e CARGO_TERM_COLOR=never \
+        ${CARGO_BUILD_JOBS:+-e CARGO_BUILD_JOBS="$CARGO_BUILD_JOBS"} \
         -e REQUIRE_APPIMAGE="$REQUIRE_APPIMAGE" \
         "$IMAGE" \
-        sh -c 'tar -x --no-same-owner -C /work && exec sh -c "$1"' sh "$INNER"
+        sh -c 'tar -x --no-same-owner -C /work && cd /work || exit 1
+            '"$(engine_container_step)"'
+            exec sh -c "$1"' sh "$INNER"
 status=$?
 
 if [ "$status" != 0 ]; then

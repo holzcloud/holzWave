@@ -86,6 +86,8 @@ CONFINED="--read-only --user 10001:10001 --cap-drop ALL $TMPFS"
 
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(dirname "$here")
+# shellcheck source=scripts/engine-container.sh
+. "$here/engine-container.sh"
 STATE=$root/target/server-standin
 ORIGIN=https://$HOST:$PORT
 
@@ -597,11 +599,11 @@ run_step() {
 
 # ---- the desktop --------------------------------------------------------------------------------------------------------------
 
-# The working tree as a tar stream, as scripts/linux-container-test.sh makes it: without target, node_modules and .planning, and
-# of .git only what `git ls-files` needs.
+# The working tree as a tar stream, as scripts/linux-container-test.sh makes it: without target, node_modules, .engine (the engine
+# of this machine) and .planning, and of .git only what `git ls-files` needs.
 tree_stream() {
     COPYFILE_DISABLE=1 tar -c -C "$root" --exclude target --exclude .git/objects --exclude .git/config --exclude .git/hooks \
-        --exclude .git/logs --exclude .git/FETCH_HEAD --exclude node_modules --exclude .planning .
+        --exclude .git/logs --exclude .git/FETCH_HEAD --exclude node_modules --exclude .planning --exclude .engine .
 }
 
 drive() {
@@ -617,6 +619,8 @@ drive() {
         say "drive: making the image $LINUX_IMAGE (scripts/linux-container-test.sh image)"
         sh "$here/linux-container-test.sh" image >/dev/null || die2 "the image $LINUX_IMAGE could not be made"
     }
+    # The desktop test is built in the Linux test image with the engine that scripts/engine.sh builds there from the checked archives.
+    engine_container_prepare native || die2 "the terminal engine could not be fetched and checked (scripts/engine.sh fetch)"
     ctl=$STATE/ctl
     rm -f "$ctl/answer" "$ctl/watch.log" "$STATE/drive.code"
     fifo=$STATE/drive.fifo
@@ -631,14 +635,15 @@ drive() {
     # The test runs as root in the container of the Linux test image: the throwaway authority goes into its system store, and the
     # cargo registry, git checkouts and target directory are the volumes of scripts/linux-container-test.sh.
     {
-        tree_stream | docker run --rm -i --init --name "$DRIVER" --network "$NET" --add-host "$HOST:$NET_PREFIX.20" \
+        tree_stream | engine_container_run --rm -i --init --name "$DRIVER" --network "$NET" --add-host "$HOST:$NET_PREFIX.20" \
             -v holzwave-linux-cargo-registry:/root/.cargo/registry -v holzwave-linux-cargo-git:/root/.cargo/git \
             -v holzwave-linux-target:/work/target \
             -v "$ctl":/ctl -v "$STATE/ca/ca.crt":/standin/ca.crt:ro \
             -e CARGO_TERM_COLOR=never -e "CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-2}" \
             -e "HOLZWAVE_STANDIN_URL=$ORIGIN" -e HOLZWAVE_STANDIN_CONTROL=/ctl \
             "$LINUX_IMAGE" \
-            sh -c 'tar -x --no-same-owner -C /work && { [ ! -d /work/.git ] || mkdir -p /work/.git/objects; } &&
+            sh -c 'tar -x --no-same-owner -C /work && { [ ! -d /work/.git ] || mkdir -p /work/.git/objects; } && cd /work || exit 1
+                '"$(engine_container_step)"'
                 cp /standin/ca.crt /usr/local/share/ca-certificates/standin-ca.crt && update-ca-certificates >/dev/null 2>&1 && exec "$@"' sh \
             cargo test --locked -p holzwave-host --test standin -- --ignored --nocapture --test-threads=1 "$test_name"
         echo $? >"$STATE/drive.code"

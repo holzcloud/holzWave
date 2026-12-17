@@ -28,8 +28,8 @@
 # (the deb and rpm dependencies, files, icons, desktop file and the absence of install scripts, and a built AppImage,
 # which is required here): it is run without an architecture variable (native) and with HOLZWAVE_BUNDLE_APPIMAGE=required.
 # This script then checks that each package really is aarch64, renames, and writes the checksums. The first run builds the
-# images and compiles everything (long); later runs reuse the docker volumes. The Zig package override
-# GHOSTTY_ZIG_SYSTEM_DIR (for the case that codeberg.org does not answer) is passed through unchanged.
+# images and compiles everything (long); later runs reuse the docker volumes. The terminal engine is built in the
+# container from the checked archives (scripts/engine.sh, through scripts/linux-container-bundle.sh).
 #
 # Needs: Docker running on an arm64 host, npm, a clean working tree. It installs nothing on the Mac (it pulls and builds
 # docker images).

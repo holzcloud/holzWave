@@ -28,8 +28,8 @@
 # AppImage, which is required here): it is run with HOLZWAVE_LINUX_ARCH=amd64 and HOLZWAVE_BUNDLE_APPIMAGE=required.
 # This script then checks that each package really is x86_64, renames, and writes the checksums. The first run builds
 # the images (several minutes) and compiles everything in the emulated container (about an hour); later runs reuse the
-# docker volumes. The Zig package override (GHOSTTY_ZIG_SYSTEM_DIR, for the case that codeberg.org does
-# not answer) is passed through unchanged.
+# docker volumes. The terminal engine of an emulated container is built on the Mac for x86_64 Linux from the
+# checked archives and mounted read-only (scripts/engine-container.sh); on an amd64 machine the container builds it itself.
 #
 # Needs: Docker running, npm, a clean working tree. It installs nothing on the Mac (it pulls and builds docker images).
 #

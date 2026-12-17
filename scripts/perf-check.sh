@@ -115,6 +115,8 @@ case "$group" in
         ;;
     container)
         # The mode builds the page, runs the two perf binaries in the container, prints what they print and keeps it in the log.
+        # The container links an engine built for Linux from the checked archives (scripts/engine-container.sh), never the
+        # engine of this machine.
         sh scripts/linux-container-test.sh perf || status=$?
         ;;
 esac
