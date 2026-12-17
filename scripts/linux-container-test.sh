@@ -13,8 +13,9 @@
 # built first as for `app`), `all` runs the whole workspace. Everything after `--` goes to
 # the test binaries, for example `-- --test-threads=1` or a test name.
 #
-# `CARGO_BUILD_JOBS`, when set, is passed into the container for the test and `perf` runs: on a Docker VM with about 8 GB
-# of memory `CARGO_BUILD_JOBS=2` is needed, or the linker is killed.
+# `CARGO_BUILD_JOBS`, when set, is passed into the container for the test and `perf` runs. When it is not set and the
+# Docker VM has less than 12 GiB of memory, it is 2: with a job per core the linkers of the test binaries fill the memory
+# until they are killed or the daemon stops answering.
 #
 # `perf` runs no test suite: it runs the two ignored release measurements, `holzwave-core --test perf` and
 # `holzwave-server --test perf` (the reference of the server; `sh scripts/perf-check.sh container` and
@@ -24,11 +25,14 @@
 #
 # The container is `ubuntu:26.04`, which is arm64 on an Apple Silicon Mac: a proxy for x86_64 (the same kernel API
 # and the same code paths, not the same CPU). The first run builds the image `holzwave-linux-test` (build tools,
-# GTK and WebKitGTK headers, rustup stable and Zig 0.17.1); remove it with `docker rmi holzwave-linux-test` to get
-# a newer Rust. `image` only makes sure the image exists and runs no test: scripts/linux-container-bundle.sh builds on it. Named volumes keep the cargo registry, the git checkouts and the target directory between runs, so
+# GTK and WebKitGTK headers, Rust 1.100.1 and Zig 0.17.1); an image that holds another Rust or Zig is built again.
+# `image` only makes sure the image exists and runs no test: scripts/linux-container-bundle.sh builds on it. Named volumes keep the cargo registry, the git checkouts and the target directory between runs, so
 # a second run does not start from nothing: `docker volume rm holzwave-linux-target` forgets the build cache.
 #
-# The working tree is streamed into the container with tar (without target, node_modules and .planning), so the run
+# The terminal engine is built for Linux from the pinned release, by scripts/engine.sh (see scripts/engine-container.sh);
+# every mode that runs cargo needs cargo on the Mac too, which checks the archives before they are mounted.
+#
+# The working tree is streamed into the container with tar (without target, node_modules, .engine and .planning), so the run
 # sees the files as they are on disk, committed or not. `.git` goes in without its objects, config, hooks and logs: HEAD,
 # the index and the refs are enough for `git ls-files`, which one test asks for (no tracked secret key), and none of the
 # history, no remote URL, no hook script and no reflog identity enters a container that builds fetched dependencies.
@@ -40,7 +44,9 @@
 # (Docker, or npm for the app modes). A missing tool is a failed gate, never a skip.
 
 ZIG_VERSION=0.17.1
-BASE_IMAGE=ubuntu:26.04
+# The Rust of the releases (RUST_VERSION in .github/workflows/release.yml).
+RUST_VERSION=1.100.1
+BASE_IMAGE=ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
 
 # HOLZWAVE_LINUX_ARCH=amd64 runs everything as linux/amd64 (on an Apple Silicon Mac Docker Desktop emulates it, with
 # Rosetta when that is enabled): the image is holzwave-linux-test-amd64 and the target volume holzwave-linux-target-amd64,
@@ -55,7 +61,7 @@ case "${HOLZWAVE_LINUX_ARCH:-}" in
     amd64)
         PLATFORM=linux/amd64
         SUFFIX=-amd64
-        BASE_IMAGE=ubuntu:24.04
+        BASE_IMAGE=ubuntu:24.04@sha256:b70dd3c4c01054b2d52f59986b17a9b070612a0a8eee1bc8a8dde885bd120e18
         ;;
     *)
         echo "linux-container-test: HOLZWAVE_LINUX_ARCH must be unset or amd64" >&2
@@ -66,6 +72,8 @@ IMAGE=holzwave-linux-test$SUFFIX
 
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(dirname "$here")
+# shellcheck source=scripts/engine-container.sh
+. "$here/engine-container.sh"
 
 mode=core
 case "${1:-}" in
@@ -98,10 +106,12 @@ fi
 # rustup comes from its official installer over TLS 1.2 or newer. Nothing downloaded here enters the repository.
 build_image() {
     echo "+ docker build -t $IMAGE (Dockerfile from stdin)"
-    docker build ${PLATFORM:+--platform "$PLATFORM"} -t "$IMAGE" --build-arg "BASE_IMAGE=$BASE_IMAGE" --build-arg "ZIG_VERSION=$ZIG_VERSION" - <<'DOCKERFILE'
+    docker build ${PLATFORM:+--platform "$PLATFORM"} -t "$IMAGE" --build-arg "BASE_IMAGE=$BASE_IMAGE" --build-arg "ZIG_VERSION=$ZIG_VERSION" \
+        --build-arg "RUST_VERSION=$RUST_VERSION" - <<'DOCKERFILE'
 ARG BASE_IMAGE
 FROM ${BASE_IMAGE}
 ARG ZIG_VERSION
+ARG RUST_VERSION
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
     && apt-get install -y --no-install-recommends build-essential ca-certificates curl git jq pkg-config xz-utils \
@@ -122,9 +132,11 @@ RUN set -eu; \
     rm /tmp/zig.tar.xz; \
     ln -s /opt/zig/zig /usr/local/bin/zig; \
     test "$(zig version)" = "$ZIG_VERSION"
-RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain "${RUST_VERSION}" \
+    && test "$(/root/.cargo/bin/rustc --version | cut -d ' ' -f 2)" = "${RUST_VERSION}"
 ENV PATH=/root/.cargo/bin:${PATH}
 LABEL ch.holzcloud.holzwave.zig="${ZIG_VERSION}"
+LABEL ch.holzcloud.holzwave.rust="${RUST_VERSION}"
 WORKDIR /work
 DOCKERFILE
 }
@@ -134,7 +146,7 @@ DOCKERFILE
 # (scripts), not logs (reflog identities) and not FETCH_HEAD (the URL of the last fetch). That is what `git ls-files` needs.
 tree_stream() {
     COPYFILE_DISABLE=1 tar -c -C "$root" --exclude target --exclude .git/objects --exclude .git/config --exclude .git/hooks \
-        --exclude .git/logs --exclude .git/FETCH_HEAD --exclude node_modules --exclude .planning .
+        --exclude .git/logs --exclude .git/FETCH_HEAD --exclude node_modules --exclude .planning --exclude .engine .
 }
 
 # Run `cargo test` with the given arguments in a container and check what it printed.
@@ -145,14 +157,16 @@ run_tests() {
     # --init: the container's first process reaps orphans, as init does on a real machine. Without it a killed child that
     # was orphaned stays a zombie and still answers `kill -0`, which the runner tests read as "not gone".
     tree_stream | {
-        docker run --rm -i --init ${PLATFORM:+--platform "$PLATFORM"} \
+        engine_container_run --rm -i --init ${PLATFORM:+--platform "$PLATFORM"} \
             -v holzwave-linux-cargo-registry:/root/.cargo/registry \
             -v holzwave-linux-cargo-git:/root/.cargo/git \
             -v holzwave-linux-target$SUFFIX:/work/target \
             -e CARGO_TERM_COLOR=never \
             ${CARGO_BUILD_JOBS:+-e CARGO_BUILD_JOBS="$CARGO_BUILD_JOBS"} \
             "$IMAGE" \
-            sh -c 'tar -x --no-same-owner -C /work && { [ ! -d /work/.git ] || mkdir -p /work/.git/objects; } && exec "$@"' sh cargo test --locked --no-fail-fast "$@"
+            sh -c 'tar -x --no-same-owner -C /work && { [ ! -d /work/.git ] || mkdir -p /work/.git/objects; } && cd /work || exit 1
+                '"$(engine_container_step)"'
+                exec "$@"' sh cargo test --locked --no-fail-fast "$@"
         echo $? >"$code"
     } 2>&1 | tee "$log"
 
@@ -191,14 +205,15 @@ run_perf() {
     echo "+ docker run $IMAGE cargo test --locked --release -p holzwave-core --test perf, then -p holzwave-server --test perf"
     # The same image, --init and volumes as run_tests: no mount of the Mac's home, no added capability.
     tree_stream | {
-        docker run --rm -i --init ${PLATFORM:+--platform "$PLATFORM"} \
+        engine_container_run --rm -i --init ${PLATFORM:+--platform "$PLATFORM"} \
             -v holzwave-linux-cargo-registry:/root/.cargo/registry \
             -v holzwave-linux-cargo-git:/root/.cargo/git \
             -v holzwave-linux-target$SUFFIX:/work/target \
             -e CARGO_TERM_COLOR=never \
             ${CARGO_BUILD_JOBS:+-e CARGO_BUILD_JOBS="$CARGO_BUILD_JOBS"} \
             "$IMAGE" \
-            sh -c 'tar -x --no-same-owner -C /work || exit 1
+            sh -c 'tar -x --no-same-owner -C /work && cd /work || exit 1
+                '"$(engine_container_step)"'
                 os=$(uname -s | tr "[:upper:]" "[:lower:]")
                 arch=$(uname -m)
                 cpu=$(sed -n "s/^model name[[:space:]]*:[[:space:]]*//p" /proc/cpuinfo | head -n 1 | tr -cd "A-Za-z0-9 ._()@:/+-")
@@ -221,11 +236,17 @@ run_perf() {
     echo "linux-container-test: perf ok (log: target/perf-container.log)"
 }
 
-# An image that holds another Zig than ZIG_VERSION (or was built before the label existed) is built again: the terminal
-# engine does not build with the wrong Zig, and a cached image would hide that behind a failure deep in the build.
-image_zig=$(docker image inspect -f '{{index .Config.Labels "ch.holzcloud.holzwave.zig"}}' "$IMAGE" 2>/dev/null)
-if [ "$image_zig" != "$ZIG_VERSION" ]; then
-    [ -z "$image_zig" ] || echo "linux-container-test: the image $IMAGE holds Zig $image_zig, not $ZIG_VERSION: building it again"
+# An image that holds another Zig than ZIG_VERSION or another Rust than RUST_VERSION (or was built before the label
+# existed) is built again: the terminal engine does not build with the wrong Zig, the binding does not build with an older
+# Rust, and a cached image would hide that behind a failure deep in the build.
+image_label() {
+    docker image inspect -f "{{index .Config.Labels \"ch.holzcloud.holzwave.$1\"}}" "$IMAGE" 2>/dev/null
+}
+image_zig=$(image_label zig)
+image_rust=$(image_label rust)
+if [ "$image_zig" != "$ZIG_VERSION" ] || [ "$image_rust" != "$RUST_VERSION" ]; then
+    [ -z "$image_zig" ] ||
+        echo "linux-container-test: the image $IMAGE holds Zig $image_zig and Rust ${image_rust:-without a label}, not $ZIG_VERSION and $RUST_VERSION: building it again"
     build_image || {
         echo "linux-container-test: the image build failed" >&2
         exit 1
@@ -237,6 +258,19 @@ if [ "$mode" = image ]; then
     exit 0
 fi
 
+if [ -z "${CARGO_BUILD_JOBS:-}" ]; then
+    memory=$(docker info --format '{{.MemTotal}}' 2>/dev/null)
+    case "$memory" in
+        "" | *[!0-9]*) ;;
+        *)
+            if [ "$memory" -lt 12884901888 ]; then
+                CARGO_BUILD_JOBS=2
+                echo "linux-container-test: the Docker VM has less than 12 GiB of memory: CARGO_BUILD_JOBS=2"
+            fi
+            ;;
+    esac
+fi
+
 if [ "$mode" = perf ]; then
     if [ $# -gt 0 ]; then
         echo "linux-container-test: perf takes no arguments" >&2
@@ -246,6 +280,7 @@ if [ "$mode" = perf ]; then
         echo "linux-container-test: npm is missing: the server tests need a built page (app/dist)" >&2
         exit 2
     fi
+    engine_container_prepare "${HOLZWAVE_LINUX_ARCH:-native}" || exit $?
     echo "+ npm --prefix app run build"
     (cd "$root" && npm --prefix app run build) || exit 1
     run_perf
@@ -258,6 +293,8 @@ case "$mode" in
     server) package="-p holzwave-host -p holzwave-server -p holzwave-spawn-helper" ;;
     all) package="--workspace" ;;
 esac
+
+engine_container_prepare "${HOLZWAVE_LINUX_ARCH:-native}" || exit $?
 
 if [ "$mode" != core ]; then
     if ! command -v npm >/dev/null 2>&1; then

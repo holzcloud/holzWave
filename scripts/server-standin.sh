@@ -60,7 +60,7 @@
 #                            base of the Linux test image are test tools in containers: neither is in the repository or in the
 #                            image of the server.
 # The server image is hwstandin-server:local and stays after `down` (it is the build cache of the next `up`; remove it with
-# docker rmi hwstandin-server:local). The Ubuntu base of holzwave-linux-test is pinned by tag in scripts/linux-container-test.sh.
+# docker rmi hwstandin-server:local). The Ubuntu base of holzwave-linux-test is pinned by tag and digest in scripts/linux-container-test.sh.
 
 PORT=${HOLZWAVE_STANDIN_PORT:-8443}
 NET_PREFIX=${HOLZWAVE_STANDIN_SUBNET:-172.31.88}
