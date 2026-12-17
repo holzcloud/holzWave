@@ -104,7 +104,7 @@ impl fmt::Display for Error {
             Error::SignatureKind => {
                 write!(
                     f,
-                    "the signature must be a prehashed signature of the pinned key's kind, a legacy one is refused"
+                    "the signature must be a prehashed signature of the same algorithm as the pinned key; a legacy signature, or one of another algorithm than the key, is refused"
                 )
             }
             Error::WrongKey => write!(f, "the signature must be made by the pinned minisign key, it names another key"),
@@ -220,7 +220,8 @@ pub fn verify(pin: &Pin, file_name: &str, data: &[u8], signature_text: &str) -> 
         return Err(Error::Sha256 { name: name(), expected: archive.sha256.clone(), found });
     }
     let signature = Signature::decode(signature_text).map_err(|_| Error::SignatureFormat)?;
-    // `false`: a legacy signature, one that is not prehashed, is refused.
+    // `false`: a legacy signature, one that is not prehashed, is refused. The library reports the same error for a signature of
+    // another algorithm than the pinned key, so the message of `SignatureKind` names both.
     pin.minisign_key.verify(data, &signature, false).map_err(|error| match error {
         minisign_verify::Error::UnexpectedKeyId => Error::WrongKey,
         minisign_verify::Error::UnexpectedAlgorithm => Error::SignatureKind,
