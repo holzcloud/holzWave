@@ -8,6 +8,8 @@ Throughput and memory of the terminal engine before and after the upgrade, on on
 throughput or in memory per pane is judged by the owner before the new engine is accepted.
 
 The record of the old engine is [`engine-old-darwin-arm64.json`](engine-old-darwin-arm64.json).
+The record of the new engine is [`engine-1.1.0-darwin-arm64.json`](engine-1.1.0-darwin-arm64.json); "New engine" says how it
+was taken, which is not the way of the old one.
 
 ## Machine
 
@@ -108,11 +110,126 @@ before it is judged.
 
 ## New engine
 
-Filled when the measurement on the new engine is done.
+Measured on 2026-12-17 on the machine of "Machine" (mains power, battery 100 %, low power mode off), **under load**, which is
+not the condition of the old record. The owner chose to measure under load instead of freeing the machine, so the limit of a
+1-minute load average below 2.0 was not kept. Other projects were compiling on the machine and a macOS system process kept
+a core busy; nothing was stopped. The load average read at the start and the end of every run (1, 5 and 15 minutes) is in
+this table; the whole list is the run order of the pairs below.
+
+| Group | Runs | Load average, 1 minute | 5 minutes | 15 minutes |
+|---|---|---|---|---|
+| core, the new engine and the old one alternating | 10 pairs, 20 runs | 4.9 to 8.2 | 5.9 to 7.4 | 6.5 to 7.1 |
+| server, the same | 4 pairs, 8 runs | 5.2 to 21.8 | 6.3 to 19.8 | 6.6 to 15.2 |
+
+The server group ran while the old engine's server test binary was being built for the partner runs and while another
+project compiled, which is why its load went up to 21.8.
+
+| | |
+|---|---|
+| Measured tree | commit `1480c7a` (the record names it) |
+| Binding | libghostty-rs `0d92d01ea5da465961d82f33a3eacbdb40b38a56` |
+| Engine | libghostty-vt 1.1.0, Ghostty `58deb5fb92503433c9da25047f9e7932b0ef1a2c`, built by `scripts/engine.sh` |
+| Engine optimisation | Zig `ReleaseSafe` (the pin; nothing can override it) |
+| Toolchain | rustc 1.100.1, Zig 0.17.1 |
+| Cargo profile | `release` (thin LTO, one codegen unit) |
+
+Commands, as in "Method" (`perf-check.sh` builds the engine and the page when they are missing and measures nothing else):
+
+```sh
+sh scripts/perf-check.sh --measure-only core
+sh scripts/perf-check.sh --measure-only server
+```
+
+Each invocation gives one run file (five runs per metric, ten for `pane_start_ms` and `reattach_ms`). Two things differ from
+the old record's method, both because of the load:
+
+- **A partner of the old engine ran after each new run.** The old engine (engine of `d55873e`, perf tests of `e7f5a9c`, whose
+  `core/tests/perf.rs` and `server/tests/perf.rs` are the files of this tree byte for byte) was built in a scratch folder and
+  measured with the same command, alternating with the new one, so both saw the same load. For the server group the old
+  tree's own page was built for it. The comparison against the old record is made as well (below), but a record taken at a
+  load average below 2.0 is not a fair partner for a run taken at 5 to 8.
+- **No two runs agreed within 5 % on every median**, which is the old record's condition for a result. In ten core runs the
+  closest pair differs by 6.4 % (`pane_start_ms`; no other metric of it by more), and `key_to_frame_*` and `pane_start_ms`
+  move by factors between runs (table below). The record in `perf/engine-1.1.0-darwin-arm64.json` is therefore not one run:
+  every metric is the **median of the run medians** (ten for core, four for server), `p95` the median of the run p95 values and
+  `runs` the sum of the runs behind them. The old record is one run. The same aggregate of the old engine's partner runs is
+  the "same session" column.
+
+The noise floor of this session, lowest and highest run median of the new engine (and of the old one, in the same
+alternation):
+
+| Metric | Runs | New: lowest | New: highest | New: spread | Old: lowest | Old: highest | Old: spread |
+|---|---|---|---|---|---|---|---|
+| `core.key_to_frame_p50_ms` | 10 | 0.0395 | 0.218 | 452 % | 0.0378 | 0.208 | 449 % |
+| `core.key_to_frame_p99_ms` | 10 | 0.0852 | 3.26 | 3722 % | 0.0795 | 3.08 | 3773 % |
+| `core.memory_pane_empty_mib` | 10 | 2.258 | 2.262 | 0.2 % | 0.9297 | 0.9355 | 0.6 % |
+| `core.memory_pane_images_mib` | 10 | 68.79 | 72.92 | 6.0 % | 67.85 | 73.94 | 9.0 % |
+| `core.memory_pane_scrollback_mib` | 10 | 12.32 | 12.32 | 0.0 % | 13.80 | 13.80 | 0.0 % |
+| `core.pane_output_mib_s` | 10 | 39.60 | 49.39 | 24.7 % | 39.51 | 47.94 | 21.3 % |
+| `core.pane_start_ms` | 10 | 3.230 | 9.975 | 209 % | 3.059 | 8.215 | 169 % |
+| `core.parse_mib_s` | 10 | 60.54 | 70.00 | 15.6 % | 55.22 | 64.22 | 16.3 % |
+| `core.search_frame_10000_ms` | 10 | 0.5846 | 0.7038 | 20.4 % | 0.6661 | 0.7120 | 6.9 % |
+| `core.search_frame_100_ms` | 10 | 0.4242 | 0.5098 | 20.2 % | 0.4834 | 0.5684 | 17.6 % |
+| `core.update_encode_ms` | 10 | 0.4774 | 0.5674 | 18.9 % | 0.4270 | 0.4456 | 4.4 % |
+| `server.key_to_frame_p50_ms` | 4 | 0.5925 | 1.266 | 114 % | 0.2211 | 0.9562 | 333 % |
+| `server.key_to_frame_p99_ms` | 4 | 2.538 | 4.383 | 73 % | 0.3754 | 3.731 | 894 % |
+| `server.memory_pane_empty_mib` | 4 | 2.805 | 2.828 | 0.8 % | 0.4297 | 0.4326 | 0.7 % |
+| `server.memory_pane_scrollback_mib` | 4 | 5.248 | 5.259 | 0.2 % | 6.711 | 6.728 | 0.2 % |
+| `server.reattach_ms` | 4 | 4.884 | 8.664 | 77 % | 5.163 | 9.717 | 88 % |
+
+`key_to_frame_p50_ms`, `key_to_frame_p99_ms` and `pane_start_ms` fall into two groups in both engines: runs at about 0.04 ms
+(p50) and 3.3 ms (start), and runs at about 0.2 ms and 9.5 ms (runs 3 to 6 of the new engine against runs 1 and 7 to 10). In
+this session the group of a run was not tied to the engine; it follows the minute, probably the scheduler's choice of core and
+clock under load (a reading of the numbers, not proven). The old record, taken on a nearly idle machine, has 0.129 ms and
+9.8 ms. Memory repeats to within 1 %, and the lowest `update_encode_ms` of the new engine lies above the highest of the old
+one.
 
 ## Comparison
 
-Filled when the measurement on the new engine is done, with `node scripts/perf-compare.mjs --percent 10`.
+`node scripts/perf-compare.mjs --percent 10 perf/engine-old-darwin-arm64.json perf/engine-1.1.0-darwin-arm64.json` prints the
+**record** columns; the same command on the aggregate of the old engine's partner runs gives the **same session** columns.
+A change is in percent of the old value, positive meaning worse (slower, or more memory; for the MiB/s metrics lower
+throughput). Everything here is **measured under load**, the load averages are above.
+
+| Metric | Old record | 1.1.0 | Change against the record | Old, same session | Change against the same session | Verdict |
+|---|---|---|---|---|---|---|
+| `core.memory_pane_empty_mib` | 0.934 | 2.260 | +142.1 % | 0.933 | +142.3 % | **loss over 10 %** (all 10 pairs, spread 0.2 %) |
+| `server.memory_pane_empty_mib` | 0.430 | 2.805 | +552.8 % | 0.432 | +549.2 % | **loss over 10 %** (all 4 pairs, spread 0.8 %) |
+| `core.update_encode_ms` | 0.426 | 0.502 | +17.9 % | 0.438 | +14.6 % | **loss over 10 %** (all 10 pairs, +10 % to +27 %; lowest new run 0.477 ms is above highest old run 0.446 ms) |
+| `core.key_to_frame_p50_ms` | 0.129 | 0.142 | +10.3 % | 0.083 | +71.3 % | blurred by the load: runs fall into two groups (0.04 and 0.2 ms) for both engines; pairs run from 44 % faster to 141 % slower, 2 of 10 above 10 %, geometric mean of the pairs +13.4 % |
+| `core.key_to_frame_p99_ms` | 0.576 | 1.111 | +92.8 % | 0.682 | +62.9 % | blurred by the load: 0.085 to 3.26 ms between runs; geometric mean of the pairs +2.2 % |
+| `core.pane_start_ms` | 9.774 | 6.421 | -34.3 % | 4.468 | +43.7 % | blurred by the load: 3.2 to 10.0 ms between runs; 7 of 10 pairs above 10 %, geometric mean of the pairs +27.0 %, so a loss is possible |
+| `server.key_to_frame_p50_ms` | 0.517 | 1.017 | +96.9 % | 0.670 | +51.8 % | blurred by the load (up to 21.8): the new engine was higher in all 4 pairs (+3 % to +168 %), but the old one itself ran from 0.22 to 0.96 ms |
+| `server.key_to_frame_p99_ms` | 1.154 | 3.304 | +186.3 % | 2.910 | +13.5 % | blurred by the load: old 0.38 to 3.73 ms, new 2.5 to 4.4 ms |
+| `core.pane_output_mib_s` | 48.19 | 40.81 | +15.3 % (slower) | 42.71 | +4.5 % (slower) | no loss: in pairs 1 to 5 both engines ran at 39.5 to 40.8 MiB/s and in pairs 7 to 10 at 45 to 49 (pair 6: old 45.3, new 40.5); against the idle record both are lower; geometric mean of the pairs +0.7 % (faster) |
+| `core.parse_mib_s` | 64.55 | 68.78 | -6.6 % | 63.09 | -9.0 % (faster) | no loss; the new engine was faster in all 10 pairs (8 % to 17 %) |
+| `core.memory_pane_images_mib` | 65.98 | 69.68 | +5.6 % | 69.46 | +0.3 % | within 10 %; the difference against the record is the old engine's own change between sessions (67.9 to 73.9 MiB) |
+| `core.memory_pane_scrollback_mib` | 13.80 | 12.32 | -10.7 % | 13.80 | -10.7 % | less memory (a gain) |
+| `server.memory_pane_scrollback_mib` | 6.700 | 5.258 | -21.5 % | 6.724 | -21.8 % | less memory (a gain) |
+| `core.search_frame_100_ms` | 0.483 | 0.442 | -8.5 % | 0.497 | -11.2 % | faster, the newest match current (see "Search frames" for the other case) |
+| `core.search_frame_10000_ms` | 0.667 | 0.606 | -9.1 % | 0.685 | -11.5 % | faster, as above |
+| `server.reattach_ms` | 9.716 | 6.184 | -36.4 % | 9.090 | -32.0 % | faster; both engines varied from 4.9 to 9.7 ms between runs |
+
+Both commands print `PERF WORSE` (exit status 1): the status of the 10 % rule when a metric is over it, including the ones
+the load blurs. The perf comparison script does not know the noise; the verdict column is the reading of this record.
+
+### Losses over 10 % for the owner
+
+Judged clearly, in the same direction against the record and against the same session, with no overlap of the runs:
+
+1. **Memory of an empty pane**: `core.memory_pane_empty_mib` 0.934 to 2.260 MiB (+142 %) and `server.memory_pane_empty_mib`
+   0.430 to 2.805 MiB (+553 %). About 1.3 MiB more for every pane (core) and 2.4 MiB (server) at the first frame. Cause: see
+   "Cause".
+2. **Frame encoding**: `core.update_encode_ms` 0.426 to 0.502 ms (+18 % against the record, +15 % against the same session).
+   Cause: see "Cause".
+
+Not judged because the load blurs them, to be repeated on an idle machine before the owner relies on them: `core.key_to_frame_p50_ms`,
+`core.key_to_frame_p99_ms`, `core.pane_start_ms`, `server.key_to_frame_p50_ms`, `server.key_to_frame_p99_ms`. In every one of
+them the new engine's median is above the old one's; the size is not known. `core.pane_start_ms` is the most likely to be a
+real loss.
+
+Gains: scrollback memory (-10.7 % core, -21.8 % server), parse throughput (+9 %), search frames of the newest match (about -11 %)
+and reattach.
 
 ## Search frames
 

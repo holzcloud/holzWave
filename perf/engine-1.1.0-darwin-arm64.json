@@ -1,0 +1,106 @@
+{
+  "date": "2026-12-17",
+  "os": "darwin",
+  "arch": "arm64",
+  "cpu": "Apple M1 Max",
+  "cores": 10,
+  "commit": "1480c7a",
+  "metrics": {
+    "core.key_to_frame_p50_ms": {
+      "median": 0.142167,
+      "p95": 0.157854,
+      "unit": "ms",
+      "runs": 50
+    },
+    "core.key_to_frame_p99_ms": {
+      "median": 1.1105625,
+      "p95": 2.1577915,
+      "unit": "ms",
+      "runs": 50
+    },
+    "core.memory_pane_empty_mib": {
+      "median": 2.259765625,
+      "p95": 2.263671875,
+      "unit": "mib",
+      "runs": 50
+    },
+    "core.memory_pane_images_mib": {
+      "median": 69.68359375,
+      "p95": 72.5546875,
+      "unit": "mib",
+      "runs": 50
+    },
+    "core.memory_pane_scrollback_mib": {
+      "median": 12.322265625,
+      "p95": 12.326171875,
+      "unit": "mib",
+      "runs": 50
+    },
+    "core.pane_output_mib_s": {
+      "median": 40.805191268650596,
+      "p95": 41.28019680814003,
+      "unit": "mib_s",
+      "runs": 50
+    },
+    "core.pane_start_ms": {
+      "median": 6.42127075,
+      "p95": 6.9648335,
+      "unit": "ms",
+      "runs": 100
+    },
+    "core.parse_mib_s": {
+      "median": 68.78347241464692,
+      "p95": 69.4347700167054,
+      "unit": "mib_s",
+      "runs": 50
+    },
+    "core.search_frame_10000_ms": {
+      "median": 0.6064550000000001,
+      "p95": 0.745689255,
+      "unit": "ms",
+      "runs": 50
+    },
+    "core.search_frame_100_ms": {
+      "median": 0.44175872250000014,
+      "p95": 0.5292945924999999,
+      "unit": "ms",
+      "runs": 50
+    },
+    "core.update_encode_ms": {
+      "median": 0.5020063825,
+      "p95": 0.5129775124999998,
+      "unit": "ms",
+      "runs": 50
+    },
+    "server.key_to_frame_p50_ms": {
+      "median": 1.0173960000000002,
+      "p95": 1.11825,
+      "unit": "ms",
+      "runs": 36
+    },
+    "server.key_to_frame_p99_ms": {
+      "median": 3.3036875,
+      "p95": 5.0517915,
+      "unit": "ms",
+      "runs": 36
+    },
+    "server.memory_pane_empty_mib": {
+      "median": 2.80517578125,
+      "p95": 2.82080078125,
+      "unit": "mib",
+      "runs": 20
+    },
+    "server.memory_pane_scrollback_mib": {
+      "median": 5.2578125,
+      "p95": 5.2734375,
+      "unit": "mib",
+      "runs": 20
+    },
+    "server.reattach_ms": {
+      "median": 6.1839682499999995,
+      "p95": 8.867583,
+      "unit": "ms",
+      "runs": 40
+    }
+  }
+}
