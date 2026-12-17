@@ -44,8 +44,10 @@
 # (Docker, or npm for the app modes). A missing tool is a failed gate, never a skip.
 
 ZIG_VERSION=0.17.1
-# The Rust of the releases (RUST_VERSION in .github/workflows/release.yml).
+# The Rust of the releases (RUST_VERSION in .github/workflows/release.yml), and the rustup that installs it (RUSTUP_VERSION in
+# packaging/docker/Dockerfile; a test compares the two).
 RUST_VERSION=1.100.1
+RUSTUP_VERSION=1.29.3
 BASE_IMAGE=ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
 
 # HOLZWAVE_LINUX_ARCH=amd64 runs everything as linux/amd64 (on an Apple Silicon Mac Docker Desktop emulates it, with
@@ -102,15 +104,17 @@ fi
 
 # The image of the Linux runs, built once. Plan 06 builds on the same image.
 #
-# The Zig tarball is checked against the sha256 of ziglang.org's published index before it is unpacked, and
-# rustup comes from its official installer over TLS 1.2 or newer. Nothing downloaded here enters the repository.
+# The Zig tarball is checked against the sha256 of ziglang.org's published index before it is unpacked, and rustup-init is
+# the one of a pinned rustup, checked against the sha256 that rust-lang.org publishes next to it before it runs (never an
+# installer script piped into a shell, which nothing checks). Nothing downloaded here enters the repository.
 build_image() {
     echo "+ docker build -t $IMAGE (Dockerfile from stdin)"
     docker build ${PLATFORM:+--platform "$PLATFORM"} -t "$IMAGE" --build-arg "BASE_IMAGE=$BASE_IMAGE" --build-arg "ZIG_VERSION=$ZIG_VERSION" \
-        --build-arg "RUST_VERSION=$RUST_VERSION" - <<'DOCKERFILE'
+        --build-arg "RUST_VERSION=$RUST_VERSION" --build-arg "RUSTUP_VERSION=$RUSTUP_VERSION" - <<'DOCKERFILE'
 ARG BASE_IMAGE
 FROM ${BASE_IMAGE}
 ARG ZIG_VERSION
+ARG RUSTUP_VERSION
 ARG RUST_VERSION
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
@@ -132,8 +136,17 @@ RUN set -eu; \
     rm /tmp/zig.tar.xz; \
     ln -s /opt/zig/zig /usr/local/bin/zig; \
     test "$(zig version)" = "$ZIG_VERSION"
-RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain "${RUST_VERSION}" \
-    && test "$(/root/.cargo/bin/rustc --version | cut -d ' ' -f 2)" = "${RUST_VERSION}"
+RUN set -eu; \
+    triple="$(uname -m)-unknown-linux-gnu"; \
+    base="https://static.rust-lang.org/rustup/archive/${RUSTUP_VERSION}/${triple}"; \
+    curl --proto '=https' --tlsv1.2 -fsSL -o /tmp/rustup-init "${base}/rustup-init"; \
+    sha=$(curl --proto '=https' --tlsv1.2 -fsSL "${base}/rustup-init.sha256" | cut -d ' ' -f 1); \
+    case "$sha" in *[!0-9a-f]* | "") echo "unexpected rustup checksum: $sha" >&2; exit 1 ;; esac; \
+    echo "$sha  /tmp/rustup-init" | sha256sum -c -; \
+    chmod 0755 /tmp/rustup-init; \
+    /tmp/rustup-init -y --no-modify-path --profile minimal --default-toolchain "${RUST_VERSION}"; \
+    rm /tmp/rustup-init; \
+    test "$(/root/.cargo/bin/rustc --version | cut -d ' ' -f 2)" = "${RUST_VERSION}"
 ENV PATH=/root/.cargo/bin:${PATH}
 LABEL ch.holzcloud.holzwave.zig="${ZIG_VERSION}"
 LABEL ch.holzcloud.holzwave.rust="${RUST_VERSION}"

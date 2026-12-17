@@ -177,6 +177,24 @@ fn the_rust_of_the_container_the_release_workflow_and_the_flatpak_is_one_version
 }
 
 #[test]
+fn the_rustup_of_the_two_linux_images_is_one_pinned_version_and_its_installer_is_checked() {
+    let rustup = after(DOCKERFILE, "\nARG RUSTUP_VERSION=").expect("RUSTUP_VERSION in packaging/docker/Dockerfile");
+    assert!(rustup.split('.').count() == 3 && rustup.split('.').all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit())), "{rustup}");
+    let places = [Place { name: "scripts/linux-container-test.sh (RUSTUP_VERSION)", text: LINUX_CONTAINER, marker: "\nRUSTUP_VERSION=" }];
+    let found = disagreements("the rustup version", "packaging/docker/Dockerfile (RUSTUP_VERSION)", &rustup, &places);
+    assert!(found.is_empty(), "{found:#?}");
+    assert!(BUILDING.contains(&format!("rustup {rustup}")), "docs/building.md does not name rustup {rustup}");
+    // The release image of the Linux packages never runs an installer that nothing checks: no `sh.rustup.rs` pipe, and the
+    // pinned rustup-init is compared with the checksum published next to it before it runs.
+    assert!(!LINUX_CONTAINER.contains("sh.rustup.rs"), "scripts/linux-container-test.sh pipes the unchecked rustup installer into a shell");
+    assert!(LINUX_CONTAINER.contains("static.rust-lang.org/rustup/archive/${RUSTUP_VERSION}/"), "the image does not fetch the pinned rustup-init");
+    let check = LINUX_CONTAINER.find("rustup-init.sha256").expect("the image reads the published checksum of rustup-init");
+    let verify = LINUX_CONTAINER[check..].find("sha256sum -c -").expect("the image compares the checksum") + check;
+    let run = LINUX_CONTAINER[verify..].find("/tmp/rustup-init -y").expect("the image runs rustup-init") + verify;
+    assert!(check < verify && verify < run, "rustup-init runs before its checksum is compared");
+}
+
+#[test]
 fn a_changed_version_in_one_place_is_reported_with_both_places_and_both_values() {
     // The comparison helper is only as good as its failing case: a Dockerfile that says another Zig, and one that says nothing.
     let places = |text: &'static str| vec![Place { name: "the scratch Dockerfile", text, marker: "\nARG ZIG_VERSION=" }];
