@@ -25,10 +25,10 @@ update here. The Linux signatures described in [signing.md](signing.md) cover th
 
 | File | What |
 |---|---|
-| `packaging/flatpak/ch.holzcloud.holzwave.yml` | The manifest: GNOME 51 runtime and SDK (org.freedesktop 26.08), the Rust and Node 26 SDK extensions, Zig 0.17.1 as a build tool, the nine permissions with their reasons in comments, and the build of this repository inside the SDK with no network in any build step |
+| `packaging/flatpak/ch.holzcloud.holzwave.yml` | The manifest: GNOME 51 runtime and SDK (org.freedesktop 26.08), the Rust and Node 26 SDK extensions, Zig 0.17.1 and Rust 1.100.1 (from a signature-checked archive; the Rust extension of Flathub still ships 1.98.0) as build tools, the terminal engine built from four declared release files, the nine permissions with their reasons in comments, and the build of this repository inside the SDK with no network in any build step |
 | `packaging/flatpak/ch.holzcloud.holzwave.metainfo.xml` | AppStream: name, developer `holzcloud.ch`, links, licence `GPL-3.0-only`, branding colours, release notes, and a description that says it is a beta, which permissions it asks for and what is untested. It has no screenshots, because none exist |
 | `packaging/flatpak/ch.holzcloud.holzwave.desktop` | The desktop file (`Categories=System;TerminalEmulator;`) |
-| `packaging/flatpak/generated/` | Tool output, never edited by hand: the Zig packages of the terminal engine, the Cargo crates and the npm packages as hashed sources, the Ghostty commit, the one cargo command of the build, and the pin of the tool that made them |
+| `packaging/flatpak/generated/` | Tool output, never edited by hand: the Cargo crates and the npm packages as hashed sources, the one cargo command of the build, and the pin of the tool that made them (the Zig package list and the Ghostty commit of the old engine are still here and no build step reads them) |
 | `scripts/build-flatpak.sh` | `--check` (validate the three files), `--container-build` (build in Docker), `--engine-offline`, `--app-cli-free`, no argument (build and install on a Linux machine) |
 | `scripts/flatpak-generate-sources.sh` | Regenerates the Cargo and npm source files in a throw-away container, with `--check` |
 | `scripts/flatpak-zig-sources.sh` | Regenerates the Ghostty pin and the Zig package list |
@@ -61,13 +61,14 @@ Flatpak does not: the manifest installs only `holzwave-app`.
 4. `flatpak run ch.holzcloud.holzwave`, then check the shell in the sandbox, the host shell, job control, the SSH agent and the Secret Service by hand; none of them
    has been run.
 
-The first build takes a while (a release build of the whole app plus the Ghostty engine).
+The first build takes a while (a release build of the whole app plus the terminal engine).
 
 **No build step has network access.** flatpak-builder downloads every source the manifest declares before it starts the
-build, and each module then builds in a sandbox with no network. Every source is pinned by content: two Zig archives (a
-sha256 each), the Ghostty checkout (a git source at one commit), and three generated files with the Zig packages, the Cargo
-crates and the npm packages, each with a hash. Nothing in the build step downloads: the container run reads the build log
-and prints `flatpak-container-build: offline` only when it finds no download line from cargo or npm in it. That proof rests
+build, and each module then builds in a sandbox with no network. Every source is pinned by content: two Zig archives and two
+Rust archives (a sha256 each), the four files of the engine release (source, dependencies and a signature for each, a sha256
+each), and generated files with the Cargo crates and the npm packages, each with a hash. The old Ghostty checkout and the old
+Zig package list are still declared and no build step reads them. Nothing in the build step downloads: the container run
+reads the build log and prints `flatpak-container-build: offline` only when it finds no download line from cargo or npm in it. That proof rests
 on flatpak-builder's default (a module has no network unless it asks for it, and none does) plus the empty log; it was not
 shown with a separate probe from inside the sandbox.
 
@@ -78,6 +79,16 @@ run `sh scripts/flatpak-generate-sources.sh`, and commit the result; `sh scripts
 regenerates into a scratch folder and compares byte for byte, and tests compare the files with the lock files. Running them
 needs the network (that is the tool, not the Flatpak build). Whether Flathub accepts generated files made by a script that
 was written with AI help is a question for the maintainers, not settled ([flathub-submission.md](flathub-submission.md)).
+
+**The engine and the compiler.** The terminal engine is built inside the build by `scripts/engine.sh`, offline, from the four
+release files that the manifest declares; the script checks each against `packaging/engine/pin.txt` and the upstream
+signature again before it unpacks anything, so the Flatpak holds the same checked 1.1.0 build as the other packages. The
+Rust SDK extension of Flathub (`rust-stable`, org.freedesktop 26.08) ships Rust 1.98.0, and the engine binding needs 1.100,
+so the manifest installs the official Rust 1.100.1 archives (x86_64 and aarch64) as a build tool and refuses to build with
+another version. Each archive was checked against its upstream signature (the Rust release signing key, fingerprint
+`108F 6620 5EAE B0AA A8DD 5E1C 85AB 96E6 FA1B E5FE`) before its sha256 was written into the manifest. When the extension
+ships 1.100 or later, the archives can go. `sh scripts/build-flatpak.sh --engine-offline` builds the engine from the four
+files with the network cut and `--app-cli-free` builds the app against it, both in Docker on arm64.
 
 **The source of the module.** In the manifest the `holzwave` module reads the working tree (`type: dir`), so that the recipe
 builds what is on disk. That is a local recipe. For a submission the owner replaces it with a `git` source of this
@@ -231,8 +242,9 @@ Nothing changes outside a Flatpak: on macOS, Windows and a normal Linux session 
   server on this computer's own loopback address (Ollama, LM Studio, llama.cpp) is expected and not verified.
 - WebKitGTK starts its own helper processes; whether it runs the same inside the sandbox (its own sandbox for them) is shown by
   the first run.
-- x86_64 and aarch64 for Flathub, which builds both itself. Here only the aarch64 build ran, in a container. The manifest lists
-  both Zig archives, and the shared sources carry no architecture limit.
+- x86_64 and aarch64 for Flathub, which builds both itself. Here only aarch64 ran, in a container. The manifest lists both
+  Zig archives and both Rust archives; the x86_64 archives and the x86_64 engine build were not exercised, and the shared
+  sources carry no architecture limit.
 - The generated sources include registry-hosted native npm packages (the TypeScript compiler, esbuild and the canvas
   library ship binaries for every platform; the build unpacks only the one of its own machine). Whether Flathub accepts that is not known.
 
@@ -242,9 +254,15 @@ Checked (Docker Desktop, Ubuntu 26.04, arm64):
 
 - `sh scripts/build-flatpak.sh --check`: `flatpak-builder --show-manifest` reads the manifest without warning,
   `appstreamcli validate --no-net` and `desktop-file-validate` pass.
-- `sh scripts/build-flatpak.sh --container-build`: **the manifest built** in a privileged Docker container with Zig 0.17.1 and
+- `sh scripts/build-flatpak.sh --engine-offline` and `--app-cli-free` (arm64, Docker): the engine 1.1.0 built by
+  `scripts/engine.sh` from the four declared files with the network cut, the binding linked it, and the app built both with
+  the Tauri CLI and with plain cargo against it, neither a development build. That is the engine and the app step of the
+  manifest on the new engine; **flatpak-builder itself was not run on the moved manifest**, so the Rust 1.100.1 module, the
+  declared file sources and the build commands in the Flatpak sandbox were read by the validator (`--show-manifest`) only.
+- `sh scripts/build-flatpak.sh --container-build`: **the manifest built**, before it moved to the 1.1.0 engine and to Rust
+  1.100.1 (so this run is of the older manifest), in a privileged Docker container with Zig 0.17.1 and
   no network in any build step (the run printed `flatpak-container-build: offline`). It installed the GNOME 51 runtime, the SDK
-  and the two SDK extensions from Flathub, built the release app from 765 hashed crates, 115 npm packages and the Zig packages,
+  and the two SDK extensions from Flathub, built the release app from 765 hashed crates, 115 npm packages and the Zig packages of the old engine,
   removed Zig from the result, composed AppStream and exported the files, and `ldd` found every library of the binary in the
   runtime. That build is for **aarch64** (the architecture of the Docker VM on an Apple Silicon Mac), so it used the aarch64 Zig
   archive: the x86_64 archive and checksum of the manifest were not exercised, and the app was not started (no display, and
@@ -258,7 +276,7 @@ Checked (Docker Desktop, Ubuntu 26.04, arm64):
   disclosure in the manifest, the AppStream text and this page, the pinned build sources, no key, no foreign address, and what
   this page says about the network.
 
-Only the owner's machine shows: that the manifest builds there (the x86_64 Zig archive and checksum, the owner's Flatpak
+Only the owner's machine shows: that the manifest builds there (the x86_64 Zig and Rust archives and checksums, the owner's Flatpak
 and runtime versions), that the app starts under X11 and Wayland on each desktop, the icon and the name in the menu and on the
 task bar, that links and files open through the portals, and everything about the shells: that a pane starts in the sandbox
 by default, that the setting turns host panes on, that it reads `not available` without the permission, a host shell's
