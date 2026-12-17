@@ -332,6 +332,8 @@ mod tests {
         set(0o500);
         // The superuser writes here anyway (the container test run): there is then nothing to refuse.
         if std::fs::File::create(dir.join("probe")).is_ok() {
+            // Say so in the test output: a pass here means that nothing was tested.
+            eprintln!("SKIPPED a_directory_that_cannot_be_written: the superuser can write to a 0o500 directory");
             let _ = std::fs::remove_dir_all(&dir);
             return;
         }

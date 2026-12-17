@@ -495,8 +495,13 @@ fn a_write_that_does_not_stay_refuses() {
     let error = open(&Connection::standalone("x", target).unwrap()).unwrap_err();
     // On Linux the library already fails: it reads the last byte of the file before it appends, and there is none.
     // Elsewhere the write reports success and the read back finds nothing.
-    let why = if cfg!(target_os = "linux") { "failed to fill whole buffer" } else { "the file did not keep it" };
-    assert_eq!(error.why, format!("{NOT_SAVED}{why}"));
+    // On Linux the reason is the wording of a dependency's io error, so only its presence is asserted; the other text is ours.
+    if cfg!(target_os = "linux") {
+        let reason = error.why.strip_prefix(NOT_SAVED).unwrap_or_else(|| panic!("not the not-saved sentence: {:?}", error.why));
+        assert!(!reason.trim().is_empty(), "the refusal gives no reason: {:?}", error.why);
+    } else {
+        assert_eq!(error.why, format!("{NOT_SAVED}the file did not keep it"));
+    }
     assert_eq!(logins(&server), 0);
 }
 
