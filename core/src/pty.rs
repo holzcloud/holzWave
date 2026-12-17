@@ -473,7 +473,14 @@ mod lookup_tests {
 
     #[test]
     fn a_helper_that_cannot_be_started_gives_none() {
-        let command = Command::new("/nonexistent/holzwave-helper");
+        use std::os::unix::process::CommandExt;
+        let mut command = Command::new("/nonexistent/holzwave-helper");
+        // A hook that does nothing makes the standard library start the child with fork and exec, which reports a missing
+        // program to the caller on every kernel. Without it glibc uses posix_spawn, whose clone-and-wait step does not
+        // report the failed exec under Rosetta (an amd64 container on an Apple Silicon Mac): the child then ends at once
+        // with no output, and `spawn` succeeds.
+        // SAFETY: the hook runs in the child between fork and exec and does nothing at all.
+        unsafe { command.pre_exec(|| Ok(())) };
         assert_eq!(output_within(command, Duration::from_secs(1)), None);
     }
 }
