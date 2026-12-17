@@ -561,6 +561,11 @@ fn after_a_resync_a_reconnect_and_older_lines_the_pane_holds_what_a_new_pane_wou
     wait_text(&pane, NOTICE_RESYNCING);
     session.serve(&mut conn, &request, WriterView::Writing, 100);
     wait_for("the state to end", || pane.remote_view().is_some_and(|v| v.state == RemoteState::None));
+    // The state ends with the answer, before the pane has read the snapshot that follows it: wait for the new content.
+    wait_for("the fresh screen", || {
+        let text = screen(&pane);
+        text.contains("marker-end") && !text.contains(NOTICE_RESYNCING)
+    });
     assert_eq!(pane_snapshot(&pane, 1000).0, session.fresh(100), "after a resync");
     assert!(!screen(&pane).contains(NOTICE_RESYNCING));
 

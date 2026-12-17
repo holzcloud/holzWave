@@ -493,7 +493,10 @@ fn a_write_that_does_not_stay_refuses() {
     target.host_key = holzwave_core::ssh::HostKeyPolicy::Ask;
     target.host_key_prompter = Some(Person::says(HostKeyAnswer::Trust));
     let error = open(&Connection::standalone("x", target).unwrap()).unwrap_err();
-    assert_eq!(error.why, format!("{NOT_SAVED}the file did not keep it"));
+    // On Linux the library already fails: it reads the last byte of the file before it appends, and there is none.
+    // Elsewhere the write reports success and the read back finds nothing.
+    let why = if cfg!(target_os = "linux") { "failed to fill whole buffer" } else { "the file did not keep it" };
+    assert_eq!(error.why, format!("{NOT_SAVED}{why}"));
     assert_eq!(logins(&server), 0);
 }
 

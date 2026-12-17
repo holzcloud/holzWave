@@ -330,6 +330,11 @@ mod tests {
         let dir = scratch("readonly");
         let set = |mode: u32| std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(mode)).unwrap();
         set(0o500);
+        // The superuser writes here anyway (the container test run): there is then nothing to refuse.
+        if std::fs::File::create(dir.join("probe")).is_ok() {
+            let _ = std::fs::remove_dir_all(&dir);
+            return;
+        }
         let made = load_or_make(&dir);
         set(0o700);
         assert_eq!(made.unwrap_err(), InstallError::NotWritten);
