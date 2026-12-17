@@ -1,0 +1,41 @@
+# SPDX-FileCopyrightText: 2026 holzcloud.ch
+# SPDX-License-Identifier: GPL-3.0-only
+#
+# The upstream Ghostty security advisories a person has reviewed against the engine holzWave links, read by
+# scripts/engine-advisories.sh (the release checklist runs it). Hand-maintained.
+#
+# One line per advisory, four fields separated by a tab:
+#   GHSA id, scope, fix commit, one-line summary
+#
+# scope:  library  the advisory reaches libghostty-vt, or terminal code the engine shares with the app. The fix commit is
+#                  40 lower-case hex digits; the script marks the advisory FIXED only when GitHub's compare of that commit
+#                  and the pinned engine commit says the pin contains it.
+#         app      the advisory is about the Ghostty application only (macOS UI, shell integration, tmux control mode,
+#                  window layout, the app's own paste or link handling). The fix commit is "-". The advisory is listed
+#                  as NOT-IN-LIBRARY and never stops a release. If the live advisory names libghostty-vt as a package,
+#                  the script reports it UNREVIEWED instead, so a scope that was set too lightly cannot pass.
+#
+# An advisory that is not in this file is UNREVIEWED and stops the release step. To review a new one: read it at
+# https://github.com/ghostty-org/ghostty/security/advisories, add a line here with the scope and, for a library advisory,
+# the commit its text names as the fix (for an advisory fixed only "in v1.4.0" the commit of that release tag stands for
+# the fix, which can only err towards MISSING), then run the script again.
+#
+# Reviewed 2026-12-17 against the 18 advisories published at that date.
+GHSA-w9q4-5jvv-mcv4	library	e257bb45e6d4d61c14eacdc717be89c6110f99ff	Memory corruption when clearing the screen prunes the cursor page
+GHSA-jqr7-69mm-v35h	library	0af5c9e55c5b790de15aa7c7fcd90472b41c53cd	Crash when narrowing a very wide page in libghostty-vt
+GHSA-qjfx-r533-6vx3	library	65ff54c67df3d55e3ebf4dd31c7afa93c4cfb922	Use-after-free when scrollback line limit prunes the cursor page
+GHSA-3r5j-c6rj-xq2v	library	44c4c8f55d49e124f19492402a993978949f1326	Unbounded memory growth via repeated Kitty clipboard aliases
+GHSA-mhff-mv4q-fp63	library	83fb95624b0439ee660c2679b43b38c8b63769cd	Kitty graphics protocol: DoS, integer overflows, resource leaks (fixed in v1.4.0, the commit of that tag)
+GHSA-4hwh-wx3w-3fqg	library	83fb95624b0439ee660c2679b43b38c8b63769cd	Carriage returns in pasted text bypass paste protection, also via ghostty_paste_is_safe (fixed in v1.4.0, the commit of that tag)
+GHSA-2r63-vmw6-3m3c	app	-	Crafted directory names can send arbitrary escape sequences via zsh shell integration
+GHSA-hp9c-qp4q-cpw3	app	-	Crash via zero-sized pane layouts in tmux control mode
+GHSA-v8cw-fg4j-jcc4	app	-	Dragged text bypasses paste protection on macOS
+GHSA-mfw9-xcr3-7gfp	app	-	Links detected in terminal output can lead to arbitrary command execution on macOS
+GHSA-hcr9-7hcr-mjm8	app	-	Crash via out of bounds scroll region in tmux control mode
+GHSA-mxqx-236q-wrv7	app	-	Control characters in filenames can execute different commands than confirmed on macOS
+GHSA-cw69-wm67-5pv8	app	-	Crafted OSC 8 hyperlinks can lead to arbitrary command execution on macOS
+GHSA-4jxv-xgrp-5m3r	app	-	Arbitrary command execution via control characters in paste and drag-and-drop operations
+GHSA-q9fg-cpmh-c78x	app	-	Ghostty can be used as a vector for privilege escalation from other vulnerable or malicious sources
+GHSA-98wc-794w-gjx3	app	-	File descriptors leaked to shell
+GHSA-hfg5-8q2c-crhc	app	-	The file created by write_*_file actions have global read permissions
+GHSA-5hcq-3j4q-4v6p	app	-	Improper handling of window title sequences can lead to arbitrary command execution
