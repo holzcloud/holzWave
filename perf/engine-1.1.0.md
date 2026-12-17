@@ -203,12 +203,43 @@ No test of the old engine's tree is missing from the Rust test list, and no `#[i
 Known failures: none. An earlier workspace run on a heavily loaded machine had three timeouts in the picture-cap tests of
 `server/tests/worker.rs`; that target passed alone right after, and in the run above.
 
-These suites were not run on Linux. On Windows only the check named under "Platforms" ran, before the goldens were
-rewritten.
+These suites were not run on Linux, except the core suite named under "Platforms". On Windows only the check named under
+"Platforms" ran, before the goldens were rewritten.
 
 ## Platforms
 
-Filled when the measurement on the new engine is done. So far only macOS on arm64 is measured.
+Filled when the measurement on the new engine is done. So far only macOS on arm64 is measured. No Linux machine ran anything
+below; every Linux row ran in a Docker container (Ubuntu, Rust 1.100.1, Zig 0.17.1) on the Apple Silicon Mac of "Machine",
+with a Docker VM of about 8 GiB and two cargo jobs. Nothing in this section is a measurement of speed.
+
+**Linux aarch64, native arm64 container, 2026-12-17.** The engine was built in the container by `scripts/engine.sh` from the
+two checked archives (never the Mac's build).
+
+- `sh scripts/linux-container-test.sh core`: 139 test binaries, 3057 passed, 0 failed, 47 ignored;
+  `the_linked_engine_is_the_pinned_version_and_optimize_mode` passes.
+- `sh scripts/web-container-test.sh image`: the server image builds its own engine and passes its 62 runtime checks.
+- `sh scripts/release-linux-arm64.sh 0.0.1`: the deb, the rpm and the AppImage were built and read back as aarch64 (583 s
+  with the images already built). The application binary holds the engine's version record (library version 1.1.0, target
+  aarch64-linux-gnu). The packages were not started, not on ARM Linux hardware and not in the container (it has no display).
+
+**Linux x86_64, emulated (Rosetta) amd64 container, 2026-12-17.** Zig is not started under emulation: `scripts/engine.sh build
+x86_64-unknown-linux-gnu` ran on the Mac and only that folder was mounted read-only into the container. The whole core mode
+(`HOLZWAVE_LINUX_ARCH=amd64 sh scripts/linux-container-test.sh core`, no test left out) ran in two passes:
+
+- First pass, with the default test threads: 139 test binaries, 3042 passed, **15 failed**, 47 ignored. 14 were time-bound
+  tests (cancel, retry, redirect and attach tests of `ai_agent`, `ai_http`, `pane_images`, `pool_shell` and `remote_pane`) that
+  missed their bounds under emulation; they pass when run one at a time (checked by a rerun of those tests with
+  `--test-threads=1`). One was deterministic: `pty::lookup_tests::a_helper_that_cannot_be_started_gives_none`, because glibc's
+  `posix_spawn` does not report a failed exec under Rosetta (checked with a small program in both containers: spawn of a missing
+  program fails on arm64 and succeeds on amd64). That function is used by the macOS lookup only, so no product behaviour was
+  affected; the test now starts the child with fork and exec. None of the 15 involves the engine.
+- Second pass, after that test change and with one test thread per binary on an emulated architecture (the script does that by
+  itself; the same tests run): 139 test binaries, **3057 passed, 0 failed, 47 ignored**, the same counts as the arm64
+  container; `the_linked_engine_is_the_pinned_version_and_optimize_mode` passes on x86_64. About 25 minutes with a warm target
+  volume.
+
+**Not run.** x86_64 Linux packages (they are built on a native amd64 machine only; the emulated package route was not run on the
+checked engine). Any Linux machine, desktop or display. The server and app suites on Linux, the Linux perf group, the Flatpak.
 
 **Windows x86_64 MSVC, build and test check (no measurement).** GitHub `windows-2025` runner, commit `c614053`, run
 `49821213155` of `windows-engine.yml`, 2026-12-16: the engine built from the checked source release, 56 tests of

@@ -29,8 +29,9 @@ The result is a `.deb`, an `.rpm` and an AppImage, for x86_64 and for aarch64. T
   npm, git, the system libraries.
 - **Build only locally**, on your own machine.
 - x86_64 for 0.0.1. The container route below is arm64 on an Apple Silicon Mac, a stand-in for structure and tests; the
-  preview packages of the next-but-one section are built in an emulated amd64 container, and the aarch64 preview packages in
-  the native arm64 one (the section after it).
+  aarch64 preview packages are built in the native arm64 container (the section after next). x86_64 packages are built on a
+  native amd64 machine only: on the checked engine (libghostty-vt 1.1.0) none was built from a Mac, see
+  [How the engine gets into each Linux build](#how-the-engine-gets-into-each-linux-build).
 
 ## Packages
 
@@ -118,7 +119,8 @@ cd holzWave
 zig version                           # must print exactly 0.17.1; if not, fix this before anything else
 npm --prefix app ci                   # the Tauri CLI, TypeScript and the browser-test driver; nothing else
 npm --prefix app run build            # compiles the page into app/dist (the app build needs it)
-cargo test --workspace                # the first run builds the terminal engine with Zig: minutes
+sh scripts/engine.sh build            # fetches, checks and builds the terminal engine (Zig 0.17.1): minutes, once
+cargo test --workspace                # links the engine of .engine/ (the folder .cargo/config.toml names)
 npm --prefix app test
 cargo run -p holzwave-app             # the app itself
 ```
@@ -195,13 +197,51 @@ sh scripts/linux-container-bundle.sh          # builds the deb and rpm, inspects
 
 The packages of the second script are copied to `target/linux-bundle/`. On an Apple Silicon Mac the container is arm64:
 a stand-in for the x86_64 structure, the dependencies and the tests, **not** for graphics, input methods or the CPU. The
-release build of the engine fetches Zig packages from the network the first time (some from codeberg.org); the bundle
-script's header says what to do when that host is down. Both scripts print `ok` as their last line and exit non-zero
+container builds its own engine, see the next section. Both scripts print `ok` as their last line and exit non-zero
 otherwise; a missing Docker is a failed gate, not a skip.
+
+## How the engine gets into each Linux build
+
+The terminal engine is libghostty-vt 1.1.0, built from the official source release and its dependency archive by
+`scripts/engine.sh`. It checks both archives against the pin (size, SHA-256, the upstream signature) before it unpacks
+them, builds with the empty Zig cache of a clean folder, and nothing fetches a Zig package from the network: the old
+override `GHOSTTY_ZIG_SYSTEM_DIR` is gone from the container scripts. Zig 0.17.1 and Rust 1.100.1 are in the container
+image (the image is built again when its labels differ). The engine of the Mac is never streamed into a container
+(`.engine` is left out of the tree and of every Docker build context).
+
+| Container | Where the engine is built |
+|---|---|
+| arm64 (native on an Apple Silicon Mac): `linux-container-test.sh`, `linux-container-bundle.sh`, `release-linux-arm64.sh`, `server-standin.sh drive`, `perf-check.sh container` | Inside the container, by `scripts/engine.sh build` into the target volume, from the two archives the Mac fetched and checked and mounts read-only. |
+| the server image (`packaging/docker/Dockerfile`) | In the builder stage, by the same script, from archives that are checked again on every image build. |
+| amd64 on an Apple Silicon Mac (`HOLZWAVE_LINUX_ARCH=amd64`, emulated) | On the Mac, for `x86_64-unknown-linux-gnu`; only that one folder is mounted read-only. Zig crashes when it runs under emulation, so it is never started there. |
+| a native amd64 or arm64 Linux machine | `sh scripts/engine.sh build`, as in the steps above. |
+
+The helper is `scripts/engine-container.sh`, sourced by those scripts. Every container run needs cargo on the Mac as well,
+because the archives are checked there first.
+
+**What ran on the checked engine, and what did not** (2026-12-17, an Apple Silicon Mac with a Docker VM of about 8 GiB):
+
+- The core suite in the native arm64 container: 3057 tests passed, 0 failed, 47 ignored.
+- The aarch64 packages (`sh scripts/release-linux-arm64.sh 0.0.1`): the deb, the rpm and the AppImage were built and read back
+  as aarch64. They were not started on ARM Linux hardware.
+- The server image and its runtime check (`sh scripts/web-container-test.sh image`).
+- The whole core suite as linux/amd64 (emulated with Rosetta) against an engine built on the Mac for x86_64 Linux: 139 test
+  binaries, 3057 passed, 0 failed, 47 ignored, the same counts as the arm64 container, and the engine version test passes on
+  x86_64. An emulated run uses one test thread per binary; with a thread per core 14 time-bound tests missed their bounds
+  (they pass alone), which is a property of the emulation, not of the engine. About 25 minutes with a warm target volume.
+- **x86_64 packages were not built** on the checked engine (only the x86_64 tests ran, under emulation). They are built on a native amd64 machine; the emulated route of
+  the next section was not run again after the engine moved, and its steps that run Zig under emulation (the `wsh` builds) are
+  not known to work with Zig 0.17.1. No Linux machine ran any of this.
 
 ## The preview packages built from a Mac (x86_64, emulated)
 
-Until a Linux machine builds the packages itself, the owner builds x86_64 packages **on the Mac**, in an amd64 Docker
+> [!NOTE]
+> **Not run on the checked engine.** This route made the x86_64 preview packages before libghostty-vt 1.1.0. Its scripts now
+> build the engine for x86_64 Linux on the Mac and mount it (see above), but the route was **not run again**: no x86_64 package
+> was built after the engine moved, and the x86_64 packages are built on a native amd64 machine only. The text below says
+> what the route did before.
+
+Until a Linux machine builds the packages itself, the owner built x86_64 packages **on the Mac**, in an amd64 Docker
 container:
 
 ```sh
@@ -336,23 +376,18 @@ Open an issue and say which step of **this guide** failed, with its exact messag
 
 ## What was and was not verified
 
-Verified in a Linux container on a Mac (Ubuntu 26.04.1, arm64, rustc 1.99). The rows below were made with Zig 0.16.0 and have
-**not** been repeated with Zig 0.17.0 (the move of 2026-11-01), except where a row says so. Repeated with Zig 0.17.0 in that
-container: the image build (`scripts/linux-container-test.sh image`, which unpacks the 0.17.0 archive after the checksum
-check and now rebuilds an image that holds another Zig), the terminal engine builds there, and
-`CARGO_BUILD_JOBS=1 sh scripts/linux-container-test.sh server` passes (53 test binaries; without the job limit the linker
-of the 8 GiB Docker VM was killed once). The GNU-ABI and Linux cross builds of `scripts/cross-check.sh all` also pass with
-Zig 0.17.0. The move to Zig 0.17.1 (2026-11-06) was checked on a Mac only (engine build and core tests); the container, the Linux
-builds and the Docker image were not run with 0.17.1.
-
+Verified in Linux containers on an Apple Silicon Mac, on 2026-12-17, with libghostty-vt 1.1.0, Rust 1.100.1 and Zig 0.17.1: the
+core suite in the native arm64 container (Ubuntu 26.04, 3057 passed), the whole core suite as emulated linux/amd64 (Ubuntu 24.04,
+3057 passed), the aarch64 packages, and the server image. The rows marked "before the engine moved" were last made with an
+earlier engine and Zig and were **not repeated**.
 
 | What | How |
 |---|---|
-| The core tests and the app crate's tests pass on Linux | `sh scripts/linux-container-test.sh all` |
-| `scripts/env.sh` sourced by dash, bash and zsh finds `$HOME/.holzwave/zig-0.17.1` and `$HOLZWAVE_ZIG_DIR`, never exits, and leaves the macOS `PATH` exactly as it was | run in the container and on the Mac |
-| The release build, a deb, an rpm and an AppImage; the deb and rpm have the right dependencies, files, icons, categories, keywords and no install script | `sh scripts/linux-container-bundle.sh` |
-| The same for x86_64: the release build, deb, rpm and AppImage in an amd64 container (Ubuntu 24.04, emulated); each is read back as x86_64 and the AppImage is opened without being run | `sh scripts/release-linux-container.sh <version>` |
-| The same for aarch64: the release build, deb, rpm and AppImage in the native arm64 container; each is read back as aarch64 and the AppImage is opened without being run | `sh scripts/release-linux-arm64.sh <version>` |
+| The core tests pass on Linux, on arm64 (native container) and on x86_64 (emulated, one test thread per binary); the app crate's tests were last run before the engine moved and **not repeated** | `sh scripts/linux-container-test.sh core`, with `HOLZWAVE_LINUX_ARCH=amd64` for x86_64 |
+| `scripts/env.sh` sourced by dash, bash and zsh finds `$HOME/.holzwave/zig-0.17.1` and `$HOLZWAVE_ZIG_DIR`, never exits, and leaves the macOS `PATH` exactly as it was | run in the container and on the Mac, before the engine moved; not repeated |
+| The release build, a deb, an rpm and an AppImage; the deb and rpm have the right dependencies, files, icons, categories, keywords and no install script (run through the aarch64 row below on 1.1.0) | `sh scripts/linux-container-bundle.sh` |
+| The same for x86_64: the release build, deb, rpm and AppImage in an amd64 container (Ubuntu 24.04, emulated); each is read back as x86_64 and the AppImage is opened without being run. Made before the engine moved to 1.1.0; **not repeated** since | `sh scripts/release-linux-container.sh <version>` |
+| The same for aarch64: the release build, deb, rpm and AppImage in the native arm64 container, on libghostty-vt 1.1.0 built in the container; each is read back as aarch64 and the AppImage is opened without being run | `sh scripts/release-linux-arm64.sh <version>` |
 | The Debian family package names exist on Ubuntu 26.04; the Fedora family names exist on Fedora 44 | `apt-cache policy`, `dnf repoquery` in containers |
 | The commands that unpack Zig have the shape of the container image's own (checksum from the published index, `tar --strip-components=1`) | the image build of `scripts/linux-container-test.sh` |
 | The graphics section's symptoms, variables and their order | the Tauri documentation page "Linux Graphics Issues" (<https://v2.tauri.app/develop/debug/linux-graphics/>), read on 2026-10-12 |
