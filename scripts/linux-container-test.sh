@@ -305,6 +305,19 @@ if [ "$mode" != core ]; then
     (cd "$root" && npm --prefix app run build) || exit 1
 fi
 
+# Under emulation (amd64 on an Apple Silicon Mac) a test binary runs several times slower, and with a thread per core the
+# time bounds of the cancel, retry and attach tests are missed (14 tests of the core suite failed that way in the first
+# full run and passed alone). The same tests run, one at a time per binary. Arguments of the caller win.
+if [ $# -eq 0 ] && [ -n "$PLATFORM" ]; then
+    case "$(uname -m)" in
+        x86_64 | amd64) ;;
+        *)
+            echo "linux-container-test: emulated $PLATFORM: one test thread per binary"
+            set -- --test-threads=1
+            ;;
+    esac
+fi
+
 if [ $# -gt 0 ]; then
     # shellcheck disable=SC2086  # $package is one or two words by construction
     run_tests $package -- "$@"
