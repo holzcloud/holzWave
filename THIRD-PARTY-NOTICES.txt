@@ -23,7 +23,7 @@ copied from the file named with it.
 --------------------------------------------------------------------------------
 Ghostty (libghostty-vt, the terminal engine)
 
-Version: commit 521cf2c5d30bd48028ca61546c64e7913764073d
+Version: libghostty-vt 1.1.0, tag vt-1.1.0, commit 58deb5fb92503433c9da25047f9e7932b0ef1a2c (the official source release, built by holzWave in ReleaseSafe with Zig 0.17.1)
 Upstream: https://github.com/ghostty-org/ghostty
 In holzWave: linked into every holzWave binary that has a terminal (statically, as libghostty-vt)
 Licence: MIT
@@ -89,7 +89,7 @@ Zig compiler, standard library and compiler-rt
 
 Version: 0.17.1 (the compiler that builds libghostty-vt; the standard library and compiler-rt code are compiled into it)
 Upstream: https://github.com/ziglang/zig
-In holzWave: inside libghostty-vt (ghostty-vt-static_zcu.o and compiler_rt.o); Ghostty also carries copies of standard library code in src/lib/compat, src/datastruct and src/lib/parse_int.zig, which its README says are used under the same MIT licence
+In holzWave: inside libghostty-vt (ghostty-vt-static_zcu.o and compiler_rt.o); Ghostty also carries copies of standard library code in src/lib/compat, src/datastruct and src/lib/parse_int.zig, which its README (src/lib/compat/README.md) says are used under the same MIT licence
 Licence: MIT
 
 [LICENSE of the Zig 0.17.1 installation]
@@ -119,7 +119,7 @@ THE SOFTWARE.
 --------------------------------------------------------------------------------
 Highway (SIMD library of Google, in libghostty-vt)
 
-Version: 1.2.0 (Zig package N-V-__8AAGmZhABbsPJLfbqrh6JTHsXhY6qCaLAQyx25e0XE)
+Version: 1.2.0 (Zig package N-V-__8AAGmZhABbsPJLfbqrh6JTHsXhY6qCaLAQyx25e0XE, commit 66486a10623fa0d72fe91260f96c892e41aceb06)
 Upstream: https://github.com/google/highway
 In holzWave: compiled into libghostty-vt (targets.cc, per_target.cc, abort.cc); the library files are Apache-2.0, abort.cc is Apache-2.0 and BSD-3-Clause
 Licence: Apache-2.0 (targets.cc, per_target.cc) and Apache-2.0 OR BSD-3-Clause (abort.cc)
@@ -360,7 +360,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 --------------------------------------------------------------------------------
 Wuffs (image decoders of Google, in libghostty-vt)
 
-Version: Zig package N-V-__8AAP5JWgCGP_AD0teWpa4krRvE9VPZzvviGdbmN4jI, release/c/wuffs-v0.4.c
+Version: 0.4.0-alpha.10 (WUFFS_VERSION_STRING 0.4.0-alpha.10+3966.20260623 in release/c/wuffs-v0.4.c; Zig package N-V-__8AAP5JWgCGP_AD0teWpa4krRvE9VPZzvviGdbmN4jI)
 Upstream: https://github.com/google/wuffs
 In holzWave: compiled into libghostty-vt (wuffs-v0.4.o): the PNG and zlib decoders for terminal graphics
 Licence: Apache-2.0 OR MIT (the MIT licence is given)
@@ -401,7 +401,7 @@ DEALINGS IN THE SOFTWARE.
 --------------------------------------------------------------------------------
 simdutf (Unicode conversion of Daniel Lemire and others, vendored in Ghostty)
 
-Version: 9.0.0 (SIMDUTF_VERSION of pkg/simdutf/vendor/simdutf.h, the Ghostty tree at the pinned commit)
+Version: 9.0.0 (SIMDUTF_VERSION of pkg/simdutf/vendor/simdutf.h, the vendored copy in the libghostty-vt 1.1.0 source release)
 Upstream: https://github.com/simdutf/simdutf
 In holzWave: compiled into libghostty-vt (simdutf.o)
 Licence: Apache-2.0 OR MIT (the MIT licence is given)
@@ -477,7 +477,7 @@ POSSIBILITY OF SUCH DAMAGE.
 --------------------------------------------------------------------------------
 uucode (Unicode tables and algorithms in Zig, used by Ghostty)
 
-Version: 0.2.0 (Zig package uucode-0.2.0-ZZjBPoGFVgCiflJNFc6Io8xzC67B6PA5bUkk4LT0kCxg, commit ea62149739404a73c202b48a33bf6dd2af4bd9b0)
+Version: 0.2.0 (Zig package uucode-0.2.0-ZZjBPm6FVgBcY-79AHV8ckQj86z0JwOyVyj89VeZrEiv, commit 1fb73433bba5d93366c57f23ff2e9d7939746500; its data files are the Unicode Character Database 18.0.0)
 Upstream: https://github.com/jacobsandlund/uucode
 In holzWave: compiled into libghostty-vt (ghostty-vt-static_zcu.o names its source files): grapheme and width tables
 Licence: MIT; its tables derive from the Unicode Character Database (Unicode-3.0); its UTF-8 decoder is the DFA of Bjoern Hoehrmann (MIT)
@@ -515,7 +515,7 @@ See [./licenses](./licenses) for licenses of code being used in the repo:
 * [LICENSE_Bjoern_Hoehrmann](./licenses/LICENSE_Bjoern_Hoehrmann)
 * [LICENSE_unicode](./licenses/LICENSE_unicode)
 
-[licenses/LICENSE_Bjoern_Hoehrmann of uucode at that commit (the same decoder is the base of Ghostty's src/terminal/UTF8Decoder.zig)]
+[licenses/LICENSE_Bjoern_Hoehrmann of uucode at commit 1fb73433bba5d93366c57f23ff2e9d7939746500 (read from the upstream repository, because the package in the deps archive does not carry the licenses folder; the same decoder is the base of Ghostty's src/terminal/UTF8Decoder.zig)]
 
 From https://bjoern.hoehrmann.de/utf-8/decoder/dfa/
 
@@ -527,15 +527,13 @@ The above copyright notice and this permission notice shall be included in all c
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-[licenses/LICENSE_unicode of uucode at that commit]
-
-https://www.unicode.org/license.txt
+[licenses/LICENSE_unicode of uucode at commit 1fb73433bba5d93366c57f23ff2e9d7939746500 (read from the upstream repository, as above), with the year range of the current text at https://www.unicode.org/license.txt: the data files of this release are Unicode 18.0.0 and say (c) 2026 Unicode, Inc., and uucode's own copy says 1991-2025; the two texts are otherwise the same]
 
 UNICODE LICENSE V3
 
 COPYRIGHT AND PERMISSION NOTICE
 
-Copyright © 1991-2025 Unicode, Inc.
+Copyright © 1991-2026 Unicode, Inc.
 
 NOTICE TO USER: Carefully read the following legal agreement. BY
 DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR
@@ -572,9 +570,41 @@ dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 
 --------------------------------------------------------------------------------
+translate_c (the C-to-Zig translator package of the Zig project, in libghostty-vt)
+
+Version: 2.0.0 (Zig package translate_c-2.0.0-Q_BUWltOBwBYABF84EUL208pIFeUIwbBs29FmVBaafN5, commit 02ff0c523fb92a38939b04d0145c4a9602a74d56)
+Upstream: https://github.com/ziglang/translate-c
+In holzWave: the 1.1.0 source release lists it as linked (deps/libghostty-vt-third-party.json, use "linked"), because helper functions of the package are reachable from every translated C header. No member of the static library names it, so what it adds to the library, if anything, is small; its licence is given because upstream lists it as linked
+Licence: MIT
+
+[LICENSE of the translate_c package, the same bytes as the LICENSE of the Zig 0.17.1 installation above]
+
+The MIT License (Expat)
+
+Copyright (c) Zig contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+--------------------------------------------------------------------------------
 Chromium DOM key code data (used by Ghostty)
 
-Version: src/input/keycodes.zig of the pinned Ghostty commit says it is based on the Chromium source (ui/events/keycodes/dom/dom_code_data.inc)
+Version: src/input/keycodes.zig of the libghostty-vt 1.1.0 source release says it is based on the Chromium source (ui/events/keycodes/dom/dom_code_data.inc)
 Upstream: https://chromium.googlesource.com/chromium/src/+/main/LICENSE
 In holzWave: inside libghostty-vt (the key code table)
 Licence: BSD-3-Clause
@@ -612,7 +642,7 @@ Licence: BSD-3-Clause
 --------------------------------------------------------------------------------
 X11 colour names (rgb.txt, used by Ghostty)
 
-Version: src/terminal/res/rgb.txt of the pinned Ghostty commit, sourced from https://gitlab.freedesktop.org/xorg/app/rgb
+Version: src/terminal/res/rgb.txt of the libghostty-vt 1.1.0 source release, sourced from https://gitlab.freedesktop.org/xorg/app/rgb
 Upstream: https://gitlab.freedesktop.org/xorg/app/rgb
 In holzWave: inside libghostty-vt (the colour name table)
 Licence: MIT-style X11 licences (the COPYING file of the project)
@@ -664,13 +694,20 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-Evidence for the Zig part: the static archive libghostty-vt.a has the same members on macOS arm64,
-Linux x86_64, the Flatpak engine build and Android arm64 (base64, codepoint_width, compiler_rt,
-ghostty-vt-static_zcu, index_of, vt, wuffs-v0.4, simdutf, abort, per_target, targets, highway_zcu).
-Zig packages of the Ghostty tree that are not in that archive and so not linked: zlib, pixels (test
-images of the Wuffs package), aro and translate-c (build tools), libxev, vaxis, z2d, zf and the
-other packages of the application, and ghostty-themes. The archive references no C++ runtime
-library (no libc++ symbols), so none is included.
+Evidence for the Zig part: the static library of the libghostty-vt 1.1.0 build has the same members
+on macOS arm64, Linux x86_64, Linux arm64 and Windows x86_64 (gnu), the four targets holzWave built it
+for with scripts/engine.sh (base64, codepoint_width, compiler_rt, ghostty-vt-static_zcu, index_of,
+utf8_count, vt, wuffs-v0.4, simdutf, abort, per_target, targets, highway_zcu; the Windows library has
+the same members as .obj files). utf8_count is Ghostty's own code. The only Zig package whose files the
+objects name is uucode. The libraries of the Flatpak and Android builds were not checked, because
+those builds have not been made on this engine. Packages of the deps archive that are not linked:
+aro (MIT, a build tool; its licence texts are in the archive). The source release lists exactly
+highway, simdutf, translate_c, uucode and wuffs as linked and aro as a build tool
+(deps/libghostty-vt-third-party.json); each licence text above was compared with the upstream
+repository at the commit or tag of the package. No C++ runtime library is included: the symbol tables of the
+macOS arm64 and the two Linux libraries hold no undefined C++ runtime symbol, and the Windows (gnu)
+library leaves two (__cxa_pure_virtual and one libstdc++ assertion function) as weak externals that
+default to definitions inside the library; the linked executable names no C++ runtime library.
 
 --------------------------------------------------------------------------------
 SQLite

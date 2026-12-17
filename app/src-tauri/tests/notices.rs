@@ -441,13 +441,27 @@ fn the_notices_name_the_components_cargo_does_not_see_at_the_versions_that_are_p
     let notices = text("THIRD-PARTY-NOTICES.txt");
     let has = |what: &str, why: &str| assert!(notices.contains(what), "THIRD-PARTY-NOTICES.txt lacks `{what}` ({why}): update the OTHER COMPONENTS part of packaging/notices/about.hbs and run `{REGENERATE}`");
 
-    // Ghostty and its Rust bindings, from the pin file and the lock file.
-    let pin = text("packaging/flatpak/generated/ghostty-pin.txt");
-    let pinned = |key: &str| pin.lines().find_map(|l| l.strip_prefix(key)).unwrap_or_else(|| panic!("ghostty-pin.txt has no {key}")).trim().to_string();
-    has(&pinned("ghostty-commit="), "the Ghostty commit of ghostty-pin.txt");
-    let rev = pinned("libghostty-rs-revision=");
-    has(&rev, "the libghostty-rs revision of ghostty-pin.txt");
-    assert!(text("Cargo.lock").contains(&format!("libghostty-rs?rev={rev}#{rev}")), "ghostty-pin.txt and Cargo.lock name different libghostty-rs revisions");
+    // The engine and its Rust binding, from the engine pin and the lock file.
+    let pin = text("packaging/engine/pin.txt");
+    let pinned = |key: &str| {
+        pin.lines().find_map(|l| l.strip_prefix(key)).unwrap_or_else(|| panic!("packaging/engine/pin.txt has no {key}")).trim().to_string()
+    };
+    has(&pinned("commit="), "the engine commit of packaging/engine/pin.txt");
+    has(&pinned("tag="), "the engine release tag of packaging/engine/pin.txt");
+    has(&format!("libghostty-vt {}, tag {}", pinned("version="), pinned("tag=")), "the engine version and tag of packaging/engine/pin.txt, as the Ghostty entry names them");
+    let zig = pinned("zig=");
+    has(&format!("Version: {zig} (the compiler that builds libghostty-vt"), "the Zig version of packaging/engine/pin.txt, as the Zig entry names it");
+    has(&format!("with Zig {zig})"), "the Zig version of packaging/engine/pin.txt, as the Ghostty entry names it");
+    let rev = pinned("binding-revision=");
+    has(&rev, "the libghostty-rs revision of packaging/engine/pin.txt");
+    assert!(
+        text("Cargo.lock").contains(&format!("libghostty-rs?rev={rev}#{rev}")),
+        "packaging/engine/pin.txt and Cargo.lock name different libghostty-rs revisions"
+    );
+    // The five libraries the source release lists as linked (its deps/libghostty-vt-third-party.json) each have an entry.
+    for library in ["Highway (", "Wuffs (", "simdutf (", "uucode (", "translate_c ("] {
+        has(library, "a library the libghostty-vt source release links");
+    }
 
     // The page: pdf.js and the editor bundle, from the npm lock file.
     let lock = json("app/package-lock.json");
