@@ -17,7 +17,7 @@
 #
 # How it works, and why each step is there (measured on an Apple Silicon Mac):
 #   - Rust cross-compiles for x86_64-pc-windows-gnu with Homebrew's mingw-w64 (linker x86_64-w64-mingw32-gcc and the
-#     resource compiler x86_64-w64-mingw32-windres, both found on PATH). Zig builds libghostty for x86_64-windows-gnu.
+#     resource compiler x86_64-w64-mingw32-windres, both found on PATH). Zig builds libghostty-vt for x86_64-windows-gnu (scripts/engine.sh).
 #   - GNU ld drops the section that holds the weak stack probe ___chkstk_ms of Zig's runtime and then fails with
 #     "relocation truncated to fit" while linking. `-Wl,--no-gc-sections` for this target only avoids it (the
 #     executable is a few MB larger). It is passed through CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS.
@@ -127,6 +127,13 @@ chmod +x "$shim/makensis" || exit 2
 
 echo "+ npm --prefix app ci && npm --prefix app run build"
 npm --prefix app ci >/dev/null && npm --prefix app run build >/dev/null || fail "npm ci or the page build"
+
+# The terminal engine for this target, built by Zig from the checked source release. The environment value wins over the
+# native folder that .cargo/config.toml names, and it is passed to the cargo calls of the tauri build below.
+echo "+ the engine for $TARGET (libghostty-vt, static)"
+sh "$here/engine.sh" build "$TARGET" >/dev/null || fail "the terminal engine for $TARGET could not be built"
+GHOSTTY_DIR=$(sh "$here/engine.sh" path "$TARGET") || fail "there is no finished engine for $TARGET"
+export GHOSTTY_DIR
 
 echo "+ wsh for $TARGET (the sidecar) and the two static Linux builds (the resources)"
 wsh_exe=$(sh "$here/wsh-sidecar.sh" "$TARGET" | tail -n 1) && [ -f "$wsh_exe" ] || fail "building the wsh sidecar for $TARGET"

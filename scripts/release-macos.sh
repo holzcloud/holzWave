@@ -58,6 +58,10 @@ name="holzWave_${version}_aarch64"
 out=target/release/bundle
 tag="v$version"
 
+# The terminal engine (libghostty-vt) is built from the checked source release for this Mac, statically; .cargo/config.toml
+# points the app build at that folder.
+sh "$here/engine.sh" build >/dev/null || { echo "the terminal engine could not be built: see the message above" >&2; exit 1; }
+
 npm --prefix app ci >/dev/null && npm --prefix app run build >/dev/null || exit 1
 # wsh goes into the app: the sidecar beside the app executable (where a pane's PATH finds it) and the two static Linux
 # builds as resources, named by the overlay that only this script and its siblings pass (the default configuration
