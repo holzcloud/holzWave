@@ -5,7 +5,8 @@
 #
 #   sh scripts/install-zig.sh 0.17.1
 #
-# The terminal engine builds only with exactly this Zig, so any other version is refused (exit 2). The address of the
+# The terminal engine (the libghostty-vt 1.1.0 source release, built by scripts/engine.sh) builds only with exactly the Zig
+# that packaging/engine/pin.txt names, 0.17.1, so any other version is refused (exit 2). The address of the
 # archive and its SHA-256 come from ziglang.org's own published index (https://ziglang.org/download/index.json), the
 # address must be the one the index schema gives for this version and machine, and the SHA-256 of the download is
 # compared BEFORE anything is unpacked. That is integrity against ziglang.org's own index, not an independent signature
@@ -34,7 +35,7 @@ need() {
 
 [ "$#" -eq 1 ] || need "usage: sh scripts/install-zig.sh 0.17.1"
 version=$1
-[ "$version" = "0.17.1" ] || need "only Zig 0.17.1 is installed: the pinned terminal engine needs exactly that version, not '$version'"
+[ "$version" = "0.17.1" ] || need "only Zig 0.17.1 is installed: the terminal engine of packaging/engine/pin.txt needs exactly that version, not '$version'"
 
 case "$(uname -s)-$(uname -m)" in
     Darwin-arm64) key=aarch64-macos ;;

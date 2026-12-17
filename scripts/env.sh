@@ -8,8 +8,9 @@
 # libghostty-vt build step work from a fresh shell. Each directory is added only when it exists and is not on PATH
 # yet, so sourcing the file twice changes nothing.
 #
-# Zig must be exactly 0.17.1. The pinned Ghostty commit requires it (its build.zig.zon says minimum_zig_version 0.17.0 and
-# the previous pin needed 0.16.0, so a different Zig than the one named here does not build the terminal engine).
+# Zig must be exactly 0.17.1. The terminal engine is the libghostty-vt 1.1.0 source release (packaging/engine/pin.txt), whose
+# build.zig.zon says minimum_zig_version 0.17.0; scripts/engine.sh builds it and refuses any Zig but the version the pin
+# names, so the build does not depend on what a newer Zig does to the sources.
 # Homebrew's versioned formula `zig@0.17` is the one to install: it keeps 0.17 when the plain `zig` moves on.
 # Where Zig 0.17.1 is looked for, the first one winning: $HOLZWAVE_ZIG_DIR, $HOME/.holzwave/zig-0.17.1 (where
 # scripts/env.ps1 -InstallZig puts it on Windows and where docs/build-linux.md unpacks it on Linux), then Homebrew's

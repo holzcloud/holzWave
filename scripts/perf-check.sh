@@ -87,6 +87,15 @@ fi
 . scripts/env.sh
 mkdir -p target
 
+# The host groups link the engine of this machine; a fresh checkout has none yet, and a finished build is not touched. The
+# container group builds its own for Linux (scripts/engine-container.sh).
+if [ "$group" != container ]; then
+    sh scripts/engine.sh build >/dev/null || {
+        echo "perf-check: the terminal engine could not be built (scripts/engine.sh says why above)" >&2
+        exit 2
+    }
+fi
+
 # The server tests embed the page and the web file loads it, so it must be built, and from the current sources.
 build_page() {
     if ! npm --prefix app run build > target/build.log 2>&1; then

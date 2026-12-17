@@ -83,6 +83,13 @@ if [ "$allow_dirty" = no ] && [ -n "$(git status --porcelain)" ]; then
     exit 2
 fi
 
+# The terminal engine of this machine, built before the first gate so that a fresh checkout needs no manual step. A finished
+# build is not touched, so a run does not change it. Without it the cargo gate could not link and the perf gate would fail.
+sh scripts/engine.sh build >/dev/null || {
+    echo "all-gates: the terminal engine could not be built (scripts/engine.sh says why above)" >&2
+    exit 2
+}
+
 commit=$(git rev-parse --short HEAD)
 full_commit=$(git rev-parse HEAD)
 stamp=$(date -u +%Y%m%dT%H%M%SZ)

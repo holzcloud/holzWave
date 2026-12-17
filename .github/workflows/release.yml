@@ -22,6 +22,11 @@
 #
 # It ran on GitHub five times on 2026-12-09, all started by hand: three runs failed and were fixed, and the last two (a dry run and a
 # run with release=true) succeeded in every job. What no run showed is any installation or start of a package it built.
+#
+# The terminal engine (libghostty-vt) comes from holzWave's own script, scripts/engine.sh, in every job that builds Rust:
+# the macOS and Windows scripts build it themselves, the Linux scripts fetch and check its archives on the runner and build
+# it in the container, and the image builds it in its Dockerfile. No job downloads a prebuilt engine. This part has not run on
+# GitHub yet; perf/engine-1.1.0.md lists the jobs that first run in the next release run.
 name: release
 
 on:
@@ -172,6 +177,18 @@ jobs:
           docker info >/dev/null
           uname -m
           df -h /
+      # The release script fetches the two archives of the terminal engine on the runner and checks them there with
+      # tools/engine-verify, which cargo builds (scripts/engine-container.sh). The container never downloads: it builds the
+      # engine from those archives, mounted read-only, with the Zig of its own image. So the runner needs the pinned Rust and
+      # no Zig. Same shape as the wsh-linux job: one Rust, the pinned one (env.sh would otherwise put a stable toolchain
+      # first on the PATH).
+      - name: Install the pinned Rust toolchain for the host-side engine fetch
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --no-self-update
+          rustup default "$RUST_VERSION"
+          toolchains=$(rustup toolchain list)
+          if grep -q '^stable' <<<"$toolchains"; then rustup toolchain uninstall stable; fi
+          [ "$(rustc --version | awk '{print $2}')" = "$RUST_VERSION" ] || { echo "::error::rustc is not $RUST_VERSION"; exit 1; }
       - name: Install the page's build tools from the lock file
         run: npm --prefix app ci --ignore-scripts
       - name: Build, inspect and checksum the packages
