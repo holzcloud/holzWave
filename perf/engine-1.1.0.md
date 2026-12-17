@@ -246,3 +246,23 @@ checked engine). Any Linux machine, desktop or display. The server and app suite
 holzwave-core passed (`engine_version`, `engine_traps`, `png_hook_order`, `ghostty_engine`, `scrollback`, `search`,
 `kitty_hostile`) and the installer was packed. It was not installed or run on Windows hardware. Windows arm64 was not
 built.
+
+## Untested paths
+
+`.github/workflows/release.yml` was changed and checked with `actionlint`, `zizmor` and the policy tests only. No GitHub run
+was started for it. These jobs and scripts first run on GitHub in the 0.0.2 release run:
+
+- **`linux` job, both matrix entries (x86_64 on `ubuntu-24.04`, aarch64 on `ubuntu-24.04-arm`).** New step: the pinned Rust
+  toolchain on the runner. `scripts/release-linux-container.sh` and `scripts/release-linux-arm64.sh` fetch the two engine
+  archives on the host (`scripts/engine-container.sh`, `engine.sh fetch`, which builds the archive verifier with cargo) and
+  build the engine inside the container. The aarch64 script ran on this Mac in a native arm64 container; the x86_64 script
+  never ran with the checked engine, not even emulated (see "Platforms"). Neither ran on a GitHub runner.
+- **`macos` job.** Unchanged, but it now builds the engine through `scripts/release-macos.sh`, which ran on this Mac only as
+  its build steps by hand, not as the script (the script refuses a `main` that differs from `origin/main`). The Zig
+  install step and the `engine.sh build` on a `macos-26` runner have not run.
+- **`windows` job.** Unchanged. It builds the engine through `scripts/release-windows.ps1` and `scripts/engine.ps1`, which
+  ran once on a `windows-2025` runner in `windows-engine.yml` (see "Platforms") and not in this workflow.
+- **`image` job, both architectures.** Unchanged. The Dockerfile builds the engine; it built and passed its runtime checks for
+  arm64 on this Mac, never for amd64.
+- **`preflight`, `wsh-linux`, `notices`, `image-push`, `attest`, `release`.** Unchanged and not affected by the engine.
+
