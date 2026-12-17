@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: 2026 holzcloud.ch
+# SPDX-License-Identifier: GPL-3.0-only
+# What never enters a Docker build context with the repository as its root. A Dockerfile with a *.dockerignore of its own
+# (packaging/docker/Dockerfile.dockerignore) uses that file instead of this one.
+
+# The terminal engine that scripts/engine.sh downloads and builds on the host is for the host and must never enter an
+# image: the image builds its own.
+.engine
+
+# The host's cargo output: builds for the host (the engine linked into them), and many gigabytes.
+target

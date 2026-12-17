@@ -20,8 +20,8 @@
 # two numbers as workers.uid_min and workers.uid_max, 20000 and 29999 by default), VERSION and REVISION (the labels).
 #
 # Every base image is named by tag and digest. Zig and rustup are checked against a published checksum before they are used,
-# the crates and the npm packages come from the lock files (`cargo --locked`, `npm ci`), and the Debian packages come from the
-# repository of the pinned base image's release.
+# the engine's source against its pin and signature, the crates and the npm packages come from the lock files
+# (`cargo --locked`, `npm ci`), and the Debian packages come from the repository of the pinned base image's release.
 
 # ---- the page ---------------------------------------------------------------------------------------------------
 FROM node:26.14.0-trixie-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS page
@@ -85,14 +85,21 @@ WORKDIR /src
 COPY . .
 COPY --from=page /app/dist ./app/dist
 
-# The release build of the server and of the spawn helper with the default features: the `in-process-workers` feature, which
-# runs a worker as the server's own user, is not in the image. The cache mounts keep the registry and the target directory
-# between builds; the two binaries are copied out of the cache mount into a normal layer.
-RUN --mount=type=cache,id=holzwave-cargo-registry,target=/opt/cargo/registry,sharing=locked \
+# The terminal engine, built here for this platform by scripts/engine.sh from the release that packaging/engine/pin.txt
+# names (size, SHA-256 and the upstream signature are checked before anything is unpacked); Dockerfile.dockerignore keeps the
+# host's build out and lets this step's three files into the context. Then the release build of the server and of the spawn
+# helper with the default features: the `in-process-workers` feature, which runs a worker as the server's own user, is not
+# in the image. The cache mounts keep the engine's archives (checked again on every build), the registry and the target
+# directory between builds; the two binaries are copied out of the cache mount into a normal layer.
+RUN --mount=type=cache,id=holzwave-engine-downloads,target=/var/cache/holzwave-engine,sharing=locked \
+    --mount=type=cache,id=holzwave-cargo-registry,target=/opt/cargo/registry,sharing=locked \
     --mount=type=cache,id=holzwave-cargo-git,target=/opt/cargo/git,sharing=locked \
-    --mount=type=cache,id=holzwave-zig,target=/root/.cache/zig,sharing=locked \
     --mount=type=cache,id=holzwave-target-${TARGETARCH},target=/src/target,sharing=locked \
     set -eu; \
+    export HOLZWAVE_ENGINE_DOWNLOADS=/var/cache/holzwave-engine; \
+    sh scripts/engine.sh build; \
+    GHOSTTY_DIR=$(sh scripts/engine.sh path); \
+    export GHOSTTY_DIR; \
     cargo build --release --locked -p holzwave-server -p holzwave-spawn-helper; \
     mkdir /out; \
     install -m 0755 target/release/holzwave-server /out/holzwave-server; \

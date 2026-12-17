@@ -36,9 +36,11 @@
 #
 # The image `holzwave-linux-test` of scripts/linux-container-test.sh is the base; the first run adds `libcap2-bin` and
 # `util-linux` on top of it as `holzwave-web-test`. The working tree is streamed into the build container with tar (without
-# target, .git, node_modules and .planning). Extended attributes do not survive a bind mount from the Mac, so the file
-# capabilities are applied inside Linux on a named volume (recreated on every run) and checked with `getcap` before the
-# tests start. The test container runs as user 10001 with `--cap-drop ALL`, adds `SETUID`, `SETGID`, `CHOWN` and `KILL`,
+# target, .git, node_modules, .engine and .planning). The modes that run cargo in a container link the terminal engine built
+# for Linux from the pinned release (scripts/engine-container.sh) and need cargo on the Mac, which checks the archives; the
+# server image builds its engine itself (packaging/docker/Dockerfile). Extended attributes do not survive a bind mount from
+# the Mac, so the file capabilities are applied inside Linux on a named volume (recreated on every run) and checked with
+# `getcap` before the tests start. The test container runs as user 10001 with `--cap-drop ALL`, adds `SETUID`, `SETGID`, `CHOWN` and `KILL`,
 # has a read-only root file system and tmpfs mounts for `/data` and `/tmp`, and never gets more than that.
 #
 # Exit status: 0 when the tests ran and passed, 1 when a test failed or fewer tests ran than expected, 2 when a tool is
@@ -46,6 +48,8 @@
 
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(dirname "$here")
+# shellcheck source=scripts/engine-container.sh
+. "$here/engine-container.sh"
 
 # HOLZWAVE_LINUX_ARCH=amd64 selects the amd64 images, exactly as in scripts/linux-container-test.sh.
 PLATFORM=
@@ -108,19 +112,21 @@ fi
 
 # The working tree as a tar stream. COPYFILE_DISABLE keeps macOS from adding ._ files.
 tree_stream() {
-    COPYFILE_DISABLE=1 tar -c -C "$root" --exclude target --exclude .git --exclude node_modules --exclude .planning .
+    COPYFILE_DISABLE=1 tar -c -C "$root" --exclude target --exclude .git --exclude node_modules --exclude .planning --exclude .engine .
 }
 
 # The base image of the Linux script, and the web test image on top of it (file capability tools).
-# An image built on the base keeps the Zig label of the base it was built on. When the base was built again for another Zig,
-# the image on top of it is removed here so that it is built again too and does not carry the old Zig.
-zig_label() { docker image inspect -f '{{index .Config.Labels "ch.holzcloud.holzwave.zig"}}' "$1" 2>/dev/null; }
+# An image built on the base keeps the Zig and Rust labels of the base it was built on. When the base was built again for
+# another Zig or Rust, the image on top of it is removed here so that it is built again too and does not carry the old one.
+toolchain_labels() {
+    docker image inspect -f '{{index .Config.Labels "ch.holzcloud.holzwave.zig"}} {{index .Config.Labels "ch.holzcloud.holzwave.rust"}}' "$1" 2>/dev/null
+}
 ensure_images() {
     sh "$here/linux-container-test.sh" image || {
         echo "web-container-test: the Linux test image $BASE_IMAGE could not be built" >&2
         exit 1
     }
-    if docker image inspect "$WEB_IMAGE" >/dev/null 2>&1 && [ "$(zig_label "$WEB_IMAGE")" != "$(zig_label "$BASE_IMAGE")" ]; then
+    if docker image inspect "$WEB_IMAGE" >/dev/null 2>&1 && [ "$(toolchain_labels "$WEB_IMAGE")" != "$(toolchain_labels "$BASE_IMAGE")" ]; then
         echo "web-container-test: $WEB_IMAGE was built on an older base image: building it again"
         docker rmi -f "$WEB_IMAGE" >/dev/null 2>&1 || true
     fi
@@ -138,6 +144,7 @@ DOCKERFILE
             exit 1
         }
     fi
+    engine_container_prepare "${HOLZWAVE_LINUX_ARCH:-native}" || exit $?
 }
 
 # ---- caps ---------------------------------------------------------------------------------------------------------
@@ -163,7 +170,7 @@ web_build() {
     docker volume rm -f "$volume" >/dev/null || return 1
     docker volume create "$volume" >/dev/null || return 1
     echo "+ docker run $WEB_IMAGE (build the helper and the test binary, apply the file capabilities)"
-    tree_stream | docker run --rm -i --init ${PLATFORM:+--platform "$PLATFORM"} \
+    tree_stream | engine_container_run --rm -i --init ${PLATFORM:+--platform "$PLATFORM"} \
         -v holzwave-linux-cargo-registry:/root/.cargo/registry \
         -v holzwave-linux-cargo-git:/root/.cargo/git \
         -v holzwave-linux-target$SUFFIX:/work/target \
@@ -174,6 +181,7 @@ web_build() {
 set -eu
 tar -x --no-same-owner -C /work
 cd /work
+'"$(engine_container_step)"'
 cargo build --locked -p holzwave-spawn-helper
 chown root:root /opt/hw
 chmod 0755 /opt/hw
@@ -372,7 +380,7 @@ mode_acme() {
     }
 
     echo "+ docker run $WEB_IMAGE (build the acme test binary)"
-    tree_stream | docker run --rm -i --init ${PLATFORM:+--platform "$PLATFORM"} \
+    tree_stream | engine_container_run --rm -i --init ${PLATFORM:+--platform "$PLATFORM"} \
         -v holzwave-linux-cargo-registry:/root/.cargo/registry \
         -v holzwave-linux-cargo-git:/root/.cargo/git \
         -v holzwave-linux-target$SUFFIX:/work/target \
@@ -383,6 +391,7 @@ mode_acme() {
 set -eu
 tar -x --no-same-owner -C /work
 cd /work
+'"$(engine_container_step)"'
 test_bin=$(cargo test --locked -p holzwave-server --test acme --no-run --message-format=json \
     | jq -r "select(.reason == \"compiler-artifact\" and .target.name == \"acme\" and .profile.test == true) | .executable" \
     | tail -n 1)
