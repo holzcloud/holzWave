@@ -1,7 +1,7 @@
 # holzWave as a Flatpak
 
 > **Status: not submitted to Flathub, never started on a machine.** The Flatpak was built once in a container on arm64 (the
-> architecture of the Docker VM of a Mac). Nobody has started it: every desktop is untried (GNOME, KDE Plasma, Xfce,
+> architecture of the Docker VM of a Mac), with the current manifest (the 1.1.0 engine and Rust 1.100.1). Nobody has started it: every desktop is untried (GNOME, KDE Plasma, Xfce,
 > Cinnamon, MATE, Sway, Hyprland and i3), the x86_64 build was not run, and Flathub has not seen any of it. Everything below
 > about how it behaves is what the code and the files say, not what a run showed. It is a beta. If the Flatpak cannot be
 > accepted, it is moved out of 0.0.1 (see [If it does not ship](#if-it-does-not-ship)); the deb, rpm and AppImage of
@@ -88,7 +88,10 @@ so the manifest installs the official Rust 1.100.1 archives (x86_64 and aarch64)
 another version. Each archive was checked against its upstream signature (the Rust release signing key, fingerprint
 `108F 6620 5EAE B0AA A8DD 5E1C 85AB 96E6 FA1B E5FE`) before its sha256 was written into the manifest. When the extension
 ships 1.100 or later, the archives can go. `sh scripts/build-flatpak.sh --engine-offline` builds the engine from the four
-files with the network cut and `--app-cli-free` builds the app against it, both in Docker on arm64.
+files with the network cut and `--app-cli-free` builds the app against it, both in Docker on arm64; `--container-build` runs
+flatpak-builder over the whole manifest (see below). The `rust-stable` extension stays declared although the archive's `rustc`
+is first on PATH: the build passed with it, and a build without it was not tried. The x86_64 Zig and Rust archives, and so the
+x86_64 engine build, were not run.
 
 **The source of the module.** In the manifest the `holzwave` module reads the working tree (`type: dir`), so that the recipe
 builds what is on disk. That is a local recipe. For a submission the owner replaces it with a `git` source of this
@@ -252,22 +255,26 @@ Nothing changes outside a Flatpak: on macOS, Windows and a normal Linux session 
 
 Checked (Docker Desktop, Ubuntu 26.04, arm64):
 
-- `sh scripts/build-flatpak.sh --check`: `flatpak-builder --show-manifest` reads the manifest without warning,
-  `appstreamcli validate --no-net` and `desktop-file-validate` pass.
+- `sh scripts/build-flatpak.sh --check`: `flatpak-builder --show-manifest` reads the manifest without warning
+  (`manifest: ok`). **The check as a whole does not pass yet**: `appstreamcli validate --no-net` warns
+  `releases-not-in-order 0.0.1 << 0.0.1-beta4` for the metainfo (the stable `0.0.1` entry sits above the beta entries, and
+  AppStream sorts a pre-release after the release), and the script treats a warning as a failure. The metainfo and its
+  release versions were not changed for this. `desktop-file-validate` did not run after the failure.
 - `sh scripts/build-flatpak.sh --engine-offline` and `--app-cli-free` (arm64, Docker): the engine 1.1.0 built by
   `scripts/engine.sh` from the four declared files with the network cut, the binding linked it, and the app built both with
-  the Tauri CLI and with plain cargo against it, neither a development build. That is the engine and the app step of the
-  manifest on the new engine; **flatpak-builder itself was not run on the moved manifest**, so the Rust 1.100.1 module, the
-  declared file sources and the build commands in the Flatpak sandbox were read by the validator (`--show-manifest`) only.
-- `sh scripts/build-flatpak.sh --container-build`: **the manifest built**, before it moved to the 1.1.0 engine and to Rust
-  1.100.1 (so this run is of the older manifest), in a privileged Docker container with Zig 0.17.1 and
-  no network in any build step (the run printed `flatpak-container-build: offline`). It installed the GNOME 51 runtime, the SDK
-  and the two SDK extensions from Flathub, built the release app from 765 hashed crates, 115 npm packages and the Zig packages of the old engine,
-  removed Zig from the result, composed AppStream and exported the files, and `ldd` found every library of the binary in the
-  runtime. That build is for **aarch64** (the architecture of the Docker VM on an Apple Silicon Mac), so it used the aarch64 Zig
-  archive: the x86_64 archive and checksum of the manifest were not exercised, and the app was not started (no display, and
-  no host to spawn on). The container build was not repeated after the permissions of this page were changed; the change
-  touches the permission list and comments, not the build.
+  the Tauri CLI and with plain cargo against it, neither a development build.
+- `sh scripts/build-flatpak.sh --container-build` (arm64, Docker Desktop with a VM of about 8 GiB, so the container saw four
+  CPUs): **flatpak-builder built the current manifest to the end** in a privileged container, about ten and a half minutes
+  with the GNOME 51 runtime and the SDK extensions already in the Docker volume. It downloaded the declared sources first (the
+  Zig and Rust archives, the four engine files, the Cargo crates and the npm packages), then built the `zig`, `rust` and
+  `holzwave` modules with no network: the Rust 1.100.1 archive was installed and its version check passed, `scripts/engine.sh`
+  verified both engine archives against the pin and their upstream signature again inside the sandbox and built the engine
+  (ReleaseSafe, aarch64), and the release app was built against it with the recorded cargo command. The script then found the
+  binary and the three desktop files installed, Zig not in the result, `ldd` found every library of the binary in the runtime,
+  and the log of the `holzwave` module has no download line (`flatpak-container-build: offline`, then `flatpak-container-build:
+  ok`). This is a build for **aarch64** only, so the aarch64 Zig and Rust archives were used: the x86_64 archives and the
+  x86_64 engine build were not exercised, and the app was not started (no display, and no host to spawn on). The offline proof
+  rests on flatpak-builder's default and the empty log, not on a probe from inside the sandbox.
 - The wrapping function and its refusals (`core/tests/platform.rs`), that a pane in host mode starts `flatpak-spawn` with the
   documented line, does not set a process directory and takes its directory from OSC 7 only (`core/src/pane.rs`,
   `core/tests/pane.rs`, `core/tests/flatpak_host.rs` with a stand-in for `flatpak-spawn`), that the setting decides where a

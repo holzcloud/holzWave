@@ -71,7 +71,7 @@ section Platforms; nothing here was run after the date named there):
 | Windows x86_64 (GNU ABI, cross build on the Mac) | the installer | nothing ran | the installer was not installed or run |
 | Windows arm64 | nothing | nothing | not built |
 | Android | nothing | nothing | not built on this engine ([build-android.md](build-android.md)) |
-| Flatpak (arm64 container) | the engine from the four files the manifest declares, offline, and the app against it (`--engine-offline`, `--app-cli-free`) | nothing ran | flatpak-builder was not run on the moved manifest, the x86_64 engine build and any start of the Flatpak were not done |
+| Flatpak (arm64 container) | the whole manifest with flatpak-builder: the engine from the four declared files, Rust 1.100.1 from its archive, the app, all with no network in a build step (`--container-build`); also the engine and the app alone (`--engine-offline`, `--app-cli-free`) | `ldd` of the binary in the runtime; nothing was started | the x86_64 build and any start of the Flatpak were not done; `--check` still fails on an AppStream release-order warning |
 
 The release workflow `.github/workflows/release.yml` was changed for the new engine and checked with `actionlint`, `zizmor` and the
 policy tests only; no GitHub run was started for it, so its jobs first run in the next release run.

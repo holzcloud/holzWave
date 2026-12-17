@@ -40,6 +40,8 @@
 # container has the architecture of the Docker VM (arm64 on an Apple Silicon Mac), so it builds with the aarch64 Zig archive of
 # the manifest: it proves the manifest, the runtime and the SDK extensions, the offline sources and the source build, not the
 # x86_64 archive (Flathub builds that) and not a run (no display, no host to spawn on). Nothing is exported, signed or published.
+# On a Docker VM with less than 12 GiB of memory the container sees four CPUs (HOLZWAVE_FLATPAK_CPUS=<n> chooses, 0 means all), because
+# the engine build and cargo start one job per CPU.
 # The build takes a quarter of an hour or more on a cold cache; `docker volume rm holzwave-flatpak-build holzwave-flatpak-data`
 # forgets everything.
 #
@@ -256,12 +258,28 @@ container_build() {
             exit 1
         }
     fi
+    # The build compiles the engine with Zig and the app with cargo, and both start as many jobs as they see CPUs. On a Docker VM
+    # with less than 12 GiB that is too much memory, so the container sees four CPUs there (HOLZWAVE_FLATPAK_CPUS=<n> chooses another
+    # number, and a value of 0 leaves the container all of them).
+    cpus=${HOLZWAVE_FLATPAK_CPUS:-}
+    if [ -z "$cpus" ]; then
+        memory=$(docker info --format '{{.MemTotal}}' 2>/dev/null || echo 0)
+        if [ "${memory:-0}" -gt 0 ] 2>/dev/null && [ "$memory" -lt 12884901888 ]; then
+            cpus=4
+            echo "flatpak-container-build: the Docker VM has less than 12 GiB of memory: the container sees $cpus CPUs"
+        fi
+    fi
+    case "$cpus" in
+        '' | 0) cpuset= ;;
+        *[!0-9]*) echo "flatpak-container-build: HOLZWAVE_FLATPAK_CPUS must be a number: $cpus" >&2; exit 2 ;;
+        *) cpuset="--cpuset-cpus=0-$((cpus - 1))" ;;
+    esac
     echo "+ docker run --privileged $IMAGE (install the runtime, build, inspect)"
     code=$(mktemp "${TMPDIR:-/tmp}/holzwave-flatpak-code.XXXXXX") || exit 2
     COPYFILE_DISABLE=1 tar -c -C "$root" --exclude ./target --exclude ./.git --exclude node_modules --exclude ./.planning \
         --exclude ./app/dist . 2>/dev/null |
         {
-            docker run --rm -i --privileged \
+            docker run --rm -i --privileged ${cpuset:+"$cpuset"} \
                 -v holzwave-flatpak-data:/var/lib/flatpak \
                 -v holzwave-flatpak-build:/build \
                 "$IMAGE" sh -c "$BUILD"

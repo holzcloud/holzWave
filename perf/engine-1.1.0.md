@@ -246,8 +246,16 @@ passed, and the app binary links the static 1.1.0 library (it holds no version r
 only the tests call). `sh scripts/release-windows-cross.sh 0.0.1` built the installer (13,648,371 bytes); its executable holds the
 engine's version record (library version 1.1.0, x86_64, windows, gnu). Neither the app nor the installer was started or installed.
 
+**Flatpak, arm64 container, 2026-12-17.** `sh scripts/build-flatpak.sh --container-build` ran flatpak-builder over the whole
+manifest in a privileged container (Docker Desktop VM of about 8 GiB, the container saw four CPUs, GNOME 51 runtime and SDK
+extensions already in the Docker volume): about ten and a half minutes. The `rust` module installed Rust 1.100.1 and its version
+check passed, `scripts/engine.sh` verified both engine archives against the pin and the upstream signature again in the sandbox
+and built the engine (ReleaseSafe, aarch64), the app was built against it, `ldd` found every library of the binary in the
+runtime, and the log of the app module has no download line. The Flatpak was not started and the x86_64 archives were not used.
+
 **Not run.** x86_64 Linux packages (they are built on a native amd64 machine only; the emulated package route was not run on the
-checked engine). Any Linux machine, desktop or display. The server and app suites on Linux, the Linux perf group, the Flatpak.
+checked engine). Any Linux machine, desktop or display. The server and app suites on Linux, the Linux perf group, a start of the
+Flatpak and its x86_64 build.
 
 **Windows x86_64 MSVC, build and test check (no measurement).** GitHub `windows-2025` runner, commit `c614053`, run
 `49821213155` of `windows-engine.yml`, 2026-12-16: the engine built from the checked source release, 56 tests of

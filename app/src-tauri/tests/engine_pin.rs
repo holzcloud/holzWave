@@ -1,0 +1,203 @@
+// SPDX-FileCopyrightText: 2026 holzcloud.ch
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! One engine, one Zig and one Rust, named the same in every place that names them. `packaging/engine/pin.txt` is the source:
+//! the version, tag, commit, optimize mode, files and SHA-256 values of the terminal engine release and the Zig version that
+//! builds it. The Dockerfile, the container and release scripts, the release workflow, the Flatpak manifest, `docs/building.md`
+//! and the third-party notices each repeat some of it, and a change in one place that misses another fails here with both
+//! places and both values in the message. The files are read as text; nothing is built and no network is used.
+//!
+//! The Rust version has no pin file: the two Linux container paths and the release workflow set it, and the Flatpak brings the
+//! same compiler as archives, so those places are compared with each other.
+
+const PIN: &str = include_str!("../../../packaging/engine/pin.txt");
+const DOCKERFILE: &str = include_str!("../../../packaging/docker/Dockerfile");
+const LINUX_CONTAINER: &str = include_str!("../../../scripts/linux-container-test.sh");
+const RELEASE: &str = include_str!("../../../.github/workflows/release.yml");
+const WINDOWS_ENGINE: &str = include_str!("../../../.github/workflows/windows-engine.yml");
+const CHECKS: &str = include_str!("../../../.github/workflows/checks.yml");
+const ENV_PS1: &str = include_str!("../../../scripts/env.ps1");
+const ANDROID_ENV: &str = include_str!("../../../scripts/android-env.sh");
+const INSTALL_ZIG: &str = include_str!("../../../scripts/install-zig.sh");
+const WINDOWS_CROSS: &str = include_str!("../../../scripts/release-windows-cross.sh");
+const MANIFEST: &str = include_str!("../../../packaging/flatpak/ch.holzcloud.holzwave.yml");
+const BUILDING: &str = include_str!("../../../docs/building.md");
+const NOTICES: &str = include_str!("../../../THIRD-PARTY-NOTICES.txt");
+
+/// The text between the first `marker` in `text` (a quote right after it is skipped) and the next space, quote or line end: the
+/// value that the marker introduces.
+/// A marker that starts with a newline names a line start. The result is `None` when the marker is not there.
+fn after(text: &str, marker: &str) -> Option<String> {
+    let text = format!("\n{text}");
+    let at = text.find(marker)? + marker.len();
+    let value: String = text[at..].trim_start_matches(['"', '\'']).chars().take_while(|c| !c.is_whitespace() && !matches!(c, '"' | '\'' | '`' | ',' | ')')).collect();
+    (!value.is_empty()).then_some(value)
+}
+
+/// The value of `key=` in the pin, comment lines skipped.
+fn pin(key: &str) -> String {
+    PIN.lines()
+        .filter(|l| !l.starts_with('#'))
+        .find_map(|l| l.strip_prefix(&format!("{key}=")))
+        .unwrap_or_else(|| panic!("{key} is not in packaging/engine/pin.txt"))
+        .trim()
+        .to_owned()
+}
+
+/// One place that names a value: where, and the text and marker it is read with.
+struct Place {
+    name: &'static str,
+    text: &'static str,
+    marker: &'static str,
+}
+
+/// The places whose value differs from `expected` (or that do not name one at all), each as a sentence with both places and both
+/// values. Empty when every place agrees.
+fn disagreements(what: &str, source: &str, expected: &str, places: &[Place]) -> Vec<String> {
+    places
+        .iter()
+        .filter_map(|p| match after(p.text, p.marker) {
+            Some(value) if value == expected => None,
+            Some(value) => Some(format!("{what}: {source} says {expected} but {} says {value}", p.name)),
+            None => Some(format!("{what}: {source} says {expected} but {} does not name it (looked for {:?})", p.name, p.marker.trim())),
+        })
+        .collect()
+}
+
+/// The places that name the Zig version as a value.
+fn zig_places() -> Vec<Place> {
+    vec![
+        Place { name: "packaging/docker/Dockerfile (ZIG_VERSION)", text: DOCKERFILE, marker: "\nARG ZIG_VERSION=" },
+        Place { name: "scripts/linux-container-test.sh (ZIG_VERSION)", text: LINUX_CONTAINER, marker: "\nZIG_VERSION=" },
+        Place { name: ".github/workflows/release.yml (ZIG_VERSION)", text: RELEASE, marker: "\n  ZIG_VERSION: " },
+        Place { name: "scripts/env.ps1 (HolzwaveZigVersion)", text: ENV_PS1, marker: "\n$HolzwaveZigVersion = " },
+        Place { name: "scripts/android-env.sh (HOLZWAVE_ZIG)", text: ANDROID_ENV, marker: "\nHOLZWAVE_ZIG=" },
+        Place { name: "scripts/install-zig.sh (the version it accepts)", text: INSTALL_ZIG, marker: "\n[ \"$version\" = \"" },
+        Place { name: "scripts/release-windows-cross.sh (the version it checks)", text: WINDOWS_CROSS, marker: "\"$(zig version 2>/dev/null)\" = " },
+    ]
+}
+
+#[test]
+fn the_zig_of_the_pin_is_the_zig_of_every_container_script_workflow_and_the_flatpak() {
+    let zig = pin("zig");
+    assert!(zig.split('.').count() == 3 && zig.split('.').all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit())), "{zig}");
+    let found = disagreements("the Zig version", "packaging/engine/pin.txt", &zig, &zig_places());
+    assert!(found.is_empty(), "{found:#?}");
+    // Both Zig archives of the Flatpak: the version is in the folder and in the file name of each address.
+    let urls: Vec<&str> = MANIFEST.lines().filter_map(|l| l.trim().strip_prefix("url: https://ziglang.org/download/")).collect();
+    assert_eq!(urls.len(), 2, "one Zig archive per architecture: {urls:?}");
+    for url in urls {
+        assert!(url.starts_with(&format!("{zig}/zig-")) && url.ends_with(&format!("-linux-{zig}.tar.xz")), "the Zig archive of the manifest is not {zig}: {url}");
+    }
+    // The Windows engine workflow and the other workflows say the version in a step name, which is text for people: it names the pin's.
+    assert!(WINDOWS_ENGINE.contains(&format!("Install Zig {zig},")), "the step of .github/workflows/windows-engine.yml names another Zig than {zig}");
+    assert!(RELEASE.contains(&format!("Install Zig {zig},")), "a step of .github/workflows/release.yml names another Zig than {zig}");
+    assert!(BUILDING.contains(&format!("**Zig {zig}**")) || BUILDING.contains(&format!("Zig {zig} exactly")), "docs/building.md does not name Zig {zig}");
+}
+
+#[test]
+fn the_engine_version_tag_and_commit_of_the_pin_are_named_in_the_docs_and_the_notices() {
+    let (version, tag, commit) = (pin("version"), pin("tag"), pin("commit"));
+    assert_eq!(commit.len(), 40, "the commit of the pin is a full commit: {commit}");
+    assert_eq!(tag, format!("vt-{version}"), "the tag of the pin is vt-<version>");
+    assert!(BUILDING.contains(&format!("libghostty-vt {version}**")), "docs/building.md does not name libghostty-vt {version} (the pin's version)");
+    assert!(BUILDING.contains(&format!("`{tag}`")), "docs/building.md does not name the tag {tag} of the pin");
+    assert!(BUILDING.contains(&format!("`{}`", &commit[..7])), "docs/building.md does not name the commit {} of the pin", &commit[..7]);
+    assert!(NOTICES.contains(&format!("libghostty-vt {version}, tag {tag}, commit {commit}")), "THIRD-PARTY-NOTICES.txt does not name libghostty-vt {version}, tag {tag}, commit {commit}");
+    assert!(NOTICES.contains(&format!("Zig {}", pin("zig"))), "THIRD-PARTY-NOTICES.txt does not name Zig {}", pin("zig"));
+    let binding = pin("binding-revision");
+    assert!(BUILDING.contains(&format!("`{}`", &binding[..7])), "docs/building.md does not name the binding revision {} of the pin", &binding[..7]);
+    assert!(NOTICES.contains(&binding[..7]), "THIRD-PARTY-NOTICES.txt does not name the binding revision {} of the pin", &binding[..7]);
+}
+
+#[test]
+fn the_engine_is_built_in_release_safe_everywhere() {
+    assert_eq!(pin("optimize"), "ReleaseSafe", "the engine of the app is built with the safety checks on");
+    assert!(NOTICES.contains(&format!("in {} with Zig", pin("optimize"))), "THIRD-PARTY-NOTICES.txt does not say that the engine is built in {}", pin("optimize"));
+    assert!(BUILDING.contains(&pin("optimize")), "docs/building.md does not name the optimize mode {} of the pin", pin("optimize"));
+}
+
+#[test]
+fn the_four_engine_files_of_the_flatpak_are_the_names_and_hashes_of_the_pin() {
+    let base = pin("base-url");
+    let (source, deps) = (pin("source-file"), pin("deps-file"));
+    // Every `type: file` source of the manifest, as its address and sha256.
+    let lines: Vec<&str> = MANIFEST.lines().map(str::trim).collect();
+    let files: Vec<(String, String)> = lines
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| l.starts_with("url: ") && l.contains(base.as_str()))
+        .map(|(i, l)| {
+            let sha = lines[i + 1..].iter().find_map(|n| n.strip_prefix("sha256: ")).expect("a sha256 after the address");
+            (l.trim_start_matches("url: ").to_owned(), sha.to_owned())
+        })
+        .collect();
+    let expected = [
+        (format!("{base}{source}"), pin("source-sha256")),
+        (format!("{base}{source}.minisig"), String::new()),
+        (format!("{base}{deps}"), pin("deps-sha256")),
+        (format!("{base}{deps}.minisig"), String::new()),
+    ];
+    assert_eq!(files.len(), 4, "the manifest names the four files of the release folder {base}: {files:?}");
+    for ((url, sha), (want_url, want_sha)) in files.iter().zip(&expected) {
+        assert_eq!(url, want_url, "an address of the manifest is not the pin's base-url plus the file name");
+        if !want_sha.is_empty() {
+            assert_eq!(sha, want_sha, "the manifest's sha256 of {url} is not the pin's");
+        }
+    }
+    // GHOSTTY_DIR is the folder `scripts/engine.sh path` prints: version and optimize mode of the pin, below the engine root.
+    let dir = after(MANIFEST, "GHOSTTY_DIR: ").expect("GHOSTTY_DIR in the manifest");
+    assert!(dir.ends_with(&format!("/{}-{}/native", pin("version"), pin("optimize"))), "GHOSTTY_DIR of the manifest does not end in <version>-<optimize>/native of the pin: {dir}");
+}
+
+/// The places that name the Rust version.
+fn rust_places() -> Vec<Place> {
+    vec![
+        Place { name: "packaging/docker/Dockerfile (RUST_VERSION)", text: DOCKERFILE, marker: "\nARG RUST_VERSION=" },
+        Place { name: ".github/workflows/release.yml (RUST_VERSION)", text: RELEASE, marker: "\n  RUST_VERSION: " },
+        Place { name: ".github/workflows/windows-engine.yml (RUST_VERSION)", text: WINDOWS_ENGINE, marker: "\n  RUST_VERSION: " },
+        Place { name: ".github/workflows/checks.yml (the toolchain of the policy test)", text: CHECKS, marker: "rustup toolchain install " },
+        Place { name: "the rustc check of the Flatpak manifest", text: MANIFEST, marker: "-f2)\" = " },
+    ]
+}
+
+#[test]
+fn the_rust_of_the_container_the_release_workflow_and_the_flatpak_is_one_version() {
+    let rust = after(LINUX_CONTAINER, "\nRUST_VERSION=").expect("RUST_VERSION in scripts/linux-container-test.sh");
+    assert!(rust.split('.').count() == 3 && rust.split('.').all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit())), "{rust}");
+    let found = disagreements("the Rust version", "scripts/linux-container-test.sh (RUST_VERSION)", &rust, &rust_places());
+    assert!(found.is_empty(), "{found:#?}");
+    // The two Rust archives of the Flatpak carry it in their names.
+    let archives: Vec<&str> = MANIFEST.lines().filter_map(|l| l.trim().strip_prefix("url: https://static.rust-lang.org/dist/")).collect();
+    assert_eq!(archives.len(), 2, "one Rust archive per architecture: {archives:?}");
+    for url in archives {
+        assert!(url.starts_with(&format!("rust-{rust}-")), "a Rust archive of the manifest is not {rust}: {url}");
+    }
+    assert!(BUILDING.contains(&rust) || include_str!("../../../docs/flatpak.md").contains(&format!("Rust {rust}")), "no document names Rust {rust}");
+}
+
+#[test]
+fn a_changed_version_in_one_place_is_reported_with_both_places_and_both_values() {
+    // The comparison helper is only as good as its failing case: a Dockerfile that says another Zig, and one that says nothing.
+    let places = |text: &'static str| vec![Place { name: "the scratch Dockerfile", text, marker: "\nARG ZIG_VERSION=" }];
+    assert!(disagreements("the Zig version", "the pin", "0.17.1", &places("FROM x\nARG ZIG_VERSION=0.17.1\nARG A=b\n")).is_empty(), "equal values agree");
+    let changed = disagreements("the Zig version", "the pin", "0.17.1", &places("FROM x\nARG ZIG_VERSION=0.17.2\n"));
+    assert_eq!(changed.len(), 1, "{changed:?}");
+    assert!(
+        changed[0].contains("the pin") && changed[0].contains("0.17.1") && changed[0].contains("the scratch Dockerfile") && changed[0].contains("0.17.2"),
+        "the message names both places and both values: {}",
+        changed[0]
+    );
+    let missing = disagreements("the Zig version", "the pin", "0.17.1", &places("FROM x\n"));
+    assert_eq!(missing.len(), 1, "{missing:?}");
+    assert!(missing[0].contains("does not name it"), "{}", missing[0]);
+    // A marker that is not at a line start does not count as the assignment.
+    assert!(!disagreements("the Zig version", "the pin", "0.17.1", &places("# the line  ARG ZIG_VERSION=0.17.1\n")).is_empty(), "a mention inside a comment is not the assignment");
+    // The values the real places carry are what the pin says today (the first test) and the helper reads each one.
+    for place in zig_places() {
+        assert!(after(place.text, place.marker).is_some(), "{} is not read by its marker", place.name);
+    }
+    for place in rust_places() {
+        assert!(after(place.text, place.marker).is_some(), "{} is not read by its marker", place.name);
+    }
+}
