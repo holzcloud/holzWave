@@ -255,10 +255,13 @@ build() {
     mkdir -p "$root/$version-$optimize" || fail "cannot create $root/$version-$optimize"
     staged=$(mktemp -d "$root/$version-$optimize/.staged.XXXXXX") || fail "no folder for the build"
     note "building libghostty-vt $version ($optimize) for $zig_target"
+    # The source is a release archive, not a checkout. Its build asks git for a version, and without the ceiling git walks
+    # up into the repository around the work folder: a release tag on its HEAD ends the build, and a tree without history
+    # (a container) fails it.
     (
         cd "$source_dir" || exit 1
-        unset ZIG_LOCAL_CACHE_DIR ZIG_LOCAL_PKG_DIR
-        ZIG_GLOBAL_CACHE_DIR="$work/zig-cache" zig build \
+        unset ZIG_LOCAL_CACHE_DIR ZIG_LOCAL_PKG_DIR GIT_DIR GIT_WORK_TREE
+        GIT_CEILING_DIRECTORIES="$work" ZIG_GLOBAL_CACHE_DIR="$work/zig-cache" zig build \
             -Demit-lib-vt=true -Doptimize="$optimize" -Dcpu=baseline \
             -Demit-xcframework=false -Dapp-runtime=none -Dtarget="$zig_target" \
             --system "$packages" --prefix "$staged"

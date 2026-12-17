@@ -237,15 +237,20 @@ function Expand-CheckedArchive([string]$Archive, [string]$Folder) {
     if ($LASTEXITCODE -ne 0) { Fail "unpacking $Archive failed" }
 }
 
-# zig build in the unpacked source, with a new cache of its own. The session's cache variables come back afterwards.
+# zig build in the unpacked source, with a new cache of its own. The session's variables come back afterwards. The source is
+# a release archive, not a checkout: its build asks git for a version, and without the ceiling git walks up into the
+# repository around the work folder, where a release tag on HEAD ends the build.
 function Invoke-ZigBuild($Pin, $Selection, [string]$SourceDir, [string]$Packages, [string]$Cache, [string]$Staged) {
     $saved = @{}
-    foreach ($variable in 'ZIG_GLOBAL_CACHE_DIR', 'ZIG_LOCAL_CACHE_DIR', 'ZIG_LOCAL_PKG_DIR') {
+    foreach ($variable in 'ZIG_GLOBAL_CACHE_DIR', 'ZIG_LOCAL_CACHE_DIR', 'ZIG_LOCAL_PKG_DIR', 'GIT_CEILING_DIRECTORIES',
+        'GIT_DIR', 'GIT_WORK_TREE') {
         $saved[$variable] = [System.Environment]::GetEnvironmentVariable($variable)
     }
     Push-Location -LiteralPath $SourceDir
     try {
-        Remove-Item -Path Env:\ZIG_LOCAL_CACHE_DIR, Env:\ZIG_LOCAL_PKG_DIR -ErrorAction SilentlyContinue
+        Remove-Item -Path Env:\ZIG_LOCAL_CACHE_DIR, Env:\ZIG_LOCAL_PKG_DIR, Env:\GIT_DIR, Env:\GIT_WORK_TREE -ErrorAction SilentlyContinue
+        # Two folders up is the work folder of this build.
+        $env:GIT_CEILING_DIRECTORIES = Split-Path -Parent (Split-Path -Parent $SourceDir)
         $env:ZIG_GLOBAL_CACHE_DIR = $Cache
         & zig build '-Demit-lib-vt=true' "-Doptimize=$($Pin['optimize'])" '-Dcpu=baseline' `
             '-Demit-xcframework=false' '-Dapp-runtime=none' "-Dtarget=$($Selection.ZigTarget)" `
