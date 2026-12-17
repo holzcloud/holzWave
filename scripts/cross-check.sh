@@ -21,6 +21,10 @@
 # The Windows target is the GNU ABI on purpose: Zig, which builds libghostty-vt, has no MSVC headers on a Mac, so
 # the MSVC build and link only happen on a Windows host.
 #
+# Each cargo call gets GHOSTTY_DIR of the engine built for its own target (scripts/engine.sh build <triple>, then
+# engine.sh path <triple>), never the native Mac engine that .cargo/config.toml names. The engine is built from the
+# checked archives and is only rebuilt when its stamp no longer matches the pin.
+#
 # Exit status: 0 when every check passed (the last line is "cross-check: ok"), 1 when a check failed, 2 when a tool
 # or a rustup target is missing. A missing tool is a failed gate, never a skip. The script installs nothing.
 
@@ -86,6 +90,18 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# Builds the engine for the Rust target $1 and prints its folder. A failure ends the script with one sentence.
+engine_dir() {
+    sh "$here/engine.sh" build "$1" >&2 || {
+        echo "cross-check: the engine for $1 could not be built; see the message above" >&2
+        exit 1
+    }
+    sh "$here/engine.sh" path "$1" || {
+        echo "cross-check: there is no finished engine for $1" >&2
+        exit 1
+    }
+}
+
 check_core() {
     command -v zig >/dev/null 2>&1 || {
         echo "cross-check: zig is missing: the Linux half compiles C with zig cc (brew install zig@0.17)" >&2
@@ -106,13 +122,14 @@ CC
     printf '#!/bin/sh\nexec zig ar "$@"\n' >"$zshim/x86_64-linux-gnu-ar"
     chmod +x "$zshim/x86_64-linux-gnu-gcc" "$zshim/x86_64-linux-gnu-ar"
     for target in $TARGETS; do
+        engine=$(engine_dir "$target") || exit 1
         case "$target" in
             x86_64-unknown-linux-gnu)
-                run env PATH="$zshim:$PATH" CC_x86_64_unknown_linux_gnu=x86_64-linux-gnu-gcc \
+                run env GHOSTTY_DIR="$engine" PATH="$zshim:$PATH" CC_x86_64_unknown_linux_gnu=x86_64-linux-gnu-gcc \
                     AR_x86_64_unknown_linux_gnu=x86_64-linux-gnu-ar \
                     cargo check --locked --all-targets -p holzwave-core --target "$target"
                 ;;
-            *) run cargo check --locked --all-targets -p holzwave-core --target "$target" ;;
+            *) run env GHOSTTY_DIR="$engine" cargo check --locked --all-targets -p holzwave-core --target "$target" ;;
         esac
     done
 }
@@ -130,13 +147,14 @@ check_app() {
         echo "cross-check: llvm-windres is missing: brew install llvm (Tauri's build script needs a windres)" >&2
         exit 2
     fi
+    engine=$(engine_dir x86_64-pc-windows-gnu) || exit 1
     shim=$(mktemp -d "${TMPDIR:-/tmp}/holzwave-windres.XXXXXX") || exit 2
     ln -s "$windres" "$shim/x86_64-w64-mingw32-windres" || exit 2
-    echo "+ PATH=$shim:\$PATH cargo check --locked --all-targets -p holzwave-app --target x86_64-pc-windows-gnu"
-    PATH="$shim:$PATH" cargo check --locked --all-targets -p holzwave-app --target x86_64-pc-windows-gnu || failed=1
+    echo "+ GHOSTTY_DIR=$engine PATH=$shim:\$PATH cargo check --locked --all-targets -p holzwave-app --target x86_64-pc-windows-gnu"
+    GHOSTTY_DIR="$engine" PATH="$shim:$PATH" cargo check --locked --all-targets -p holzwave-app --target x86_64-pc-windows-gnu || failed=1
     # The host crate on its own as well: the app check compiles its library, not its #[cfg(test)] code.
-    echo "+ PATH=$shim:\$PATH cargo check --locked --all-targets -p holzwave-host --target x86_64-pc-windows-gnu"
-    PATH="$shim:$PATH" cargo check --locked --all-targets -p holzwave-host --target x86_64-pc-windows-gnu || failed=1
+    echo "+ GHOSTTY_DIR=$engine PATH=$shim:\$PATH cargo check --locked --all-targets -p holzwave-host --target x86_64-pc-windows-gnu"
+    GHOSTTY_DIR="$engine" PATH="$shim:$PATH" cargo check --locked --all-targets -p holzwave-host --target x86_64-pc-windows-gnu || failed=1
     cleanup
     shim=
 }
