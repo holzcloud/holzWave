@@ -1224,6 +1224,10 @@ impl GhosttyEngine {
     /// Whatever the limit, a program cannot make the engine read a file, a temporary file or shared memory (direct
     /// transmission only), one escape sequence is bounded at [`KITTY_APC_MAX_BYTES`], and a PNG is decoded by the
     /// bounded decoder of [`images`].
+    ///
+    /// Memory: every engine leaks its allocator (the byte counter and the library's handle to it, about 64 bytes), because
+    /// the terminal borrows it for `'static`. A process that makes an engine for every pane it ever opens therefore grows
+    /// by that much per pane for its whole life; engines are made once per pane, never per frame.
     pub fn with_image_limit(cols: u16, rows: u16, max_scrollback: usize, image_bytes: u64) -> Result<Self> {
         // Before the first terminal of the process exists (the decoder hook is process-global).
         if !images::ensure_png_decoder() {
@@ -1232,7 +1236,9 @@ impl GhosttyEngine {
         ensure_pinned_engine()?;
         // The terminal's allocator counts what the library holds for images and refuses a request that would take it past
         // the bound (see [`BoundedAlloc`]). It must live as long as the terminal, and the terminal borrows it for
-        // `'static`, so it is leaked: about 64 bytes per engine for the life of the process.
+        // `'static`, so it is leaked: about 64 bytes per engine for the life of the process (said in the doc of
+        // `with_image_limit`). Freeing it would need a self-referential struct or `unsafe` that the borrow checker cannot
+        // check, for a few bytes per pane.
         let image_alloc: &'static BoundedAlloc =
             Box::leak(Box::new(BoundedAlloc::new(images::image_memory_cap(image_bytes))));
         let vt_alloc: &'static Allocator<'static> = Box::leak(Box::new(Allocator::from(image_alloc)));
