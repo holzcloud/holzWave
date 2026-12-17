@@ -458,6 +458,60 @@ Known failures: none. An earlier workspace run on a heavily loaded machine had t
 These suites were not run on Linux, except the core suite named under "Platforms". On Windows only the check named under
 "Platforms" ran, before the goldens were rewritten.
 
+## Gate
+
+The full gate of the release checklist on the final tree: commit `52cf2a9`, macOS on arm64, 2026-12-17, tree clean. `cargo`
+at `~/.cargo/bin`, Zig 0.17.1, `--locked`, `npm ci` state of the repository (no package added). The machine was **not quiet**:
+other projects compiled and ran containers during the whole run, and the 1-minute load average sampled every 20 seconds by
+`all-gates.sh` was between 3.1 and 46.1 (median 6.6). No gate failed, so no rerun was needed; the perf gate is therefore a
+guard under load, not a measurement.
+
+| Command | Result |
+|---|---|
+| `sh scripts/release-preflight.sh` | not run: it is for a release version, and the version bump is not part of this work |
+| `sh scripts/all-gates.sh` | exit 0, `ok 52cf2a9 4500s gates=4` in `target/all-gates/series.log` (a series of one: the checklist's three in a row were not made) |
+| gate `cargo` (1514 s) | 7737 passed, 0 failed, 62 ignored in 319 test results: `cargo test --workspace --locked --offline --no-fail-fast` 5736 / 0 / 54, then the server with `--features in-process-workers` 2001 / 0 / 8. The project policy tests are part of it |
+| gate `unit` (5 s) | `npm test` (builds the page with the TypeScript compiler first): 1159 passed, 0 failed |
+| gate `browser` (2528 s) | `npm run test:browser`, Chromium and WebKit: 588 passed, 0 failed, no quarantined file |
+| gate `perf` (453 s) | `PERF OK` for core, server and web against `perf/baseline-darwin-arm64.json` (2026-11-04). See the note below |
+| `sh scripts/test-release-scripts.sh` | 61 checks, 0 failed |
+| `sh scripts/test-check-package-notices.sh` | 23 checks passed; the deb, installer, rpm and AppImage branches were not exercised on this machine (tools missing), and the rpm and AppImage branches never run outside the notices job of the release workflow |
+| `sh scripts/third-party-notices.sh --check` | up to date, exit 0 |
+| `sh scripts/engine-advisories.sh` | engine commit `58deb5fb`: 18 advisories, 6 fixed, 0 missing, 0 unreviewed, 12 not in the library; exit 0 |
+| `cargo deny check` | advisories ok, bans ok, licenses ok, sources ok, exit 0 (70 warnings, all "duplicate entries for crate") |
+| `reuse lint` (reuse 6.3.0 through `uvx`) | compliant, 1632 of 1632 files with copyright and licence information |
+| `sh scripts/check-dco.sh origin/main HEAD` | 29 commits signed off |
+| `actionlint` | exit 0, no finding |
+| `zizmor --offline .github/workflows` | zizmor 1.33.1, no findings (3 suppressed) |
+| `(cd app && npm run test:web)` | 33 ok, 0 failed, 1 skipped (WebKit passkey: no virtual authenticator in that engine); Chromium 17 ok, WebKit 16 ok |
+| `sh scripts/cross-check.sh all` | ok: `cargo check` of the core, the app and the host for the Linux and Windows GNU targets, each against its own engine build (one `rustls` deprecation warning, not new) |
+| `sh scripts/web-container-test.sh image` | ok: the server image built its own engine in Docker and passed its 62 runtime checks |
+
+The names of the tests: before the upgrade 6,284 names (`cargo test --workspace -- --list` and the server with the feature),
+on this tree 6,330. Five names of the old list are gone: the five tests of the Zig package list of the Flatpak
+(`every_zig_source_is_pinned_by_content_and_goes_below_zig_pkgs`, `the_derived_set_is_smaller_than_the_whole_list_of_ghostty`,
+`the_ghostty_commit_of_the_manifest_is_the_one_of_the_pin_file`,
+`the_pin_holds_a_ghostty_commit_and_an_engine_revision_that_cargo_lock_names` and
+`the_tool_and_the_script_mode_say_that_the_files_are_generated_and_may_be_regenerated`). They tested files that no longer
+exist, because the Flatpak now takes the engine as one checked source archive; the tests that replace them pin the engine
+files by content and the pin by the commit and binding revision (`every_declared_engine_file_is_pinned_by_content`,
+`the_engine_files_of_the_manifest_are_the_ones_of_the_pin`, `the_engine_pin_names_a_commit_and_a_binding_revision_that_cargo_lock_names`).
+51 names are new. No other name is missing.
+
+What the perf gate says and does not say: its limits are wide on purpose (a gross-regression guard, for example 4.447 MiB
+for `server.memory_pane_empty_mib` against a baseline of 0.298), and the baseline is the old engine's, recorded on another
+day. It passes with the values of "Comparison" (core empty pane 2.258 MiB against a limit of 5.392, server 2.812 MiB). So
+`PERF OK` here is not an answer to the 10 % rule: the losses over 10 % under "Comparison" stand, and the baseline has not
+been replaced.
+
+Not part of the gate block and failing, known: `sh scripts/build-flatpak.sh --check` prints `manifest: ok` and then
+`flatpak-check: FAILED` because `appstreamcli validate --no-net` warns `releases-not-in-order 0.0.1 << 0.0.1-beta4` for the
+metainfo. The metainfo and the release versions were not changed by this work; the manifest of the engine passes.
+
+Known failures: none. Nothing was waived.
+
+The owner's decision on the engine had not been given when this section was written.
+
 ## Platforms
 
 Speed was measured on macOS on arm64 only ("New engine", under load). No Linux machine ran anything
