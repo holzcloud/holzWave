@@ -6,6 +6,7 @@ name = "holzwave-host"
 description = "The application logic of holzWave without a window shell"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false

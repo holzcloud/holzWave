@@ -8,6 +8,8 @@ members = ["core", "ipc", "wsh", "app/src-tauri", "plugins/apple-ai", "plugins/l
 [workspace.package]
 version = "0.0.1"
 edition = "2024"
+# The terminal engine binding (`allocator_api`) needs Rust 1.100; the exact toolchain is pinned where it is installed.
+rust-version = "1.100"
 license = "GPL-3.0-only"
 repository = "https://github.com/holzcloud/holzWave"
 

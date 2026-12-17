@@ -6,6 +6,7 @@ name = "holzwave-ipc"
 description = "The local socket between the holzWave app and `wsh`: the protocol, the server and the client"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false

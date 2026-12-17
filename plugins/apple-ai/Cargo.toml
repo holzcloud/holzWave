@@ -6,6 +6,7 @@ name = "holzwave-apple-ai"
 description = "The Foundation Models bridge of holzWave: a Swift package behind a small C ABI, macOS only"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false

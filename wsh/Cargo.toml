@@ -6,6 +6,7 @@ name = "wsh"
 description = "wsh: control a running holzWave from its terminals (view, edit, setmeta)"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false

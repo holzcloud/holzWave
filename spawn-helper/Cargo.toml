@@ -6,6 +6,7 @@ name = "holzwave-spawn-helper"
 description = "The privileged helper of the holzWave server: the only process that holds file capabilities"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false

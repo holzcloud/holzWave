@@ -6,6 +6,7 @@ name = "holzwave-server"
 description = "The server of the holzWave browser build: supervisor, sign-in and workers"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false

@@ -22,6 +22,7 @@ const ENV_PS1: &str = include_str!("../../../scripts/env.ps1");
 const ANDROID_ENV: &str = include_str!("../../../scripts/android-env.sh");
 const INSTALL_ZIG: &str = include_str!("../../../scripts/install-zig.sh");
 const WINDOWS_CROSS: &str = include_str!("../../../scripts/release-windows-cross.sh");
+const WORKSPACE: &str = include_str!("../../../Cargo.toml");
 const CARGO_CONFIG: &str = include_str!("../../../.cargo/config.toml");
 const MANIFEST: &str = include_str!("../../../packaging/flatpak/ch.holzcloud.holzwave.yml");
 const BUILDING: &str = include_str!("../../../docs/building.md");
@@ -184,6 +185,9 @@ fn the_rust_of_the_container_the_release_workflow_and_the_flatpak_is_one_version
     for url in archives {
         assert!(url.starts_with(&format!("rust-{rust}-")), "a Rust archive of the manifest is not {rust}: {url}");
     }
+    // cargo's own minimum is the major and minor of the pinned toolchain, so an older rustc stops with one line, not inside a dependency.
+    let minimum = after(WORKSPACE, "\nrust-version = ").expect("rust-version in [workspace.package] of Cargo.toml");
+    assert_eq!(minimum, rust.split('.').take(2).collect::<Vec<_>>().join("."), "rust-version of the workspace is not the major and minor of the pinned Rust {rust}");
     assert!(BUILDING.contains(&rust) || include_str!("../../../docs/flatpak.md").contains(&format!("Rust {rust}")), "no document names Rust {rust}");
 }
 

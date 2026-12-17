@@ -6,6 +6,7 @@ name = "holzwave-local-network"
 description = "The Local Network privacy probe of holzWave: a Swift package behind a C ABI of two integer functions, macOS only"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
