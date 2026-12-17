@@ -20,6 +20,7 @@ The version is set in every source and the release text `packaging/release/<vers
 sh scripts/release-preflight.sh <version>
 sh scripts/test-release-scripts.sh && sh scripts/test-check-package-notices.sh
 sh scripts/third-party-notices.sh --check
+sh scripts/engine-advisories.sh
 cargo deny check
 uvx --from 'reuse[charset-normalizer]==6.3.0' reuse lint
 git fetch origin main && sh scripts/check-dco.sh origin/main HEAD
@@ -29,6 +30,14 @@ sh scripts/all-gates.sh
 sh scripts/cross-check.sh all
 sh scripts/web-container-test.sh image
 ```
+
+`engine-advisories.sh` lists every published security advisory of the upstream Ghostty repository against the engine commit
+in `packaging/engine/pin.txt`, one row each, and needs the `gh` login. A library advisory is FIXED only when GitHub's compare
+of its fix commit and the pinned commit says the pin contains it. A MISSING line (the pin lacks a fix) or an UNREVIEWED line
+(a new advisory that `packaging/engine/advisories.txt` does not list yet) stops the release until it is resolved or the owner
+accepts it in writing; read the new advisory, add its line to that file and run the step again. Exit status 2 means the check
+itself failed (no login, no network, an empty list); that is not a pass either. Also read the release notes of the engine
+for versions newer than the pin.
 
 `all-gates.sh` writes its result to `target/all-gates/series.log`. The last line there must say `ok` for the commit you are
 about to release.
