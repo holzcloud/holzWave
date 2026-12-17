@@ -67,6 +67,50 @@ fn eng<E: std::fmt::Debug>(e: E) -> Error {
     Error::Engine(format!("{e:?}"))
 }
 
+/// The pin of the terminal engine, compiled in: `packaging/engine/pin.txt` is the one source of the release that holzWave links.
+const ENGINE_PIN: &str = include_str!("../../packaging/engine/pin.txt");
+
+/// The value of `key=` in a pin, comment lines skipped.
+fn pin_value<'a>(pin: &'a str, key: &str) -> Option<&'a str> {
+    pin.lines().filter(|l| !l.starts_with('#')).find_map(|l| l.strip_prefix(key)?.strip_prefix('=')).map(str::trim)
+}
+
+/// Why the linked library is not the pinned one: its version or its optimize mode differs from `pin`, or one of them cannot be
+/// read. `None` when it is the pinned release in the pinned mode.
+fn engine_mismatch(pin: &str, version: &str, mode: &str) -> Option<String> {
+    let (Some(want_version), Some(want_mode)) = (pin_value(pin, "version"), pin_value(pin, "optimize")) else {
+        return Some("packaging/engine/pin.txt names no version or no optimize mode".into());
+    };
+    if version != want_version || mode != want_mode {
+        return Some(format!(
+            "the linked libghostty-vt is {version} built in {mode}, packaging/engine/pin.txt names {want_version} built in {want_mode} \
+             (GHOSTTY_DIR points at another build: run `sh scripts/engine.sh build` and use the folder `sh scripts/engine.sh path` prints)"
+        ));
+    }
+    None
+}
+
+/// Checks once per process that the linked libghostty-vt is the release and the optimize mode of the pin. The shipped engine is
+/// the verified source release built in `ReleaseSafe`; `GHOSTTY_DIR` is what ties the binary to it, and a build that was started
+/// from another directory, with another `GHOSTTY_DIR` or on a machine with a system library would link a different one without a
+/// message. Fail closed: no engine is handed out then. Called after the PNG decoder is installed, because the binding refuses
+/// that hook once any other library call has been made.
+fn ensure_pinned_engine() -> Result<()> {
+    static CHECKED: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    let mismatch = CHECKED.get_or_init(|| {
+        let version = libghostty_vt::build_info::version_string().to_str().unwrap_or("<not text>");
+        let mode = match libghostty_vt::build_info::optimize_mode() {
+            Ok(mode) => format!("{mode:?}"),
+            Err(error) => format!("<unreadable: {error:?}>"),
+        };
+        engine_mismatch(ENGINE_PIN, version, &mode)
+    });
+    match mismatch {
+        Some(why) => Err(Error::Engine(why.clone())),
+        None => Ok(()),
+    }
+}
+
 /// The value of a frame decoration, or what stands in for it when it cannot be read.
 ///
 /// A decoration (match boxes, the copy cursor) is not worth the frame: an error is written to stderr, so it leaves a
@@ -1185,6 +1229,7 @@ impl GhosttyEngine {
         if !images::ensure_png_decoder() {
             return Err(Error::Engine("the PNG decoder could not be installed".into()));
         }
+        ensure_pinned_engine()?;
         // The terminal's allocator counts what the library holds for images and refuses a request that would take it past
         // the bound (see [`BoundedAlloc`]). It must live as long as the terminal, and the terminal borrows it for
         // `'static`, so it is leaked: about 64 bytes per engine for the life of the process.
@@ -2807,6 +2852,23 @@ mod tests {
             seen += 1;
         }
         assert_eq!(seen, 176, "the pinned libghostty revision has 176 key variants");
+    }
+
+    #[test]
+    fn a_library_that_is_not_the_pinned_release_in_the_pinned_mode_is_refused() {
+        let pin = "# a comment: version=9.9.9\nversion=1.1.0\ntag=vt-1.1.0\noptimize=ReleaseSafe\n";
+        assert_eq!(engine_mismatch(pin, "1.1.0", "ReleaseSafe"), None);
+        let other_version = engine_mismatch(pin, "1.2.0", "ReleaseSafe").expect("another version is refused");
+        assert!(other_version.contains("1.2.0") && other_version.contains("1.1.0"), "{other_version}");
+        let other_mode = engine_mismatch(pin, "1.1.0", "ReleaseFast").expect("another mode is refused");
+        assert!(other_mode.contains("ReleaseFast") && other_mode.contains("ReleaseSafe"), "{other_mode}");
+        assert!(engine_mismatch(pin, "1.1.0", "<unreadable: Unsupported>").is_some(), "an unreadable mode is refused");
+        assert!(engine_mismatch("version=1.1.0\n", "1.1.0", "ReleaseSafe").is_some(), "a pin without a mode refuses everything");
+        assert!(engine_mismatch("", "1.1.0", "ReleaseSafe").is_some(), "an empty pin refuses everything");
+        // The pin that is compiled in names both values and the linked library is it (the one engine of every build).
+        assert!(pin_value(ENGINE_PIN, "version").is_some() && pin_value(ENGINE_PIN, "optimize").is_some());
+        assert!(images::ensure_png_decoder());
+        ensure_pinned_engine().expect("the linked library is the pinned one");
     }
 
     #[test]
