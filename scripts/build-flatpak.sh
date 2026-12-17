@@ -23,7 +23,7 @@
 #   desktop-file-validate              the desktop file
 #
 # That proves the files are well-formed. It does not prove that the Flatpak builds (runtime and extensions available,
-# network at build time, the Zig and Ghostty downloads inside the sandbox) or runs: that needs a Linux machine.
+# network at build time, the Zig, Rust and engine downloads inside the sandbox) or runs: that needs a Linux machine.
 #
 # --container-build tries the real build from a Mac: in the same image, in a privileged container (flatpak-builder needs
 # bubblewrap, which needs the privilege; Docker Desktop's Linux VM gives it), it installs the GNOME runtime, the SDK and
@@ -31,8 +31,8 @@
 # manifest with the working tree as source (without target, .git, node_modules, .planning) into the volume
 # `holzwave-flatpak-build`, and checks the result: the binary and the three desktop files are installed, Zig is not, and
 # `ldd` finds every library of the binary inside the runtime. The build step has NO network: flatpak-builder first downloads
-# every declared source (the Zig archive, the four engine files, the Ghostty checkout, the Zig packages, the Cargo crates and the npm packages, each
-# pinned by a hash or a commit) on the host side, and then runs each module in a sandbox that has no network, because no module
+# every declared source (the two Zig archives, the two Rust archives, the four engine release files, the Cargo crates and the npm
+# packages, each pinned by a hash or a commit) on the host side, and then runs each module in a sandbox that has no network, because no module
 # asks for it. A build that succeeds shows that nothing in the build step needed the network; one more inspection looks at the
 # log: between the start of the holzwave module and the end of its build there must be no line of cargo or npm that downloads
 # (`Downloading`, `Fetching`, `Updating crates.io index`, `Updating git repository`), and only then is `flatpak-container-build:

@@ -28,10 +28,9 @@ update here. The Linux signatures described in [signing.md](signing.md) cover th
 | `packaging/flatpak/ch.holzcloud.holzwave.yml` | The manifest: GNOME 51 runtime and SDK (org.freedesktop 26.08), the Rust and Node 26 SDK extensions, Zig 0.17.1 and Rust 1.100.1 (from a signature-checked archive; the Rust extension of Flathub still ships 1.98.0) as build tools, the terminal engine built from four declared release files, the nine permissions with their reasons in comments, and the build of this repository inside the SDK with no network in any build step |
 | `packaging/flatpak/ch.holzcloud.holzwave.metainfo.xml` | AppStream: name, developer `holzcloud.ch`, links, licence `GPL-3.0-only`, branding colours, release notes, and a description that says it is a beta, which permissions it asks for and what is untested. It has no screenshots, because none exist |
 | `packaging/flatpak/ch.holzcloud.holzwave.desktop` | The desktop file (`Categories=System;TerminalEmulator;`) |
-| `packaging/flatpak/generated/` | Tool output, never edited by hand: the Cargo crates and the npm packages as hashed sources, the one cargo command of the build, and the pin of the tool that made them (the Zig package list and the Ghostty commit of the old engine are still here and no build step reads them) |
+| `packaging/flatpak/generated/` | Tool output, never edited by hand: the Cargo crates and the npm packages as hashed sources, the one cargo command of the build, and the pin of the tool that made them |
 | `scripts/build-flatpak.sh` | `--check` (validate the three files), `--container-build` (build in Docker), `--engine-offline`, `--app-cli-free`, no argument (build and install on a Linux machine) |
 | `scripts/flatpak-generate-sources.sh` | Regenerates the Cargo and npm source files in a throw-away container, with `--check` |
-| `scripts/flatpak-zig-sources.sh` | Regenerates the Ghostty pin and the Zig package list |
 
 **Where your data is.** Inside a Flatpak the app data directory of [config.md](config.md) is `$XDG_DATA_HOME/ch.holzcloud.holzwave/`,
 with the XDG variables of the sandbox. Flatpak points them below `~/.var/app/ch.holzcloud.holzwave/`, so the settings, the saved
@@ -66,17 +65,18 @@ The first build takes a while (a release build of the whole app plus the termina
 **No build step has network access.** flatpak-builder downloads every source the manifest declares before it starts the
 build, and each module then builds in a sandbox with no network. Every source is pinned by content: two Zig archives and two
 Rust archives (a sha256 each), the four files of the engine release (source, dependencies and a signature for each, a sha256
-each), and generated files with the Cargo crates and the npm packages, each with a hash. The old Ghostty checkout and the old
-Zig package list are still declared and no build step reads them. Nothing in the build step downloads: the container run
+each), and generated files with the Cargo crates and the npm packages, each with a hash. No source is a git checkout of the
+engine and no list of Zig packages is declared on its own (they are inside the signed dependency archive). Nothing in the build step downloads: the container run
 reads the build log and prints `flatpak-container-build: offline` only when it finds no download line from cargo or npm in it. That proof rests
 on flatpak-builder's default (a module has no network unless it asks for it, and none does) plus the empty log; it was not
 shown with a separate probe from inside the sandbox.
 
-**Where the generated files come from.** `scripts/flatpak-zig-sources.sh` and `scripts/flatpak-generate-sources.sh` write
-them, from the lock files, in a throw-away Docker container, with the generator tool of the Flatpak project checked out at
+**Where the generated files come from.** `scripts/flatpak-generate-sources.sh` writes the Cargo and npm files (and
+`scripts/build-flatpak.sh --app-cli-free` the one cargo command); the four engine files are declared with the values of
+`packaging/engine/pin.txt` by hand, and nothing generates them. The Cargo and npm files come from the lock files, in a throw-away Docker container, with the generator tool of the Flatpak project checked out at
 the commit that `generated/generator-pin.txt` names and its Python packages installed with their hashes. Change a lock file,
 run `sh scripts/flatpak-generate-sources.sh`, and commit the result; `sh scripts/flatpak-generate-sources.sh --check`
-regenerates into a scratch folder and compares byte for byte, and tests compare the files with the lock files. Running them
+regenerates into a scratch folder and compares byte for byte, and tests compare the files with the lock files. Running it
 needs the network (that is the tool, not the Flatpak build). Whether Flathub accepts generated files made by a script that
 was written with AI help is a question for the maintainers, not settled ([flathub-submission.md](flathub-submission.md)).
 
