@@ -281,7 +281,14 @@ fn a_refused_login_keeps_the_pane_open_and_enter_tries_again_without_the_cooldow
     // A person's Enter is never held back by it.
     pane.type_in("\r");
     wait_until("a second attempt at once", 5, || w.count(|s| &s.refused_logins) == 2);
-    pane.out.until("Press Enter to try again", 10);
+    // The first refusal already printed this line, so wait for the second one: closing while the second attempt is still under
+    // way ends the pane with 0, not with the failure's 255 (a race that showed on a loaded machine).
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while pane.out.seen.matches("Press Enter to try again").count() < 2 && Instant::now() < deadline {
+        pane.out.quiet(Duration::from_millis(100), Duration::from_secs(1));
+    }
+    assert_eq!(pane.out.seen.matches("Press Enter to try again").count(), 2, "the second refusal is shown: {:?}", pane.out.seen);
+    assert_eq!(pane.link.state(), ConnState::Failed);
     assert_eq!(pane.close(), 255);
 }
 

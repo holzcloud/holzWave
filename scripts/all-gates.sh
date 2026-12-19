@@ -9,9 +9,10 @@
 #   sh scripts/all-gates.sh --allow-dirty       run on a tree with uncommitted changes (a partial run, never counted)
 #
 # The gates (a failing gate does not stop the others):
-#   cargo    cargo test --workspace --locked --offline --no-fail-fast, then the server tests that only exist behind its
+#   cargo    the tests of the whole workspace and the doc tests, then the server tests that only exist behind its
 #            `in-process-workers` feature (without the feature 27 of the 29 server test files compile empty and pass without
-#            running a test): cargo test --locked --offline --no-fail-fast -p holzwave-server --features in-process-workers
+#            running a test). The test programs run several at a time (scripts/cargo-parallel.mjs): cargo itself runs them one
+#            after the other, which left the machine idle for most of twenty minutes.
 #   unit     npm test, in app/ (builds the page, then the unit tests)
 #   browser  npm run test:browser, in app/ (builds the page, then every browser test file in Chromium and WebKit)
 #   perf     sh scripts/perf-check.sh all (core, server and web against the baseline recorded on this machine)
@@ -102,12 +103,16 @@ gate_cargo() {
     . scripts/env.sh
     first=0
     second=0
-    echo "all-gates: cargo test --workspace --locked --offline --no-fail-fast"
-    cargo test --workspace --locked --offline --no-fail-fast || first=$?
-    echo "all-gates: cargo test --locked --offline --no-fail-fast -p holzwave-server --features in-process-workers"
-    cargo test --locked --offline --no-fail-fast -p holzwave-server --features in-process-workers || second=$?
+    third=0
+    echo "all-gates: node scripts/cargo-parallel.mjs -- --workspace"
+    node scripts/cargo-parallel.mjs -- --workspace || first=$?
+    echo "all-gates: cargo test --doc --workspace --locked --offline --no-fail-fast"
+    cargo test --doc --workspace --locked --offline --no-fail-fast || second=$?
+    echo "all-gates: node scripts/cargo-parallel.mjs -- -p holzwave-server --features in-process-workers"
+    node scripts/cargo-parallel.mjs -- -p holzwave-server --features in-process-workers || third=$?
     [ "$first" -eq 0 ] || return "$first"
-    return "$second"
+    [ "$second" -eq 0 ] || return "$second"
+    return "$third"
 }
 
 gate_unit() {

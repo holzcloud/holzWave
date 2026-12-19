@@ -4571,11 +4571,12 @@ fn the_gate_script_runs_the_four_gates_in_the_fixed_order() {
         ["gate_cargo", "gate_unit", "gate_browser", "gate_perf"].iter().map(|f| script.find(&format!("\n{f}() {{\n")).unwrap()).collect();
     assert!(order.windows(2).all(|w| w[0] < w[1]), "the gate functions follow the order of the list: {order:?}");
     let cargo = gate_function(&script, "gate_cargo");
-    let workspace = cargo.find("    cargo test --workspace --locked --offline --no-fail-fast || first=$?\n").expect("the workspace run");
+    let workspace = cargo.find("    node scripts/cargo-parallel.mjs -- --workspace || first=$?\n").expect("the workspace run");
+    let docs = cargo.find("    cargo test --doc --workspace --locked --offline --no-fail-fast || second=$?\n").expect("the doc tests");
     let server = cargo
-        .find("    cargo test --locked --offline --no-fail-fast -p holzwave-server --features in-process-workers || second=$?\n")
+        .find("    node scripts/cargo-parallel.mjs -- -p holzwave-server --features in-process-workers || third=$?\n")
         .expect("the server run with its feature: without it 27 of the 29 server test files run no test");
-    assert!(workspace < server, "the workspace run comes first");
+    assert!(workspace < docs && docs < server, "the workspace run comes first, then the doc tests, then the server run");
     assert!(cargo.contains(". scripts/env.sh"), "cargo runs with the pinned toolchain");
     assert_eq!(gate_function(&script, "gate_unit"), "    cd app\n    npm test");
     assert_eq!(gate_function(&script, "gate_browser"), "    cd app\n    npm run test:browser");
