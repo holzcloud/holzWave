@@ -35,7 +35,7 @@ nucleo-matcher = "0.3"
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 russh = { version = "0.66.1", default-features = false, features = ["flate2", "ring", "cipher-aes-ctr", "cipher-aes-gcm", "kex-dh", "kex-ecdh", "kex-mlkem", "kex-mlkem-nistp", "key-ecdsa", "key-encryption", "key-rsa"] }
 quick-xml = "0.42"
-rusqlite = { version = "0.43", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
 russh-sftp = "4"
 sysinfo = { version = "0.40", default-features = false, features = ["system", "network"] }
 serde = { version = "1", features = ["derive"] }

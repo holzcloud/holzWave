@@ -579,18 +579,18 @@ license = "MIT"
 path = "@VENDOR@/Spxg-sqlite-wasm-rs-3d8318430bacd7d6a1aafdf5b5e54fb0fee8d451/LICENSE"
 checksum = "e1c1975c3474cce31722836f101a40ffaf1cc784e4d2f38ce3e77b9712934e78"
 
-# github.com/warp-tech/russh at 047b5ae8b3df (russh 0.66.1).
+# github.com/warp-tech/russh at 783e717f416b (russh 0.66.2).
 [russh.clarify]
 license = "Apache-2.0"
 [[russh.clarify.files]]
-path = "@VENDOR@/warp-tech-russh-047b5ae8b3dfa49fa1d5dd4d01bf32c5aef8c57d/LICENSE.txt"
+path = "@VENDOR@/warp-tech-russh-783e717f416b0d57b4d85ffb64de6853fb519634/LICENSE.txt"
 checksum = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
 
-# github.com/warp-tech/russh at 047b5ae8b3df (russh-cryptovec 0.66.0, the russh 0.66.1 commit: its own is not public).
+# github.com/warp-tech/russh at 783e717f416b (russh-cryptovec 0.66.2, the russh 0.66.2 commit: its own is not public).
 [russh-cryptovec.clarify]
 license = "Apache-2.0"
 [[russh-cryptovec.clarify.files]]
-path = "@VENDOR@/warp-tech-russh-047b5ae8b3dfa49fa1d5dd4d01bf32c5aef8c57d/LICENSE.txt"
+path = "@VENDOR@/warp-tech-russh-783e717f416b0d57b4d85ffb64de6853fb519634/LICENSE.txt"
 checksum = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
 
 # github.com/warp-tech/russh at 407355ec6e96 (russh-util 0.66.0).

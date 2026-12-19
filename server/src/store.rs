@@ -129,7 +129,7 @@ impl From<rusqlite::Error> for StoreError {
         use rusqlite::ffi;
         match &e {
             rusqlite::Error::QueryReturnedNoRows => StoreError::NotFound,
-            rusqlite::Error::SqliteFailure(failure, _) => match failure.extended_code {
+            rusqlite::Error::SqliteFailure(failure, _) => match failure.extended_code.get() {
                 ffi::SQLITE_CONSTRAINT_UNIQUE | ffi::SQLITE_CONSTRAINT_PRIMARYKEY => StoreError::Conflict,
                 ffi::SQLITE_CONSTRAINT_FOREIGNKEY => StoreError::NotFound,
                 _ => StoreError::Storage(match failure.code {
