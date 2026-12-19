@@ -155,6 +155,11 @@ async function fallbackRouteCase(page, url) {
     await open(page, url);
     await recordClipboard(page, "from readText");
     await page.evaluate(() => window.__MOCK__.on("paste", () => "written"));
+    // The page ignores a `paste` event for 500 ms after its fallback started. The clock of this case stands still, so that a
+    // machine that needs longer between the fallback and the late event than that cannot turn the late event into a new paste.
+    await page.evaluate(() => {
+      performance.now = () => 1000;
+    });
     assert.equal(await keydown(page, chord), false);
     await page.waitForFunction(() => window.__MOCK__.callsOf("paste").length >= 1);
     assert.deepEqual(await pastes(page), [{ pane: 2, text: "from readText", allow_unsafe: false }]);

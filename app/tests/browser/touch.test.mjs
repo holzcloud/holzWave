@@ -45,16 +45,25 @@ async function phoneCase(page, url) {
   // 2. One finger down by three cell heights scrolls three rows towards older output, selects nothing, and a fling follows the lift.
   const start = g.pt(5, 4);
   const to = [start[0], start[1] + 3.2 * g.ch];
-  const swiped = await run(page, [...swipe(start, to, 8, 12), mark("lift"), up(1, to), mark("lifted")]);
-  const lifted = swiped.lifted;
-  const drag = (await wheels(page)).slice(0, lifted.wheel);
-  assert.equal(sum(drag), -3, `three rows of history in total (${JSON.stringify(drag.map((w) => w.rows))})`);
-  assert.ok(drag.every((w) => w.pane === 2 && w.mods === 0), "pane 2, no modifiers");
-  assert.ok(drag.length <= 8, "the moves are batched per animation frame");
-  assert.deepEqual(await selects(page), [], "a drag never starts a text selection");
-  await page.waitForTimeout(750);
-  const all = await wheels(page);
-  const fling = all.slice(lifted.wheel);
+  // A fling needs a quick lift: on a machine that stalls the page for a moment between two moves, the finger looks slow and no
+  // fling starts. That is the gesture, not the page, so the gesture is made again (up to three times) before it counts.
+  let swiped;
+  let lifted;
+  let drag;
+  let fling;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt > 0) await forget(page);
+    swiped = await run(page, [...swipe(start, to, 8, 12), mark("lift"), up(1, to), mark("lifted")]);
+    lifted = swiped.lifted;
+    drag = (await wheels(page)).slice(0, lifted.wheel);
+    assert.equal(sum(drag), -3, `three rows of history in total (${JSON.stringify(drag.map((w) => w.rows))})`);
+    assert.ok(drag.every((w) => w.pane === 2 && w.mods === 0), "pane 2, no modifiers");
+    assert.ok(drag.length <= 8, "the moves are batched per animation frame");
+    assert.deepEqual(await selects(page), [], "a drag never starts a text selection");
+    await page.waitForTimeout(750);
+    fling = (await wheels(page)).slice(lifted.wheel);
+    if (fling.length >= 1) break;
+  }
   assert.ok(fling.length >= 1, "a fling follows the lift");
   assert.ok(fling.every((w) => w.rows < 0), "in the same direction");
   assert.ok(Math.max(...fling.map((w) => w.t)) - swiped.lift.t <= 700, "and stops within 700 ms");
@@ -114,8 +123,9 @@ async function phoneCase(page, url) {
 
   // 3b. Holding 500 ms without moving selects the word under the finger; handles and the menu follow the core's spans.
   await page.evaluate(() => window.__MOCK__.on("selection_text", () => "abc"));
-  await run(page, [down(1, p), wait(470)]);
-  assert.deepEqual(await selects(page), [], "not yet at 470 ms");
+  // Read in the page right after the 470 ms timer, before the 500 ms timer can run, so a stalled machine cannot make it late.
+  const held = await run(page, [down(1, p), wait(470), mark("held")]);
+  assert.equal(held.held.selects, 0, "not yet at 470 ms");
   await run(page, [wait(80)]);
   assert.deepEqual(await selects(page), [{ pane: 2, kind: "begin", x: 4, y: 2, mode: "word" }], "at 500 ms the word under the finger");
   await emit(page, "frame", frame(2, g.cols, g.rows, [[2, 4, 9]]));

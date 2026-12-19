@@ -129,7 +129,7 @@ export const run = (page, steps) =>
           }),
         );
       }
-      if (s.mark) out[s.mark] = { t: performance.now(), wheel: (window.__wheel ?? []).length };
+      if (s.mark) out[s.mark] = { t: performance.now(), wheel: (window.__wheel ?? []).length, selects: window.__MOCK__?.callsOf("select").length };
     }
     return out;
   }, steps);
