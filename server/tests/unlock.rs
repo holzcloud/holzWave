@@ -260,6 +260,8 @@ async fn last_session_a_sweep_over_a_locked_or_absent_store_writes_nothing() {
     assert_eq!(env.reset_secrets(&again, &bob).await.status, 204);
     env.sign_out(&again).await;
     env.wait_state(&alice, StoreState::Locked, "the second sign-out").await;
+    // The state turns Locked a moment before the lock's audit row is written: take the mark only after both rows are there.
+    env.eventually("the audit rows of both sign-outs", || env.audit_of("secrets.lock").len() == 2).await;
     let mark = env.audit_lines().len();
     env.advance(edge::IDLE * 2);
     assert_eq!(env.sweep().await, 0);
