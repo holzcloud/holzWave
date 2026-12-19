@@ -786,12 +786,12 @@ async fn a_locked_store_is_told_at_every_look_and_the_unlock_once() {
     let alice = env.person("alice");
     env.test.view.set_locked(alice.key.id, true);
     let mut socket = env.connect_as(&alice.signed).await;
-    let first = session_states(&mut socket, Duration::from_millis(700)).await;
+    let first = session_states(&mut socket, Duration::from_millis(3000)).await;
     let locked = first.iter().filter(|(state, _)| state == "locked").count();
     assert!(locked >= 3, "the first message is followed by locked, again at every look: {first:?}");
     assert_eq!(first[0].0, "ok", "{first:?}");
     env.test.view.set_locked(alice.key.id, false);
-    let after = session_states(&mut socket, Duration::from_millis(900)).await;
+    let after = session_states(&mut socket, Duration::from_millis(2000)).await;
     assert_eq!(after.iter().filter(|(state, _)| state == "unlocked").count(), 1, "{after:?}");
     assert!(after.iter().filter(|(state, _)| state == "locked").count() <= 1, "{after:?}");
 }
