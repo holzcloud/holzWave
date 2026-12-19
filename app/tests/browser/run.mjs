@@ -2,6 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Browser test runner: every tests/browser/*.test.mjs, once per engine, against the built app/dist.
 //   node tests/browser/run.mjs [--engine webkit|chromium] [--backend tauri|ws|both] [--only <substring of the file name>] [--quarantined]
+//                              [--jobs <n>] [--shard <i>/<n>]
+//
+// Parallel by default: the run starts one child process per engine and shard (`--jobs` shards per engine, default
+// floor(cpus / 4), at least 1 (a browser engine is heavy: more children only time each other out); `--jobs 1` is the serial run of old). Each child has its own browser, so the clipboard and the page
+// state of one child never reach another, and runs the files whose index in the sorted list is `i` modulo `n` (`--shard i/n`,
+// i counted from 0, is what a child gets; it can also be given by hand). The parent passes every child line through and prints
+// the summed result lines, in the same form as a serial run.
 //
 // A test runs once per backend it supports: `tauri` (the page finds the Tauri stub) and `ws` (the page has no Tauri
 // global and talks to a fake socket, ws-mock.js). A test file that only makes sense on the desktop exports
@@ -20,6 +27,8 @@
 // runner empties it (`clearClipboard` in lib.mjs), so a later test's paste chord never pastes what an earlier test copied.
 // A test file default-exports `async ({ engine, page, url, errors }) => {}` and fails by throwing. It also fails
 // when the page reported an uncaught error or a Content-Security-Policy violation (`errors`).
+import { spawn } from "node:child_process";
+import { availableParallelism } from "node:os";
 import { existsSync, readdirSync } from "node:fs";
 import { basename } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -27,10 +36,19 @@ import { parseArgs } from "node:util";
 import { startServer } from "./serve.mjs";
 import { BACKENDS, clearClipboard, DIST_DIR, ENGINES, launch, newPage, readCsp, setBackend } from "./lib.mjs";
 
-const TEST_TIMEOUT_MS = 30_000;
+// Children of a parallel run share the machine, so a test that needs 15 s alone may need 30 s there: they get three times as long.
+// A serial run keeps 30 s, so a test that is slow on its own still fails.
+const TEST_TIMEOUT_MS = process.argv.includes("--shard") ? 90_000 : 30_000;
 
 const { values } = parseArgs({
-  options: { engine: { type: "string" }, backend: { type: "string" }, only: { type: "string" }, quarantined: { type: "boolean" } },
+  options: {
+    engine: { type: "string" },
+    backend: { type: "string" },
+    only: { type: "string" },
+    quarantined: { type: "boolean" },
+    jobs: { type: "string" },
+    shard: { type: "string" },
+  },
   strict: true,
 });
 if (values.engine !== undefined && !ENGINES.includes(values.engine)) {
@@ -49,15 +67,93 @@ if (!existsSync(`${DIST_DIR}index.html`)) {
 }
 
 const here = new URL(".", import.meta.url);
-const files = readdirSync(fileURLToPath(here))
+const allFiles = readdirSync(fileURLToPath(here))
   .filter((f) => f.endsWith(".test.mjs"))
   .filter((f) => values.only === undefined || f.includes(values.only))
   .sort();
-if (files.length === 0) {
+let shard = null;
+if (values.shard !== undefined) {
+  const m = /^(\d+)\/(\d+)$/.exec(values.shard);
+  if (!m || Number(m[2]) < 1 || Number(m[1]) >= Number(m[2])) {
+    console.error("--shard must be <i>/<n> with 0 <= i < n");
+    process.exit(2);
+  }
+  shard = { i: Number(m[1]), n: Number(m[2]) };
+}
+const files = shard ? allFiles.filter((_, k) => k % shard.n === shard.i) : allFiles;
+if (allFiles.length === 0) {
   console.error(values.only === undefined ? "no browser tests found" : `no browser test file matches "${values.only}"`);
   process.exit(2);
 }
 const engines = values.engine ? [values.engine] : ENGINES;
+
+if (values.shard === undefined) {
+  const jobs = values.jobs === undefined ? Math.max(1, Math.floor(availableParallelism() / 4)) : Number(values.jobs);
+  if (!Number.isInteger(jobs) || jobs < 1) {
+    console.error("--jobs must be a whole number of at least 1");
+    process.exit(2);
+  }
+  if (jobs > 1) await runParallel(jobs);
+}
+
+/** The parent: one child per engine and shard, their lines passed through, their result lines summed. */
+async function runParallel(jobs) {
+  const shards = Math.min(jobs, allFiles.length);
+  const totals = { passed: 0, failed: 0 };
+  const perBackendTotals = {};
+  const aside = new Set();
+  const forward = ["--backend", wanted, ...(values.only ? ["--only", values.only] : []), ...(values.quarantined ? ["--quarantined"] : [])];
+  const runChild = (engine, i) =>
+    new Promise((resolve) => {
+      const child = spawn(process.execPath, [fileURLToPath(import.meta.url), "--engine", engine, "--shard", `${i}/${shards}`, ...forward], {
+        stdio: ["ignore", "pipe", "inherit"],
+      });
+      let rest = "";
+      let childFailed = 0;
+      const line = (l) => {
+        let m;
+        if ((m = /^(\d+) passed, (\d+) failed$/.exec(l))) {
+          totals.passed += Number(m[1]);
+          totals.failed += Number(m[2]);
+          childFailed += Number(m[2]);
+        } else if (l.startsWith("backends: ")) {
+          for (const part of l.slice(10).split("; ")) {
+            const b = /^(\S+) (\d+) passed, (\d+) failed$/.exec(part);
+            if (b) {
+              perBackendTotals[b[1]] ??= { passed: 0, failed: 0 };
+              perBackendTotals[b[1]].passed += Number(b[2]);
+              perBackendTotals[b[1]].failed += Number(b[3]);
+            }
+          }
+        } else if ((m = /^quarantined: \d+ files? \((.*?)\); --quarantined runs them$/.exec(l))) {
+          for (const n of m[1].split(", ")) aside.add(n);
+        } else if (!/^quarantined: 0 files$/.test(l)) {
+          console.log(l);
+        }
+      };
+      child.stdout.on("data", (chunk) => {
+        rest += chunk;
+        const lines = rest.split("\n");
+        rest = lines.pop();
+        lines.forEach(line);
+      });
+      child.on("close", (code, signal) => {
+        if (rest) line(rest);
+        if (code !== 0 && childFailed === 0) {
+          console.log(`FAIL shard ${i}/${shards} [${engine}] 0 ms: the child ended with ${signal ?? `exit status ${code}`}`);
+          totals.failed++;
+        }
+        resolve();
+      });
+    });
+  await Promise.all(engines.flatMap((engine) => Array.from({ length: shards }, (_, i) => runChild(engine, i))));
+  console.log(`${totals.passed} passed, ${totals.failed} failed`);
+  console.log(
+    `backends: ${backends.map((b) => `${b} ${perBackendTotals[b]?.passed ?? 0} passed, ${perBackendTotals[b]?.failed ?? 0} failed`).join("; ")}`,
+  );
+  console.log(`quarantined: ${aside.size} ${aside.size === 1 ? "file" : "files"}${aside.size > 0 ? ` (${[...aside].join(", ")}); --quarantined runs them` : ""}`);
+  process.exit(totals.failed > 0 ? 1 : 0);
+}
 
 function withTimeout(promise, ms, what) {
   let timer;

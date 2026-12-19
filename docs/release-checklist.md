@@ -47,7 +47,7 @@ names; the two must be equal:
 git ls-remote https://github.com/ghostty-org/ghostty 'refs/tags/<tag>^{}'    # <tag> is `tag=` of packaging/engine/pin.txt
 ```
 
-`all-gates.sh` writes its result to `target/all-gates/series.log`. The last line there must say `ok` for the commit you are
+`all-gates.sh` is the only place the full gate runs; the daily work uses `scripts/quick-check.sh`. It writes its result to `target/all-gates/series.log`. The last line there must say `ok` for the commit you are
 about to release.
 
 **Rehearse the packages** where the machine can. The builds need Docker and, for Windows, mingw-w64. The notice check

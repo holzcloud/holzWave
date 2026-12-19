@@ -90,11 +90,16 @@ cargo test --workspace
 cargo test --release -p holzwave-core --offline --test budget -- --ignored --nocapture
 ```
 
+**Every day, use the quick check:** `sh scripts/quick-check.sh` runs only what the change since `origin/main` can have broken (the changed
+crates and the crates that depend on them, the unit tests, and the Chromium browser tests that name a changed page source) and takes
+seconds to a few minutes. The full gate below is for a release.
+
 `sh scripts/all-gates.sh` runs the four gates in one command, one after the other: `cargo test --workspace` (and the server tests that
 need `in-process-workers`), `npm test`, `npm run test:browser` and `sh scripts/perf-check.sh all`. It refuses a tree with uncommitted changes,
 keeps one log per gate and a table under `target/all-gates`, and exits non-zero when a gate failed. A release tree is checked by three
 full runs in a row on one commit; each full run appends a line to `target/all-gates/series.log`, and a run of one gate (`--only`) never does.
-It takes an hour or more and wants a quiet machine.
+The browser gate runs in parallel (`--jobs`, by default one child per engine and four cores, each with its own browser), so that gate takes about 22 minutes instead of 42;
+the whole run still wants a quiet machine.
 
 Check the dependencies before a release:
 

@@ -44,7 +44,12 @@ async function openAdvanced(page) {
 }
 
 /** The facts of one segmented choice that a person can see: the mark, the wash, the underline of its words. */
-const looks = (page, group) =>
+const looks = async (page, group) => {
+  // A segment fades its wash in and out; read the looks only once every transition has ended, or a slow machine reads one half-way.
+  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {}))));
+  return looks_(page, group);
+};
+const looks_ = (page, group) =>
   page.locator(`.conns .cx-seg:has(input[name="${group}"]) > .cx-seg-opt`).evaluateAll((segs) =>
     segs.map((s) => {
       const radio = s.querySelector("input");
