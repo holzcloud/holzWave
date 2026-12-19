@@ -3284,7 +3284,14 @@ fn plan_label_hits(text: &str) -> Vec<(usize, String)> {
     let spike = String::from("spike") + "_s";
     let spike_word = String::from("spike") + " S";
     let mut hits = Vec::new();
+    // Every label starts with `<phase>-` (a plan id, a threat id after `T-`, a directory name) or with a spike prefix, so a line
+    // that holds none of these needles cannot hold a label. The slow per-character scan below runs only on the other lines; in a
+    // debug build it takes minutes over the whole tree otherwise.
+    let needles: Vec<String> = phases.iter().map(|(phase, _)| format!("{phase}-")).collect();
     for (index, line) in text.lines().enumerate() {
+        if !needles.iter().any(|n| line.contains(n.as_str())) && !line.contains(spike.as_str()) && !line.contains(spike_word.as_str()) {
+            continue;
+        }
         let number = index + 1;
         let chars: Vec<char> = line.chars().collect();
         let at = |i: usize, pattern: &str| -> bool {
