@@ -6,6 +6,7 @@
 //! sets never reaches another.
 
 use holzwave_core::layout::PaneId;
+use holzwave_core::whats_new::{NotesError, WhatsNewView, view_now};
 use serde_json::Value;
 
 use crate::state::{AppCore, AppInfo, SettingsView};
@@ -35,6 +36,23 @@ pub fn reload_settings(core: &AppCore) -> SettingsView {
 /// The host decides: the desktop asks the operating system, the server answers 100 because the browser scales text itself.
 pub fn os_text_scale(core: &AppCore) -> u32 {
     core.host().text_scale()
+}
+
+/// The one sentence the page gets when the release notes cannot be read.
+const NOTES_UNREADABLE: &str = "The notes of this version cannot be read.";
+
+/// The release notes the window shows and what the first start does with them. The notes are compiled in and validated by
+/// the core. `seen` is the version this device stored: the desktop and the phone read it from the session, the browser
+/// build from its local storage. Nothing is stored by this command. A fault in the notes is never passed on: the page gets
+/// one fixed sentence, so it stores nothing and shows nothing.
+pub fn whats_new(_core: &AppCore, seen: Option<String>) -> Result<WhatsNewView, String> {
+    relay_notes(view_now(seen.as_deref()))
+}
+
+/// What the page gets of the core's decision: the view, or the one fixed sentence whatever the fault was. The error of the
+/// core names a place in the notes and a code, which the page has no use for.
+pub fn relay_notes(decision: Result<WhatsNewView, NotesError>) -> Result<WhatsNewView, String> {
+    decision.map_err(|_| NOTES_UNREADABLE.to_owned())
 }
 
 /// The version, the platform the host names and the host name.

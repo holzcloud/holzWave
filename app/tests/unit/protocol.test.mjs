@@ -155,6 +155,24 @@ test("the settings view has exactly the documented keys at every level and the s
   assert.ok(Array.isArray(view.warnings) && view.warnings.every((w) => typeof w === "string"));
 });
 
+test("the release notes command takes the stored version and answers the releases and the decision", () => {
+  assert.deepEqual(golden.commands.whats_new, ["seen"]);
+  const views = golden.answers.whats_new;
+  assert.deepEqual([...new Set(views.map((v) => v.store))].sort(), ["never", "now", "on_close"]);
+  for (const view of views) {
+    assert.deepEqual(keys(view), ["releases", "store", "unseen", "version"]);
+    assert.equal(typeof view.version, "string");
+    assert.equal(typeof view.unseen, "number");
+    assert.ok(view.releases.length >= 2, "newest first, more than one");
+    for (const release of view.releases) {
+      assert.deepEqual(keys(release), ["date", "points", "title", "version"]);
+      assert.ok(release.points.length >= 3 && release.points.every((p) => typeof p === "string"));
+    }
+  }
+  const onClose = views.find((v) => v.store === "on_close");
+  assert.equal(onClose.unseen, 1, "one release is newer than the stored version");
+});
+
 test("the app info and the pointer commands are pinned", () => {
   assert.deepEqual(keys(golden.app_info), ["control_socket", "hostname", "os", "version"]);
   for (const name of ["hostname", "os", "version"]) assert.equal(typeof golden.app_info[name], "string");
@@ -1107,6 +1125,6 @@ test("the two image commands are pinned: a pixel read by pane, image, generation
   // The golden has every command once: 124, the six that drive the vault of a phone make 130, the two that hand a file
   // over on a phone make 132, the two that carry the window frame choices make 134, the seven of the link to a server
   // make 141, the six that run the sessions of that server as panes make 147, the page's acknowledgement of a frame
-  // makes 148, the answer to the host key question 149, and the step to the next or previous tab 150.
-  assert.equal(Object.keys(golden.commands).length, 150);
+  // makes 148, the answer to the host key question 149, and the step to the next or previous tab 150, and the release notes 151.
+  assert.equal(Object.keys(golden.commands).length, 151);
 });

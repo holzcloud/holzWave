@@ -1508,6 +1508,48 @@ fn app_info_names_the_version_the_platform_and_the_host() {
     assert_eq!(info["control_socket"], true, "the browser build opens no socket and never reports one as failed");
 }
 
+#[test]
+fn whats_new_answers_the_view_of_the_core_on_the_desktop_and_in_the_browser() {
+    use holzwave_core::whats_new::view_now;
+    let desktop = World::new("whats-new");
+    let browser = World::hosted("whats-new-web", elsewhere(false));
+    let long = "1".repeat(33);
+
+    for (args, seen) in [
+        ("{}".to_owned(), None),
+        (r#"{"seen":"0.0.1"}"#.to_owned(), Some("0.0.1".to_owned())),
+        (format!(r#"{{"seen":"{long}"}}"#), Some(long.clone())),
+        (r#"{"seen":null}"#.to_owned(), None),
+    ] {
+        let want = same_ok(view_now(seen.as_deref()).expect("the notes of this build are readable"));
+        assert_eq!(desktop.call("whats_new", &args), want, "{args}");
+        assert_eq!(browser.call("whats_new", &args), want, "{args}");
+    }
+    let view = answer(desktop.call("whats_new", "{}"));
+    assert_eq!(view["version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(view["store"], "now", "nothing stored: the window does not open by itself");
+    assert!(view["releases"].as_array().is_some_and(|list| !list.is_empty()));
+    for world in [&desktop, &browser] {
+        assert!(matches!(world.call("whats_new", r#"{"seen":"0.0.1","extra":1}"#), Outcome::Err(_)), "an unknown field is refused");
+        assert!(matches!(world.call("whats_new", r#"{"seen":5}"#), Outcome::Err(_)), "a number is not a version");
+    }
+    let row = lookup("whats_new").expect("a row");
+    assert_eq!((row.group, row.scope, row.mode, row.web, row.error), ("settings", Scope::None, Mode::Sync, Web::Same, Some("String")));
+}
+
+#[test]
+fn a_fault_in_the_notes_reaches_the_page_as_one_fixed_sentence() {
+    use holzwave_core::whats_new::{code, parse_notes};
+    use holzwave_host::commands::settings::relay_notes;
+
+    for text in ["", "not json", r#"{"format":1,"releases":[{"version":"1.0.0"}]}"#, r#"{"format":9,"releases":[]}"#] {
+        let fault = parse_notes(text).expect_err("notes that break a rule");
+        let sentence = relay_notes(Err(fault.clone())).expect_err("a fault is a fault");
+        assert_eq!(sentence, "The notes of this version cannot be read.");
+        assert!(!sentence.contains(&fault.to_string()) && !sentence.contains(code::BAD_JSON), "{sentence}");
+    }
+}
+
 // ---- the commands that start programs or read the desktop's permission are not available in the browser ----------------
 
 /// A source of the Local Network permission that counts every question it is asked.
@@ -2418,7 +2460,7 @@ fn surface_file_lists_every_golden_command() {
     let lines = surface_lines();
     let surface_names: BTreeSet<&str> = lines.iter().map(|(name, _)| *name).collect();
 
-    assert_eq!(lines.len(), 150, "one line for each command that was declared");
+    assert_eq!(lines.len(), 151, "one line for each command that was declared");
     assert_eq!(surface_names.len(), lines.len(), "no command twice");
     assert_eq!(surface_names, golden_names);
     for (_, line) in &lines {

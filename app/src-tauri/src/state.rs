@@ -482,6 +482,20 @@ mod protocol {
         })
     }
 
+    /// The answers of `whats_new`, made with the real type: nothing stored, an older version stored, and the app's own.
+    fn whats_new_samples() -> Value {
+        use holzwave_core::whats_new::{Version, parse_notes, view};
+        let notes = parse_notes(
+            r#"{"format":1,"releases":[
+                {"version":"0.0.2","date":"2026-12-20","title":"Steadier pane moves","points":["A pane takes the size of its new window.","A full tab shows no drop target.","A hidden tab leaves nothing behind."]},
+                {"version":"0.0.1","date":"2026-12-01","title":"The first release","points":["Panes, tabs and workspaces.","Search in the output.","Themes and key bindings."]}
+            ]}"#,
+        )
+        .expect("the sample notes are valid");
+        let app = Version::parse("0.0.2").expect("a version");
+        Value::Array([None, Some("0.0.1"), Some("0.0.2")].into_iter().map(|seen| to_value(&view(&notes, &app, seen))).collect())
+    }
+
     fn samples() -> Value {
         let frame = FrameMsg {
             pane: 3,
@@ -741,6 +755,7 @@ mod protocol {
                     })),
                     to_value(&holzwave_core::monitor::Reading::Unsupported { system: "Darwin".into() }),
                 ],
+                "whats_new": whats_new_samples(),
                 "release_outside": [
                     to_value(&Released::TornOff { label: "window-12".into() }),
                     to_value(&Released::Handed { to: "main".into() }),

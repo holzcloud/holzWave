@@ -395,6 +395,12 @@ macro_rules! host_commands {
                 run: settings::os_text_scale, web: same
             }
             {
+                name: whats_new, shell: generated, group: settings, scope: none, mode: sync, cap: CAP_DEFAULT,
+                args: [seen: Option<String>],
+                answers: WhatsNewView, fails: String,
+                run: settings::whats_new, web: same
+            }
+            {
                 name: app_info, shell: generated, group: settings, scope: none, mode: async, cap: CAP_DEFAULT,
                 args: [],
                 answers: AppInfo,

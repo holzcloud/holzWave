@@ -1234,6 +1234,89 @@
         "state": "unreachable"
       }
     ],
+    "whats_new": [
+      {
+        "releases": [
+          {
+            "date": "2026-12-20",
+            "points": [
+              "A pane takes the size of its new window.",
+              "A full tab shows no drop target.",
+              "A hidden tab leaves nothing behind."
+            ],
+            "title": "Steadier pane moves",
+            "version": "0.0.2"
+          },
+          {
+            "date": "2026-12-01",
+            "points": [
+              "Panes, tabs and workspaces.",
+              "Search in the output.",
+              "Themes and key bindings."
+            ],
+            "title": "The first release",
+            "version": "0.0.1"
+          }
+        ],
+        "store": "now",
+        "unseen": 0,
+        "version": "0.0.2"
+      },
+      {
+        "releases": [
+          {
+            "date": "2026-12-20",
+            "points": [
+              "A pane takes the size of its new window.",
+              "A full tab shows no drop target.",
+              "A hidden tab leaves nothing behind."
+            ],
+            "title": "Steadier pane moves",
+            "version": "0.0.2"
+          },
+          {
+            "date": "2026-12-01",
+            "points": [
+              "Panes, tabs and workspaces.",
+              "Search in the output.",
+              "Themes and key bindings."
+            ],
+            "title": "The first release",
+            "version": "0.0.1"
+          }
+        ],
+        "store": "on_close",
+        "unseen": 1,
+        "version": "0.0.2"
+      },
+      {
+        "releases": [
+          {
+            "date": "2026-12-20",
+            "points": [
+              "A pane takes the size of its new window.",
+              "A full tab shows no drop target.",
+              "A hidden tab leaves nothing behind."
+            ],
+            "title": "Steadier pane moves",
+            "version": "0.0.2"
+          },
+          {
+            "date": "2026-12-01",
+            "points": [
+              "Panes, tabs and workspaces.",
+              "Search in the output.",
+              "Themes and key bindings."
+            ],
+            "title": "The first release",
+            "version": "0.0.1"
+          }
+        ],
+        "store": "never",
+        "unseen": 0,
+        "version": "0.0.2"
+      }
+    ],
     "window_frame": [
       {
         "applies": false,
@@ -1743,6 +1826,9 @@
     "vault_reset": [],
     "vault_status": [],
     "vault_unlock": [],
+    "whats_new": [
+      "seen"
+    ],
     "wheel": [
       "pane",
       "rows",

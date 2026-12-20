@@ -217,7 +217,7 @@ thread and is driven over a channel (section 5). This shapes the whole concurren
 
 ## 6. The app protocol
 
-The webview talks to the core through a deny-by-default set of 150 commands and 19 events. The tables below list the
+The webview talks to the core through a deny-by-default set of 151 commands and 19 events. The tables below list the
 commands of the terminal core, of the AI chat and of the integrations; the golden lists every command. Seven commands of the
 desktop app (`server_status`, `server_refresh`, `server_sign_in_start`, `server_sign_in_poll`, `server_sign_in_cancel`,
 `server_sign_out` and `sync_use_server`) link the app to a holzWave server, and six more (`server_sessions`,

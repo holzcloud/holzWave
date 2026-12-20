@@ -93,6 +93,7 @@ fn main() {
     "reload_settings",
     "app_info",
     "os_text_scale",
+    "whats_new",
     "open_url",
     "reveal_path",
     "mouse",

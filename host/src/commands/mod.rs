@@ -66,6 +66,7 @@ pub mod prelude {
     pub use holzwave_core::integrate::Selection;
     pub use holzwave_core::layout::{Edge, PaneId, SplitId};
     pub use holzwave_core::profiles::Profile;
+    pub use holzwave_core::whats_new::WhatsNewView;
     pub use holzwave_core::wire::SearchMsg;
     pub use serde_json::Value;
     pub use std::collections::BTreeMap;
