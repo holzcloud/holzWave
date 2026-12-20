@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 holzcloud.ch
 // SPDX-License-Identifier: GPL-3.0-only
-// The hit floor (docs/design.md section 6, "Size tokens for touch") for three more dialogs of the desktop app: Connections, the key
-// binding editor and the sync popover (set up and not set up). Each is opened against the stub and measured with a mouse and with a
+// The hit floor (docs/design.md section 6, "Size tokens for touch") for four more dialogs of the desktop app: Connections, the key
+// binding editor, the sync popover (set up and not set up) and What's new (three releases, so the tab row and All versions are drawn). Each is opened against the stub and measured with a mouse and with a
 // finger at UI scale 100 % and 75 % (hit-lib.mjs). The other surfaces are in hit.test.mjs and hit-web.test.mjs.
 import assert from "node:assert/strict";
 import { CONTROLS, measureSurfaces, mockSettings, open, runAction } from "./hit-lib.mjs";
@@ -42,6 +42,21 @@ const SURFACES = [
     open: (page, url, scale) => openSync(page, url, scale, ON),
   },
   {
+    name: "What's new",
+    kinds: `${CONTROLS}, .wn-tabs [role=tab]`,
+    async open(page, url, scale) {
+      await page.addInitScript((v) => {
+        window.__MOCK__.on("whats_new_seen", () => "0.0.3");
+        window.__MOCK__.on("whats_new", async () => structuredClone(v));
+        window.__MOCK__.on("whats_new_mark_seen", () => null);
+      }, NOTES);
+      await open(page, url, scale);
+      await runAction(page, "whats_new.open");
+      await page.waitForSelector(".dlg.whatsnew .wn-tabs [role=tab]");
+      return ".dlg.whatsnew";
+    },
+  },
+  {
     name: "key binding editor",
     kinds: `${CONTROLS}, .kb-row`,
     async open(page, url, scale) {
@@ -53,6 +68,9 @@ const SURFACES = [
     },
   },
 ];
+
+const note = (version, date, title) => ({ version, date, title, points: [`${title}: first point.`, `${title}: second point.`, `${title}: third point.`] });
+const NOTES = { version: "0.0.3", unseen: 0, store: "never", releases: [note("0.0.3", "2026-12-24", "Quicker search"), note("0.0.2", "2026-12-20", "Steadier pane moves"), note("0.0.1", "2026-12-01", "The first release")] };
 
 const OFF = { configured: false, endpoint: "", user: "", state: "off", last: null, files: 0, conflicts: 0, error: null, restart: false, removed: 0 };
 const ON = { ...OFF, configured: true, endpoint: "https://cloud.example.org/remote.php/dav/files/holz/holzwave", user: "holz", state: "idle", last: 1760000000, files: 3, conflicts: 1 };
