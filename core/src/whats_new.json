@@ -13,6 +13,32 @@
         "A hidden tab dragged to another window leaves no stale pane behind.",
         "Every dependency is on its newest release. The gates ran on one Mac, and nothing of this version was run on Windows or Linux."
       ]
+    },
+    {
+      "version": "0.0.1",
+      "date": "2026-12-12",
+      "title": "A calmer window that asks twice",
+      "points": [
+        "Every control is 28 px on a desktop and 44 px under a finger. A real touch screen and a screen reader were never used.",
+        "A button that ends or removes something asks a second time, in the same way everywhere.",
+        "Failures are said in fixed sentences, never in a host's own words.",
+        "The pane header ends with a menu of the pane's actions and their keys.",
+        "Settings is a rail of sections with one panel beside it.",
+        "The own window bar of Windows and Linux was never seen on a real window, and the Windows installer was never run."
+      ]
+    },
+    {
+      "version": "0.0.1-beta4",
+      "date": "2026-12-09",
+      "title": "Host keys are shown and asked for",
+      "points": [
+        "A first connection to an SSH host shows the fingerprint of its host key and asks. It was never tried with a real host.",
+        "Next tab and Previous tab are new, in the palette and on Ctrl+Tab. Ctrl+Tab was never tried in the built app.",
+        "A paste no longer reaches the terminal while a dialog or the palette is open. This was not tried in the built app.",
+        "A slow SSH pane slows its host down, and the desktop paces its frames. Neither was tried under real load.",
+        "Every package carries the licence and the third-party notices.",
+        "This version was not tried in the built app on any system."
+      ]
     }
   ]
 }

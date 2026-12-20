@@ -413,3 +413,56 @@ fn view_now_is_an_error_where_the_notes_cannot_be_read_so_the_page_stores_nothin
     assert!(parse_notes("{").is_err());
     assert!(view_now(Some("0.0.1")).is_ok());
 }
+
+// ---- the shipped entries ------------------------------------------------------------------------------------------
+
+#[test]
+fn the_shipped_notes_hold_the_three_released_versions_newest_first_and_all_published() {
+    let notes = embedded().expect("the embedded notes parse");
+    let shipped: Vec<(String, &str)> = notes.releases.iter().map(|r| (r.version.to_string(), r.date.as_str())).collect();
+    assert_eq!(
+        shipped,
+        [("0.0.2".to_owned(), "2026-12-20"), ("0.0.1".to_owned(), "2026-12-12"), ("0.0.1-beta4".to_owned(), "2026-12-09")]
+    );
+    assert!(notes.releases.iter().all(|r| !r.draft));
+}
+
+#[test]
+fn every_shipped_entry_says_in_a_plain_sentence_what_was_never_tried() {
+    let notes = embedded().expect("the embedded notes parse");
+    for release in &notes.releases {
+        assert!(
+            release.points.iter().any(|p| p.contains("never") || p.contains("not tried")),
+            "{} has no sentence about what was not tried",
+            release.version
+        );
+    }
+}
+
+#[test]
+fn the_rule_answers_each_stored_version_on_the_shipped_notes_when_the_app_is_0_0_2() {
+    // view_now uses the version of this build; the shipped notes are checked against 0.0.2 through `view`, so the
+    // answers stay true after the version moves on.
+    let notes = embedded().expect("the embedded notes parse");
+    let app = v("0.0.2");
+    let cases = [
+        (None, Store::Now, 0),
+        (Some("0.0.1"), Store::OnClose, 1),
+        (Some("0.0.1-beta4"), Store::OnClose, 2),
+        (Some("0.0.1-beta3"), Store::OnClose, 3),
+        (Some("0.0.2"), Store::Never, 0),
+    ];
+    for (seen, store, unseen) in cases {
+        let answer = view(notes, &app, seen);
+        assert_eq!((answer.store, answer.unseen), (store, unseen), "{seen:?}");
+    }
+}
+
+#[test]
+fn the_newest_shipped_entry_is_not_above_the_version_of_this_build() {
+    let notes = embedded().expect("the embedded notes parse");
+    let app = app_version().expect("the app version parses");
+    assert!(notes.releases[0].version <= app);
+    let now = view_now(Some("0.0.1")).expect("readable");
+    assert_eq!(now.version, app);
+}
