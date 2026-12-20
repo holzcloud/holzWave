@@ -138,6 +138,20 @@ p.lead{margin:6px 0 0;color:var(--ink2);max-width:70ch}
 .wn-foot .btn{white-space:nowrap}
 .wn-list{flex:1;min-height:0;overflow:hidden;padding:0 12px}
 .wn-blk{padding:12px 0;border-top:1px solid var(--edge)}.wn-blk:first-child{border-top:0}
+/* What's new on a phone (docs/design.md 6.39): the sheet row, and the window as the full-screen sheet of the Connections view: the whole screen, no radius, no border, no shadow. A phone is drawn at half scale,
+   so 22 px here stand for 44 px; the tabs and buttons keep 22 px and the row of tabs wraps. Scoped to this row, so the desktop dialog and the other rows stay as they are. */
+#phones-whatsnew .wn-sheet{display:flex;flex-direction:column;height:100%;font:400 8px/1.4 var(--mono)}
+#phones-whatsnew .wn-tabs{padding:6px 8px 0;gap:3px}
+#phones-whatsnew .wn-tab{min-height:22px;min-width:22px;padding:0 6px;border-radius:3px;font-size:8px}
+#phones-whatsnew .wn-panel{padding:8px;font-size:8px;line-height:1.4}
+#phones-whatsnew .wn-h{font-size:8.5px}
+#phones-whatsnew .wn-ul li{margin:0 0 3px;padding-left:10px}
+#phones-whatsnew .wn-ul li::before{left:1px}
+#phones-whatsnew .wn-foot{padding:6px 8px;gap:5px}
+#phones-whatsnew .wn-foot .lk-btn{min-height:22px}
+#phones-whatsnew .wn-foot .wn-all{margin-right:auto}
+#phones-whatsnew .wn-list{padding:0 8px;font-size:8px}
+#phones-whatsnew .wn-blk{padding:7px 0}
 [data-os=mac] .rwc{display:none}[data-os=win] .lwc,[data-os=lin] .lwc{display:none}
 .titlebar{height:calc(var(--hit) + 4px);background:var(--ground2);border-bottom:1px solid var(--edge);flex:none;gap:4px}
 .ws{height:22px;padding:0 11px;border-radius:999px;border:1px solid var(--edge);color:var(--ink3);font-weight:700;display:flex;align-items:center;gap:6px;white-space:nowrap}
@@ -1103,6 +1117,10 @@ td:first-child{color:var(--ink);font-weight:600;white-space:nowrap}
   <h2>Opening a link on a phone</h2>
   <p class="lead">A tap never opens a link, because a tap is the click of a program that tracks the mouse and clears a selection. A long press on a link selects the whole link instead of the word, and the menu offers Open before Copy and Paste, each a 44 px target (22 px at the scale of the mock), Open in the same plain style because its word is its cue. Only https, http and mailto links get Open. Left, a long press on a printed address. In the middle, the question when the text of a marked link names another place, with 44 px buttons. Right, a link that could not be opened, told in the notice line. Shown at the scale of the mock (about half). A drawing of the design: nothing of it was run on a phone.</p>
   <div class="phones" id="phones-link"></div>
+
+  <h2>What's new on a phone</h2>
+  <p class="lead">A phone opens the palette only with a hardware keyboard, so the sheet has the group About with the row What's new…, after Connections and Files, and it is the one way back to the window on a phone without a keyboard. The window is the full-screen sheet of the Connections view: the whole screen, no radius, no border and no shadow, inside the room of the system bars. The tabs and the buttons are 44 px (22 px at the scale of the mock) and the row of tabs wraps. All versions replaces the tabs and the panel with one list. Shown at the scale of the mock (about half). A drawing of the design: nothing of it was run on a phone.</p>
+  <div class="phones" id="phones-whatsnew"></div>
 
   <h2>Features and where they live</h2>
   <div class="tblwrap"><table id="cov"></table></div>
@@ -2365,6 +2383,15 @@ $('#phones-link').innerHTML=
 +phc('The text names another place',lkTop('open'),LKMARK,BN,{over:`<div class="scrim" style="border-radius:22px"></div>${lkDlg(110,`<b>Open this link?</b><span class="lk-quiet" style="margin:0 0 2px">The text says</span><div class="lk-v">docs</div><span class="lk-quiet" style="margin:0 0 2px">The link goes to</span><div class="lk-v">https://example.org/docs</div><div class="lk-acts" style="justify-content:flex-end">${lkBtn('Cancel')}${lkBtn('Open','p')}</div>`)}`})
 +phc('The link could not be opened',lkTop('open'),LKTXT('https://example.com/a'),BN,pnOver(pnLine('No app on this device can open this link.','warn')));
 
+/* What's new on a phone (docs/design.md 6.6 and 6.39): the sheet with the group About, the window as the full-screen sheet with two tabs, and the list after All versions. */
+const wnShAbout=`<div class="cap" style="margin-top:12px">About</div><div class="it sh-row" data-target><span>What's new…</span></div>`;
+const wnPSheet=(inner,all)=>`<div class="wn-sheet">${inner}<div class="wn-foot">${all?'':lkBtn('All versions','q wn-all')}${lkBtn('Close','p')}</div></div>`;
+const wnBlk=(ver,date,title,pts)=>`<div class="wn-blk"><p class="wn-ver">${ver} · ${date}</p><h4 class="wn-h">${title}</h4><ul class="wn-ul">${pts.map(x=>`<li>${x}</li>`).join('')}</ul></div>`;
+$('#phones-whatsnew').innerHTML=
+ phc('Sheet: What\'s new… opens the window','<span class="lbl">Workspaces</span>',`<div class="fill" style="padding:10px"><div class="row" style="gap:6px;flex-wrap:wrap"><div class="ws on" style="font-size:10px">◆ main</div><div class="ws" style="font-size:10px">◇ infra</div></div><div class="cap" style="margin-top:12px">Tabs in main</div><div class="it on"><span>1 shell</span></div><div class="it"><span>2 holzkube</span></div>${shConn}<div class="cap" style="margin-top:12px">Files</div>${hoRow('Copy a file into the shell folder')}${hoRow('Copy a file out of the shell folder')}${wnShAbout}</div>`,`<div class="bn"><span class="on">Sheet</span></div>`,{raw:1})
++phc('What\'s new: the full-screen sheet','<span class="lbl">What\'s new</span>',wnPSheet(`${wnTabs(['0.0.2','0.0.1'],'0.0.2',true)}${wnPanel('0.0.2','2026-12-20','New terminal engine and steadier pane moves',wnPts.slice(0,3))}`),'',{raw:1})
++phc('All versions: one list','<span class="lbl">What\'s new</span>',wnPSheet(`<div class="wn-list" role="region" aria-label="All versions">${wnBlk('0.0.2','2026-12-20','New terminal engine and steadier pane moves',wnPts.slice(1,3))}${wnBlk('0.0.1','2026-12-12','A calmer window that asks twice',['Every control is 28 px on a desktop and 44 px under a finger.','A button that ends or removes something asks a second time.'])}${wnBlk('0.0.1-beta4','2026-12-09','Host keys are shown and asked for',['A first connection to an SSH host shows the fingerprint of its host key and asks.'])}</div>`,1),'',{raw:1});
+
 /* Feature list */
 const B='<span class="ph-tag built">built</span>',pl=n=>`<span class="ph-tag">Phase ${n}</span>`;
 const rows=[
@@ -2376,6 +2403,7 @@ const rows=[
 ['Nextcloud sync, end-to-end','Title bar ☁, sync popover, settings',pl('3b')],
 ['File previews (Markdown, image, video, PDF)','Previews view and Daily',pl(4)],['Editor with SFTP','Editor block',pl(4)],
 ['wsh CLI','Open blocks and set titles from the shell',pl(5)],['Widgets sidebar','Right, collapsible',pl(6)],['History with fuzzy search','Sidebar, ⌃R',pl(6)],['System monitor','System block',pl(6)],['System monitor over SSH','Palette › System monitor: host (ssh)',B],['AI chat in a pane','Title bar ✦ AI, palette, a pane beside the focused one',B],['Explain error, command from description','Palette and chat, ⇧⌘Y, ⇧⌘G',B],['wsh ai','Terminal, request card in the window',B],['AI providers and keys','Chat bar › Providers…, palette, Settings',B],['Apple on-device model','Chat picker, Providers › On device (macOS 26 or later)',B],['Sharing a pane with the chat','Chat › Auto',B],['Approving a tool call','Chat › approval card',B],['Changing a file','Chat › approval card › diff',B],['Running a command','Chat › approval card',B],['AI chat in the sidebar','Palette, title bar ✦ AI, replaces the sidebar',B],
+['What\'s new','Palette, phone sheet, first start after an update',B],
 ['Server sync and remote sessions','Connections view, pane header, sync popover, Account and People',pl(12)],
 ['Kubernetes, Talos, Azure, GAM7','Context in sidebar and status line, blocks',pl('6b')],['Android','One pane per screen, sheet, key row',pl(7)]
 ];
