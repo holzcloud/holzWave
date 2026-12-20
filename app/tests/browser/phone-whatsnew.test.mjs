@@ -106,6 +106,7 @@ async function firstStartCase(page, url) {
   assert.equal(box.border, "0px", "no border");
   assert.equal(box.shadow, "none", "no shadow");
   assert.equal(await dialog(page).getAttribute("aria-modal"), "true", "a modal layer");
+  await stripChecks(page);
   const small = (await targets(page)).filter((t) => t.w < 44 || t.h < 44);
   assert.deepEqual(small, [], "every tab and button is at least 44 by 44 px");
   assert.ok((await targets(page)).length >= 3, "tabs and Close are there");
@@ -118,6 +119,59 @@ async function firstStartCase(page, url) {
   await page.locator(".wn-close").click();
   await dialog(page).waitFor({ state: "detached" });
   assert.equal((await callsOf(page, "whats_new_mark_seen")).length, 1, "the version was stored once");
+}
+
+/** The title is the top strip of the sheet (6.39): full width at the top, in the label style, a hairline under it, clear of the system bar. */
+async function stripChecks(page) {
+  const read = () =>
+    page.evaluate(() => {
+      const box = document.querySelector(".dlg.whatsnew");
+      const t = box.querySelector(".dlg-title");
+      const r = t.getBoundingClientRect();
+      const b = box.getBoundingClientRect();
+      const s = getComputedStyle(t);
+      const sheet = getComputedStyle(box);
+      const probe = document.createElement("i");
+      probe.style.cssText = "position:absolute;visibility:hidden;color:var(--hw-ground-2);border-color:var(--hw-line)";
+      document.body.append(probe);
+      const want = getComputedStyle(probe);
+      const tokens = { ground2: want.color, line: want.borderTopColor };
+      probe.remove();
+      const first = [...box.children].find((n) => n !== t);
+      return {
+        text: t.textContent, tag: t.tagName, first: box.firstElementChild === t, id: t.id, labelled: box.getAttribute("aria-labelledby"),
+        left: r.left - b.left, right: b.right - r.right, top: r.top - b.top, height: r.height, below: first.getBoundingClientRect().top - r.bottom,
+        transform: s.textTransform, spacing: s.letterSpacing, size: parseFloat(s.fontSize), bg: s.backgroundColor, ink: s.color, rule: s.borderBottomWidth,
+        ruleColor: s.borderBottomColor, ruleStyle: s.borderBottomStyle, padTop: parseFloat(s.paddingTop), hit: parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--hw-hit")) || 0,
+        sheetPad: sheet.paddingTop, tokens,
+      };
+    });
+  const a = await read();
+  assert.equal(a.tag, "H2", "the title is a heading");
+  assert.ok(a.first && a.id === "whatsnew-title" && a.labelled === "whatsnew-title", "the title is the first part of the box and names the dialog");
+  assert.equal(a.text, "What's new", "the words stay in their case; the style makes them capitals");
+  assert.ok(a.left <= 0.5 && a.right <= 0.5 && a.top <= 0.5, `the strip runs edge to edge at the top (${a.left}, ${a.right}, ${a.top})`);
+  assert.equal(a.transform, "uppercase", "label style: capitals");
+  assert.notEqual(a.spacing, "normal", "label style: tracked");
+  assert.equal(a.bg, a.tokens.ground2, "the strip has the colour of the bars");
+  assert.equal(a.rule, "1px", "a hairline under the strip");
+  assert.equal(a.ruleStyle, "solid", "a solid hairline");
+  assert.equal(a.ruleColor, a.tokens.line, "the hairline is --hw-line");
+  assert.ok(a.height >= 44, `the strip is at least 44 px high (${a.height})`);
+  assert.ok(a.below >= 0 && a.below <= 12, `the tabs follow the strip (${a.below})`);
+  // The strip keeps clear of the system bar: with a 24 px top inset the title text sits below it and the strip grows by it.
+  await page.evaluate(() => document.documentElement.style.setProperty("--hw-sys-top", "24px"));
+  const b = await read();
+  assert.ok(Math.abs(b.padTop - 24) <= 0.5, `the strip is padded by the top inset (${b.padTop})`);
+  assert.ok(Math.abs(b.height - (a.height + 24)) <= 1, `the strip grows by the inset (${a.height} to ${b.height})`);
+  const text = await page.evaluate(() => {
+    const t = document.querySelector(".dlg.whatsnew .dlg-title");
+    const range = document.createRange();
+    range.selectNodeContents(t);
+    return range.getBoundingClientRect().top;
+  });
+  assert.ok(text >= 24, `the title text is below the system bar (${text})`);
+  await page.evaluate(() => document.documentElement.style.removeProperty("--hw-sys-top"));
 }
 
 async function narrowCase(page, url) {
