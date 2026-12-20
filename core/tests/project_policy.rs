@@ -3019,6 +3019,7 @@ fn the_examples_of_config_md_load_cleanly_through_the_real_loaders() {
     assert_eq!(status, LoadStatus::Clean, "the session example is not clean");
     assert_eq!(session.cwds.len(), 1);
     assert!(session.window.is_some());
+    assert_eq!(session.seen_version().map(|v| v.to_string()).as_deref(), Some("0.0.2"));
 
     let (local_network, status) = LocalNetwork::from_json(&documented_example("local_network.json"));
     assert_eq!(status, LoadStatus::Clean, "the local_network.json example is not clean");

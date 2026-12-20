@@ -45,7 +45,7 @@ against scratch directories and never touch the real one.
 | `settings.json` | the user settings and key binding overrides | at once, when a setting changes | no |
 | `themes/*.json` | one user theme per file | by you, never by the app | no |
 | `layout.json` | workspaces, tabs, panes and split ratios | 250 ms after the first change of a burst, and on quit | no |
-| `session.json` | the working directory of each pane and the window frame | 2 s after the first change of a burst, and on quit | yes |
+| `session.json` | the working directory of each pane, the window frame and the last seen release notes | 2 s after the first change of a burst, and on quit | yes |
 | `local_network.json` | whether the notice about the Local Network permission of macOS was answered (macOS 15 or later only) | when you answer the notice | yes |
 | `host_shell.json` | whether panes start on the host computer instead of inside the sandbox (inside a Flatpak only) | when you switch Host shell | yes |
 | `window_frame.json` | which frame the window has and which window buttons are drawn (Windows and Linux only) | when you change them in the Settings | yes |
@@ -597,9 +597,10 @@ not belong on another machine. Everything in it is a hint: a damaged file costs 
 
 ```json
 {
-  "version": 1,
+  "version": 3,
   "window": { "x": 120, "y": 80, "width": 1000, "height": 640, "maximized": false },
-  "cwds": { "3": "/Users/me/src/holzWave" }
+  "cwds": { "3": "/Users/me/src/holzWave" },
+  "seen_version": "0.0.2"
 }
 ```
 
@@ -611,13 +612,23 @@ not belong on another machine. Everything in it is a hint: a damaged file costs 
   Stored paths are absolute, at most 4096 bytes and free of control characters; at most 256 are kept, and the
   directories of panes that no longer exist are dropped on save.
 - A pane made by a split or a new tab inherits the directory of the pane it came from.
+- `seen_version` is the newest version whose release notes this device has seen. It is written when the What's new window
+  closes, or at the first start of a new install, which has nothing to show; it is never lowered. It lives here and not
+  in `settings.json` because it is machine-local and never synced: a second computer has seen nothing, so it shows its
+  own notes once. A value that is not a version (text such as `0.0.2` or `0.0.2-beta1`, at most 32 bytes) is dropped
+  with a note and the rest of the file is kept. The file is version 3 while a seen version is stored; a file without
+  one is version 1, or version 2 with the frames of more than one window, and is what an earlier build wrote. An
+  earlier build reads a version 3 file as repaired and drops the key, so after such a downgrade the next start of this
+  version stores the app version and shows nothing. The browser build has no session file and keeps the value in the
+  local storage of the browser; the key is named in the page's own text, not here.
 
 <!-- example: session.json -->
 ```json
 {
-  "version": 1,
+  "version": 3,
   "window": { "x": 120, "y": 80, "width": 1000, "height": 640, "maximized": false },
-  "cwds": { "3": "/Users/me/src/holzWave" }
+  "cwds": { "3": "/Users/me/src/holzWave" },
+  "seen_version": "0.0.2"
 }
 ```
 
