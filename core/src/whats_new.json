@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "releases": [
+    {
+      "version": "0.0.2",
+      "date": "2026-12-20",
+      "title": "New terminal engine and steadier pane moves",
+      "points": [
+        "The terminal engine is libghostty-vt 1.1.0, built by our own script. Its Windows and Linux builds were never run on those systems.",
+        "Search steps the engine only when its matches may have moved.",
+        "A pane that moves to another window takes the size of that window.",
+        "A full tab, and a place that cannot take a pane, show no drop target.",
+        "A hidden tab dragged to another window leaves no stale pane behind.",
+        "Every dependency is on its newest release. The gates ran on one Mac, and nothing of this version was run on Windows or Linux."
+      ]
+    }
+  ]
+}

@@ -88,6 +88,7 @@ pub mod sync;
 pub mod textread;
 pub mod theme;
 pub mod vault;
+pub mod whats_new;
 pub mod widgets;
 pub mod window_frame;
 pub mod wire;
