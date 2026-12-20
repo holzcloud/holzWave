@@ -227,7 +227,7 @@ Windows machine** (not on x64 and not on ARM64), and the Store channel is on hol
 - **Version.** A Store version has four numbers, the first not 0 and the fourth reserved for the Store, and it can never go
   down after an upload. `packaging/msix/version.mjs` maps the project version to it: `major.minor.patch` with an optional
   `-alphaN`, `-betaN` or `-rcN` becomes `(major+1).minor.(patch*100 + stage).0`, with stage N for alpha, 20 + N for beta, 60 + N
-  for rc and 99 for a final version (`0.0.1-beta4` is `1.0.124.0`, `0.0.2` is `1.0.199.0`). A version that fits no rule is
+  for rc and 99 for a final version (`0.0.1-beta4` is `1.0.124.0`, `0.0.1` is `1.0.199.0`). A version that fits no rule is
   refused, never rounded. Unit tests pin the table and the order.
 - **Steps (Windows).** After `scripts\release-windows.ps1` has built the app: `.\scripts\build-msix.ps1` (or `-Arch arm64`).
   It runs `node packaging/msix/build.mjs`, which stages `holzwave-app.exe`, `wsh.exe`, the Linux `wsh` resources when they are

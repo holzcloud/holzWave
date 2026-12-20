@@ -82,7 +82,7 @@ Whether a channel accepts the app is up to the people who run it; this page clai
 - **The version.** The Store refuses a package whose first version section is 0, so a `0.0.x` version cannot be used as it
   is. The owner chose the mapping on 2026-11-06: the Store version is `(major + 1).minor.(patch * 100 + stage).0`, where the
   stage is the alpha number for an alpha, 20 plus the number for a beta, 60 plus the number for a release candidate and 99 for
-  a plain release, so `0.0.1-beta2` becomes `1.0.122.0` and `0.0.2` becomes `1.0.199.0`. It cannot be changed after the first
+  a plain release, so `0.0.1-beta2` becomes `1.0.122.0` and `0.0.1` becomes `1.0.199.0`. It cannot be changed after the first
   upload.
 - **The privacy page.** The Store needs a web address for the privacy statement. It will be the rendered `PRIVACY.md` of
   the repository at a release tag on github.com. The file [PRIVACY.md](../PRIVACY.md) is in the repository; it was written

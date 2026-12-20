@@ -5,7 +5,7 @@
 # Installing holzWave
 
 > [!IMPORTANT]
-> **Status.** `0.0.2` is a GitHub pre-release, as every `0.0.x` release is. The release before it is `0.0.1-beta4`; the
+> **Status.** `0.0.2` is a GitHub pre-release, as every `0.0.x` release is. The release before it is `0.0.1`; the
 > packages of `0.0.1-alpha1` to `0.0.1-beta3` are not published here. It is unsigned: nothing in it is signed with a key of the
 > author, the Windows installer has no Authenticode signature, the macOS app is signed ad hoc and not notarised, and the Linux
 > packages carry no minisign signature. The only statement behind a file is its build provenance attestation, which names the

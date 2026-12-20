@@ -5,7 +5,7 @@
 # Homebrew on macOS
 
 > [!IMPORTANT]
-> **Status.** The own tap exists and both casks are at `0.0.1`. It is not in the official Homebrew
+> **Status.** The own tap exists and both casks are at `0.0.2`. It is not in the official Homebrew
 > cask repository, and it cannot be today (see [Why the official repository cannot take the app](#why-the-official-repository-cannot-take-the-app)).
 > The app is signed ad hoc only and is **not notarized** by Apple, and the cask removes the quarantine attribute, which
 > bypasses a macOS protection. The stable cask `holzwave` exists from `0.0.1` on; a pull request after a

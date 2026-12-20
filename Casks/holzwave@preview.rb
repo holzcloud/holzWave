@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # The preview channel: the newest alpha, beta or plain release. Written by scripts/release-macos.sh.
 cask "holzwave@preview" do
-  version "0.0.1"
-  sha256 "d5e73773211f2868e8ce2aaef599432123a2b61a00c784ed5f69dc226625628d"
+  version "0.0.2"
+  sha256 "b649784530887b1d2b1f32b33b0e37efcb03156ba1a6445dec867beea6c78058"
 
   url "https://github.com/holzcloud/holzWave/releases/download/v#{version}/holzWave_#{version}_aarch64.dmg"
   name "holzWave"

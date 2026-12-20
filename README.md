@@ -52,7 +52,7 @@ Two Homebrew channels from the casks in this repository:
   which it is written.
 - **Preview** (`holzwave@preview`): the newest alpha, beta or plain release.
 
-Both casks tell you that `0.0.1` is a pre-release, as every `0.0.x` release is. Install one of the two (they cannot be
+Both casks tell you that `0.0.2` is a pre-release, as every `0.0.x` release is. Install one of the two (they cannot be
 installed side by side):
 
 ```sh
@@ -70,7 +70,7 @@ brew install --cask holzcloud/holzwave/holzwave@preview
 `brew trust` is needed once per cask. Or take `holzWave_0.0.2_aarch64.dmg` from the
 [releases](https://github.com/holzcloud/holzWave/releases) (right-click, Open, once). The cask removes the quarantine
 attribute so the unsigned app opens. Update with `brew upgrade --cask holzcloud/holzwave/holzwave` (stable) or
-`brew upgrade --cask holzcloud/holzwave/holzwave@preview` (preview). Both casks name `0.0.1`; the casks of a later version
+`brew upgrade --cask holzcloud/holzwave/holzwave@preview` (preview). Both casks name `0.0.2`; the casks of a later version
 are added by a pull request after its release is published. All steps, and what was not tried, are in the
 [installation guide](docs/install.md).
 
