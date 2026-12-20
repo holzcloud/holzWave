@@ -6,7 +6,7 @@ resolver = "2"
 members = ["core", "ipc", "wsh", "app/src-tauri", "plugins/apple-ai", "plugins/local-network", "host", "server", "spawn-helper", "tools/engine-verify"]
 
 [workspace.package]
-version = "0.0.1"
+version = "0.0.2"
 edition = "2024"
 # The terminal engine binding (`allocator_api`) needs Rust 1.100; the exact toolchain is pinned where it is installed.
 rust-version = "1.100"

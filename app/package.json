@@ -37,5 +37,5 @@
     "playwright-core": "1.66.1",
     "typescript": "7.1.2"
   },
-  "version": "0.0.1"
+  "version": "0.0.2"
 }

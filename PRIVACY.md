@@ -10,7 +10,7 @@ This statement says what holzWave does with your data, and it says only what the
 claim is a test, the sentence says so. Where it is best effort, the sentence says that too. The long form, with the file
 names, is the Privacy section of [docs/config.md](docs/config.md#privacy).
 
-Every `0.0.x` version of holzWave is a pre-release, and the latest, `0.0.1`, is the one this statement describes. Nothing in
+Every `0.0.x` version of holzWave is a pre-release, and the latest, `0.0.2`, is the one this statement describes. Nothing in
 this statement has been looked at by a store, and no store has accepted it.
 
 ## Who publishes holzWave

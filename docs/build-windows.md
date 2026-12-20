@@ -156,7 +156,7 @@ npm --prefix app run tauri -- build --bundles nsis
 `tauri.windows.conf.json` already sets the targets to NSIS and the install mode to per user, so the `--bundles nsis`
 only repeats it. The command runs the page build itself and compiles the app in release mode (another long build).
 
-The installer lands under `target\release\bundle\nsis\`, a name like `holzWave_0.0.1_x64-setup.exe` (the bundler
+The installer lands under `target\release\bundle\nsis\`, a name like `holzWave_0.0.2_x64-setup.exe` (the bundler
 chooses the name; look in the folder). The `target` folder is at the root of the checkout, not inside `app`.
 
 - **Per user, no administrator.** The installer installs for the current user without an administrator prompt, by
@@ -187,7 +187,7 @@ An unsigned file cannot be told apart from a tampered one by Windows, so a check
 user has. When an installer is ever shared:
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\target\release\bundle\nsis\holzWave_0.0.1_x64-setup.exe
+Get-FileHash -Algorithm SHA256 .\target\release\bundle\nsis\holzWave_0.0.2_x64-setup.exe
 ```
 
 Publish the hash beside the file (on the release page when there is one). It says the download is whole, not who made it.
@@ -196,7 +196,7 @@ No release is made by this guide.
 ## The ARM64 build (never run)
 
 ```powershell
-.\scripts\release-windows.ps1 -Version 0.0.1 -Arch arm64
+.\scripts\release-windows.ps1 -Version 0.0.2 -Arch arm64
 ```
 
 `-Arch` takes `x64` (the default; the script does what it always did) or `arm64`. With `arm64` the script sets
@@ -227,7 +227,7 @@ Windows machine** (not on x64 and not on ARM64), and the Store channel is on hol
 - **Version.** A Store version has four numbers, the first not 0 and the fourth reserved for the Store, and it can never go
   down after an upload. `packaging/msix/version.mjs` maps the project version to it: `major.minor.patch` with an optional
   `-alphaN`, `-betaN` or `-rcN` becomes `(major+1).minor.(patch*100 + stage).0`, with stage N for alpha, 20 + N for beta, 60 + N
-  for rc and 99 for a final version (`0.0.1-beta4` is `1.0.124.0`, `0.0.1` is `1.0.199.0`). A version that fits no rule is
+  for rc and 99 for a final version (`0.0.1-beta4` is `1.0.124.0`, `0.0.2` is `1.0.199.0`). A version that fits no rule is
   refused, never rounded. Unit tests pin the table and the order.
 - **Steps (Windows).** After `scripts\release-windows.ps1` has built the app: `.\scripts\build-msix.ps1` (or `-Arch arm64`).
   It runs `node packaging/msix/build.mjs`, which stages `holzwave-app.exe`, `wsh.exe`, the Linux `wsh` resources when they are

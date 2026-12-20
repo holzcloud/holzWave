@@ -5,7 +5,7 @@
 # Installing holzWave
 
 > [!IMPORTANT]
-> **Status.** `0.0.1` is a GitHub pre-release, as every `0.0.x` release is. The release before it is `0.0.1-beta4`; the
+> **Status.** `0.0.2` is a GitHub pre-release, as every `0.0.x` release is. The release before it is `0.0.1-beta4`; the
 > packages of `0.0.1-alpha1` to `0.0.1-beta3` are not published here. It is unsigned: nothing in it is signed with a key of the
 > author, the Windows installer has no Authenticode signature, the macOS app is signed ad hoc and not notarised, and the Linux
 > packages carry no minisign signature. The only statement behind a file is its build provenance attestation, which names the
@@ -16,17 +16,17 @@
 > really carries is on its page: <https://github.com/holzcloud/holzWave/releases>.
 
 Pick the part for your system. Every file is on the [releases page](https://github.com/holzcloud/holzWave/releases); the names
-below are those of `0.0.1`. The Windows installer and the Linux packages are built by the release workflow
+below are those of `0.0.2`. The Windows installer and the Linux packages are built by the release workflow
 (`.github/workflows/release.yml`); `.github/workflows/linux-packages.yml` stays a manual fallback for the x86_64 Linux packages
 and is not part of the release run.
 
 | System | File or command | What it is |
 |---|---|---|
-| macOS, Apple Silicon | `brew install --cask holzcloud/holzwave/holzwave` (stable) or `.../holzwave@preview` (preview), or `holzWave_0.0.1_aarch64.dmg` | [macOS](#macos) |
-| Windows, x64 | `holzWave_0.0.1_x64-setup.exe` | [Windows](#windows) |
-| Linux, x86_64 | `holzWave_0.0.1_amd64.deb`, `holzWave_0.0.1_x86_64.rpm`, `holzWave_0.0.1_x86_64.AppImage` | [Linux](#linux) |
-| Linux, aarch64 | `holzWave_0.0.1_arm64.deb`, `holzWave_0.0.1_aarch64.rpm`, `holzWave_0.0.1_aarch64.AppImage` | [Linux](#linux) |
-| A server, for the browser build | `ghcr.io/holzcloud/holzwave-server:0.0.1` | [The server image](#the-server-image) |
+| macOS, Apple Silicon | `brew install --cask holzcloud/holzwave/holzwave` (stable) or `.../holzwave@preview` (preview), or `holzWave_0.0.2_aarch64.dmg` | [macOS](#macos) |
+| Windows, x64 | `holzWave_0.0.2_x64-setup.exe` | [Windows](#windows) |
+| Linux, x86_64 | `holzWave_0.0.2_amd64.deb`, `holzWave_0.0.2_x86_64.rpm`, `holzWave_0.0.2_x86_64.AppImage` | [Linux](#linux) |
+| Linux, aarch64 | `holzWave_0.0.2_arm64.deb`, `holzWave_0.0.2_aarch64.rpm`, `holzWave_0.0.2_aarch64.AppImage` | [Linux](#linux) |
+| A server, for the browser build | `ghcr.io/holzcloud/holzwave-server:0.0.2` | [The server image](#the-server-image) |
 
 Intel Macs, Windows on ARM and Android are not built in this release.
 
@@ -65,7 +65,7 @@ The casks of a version are written from the published release and added to the r
 is published. Until that pull request is merged, the casks still name the previous version. Why the app is in this tap and not in the official Homebrew repository is in
 [homebrew.md](homebrew.md).
 
-**With the DMG.** Open `holzWave_0.0.1_aarch64.dmg`, drag holzWave to Applications, then right-click the app and choose Open
+**With the DMG.** Open `holzWave_0.0.2_aarch64.dmg`, drag holzWave to Applications, then right-click the app and choose Open
 once. macOS asks for that one allowance because the app is not notarized.
 
 The model on the device needs macOS 26 with Apple Intelligence; the rest of the app does not. The author has not tried either
@@ -73,7 +73,7 @@ route on a clean machine for this version.
 
 ## Windows
 
-x64 only. The installer is `holzWave_0.0.1_x64-setup.exe`. It installs for your user. It is not
+x64 only. The installer is `holzWave_0.0.2_x64-setup.exe`. It installs for your user. It is not
 signed, so Windows SmartScreen warns: choose More info, then Run anyway. The app shows its page with the WebView2 runtime, which is
 part of current Windows 10 and Windows 11; if it is missing, the installer downloads its bootstrapper, which needs the network
 at that moment.
@@ -90,10 +90,10 @@ like). On an older distribution the program does not start, because it needs gli
 architecture: `uname -m` prints `x86_64` or `aarch64`.
 
 ```sh
-sudo apt install ./holzWave_0.0.1_amd64.deb      # Debian family; x86_64. aarch64: holzWave_0.0.1_arm64.deb
-sudo dnf install ./holzWave_0.0.1_x86_64.rpm     # Fedora family; x86_64. aarch64: holzWave_0.0.1_aarch64.rpm
-chmod +x ./holzWave_0.0.1_x86_64.AppImage        # AppImage: nothing is installed; aarch64: ..._aarch64.AppImage
-./holzWave_0.0.1_x86_64.AppImage
+sudo apt install ./holzWave_0.0.2_amd64.deb      # Debian family; x86_64. aarch64: holzWave_0.0.2_arm64.deb
+sudo dnf install ./holzWave_0.0.2_x86_64.rpm     # Fedora family; x86_64. aarch64: holzWave_0.0.2_aarch64.rpm
+chmod +x ./holzWave_0.0.2_x86_64.AppImage        # AppImage: nothing is installed; aarch64: ..._aarch64.AppImage
+./holzWave_0.0.2_x86_64.AppImage
 ```
 
 The installed program is `holzwave-app` and the menu entry is holzWave. The packages run no install script. To remove a package,
@@ -108,11 +108,11 @@ Hyprland, i3) were never tried. More on the build, the dependencies and the limi
 ## The server image
 
 The browser build runs holzWave from one container; people sign in and each person's terminals run as a user of their own on
-the server. The release `0.0.1`, a pre-release, names an image for linux/amd64 and linux/arm64. The tag is the version; there
+the server. The release `0.0.2`, a pre-release, names an image for linux/amd64 and linux/arm64. The tag is the version; there
 is no `latest` tag.
 
 ```sh
-docker pull ghcr.io/holzcloud/holzwave-server:0.0.1
+docker pull ghcr.io/holzcloud/holzwave-server:0.0.2
 ```
 
 The image package is public: an anonymous read of the manifest of `0.0.1-beta4` answered 200 on 2026-12-11, and it was a list of
@@ -123,12 +123,12 @@ once. If a pull is refused (`denied` or `unauthorized`) for a tag, that has not 
 To run it, use the Compose file or the Helm chart of this repository with the image:
 
 ```sh
-export HOLZWAVE_IMAGE=ghcr.io/holzcloud/holzwave-server:0.0.1      # Compose, in packaging/compose
+export HOLZWAVE_IMAGE=ghcr.io/holzcloud/holzwave-server:0.0.2      # Compose, in packaging/compose
 helm install holzwave packaging/helm/holzwave -n holzwave ... --set image.repository=ghcr.io/holzcloud/holzwave-server
 ```
 
 The full steps (the key, the certificate, the three TLS modes, single sign-on, the first administrator, backup) are in the
-[Server guide](server.md). The server image of `0.0.1` was not pulled or started by the author unless the release notes of that
+[Server guide](server.md). The server image of `0.0.2` was not pulled or started by the author unless the release notes of that
 release say so. The author pulled the image of `0.0.1-beta4` once on a Mac, with an empty Docker configuration, and started it
 (the linux/arm64 variant, with a throwaway certificate; it answered and its health check passed); the linux/amd64 variant, a
 cluster and a sign-in were not tried. The web build was tested against a test identity provider, virtual authenticators, the
@@ -138,15 +138,15 @@ behind a real proxy; the figures in the guide are calculated, not measured. An a
 
 ## Check a download
 
-Each file has a `.sha256` file beside it, and the release has one list of all of them, `holzWave_0.0.1_SHA256SUMS.txt`.
+Each file has a `.sha256` file beside it, and the release has one list of all of them, `holzWave_0.0.2_SHA256SUMS.txt`.
 
 ```sh
-sha256sum -c holzWave_0.0.1_amd64.deb.sha256                       # Linux
-shasum -a 256 -c holzWave_0.0.1_aarch64.dmg.sha256                 # macOS
-sha256sum -c holzWave_0.0.1_SHA256SUMS.txt --ignore-missing        # every file you downloaded, from the list
+sha256sum -c holzWave_0.0.2_amd64.deb.sha256                       # Linux
+shasum -a 256 -c holzWave_0.0.2_aarch64.dmg.sha256                 # macOS
+sha256sum -c holzWave_0.0.2_SHA256SUMS.txt --ignore-missing        # every file you downloaded, from the list
 ```
 
-On Windows, compare `Get-FileHash -Algorithm SHA256 holzWave_0.0.1_x64-setup.exe` with the text in the `.sha256` file.
+On Windows, compare `Get-FileHash -Algorithm SHA256 holzWave_0.0.2_x64-setup.exe` with the text in the `.sha256` file.
 
 A `.sha256` file says that the download is whole. It does not say who made the file: whoever can replace the file can replace the
 checksum beside it.
@@ -156,11 +156,11 @@ workflow run and the commit that built the file. It is made by that run, not by 
 author's key. Check it with the GitHub CLI:
 
 ```sh
-gh attestation verify holzWave_0.0.1_x64-setup.exe --repo holzcloud/holzWave
-gh attestation verify oci://ghcr.io/holzcloud/holzwave-server:0.0.1 --repo holzcloud/holzWave
+gh attestation verify holzWave_0.0.2_x64-setup.exe --repo holzcloud/holzWave
+gh attestation verify oci://ghcr.io/holzcloud/holzwave-server:0.0.2 --repo holzcloud/holzWave
 ```
 
-The release also carries `holzWave_0.0.1_attestation.jsonl`, the attestation of the files, so that a file can be checked
+The release also carries `holzWave_0.0.2_attestation.jsonl`, the attestation of the files, so that a file can be checked
 against it without asking GitHub (`--bundle`). An attestation does not say that the code is safe, and not that everything the
 build downloaded was clean: the AppImage tools, for example, are not pinned. No file of any release has a signature of the author's
 own key ([signing.md](signing.md)).

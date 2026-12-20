@@ -8,7 +8,7 @@
 > **Status.** The signing scripts exist and were tested with stand-ins, and with a real minisign and a throwaway
 > key in a container. **No release has been signed yet**: the real key does not exist, so
 > `packaging/minisign/holzwave.pub` is not in the repository, and none of the releases made so far carries a signature file.
-> That holds for `0.0.1`, the version of this tree and a pre-release: nothing in it is signed with a key of the author, the
+> That holds for `0.0.2`, the version of this tree and a pre-release: nothing in it is signed with a key of the author, the
 > Windows installer has no Authenticode signature, the macOS app is signed ad hoc and not notarised, and the Linux packages
 > carry no minisign signature. The only statement behind a file is its build provenance attestation, which names the workflow
 > run and the commit and is not a signature of the author ([below](#build-provenance-which-is-not-a-signature)). The page says
@@ -165,7 +165,7 @@ can no longer be trusted by its signature alone; say so in the notes of that rel
   signature, WebKit, the Swift bridges and the programs in the panes it has not been tried.
 - **A signed apt or rpm repository** is not done; there is no repository.
 - **Signing in the release workflow** is not done: it builds on GitHub and holds no key. The files of `0.0.1-beta4` and of
-  `0.0.1` carry no signature of the author's key, only the attestation above; a signature would be made by the owner on the owner's machine.
+  `0.0.2` carry no signature of the author's key, only the attestation above; a signature would be made by the owner on the owner's machine.
 
 ## Untested
 

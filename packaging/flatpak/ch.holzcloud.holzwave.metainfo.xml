@@ -59,6 +59,11 @@
   -->
   <!-- Every release so far is a pre-release, so each one is marked as a development release. -->
   <releases>
+    <release version="0.0.2" date="2026-12-20" type="development">
+      <description>
+        <p>Pre-release. It moves the terminal engine to libghostty-vt 1.1.0, built from a checked source release, fixes defects in dragging panes between tabs and windows and in pane sizes after a move, and updates the dependencies. The author had not started its Linux packages on a desktop when this entry was written; the release notes list what was not tested.</p>
+      </description>
+    </release>
     <release version="0.0.1" date="2026-12-12" type="development">
       <description>
         <p>Pre-release. It fixes defects found since the fourth beta, keeps what is typed while a pane attaches to a server session, replaces the earlier device when you sign in to a server again, and makes the server refuse a sign-in provider with no allowed list. The author had not started its Linux packages on a desktop when this entry was written; the release notes list what was not tested.</p>

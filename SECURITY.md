@@ -16,7 +16,7 @@ with credit if you want it.
 
 ## Supported versions
 
-Every `0.0.x` release of holzWave, `0.0.1` included, is a pre-release. Only the latest release gets security fixes; older prereleases do not.
+Every `0.0.x` release of holzWave, `0.0.2` included, is a pre-release. Only the latest release gets security fixes; older prereleases do not.
 
 ## Scope
 
