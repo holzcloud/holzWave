@@ -458,7 +458,7 @@ fn the_readme_says_what_of_the_server_sync_and_the_remote_sessions_was_never_run
 
 /// What the checklist of a release has to hold: the commands that start and check the run, the line of the notes that a
 /// person replaces, what a mistake costs, and the checksum list under the name the workflow gives it.
-const CHECKLIST_NEEDLES: [&str; 8] = [
+const CHECKLIST_NEEDLES: [&str; 9] = [
     "gh workflow run release.yml --ref main -f version=",
     "-f release=true",
     "release-preflight.sh",
@@ -467,6 +467,7 @@ const CHECKLIST_NEEDLES: [&str; 8] = [
     "DRAFT:",
     "new version",
     "holzWave_<version>_SHA256SUMS.txt",
+    "core/src/whats_new.json",
 ];
 
 /// The names of the inputs of the manual start of a workflow, in the order it declares them.

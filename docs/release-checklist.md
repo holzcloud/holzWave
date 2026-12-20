@@ -13,7 +13,10 @@ Every `0.0.x` release is a GitHub pre-release. So is a version with a hyphen.
 
 ## 1. The gate on your machine
 
-The version is set in every source and the release text `packaging/release/<version>.md` is written. Commit everything, then:
+The version is set in every source, the release text `packaging/release/<version>.md` is written, and the short entry of this
+version in `core/src/whats_new.json` is written: a title, 3 to 6 points, the date of the metainfo release line and no `draft`
+key. Derive it from "Changes since" of the release text, with one plain sentence for each claim that the release text names
+as never run; the long "Not tested" list itself stays on GitHub. Commit everything, then:
 
 ```sh
 . scripts/env.sh

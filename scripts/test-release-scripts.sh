@@ -60,6 +60,11 @@ if grep -q "app/src-tauri/tauri.conf.json version says '$version'" "$tmp/err"; t
 else
     bad "the refusal does not name tauri.conf.json and $version"
 fi
+if grep -q "core/src/whats_new.json newest published release says '$version'" "$tmp/err"; then
+    ok "a refusal names the notes entry that is not the version"
+else
+    bad "the refusal does not name whats_new.json and $version"
+fi
 exits 2 "the preflight refuses x.y" sh "$preflight" x.y
 exits 2 "the preflight refuses no argument" sh "$preflight"
 exits 2 "the preflight refuses a version with a second line" sh "$preflight" "$version

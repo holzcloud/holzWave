@@ -7,7 +7,8 @@
 #
 # The version sources: Cargo.toml, the workspace crates in Cargo.lock, app/package.json, app/package-lock.json,
 # tauri.conf.json, the Android versionCode (derived by scripts/android-version-code.sh), the release list of the AppStream
-# metainfo, the Helm chart and the version label default of the server image. Needs sh, awk, sed, grep and node.
+# metainfo, the newest published entry of the short release notes (core/src/whats_new.json), the Helm chart and the
+# version label default of the server image. Needs sh, awk, sed, grep and node.
 #
 # Exit status: 0 every source agrees, 1 a source says something else (each one is named with what it says), 2 no version
 # or not a version.
@@ -80,6 +81,11 @@ if ! grep -Fq "<release version=\"$version\"" "$metainfo"; then
     newest=$(sed -n 's/.*<release version="\([^"]*\)".*/\1/p' "$metainfo" | head -1)
     expect "$metainfo newest release" "$newest" "$version"
 fi
+
+# The short notes of the What's new window: the first entry that is not a draft must be this version, so a release
+# cannot go out with the notes of an older one. A file that cannot be read counts as none.
+notes=$(node -p "try { const r = require('./core/src/whats_new.json').releases.find((x) => !x.draft); r ? String(r.version) : 'none' } catch (e) { 'none' }" 2>/dev/null) || notes=none
+expect "core/src/whats_new.json newest published release" "$notes" "$version"
 
 chart=packaging/helm/holzwave/Chart.yaml
 expect "$chart version" "$(sed -n 's/^version: *"\{0,1\}\([^"]*\)"\{0,1\} *$/\1/p' "$chart")" "$version"
