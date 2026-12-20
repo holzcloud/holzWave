@@ -3246,6 +3246,22 @@ impl AppCore {
         }
     }
 
+    /// The newest version whose release notes this device has seen, as text, or `None` when nothing is stored.
+    /// Nothing here is shown to anyone; the page decides what to do with it.
+    pub fn seen_version(&self) -> Option<String> {
+        lock(&self.session).seen_version().map(|version| version.to_string())
+    }
+
+    /// Mark the version of this build as seen. It takes no value: only the core's own app version is ever written, and a
+    /// stored version that is higher is kept. Nothing happens when the app version cannot be read. Only touches the
+    /// debounced saver, so the write to `session.json` comes a moment later (or at [`AppCore::flush`]).
+    pub fn mark_seen_version(&self) {
+        let Some(version) = holzwave_core::whats_new::app_version() else { return };
+        if lock(&self.session).note_seen(version) {
+            self.session_saver.touch();
+        }
+    }
+
     /// Where and how large the window `label` opens, given the monitors that are connected now: the saved size, and
     /// the saved position only if enough of the window is on one of them. A window with no saved frame gets the
     /// default size and the position the window system chooses.
@@ -8083,6 +8099,40 @@ mod tests {
         assert!(off_screen.maximized);
         assert_eq!(core.placement(MAIN_WINDOW, &[]).position, None, "with no monitor known the system places the window");
         assert_eq!(session_on_disk(&dir).window.map(|w| (w.x, w.width)), Some((5000, 1200)));
+    }
+
+    #[test]
+    fn marking_the_app_version_as_seen_writes_it_to_session_json_once() {
+        use holzwave_core::session::SESSION_VERSION_SEEN;
+        use holzwave_core::whats_new::{Version, app_version};
+
+        let (core, _rec, dir) = core("/bin/cat", &[]);
+        let app = app_version().expect("the app version is a version");
+        assert_eq!(core.seen_version(), None, "nothing is stored at first");
+
+        core.mark_seen_version();
+        core.flush();
+        let stored = session_on_disk(&dir);
+        assert_eq!(stored.seen_version, Some(app));
+        assert_eq!(stored.version, SESSION_VERSION_SEEN);
+        assert_eq!(core.seen_version(), Some(app.to_string()));
+
+        // A second mark changes nothing: what is stored and what is on disk stay the same.
+        let before = std::fs::read(dir.0.join("session.json")).unwrap();
+        core.mark_seen_version();
+        core.flush();
+        assert_eq!(std::fs::read(dir.0.join("session.json")).unwrap(), before);
+        assert!(!lock(&core.session).note_seen(app), "the same version is not a change");
+
+        // A higher stored version is kept.
+        let higher = Version::parse("9.9.9").unwrap();
+        assert!(lock(&core.session).note_seen(higher));
+        core.session_saver.touch();
+        core.flush();
+        core.mark_seen_version();
+        core.flush();
+        assert_eq!(session_on_disk(&dir).seen_version, Some(higher));
+        assert_eq!(core.seen_version(), Some("9.9.9".to_string()));
     }
 
     #[test]

@@ -15,6 +15,15 @@
 //! byte for byte what a build without windows wrote, so a file moves between the two without a note. Which windows
 //! exist and what is in them is `layout.json`'s business; here is only where each one sat, as a hint: the frame of
 //! a label that no window has any more is dropped by [`Session::sanitise_windows`].
+//!
+//! **The seen version.** `seen_version` is the newest version whose release notes this device has shown (see
+//! [`crate::whats_new`]). It lives here, and not in `settings.json`, because it is a fact about this machine: a settings
+//! sync would carry "already seen" to a new device that has seen nothing. A session with a seen version is version 3
+//! ([`SESSION_VERSION_SEEN`]); a session without one is byte for byte what an earlier build wrote (version 1 or 2), so a
+//! file moves between builds that know the key and builds that do not without a note in the first direction. A build
+//! without it reads a version 3 file as repaired and drops the key, so after such a downgrade the next start of a
+//! build with it finds nothing stored and takes the first-start rule for that (store the app version, show nothing).
+//! The stored version is never lowered, see [`Session::note_seen`].
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -26,6 +35,7 @@ use serde_json::Value;
 
 use crate::layout::{LoadStatus, MAIN_WINDOW, MAX_WINDOWS, PaneId, valid_window_label};
 use crate::persist::{backup_bad, bad_path, read_error_words, read_limited, write_atomic};
+use crate::whats_new::Version;
 
 /// The file name inside the app data directory.
 pub const SESSION_FILE: &str = "session.json";
@@ -34,6 +44,9 @@ pub const SESSION_VERSION: u32 = 1;
 /// The format version of a session with the frames of more than one window (a `windows` table). Version 1 files
 /// are read as they are.
 pub const SESSION_VERSION_WINDOWS: u32 = 2;
+/// The format version of a session that stores the last seen version of the release notes (a `seen_version` key),
+/// with or without a `windows` table. Version 1 and 2 files are read as they are.
+pub const SESSION_VERSION_SEEN: u32 = 3;
 /// The largest `session.json` that is read.
 pub const MAX_SESSION_BYTES: u64 = 1024 * 1024;
 /// The longest stored working directory, in bytes.
@@ -80,8 +93,8 @@ pub struct Placement {
 /// The machine-local state restored on the next start.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Session {
-    /// [`SESSION_VERSION`] while `windows` is empty and [`SESSION_VERSION_WINDOWS`] otherwise; kept so by the
-    /// methods and by loading, so set it through them.
+    /// [`SESSION_VERSION_SEEN`] while a seen version is stored, else [`SESSION_VERSION`] while `windows` is empty and
+    /// [`SESSION_VERSION_WINDOWS`] otherwise; kept so by the methods and by loading, so set it through them.
     pub version: u32,
     /// The frame of the window `main`.
     pub window: Option<WindowState>,
@@ -89,11 +102,14 @@ pub struct Session {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub windows: BTreeMap<String, WindowState>,
     pub cwds: BTreeMap<PaneId, String>,
+    /// The newest version whose release notes this device has seen. Left out of the file while there is none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub seen_version: Option<Version>,
 }
 
 impl Default for Session {
     fn default() -> Self {
-        Session { version: SESSION_VERSION, window: None, windows: BTreeMap::new(), cwds: BTreeMap::new() }
+        Session { version: SESSION_VERSION, window: None, windows: BTreeMap::new(), cwds: BTreeMap::new(), seen_version: None }
     }
 }
 
@@ -225,6 +241,13 @@ impl Session {
             }
             Some(_) => notes.push("the working directory table is not an object and was dropped".to_string()),
         }
+        match object.get("seen_version") {
+            None | Some(Value::Null) => {}
+            Some(value) => match value.as_str().and_then(Version::parse) {
+                Some(version) => session.seen_version = Some(version),
+                None => notes.push("the seen version is not a version and was dropped".to_string()),
+            },
+        }
         notes.extend(session.repair());
         let status = if notes.is_empty() { LoadStatus::Clean } else { LoadStatus::Repaired(notes) };
         (session, status)
@@ -301,11 +324,12 @@ impl Session {
     /// The rules that need no knowledge of the live panes.
     fn repair(&mut self) -> Vec<String> {
         let mut notes = Vec::new();
-        // Version 1 and 2 are both read as they are; what is written follows from the content (see the module docs).
-        let version = if self.windows.is_empty() { SESSION_VERSION } else { SESSION_VERSION_WINDOWS };
-        if self.version != SESSION_VERSION && self.version != SESSION_VERSION_WINDOWS {
+        // Version 1, 2 and 3 are all read as they are; what is written follows from the content (see the module docs).
+        let version = self.content_version();
+        if !matches!(self.version, SESSION_VERSION | SESSION_VERSION_WINDOWS | SESSION_VERSION_SEEN) {
             notes.push(format!(
-                "version {} is not {SESSION_VERSION} or {SESSION_VERSION_WINDOWS}; read as version {version}",
+                "version {} is not {SESSION_VERSION}, {SESSION_VERSION_WINDOWS} or {SESSION_VERSION_SEEN}; read as \
+                 version {version}",
                 self.version
             ));
         }
@@ -325,7 +349,7 @@ impl Session {
         if clamped_before != self.windows {
             notes.push("a window geometry was outside the accepted range and was clamped".to_string());
         }
-        self.version = if self.windows.is_empty() { SESSION_VERSION } else { SESSION_VERSION_WINDOWS };
+        self.version = self.content_version();
         if let Some(window) = self.window {
             let clamped = window.clamped();
             if clamped != window {
@@ -420,16 +444,43 @@ impl Session {
             return false;
         }
         self.windows.insert(label.to_owned(), window.clamped());
-        self.version = SESSION_VERSION_WINDOWS;
+        self.version = self.content_version();
         true
     }
 
     /// Forget the frame of a window that is gone. `main` is kept: the first window of the next start takes its frame.
     pub fn forget_window(&mut self, label: &str) {
         self.windows.remove(label);
-        if self.windows.is_empty() {
-            self.version = SESSION_VERSION;
+        self.version = self.content_version();
+    }
+
+    /// The format version the content asks for, the one rule behind every place that sets `version`: 3 while a seen
+    /// version is stored, else 2 with a `windows` table, else 1.
+    fn content_version(&self) -> u32 {
+        if self.seen_version.is_some() {
+            SESSION_VERSION_SEEN
+        } else if self.windows.is_empty() {
+            SESSION_VERSION
+        } else {
+            SESSION_VERSION_WINDOWS
         }
+    }
+
+    /// The newest version whose release notes were seen on this device, if any.
+    pub fn seen_version(&self) -> Option<Version> {
+        self.seen_version
+    }
+
+    /// Mark `version` as seen. It is stored only when nothing is stored or the stored version is lower, so a stored
+    /// version is never lowered (a downgrade, or a second window closing late, must not bring old notes back).
+    /// Returns whether anything changed; a lower or equal version changes nothing.
+    pub fn note_seen(&mut self, version: Version) -> bool {
+        if self.seen_version.is_some_and(|stored| stored >= version) {
+            return false;
+        }
+        self.seen_version = Some(version);
+        self.version = self.content_version();
+        true
     }
 
     /// Drop the frames of windows that are not in `live`, so that a closed window does not leave its frame behind,
