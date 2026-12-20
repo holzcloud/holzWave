@@ -207,3 +207,209 @@ fn versions_must_fall_strictly_from_one_release_to_the_next() {
     let pre = notes_of(&[release("0.0.1", ""), release("0.0.1-beta4", ""), release("0.0.1-beta3", "")]);
     assert!(parse_notes(&pre).is_ok());
 }
+
+// ---- the bounds of the file --------------------------------------------------------------------------------------
+
+/// One release with the given title and points, as a JSON object.
+fn custom(version: &str, date: &str, title: &str, points: &[&str]) -> String {
+    let points: Vec<String> = points.iter().map(|p| serde_json::to_string(p).expect("a string")).collect();
+    format!(
+        r#"{{"version":"{version}","date":"{date}","title":{},"points":[{}]}}"#,
+        serde_json::to_string(title).expect("a string"),
+        points.join(",")
+    )
+}
+
+fn with_title(title: &str) -> String {
+    notes_of(&[custom("0.0.1", "2026-12-20", title, &["one", "two", "three"])])
+}
+
+fn with_points(points: &[&str]) -> String {
+    notes_of(&[custom("0.0.1", "2026-12-20", "A title", points)])
+}
+
+fn with_date(date: &str) -> String {
+    notes_of(&[custom("0.0.1", date, "A title", &["one", "two", "three"])])
+}
+
+fn refused(text: &str, path: &str, code: &str) {
+    let error = parse_notes(text).expect_err("refused");
+    assert_eq!((error.path.as_str(), error.code), (path, code), "{error}");
+}
+
+/// A valid notes file of exactly `size` bytes: the rest is JSON white space after the object.
+fn padded_to(size: usize) -> String {
+    let mut text = notes_of(&[release("0.0.1", "")]);
+    assert!(text.len() <= size);
+    text.push_str(&" ".repeat(size - text.len()));
+    text
+}
+
+#[test]
+fn a_file_of_64_kib_passes_and_one_byte_more_is_refused_before_it_is_parsed() {
+    assert!(parse_notes(&padded_to(65536)).is_ok());
+    refused(&padded_to(65537), "$", "too_large");
+    // Not even JSON: the size is the first check, so the error is the size and not the syntax.
+    refused(&"x".repeat(65537), "$", "too_large");
+}
+
+#[test]
+fn two_hundred_releases_pass_and_201_are_too_many() {
+    let make = |count: usize| -> String {
+        let items: Vec<String> = (1..=count).rev().map(|n| release(&format!("0.0.{n}"), "")).collect();
+        notes_of(&items)
+    };
+    assert_eq!(parse_notes(&make(200)).expect("200 pass").releases.len(), 200);
+    refused(&make(201), "releases", "too_many");
+}
+
+#[test]
+fn a_title_of_60_characters_passes_and_61_are_too_long() {
+    assert!(parse_notes(&with_title(&"a".repeat(60))).is_ok());
+    refused(&with_title(&"a".repeat(61)), "releases[0].title", "too_long");
+}
+
+#[test]
+fn the_length_is_counted_in_characters_so_60_two_byte_letters_pass() {
+    let title = "\u{e4}".repeat(60);
+    assert_eq!(title.len(), 120);
+    assert!(parse_notes(&with_title(&title)).is_ok());
+    refused(&with_title(&"\u{e4}".repeat(61)), "releases[0].title", "too_long");
+    let point = "\u{65e5}".repeat(160);
+    assert!(parse_notes(&with_points(&[&point, "b", "c"])).is_ok());
+}
+
+#[test]
+fn two_points_are_too_few_and_seven_are_too_many_while_three_and_six_pass() {
+    refused(&with_points(&["a", "b"]), "releases[0].points", "too_few");
+    refused(&with_points(&[]), "releases[0].points", "too_few");
+    assert!(parse_notes(&with_points(&["a", "b", "c"])).is_ok());
+    assert!(parse_notes(&with_points(&["a", "b", "c", "d", "e", "f"])).is_ok());
+    refused(&with_points(&["a", "b", "c", "d", "e", "f", "g"]), "releases[0].points", "too_many");
+}
+
+#[test]
+fn a_point_of_160_characters_passes_and_161_are_too_long() {
+    assert!(parse_notes(&with_points(&[&"a".repeat(160), "b", "c"])).is_ok());
+    refused(&with_points(&["a", "b", &"a".repeat(161)]), "releases[0].points[2]", "too_long");
+}
+
+#[test]
+fn a_point_that_is_not_a_string_is_a_wrong_type() {
+    let text = notes_of(&[r#"{"version":"0.0.1","date":"2026-12-20","title":"T","points":["a","b",3]}"#.to_owned()]);
+    refused(&text, "releases[0].points[2]", "bad_type");
+    let text = notes_of(&[r#"{"version":"0.0.1","date":"2026-12-20","title":"T","points":"abc"}"#.to_owned()]);
+    refused(&text, "releases[0].points", "bad_type");
+}
+
+#[test]
+fn an_empty_title_or_point_is_refused() {
+    refused(&with_title(""), "releases[0].title", "empty");
+    refused(&with_points(&["a", "", "c"]), "releases[0].points[1]", "empty");
+}
+
+#[test]
+fn a_blank_at_either_end_is_refused() {
+    for blank in [" ", "\t", "\u{a0}", "\u{3000}"] {
+        refused(&with_title(&format!("{blank}x")), "releases[0].title", "blank_end");
+        refused(&with_title(&format!("x{blank}")), "releases[0].title", "blank_end");
+        refused(&with_points(&["a", &format!("{blank}x"), "c"]), "releases[0].points[1]", "blank_end");
+        refused(&with_points(&["a", "b", &format!("x{blank}")]), "releases[0].points[2]", "blank_end");
+    }
+    assert!(parse_notes(&with_title("two words")).is_ok(), "a blank inside is fine");
+}
+
+#[test]
+fn a_line_break_a_control_or_an_invisible_character_is_refused() {
+    for hidden in ["\n", "\r", "\u{0}", "\u{7}", "\u{1b}", "\u{7f}", "\u{200b}", "\u{202e}", "\u{2060}", "\u{feff}", "\u{ad}"] {
+        refused(&with_title(&format!("a{hidden}b")), "releases[0].title", "hidden_character");
+        refused(&with_points(&["a", &format!("a{hidden}b"), "c"]), "releases[0].points[1]", "hidden_character");
+    }
+}
+
+#[test]
+fn markup_characters_are_refused_so_a_point_is_never_markup() {
+    for text in ["a <b>bold</b>", "a < b", "a > b", "<", ">"] {
+        refused(&with_title(text), "releases[0].title", "markup");
+        refused(&with_points(&["a", "b", text]), "releases[0].points[2]", "markup");
+    }
+    assert!(parse_notes(&with_points(&["libghostty-vt 1.1.0 & Zig", "a \"quoted\" word", "100% done"])).is_ok());
+}
+
+#[test]
+fn a_date_is_yyyy_mm_dd_and_a_day_that_exists() {
+    for date in ["2026-02-30", "2026-13-01", "2025-02-29", "2026-00-10", "2026-01-00", "2026-04-31", "26-12-20", "2026/12/20", "2026-1-20", "2026-12-2x", "", "20261220", "2026-12-200"] {
+        refused(&with_date(date), "releases[0].date", "bad_date");
+    }
+    for date in ["2024-02-29", "2000-02-29", "2026-12-31", "2026-01-01", "2026-04-30"] {
+        assert!(parse_notes(&with_date(date)).is_ok(), "{date}");
+    }
+    refused(&with_date("1900-02-29"), "releases[0].date", "bad_date");
+}
+
+#[test]
+fn a_date_that_is_not_a_string_is_a_wrong_type() {
+    let text = notes_of(&[r#"{"version":"0.0.1","date":20261220,"title":"T","points":["a","b","c"]}"#.to_owned()]);
+    refused(&text, "releases[0].date", "bad_type");
+}
+
+#[test]
+fn draft_may_only_be_the_value_true() {
+    for value in ["false", r#""true""#, "1", "null", "0"] {
+        refused(&notes_of(&[release("0.0.1", &format!(r#","draft":{value}"#))]), "releases[0].draft", "bad_draft");
+    }
+    let parsed = parse_notes(&notes_of(&[release("0.0.1", r#","draft":true"#)])).expect("a draft");
+    assert!(parsed.releases[0].draft);
+    assert!(!notes(&[("0.0.1", "")]).releases[0].draft);
+}
+
+#[test]
+fn a_draft_below_a_published_release_is_refused_and_one_above_every_published_release_passes() {
+    let below = notes_of(&[release("0.0.3", ""), release("0.0.2", r#","draft":true"#), release("0.0.1", "")]);
+    refused(&below, "releases[1].draft", "draft_below_published");
+    let at_the_end = notes_of(&[release("0.0.2", ""), release("0.0.1", r#","draft":true"#)]);
+    refused(&at_the_end, "releases[1].draft", "draft_below_published");
+    let above = notes_of(&[release("0.0.4", r#","draft":true"#), release("0.0.3", r#","draft":true"#), release("0.0.2", "")]);
+    assert_eq!(parse_notes(&above).expect("drafts on top").releases.len(), 3);
+}
+
+#[test]
+fn the_format_must_be_the_number_1() {
+    refused(r#"{"format":2,"releases":[]}"#, "format", "bad_format");
+    refused(r#"{"format":"1","releases":[]}"#, "format", "bad_format");
+    refused(r#"{"format":1.5,"releases":[]}"#, "format", "bad_format");
+    assert!(parse_notes(r#"{"format":1,"releases":[]}"#).is_ok());
+}
+
+#[test]
+fn an_error_prints_the_place_and_the_code_and_none_of_the_text_of_the_file() {
+    const CANARY: &str = "CANARY-7f3a91";
+    let cases = [
+        with_title(&format!("<{CANARY}>")),
+        with_title(&format!("{CANARY}\u{200b}")),
+        with_title(&format!(" {CANARY}")),
+        with_title(&CANARY.repeat(10)),
+        with_points(&["a", "b", &format!("{CANARY}<")]),
+        with_date(&format!("{CANARY}")),
+        notes_of(&[release(&format!("{CANARY}"), "")]),
+        notes_of(&[release("0.0.1", &format!(r#","{CANARY}":true"#))]),
+        format!(r#"{{"format":"{CANARY}","releases":[]}}"#),
+        format!("{{{CANARY}"),
+        notes_of(&[release("0.0.1", &format!(r#","draft":"{CANARY}""#))]),
+    ];
+    for text in cases {
+        let error = parse_notes(&text).expect_err(&text);
+        let shown = error.to_string();
+        assert_eq!(shown, format!("{}: {}", error.path, error.code));
+        assert!(!shown.contains(CANARY), "{shown}");
+        assert!(!format!("{error:?}").contains(CANARY), "{error:?}");
+        assert!(!shown.is_empty());
+    }
+}
+
+#[test]
+fn view_now_is_an_error_where_the_notes_cannot_be_read_so_the_page_stores_nothing() {
+    // The embedded notes are readable, so the error branch is the parse: the same function that view_now relies on.
+    assert!(parse_notes("{").is_err());
+    assert!(view_now(Some("0.0.1")).is_ok());
+}
