@@ -619,8 +619,10 @@ not belong on another machine. Everything in it is a hint: a damaged file costs 
   with a note and the rest of the file is kept. The file is version 3 while a seen version is stored; a file without
   one is version 1, or version 2 with the frames of more than one window, and is what an earlier build wrote. An
   earlier build reads a version 3 file as repaired and drops the key, so after such a downgrade the next start of this
-  version stores the app version and shows nothing. The browser build has no session file and keeps the value in the
-  local storage of the browser; the key is named in the page's own text, not here.
+  version stores the app version and shows nothing. The browser build has no session file: it keeps the value in the
+  local storage of the browser under `holzwave.whatsNewSeen`, one per browser profile and device, with the same rules (it
+  is never lowered, and a value that is not a version, or longer than 32 characters, is ignored). Clearing the site's data
+  counts as nothing stored: the next start stores the app version and shows nothing.
 
 <!-- example: session.json -->
 ```json

@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   ALL_VERSIONS, CLOSE, ENTRY, MAX_TABS, NOTES_UNREADABLE, SHEET_GROUP, TITLE,
-  firstStartReleases, hasMore, latestReleases, metaLine, readWhatsNew, stepTab,
+  firstStartReleases, hasMore, latestReleases, metaLine, readSeen, readWhatsNew, stepTab, writeSeen, SEEN_KEY,
 } from "../../dist/whatsnewstate.js";
 
 const golden = JSON.parse(readFileSync(new URL("../fixtures/protocol.json", import.meta.url), "utf8"));
@@ -103,4 +103,53 @@ test("the keys of the tab row step, wrap and jump", () => {
   assert.equal(stepTab(0, 1, "ArrowRight"), null, "one tab has nothing to step to");
   assert.equal(stepTab(0, 1, "End"), null);
   assert.equal(stepTab(0, 0, "Home"), null);
+});
+
+/** A small stand-in for the Web Storage of the browser. */
+const fakeStorage = (initial = {}) => {
+  const data = new Map(Object.entries(initial));
+  return { data, getItem: (k) => (data.has(k) ? data.get(k) : null), setItem: (k, v) => void data.set(k, String(v)) };
+};
+
+test("the browser key is the one the docs name", () => {
+  assert.equal(SEEN_KEY, "holzwave.whatsNewSeen");
+});
+
+test("readSeen reads a version and nothing else", () => {
+  for (const good of ["0.0.1", "0.0.2-beta1", "12.345.6789", "0.1.0-rc12"]) {
+    assert.equal(readSeen(fakeStorage({ [SEEN_KEY]: good })), good, good);
+  }
+  const bad = ["", "0.0.1 ", " 0.0.1", "x.y", "0.0", "01.0.0", "0.0.1-gamma1", "0.0.1\n", "<b>0.0.1</b>", "9".repeat(33), `0.0.1-beta${"9".repeat(40)}`];
+  for (const text of bad) assert.equal(readSeen(fakeStorage({ [SEEN_KEY]: text })), null, JSON.stringify(text));
+  assert.equal(readSeen(fakeStorage()), null, "a missing key");
+  assert.equal(readSeen(null), null, "no storage");
+  assert.equal(readSeen(undefined), null, "no storage");
+  // The longest text the grammar allows is shorter than the 32-character bound, which holds on top of it.
+  const longest = "1234.1234.1234-alpha1234";
+  assert.equal(readSeen(fakeStorage({ [SEEN_KEY]: longest })), longest);
+});
+
+test("a storage that throws reads as nothing and never throws on write", () => {
+  const throwing = {
+    getItem() {
+      throw new DOMException("blocked", "SecurityError");
+    },
+    setItem() {
+      throw new DOMException("full", "QuotaExceededError");
+    },
+  };
+  assert.equal(readSeen(throwing), null);
+  assert.doesNotThrow(() => writeSeen(throwing, "0.0.2"));
+});
+
+test("writeSeen stores a version under the key, and nothing that is not one", () => {
+  const storage = fakeStorage();
+  writeSeen(storage, "0.0.2");
+  assert.equal(storage.data.get(SEEN_KEY), "0.0.2");
+  writeSeen(storage, "x.y");
+  writeSeen(storage, "0.0.3 ");
+  writeSeen(storage, "");
+  assert.equal(storage.data.get(SEEN_KEY), "0.0.2", "a text that is not a version is not stored");
+  assert.doesNotThrow(() => writeSeen(null, "0.0.2"));
+  assert.equal(readSeen(storage), "0.0.2", "what was written reads back");
 });
