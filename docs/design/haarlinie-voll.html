@@ -119,6 +119,25 @@ p.lead{margin:6px 0 0;color:var(--ink2);max-width:70ch}
 .st-dlg.nw .st-rail .it{padding:0 10px;border:1px solid var(--edge);border-radius:4px}
 .st-dlg.nw .st-rail .it.on{box-shadow:inset 0 -2px var(--rose)}
 .st-dlg.nw .st-hr{height:var(--hit);margin:0 4px;border-top:0;border-left:1px solid var(--edge)}
+/* The What's new window (docs/design.md 6.39): a floating layer of the dialogs, 36 rem wide and at most 32 rem high at the app's 12 px root. The title, the version tabs and the footer stay; the panel scrolls.
+   The tabs are the buttons of the narrow Settings rail (a full hairline frame and a 4 px radius, never the square numbered tab of the window bar or the round pill of a workspace); the chosen tab has the wash and a 2 px underline. */
+.wn-dlg{box-sizing:border-box;display:flex;flex-direction:column;width:432px;max-height:384px;overflow:hidden;font:400 12px/1.4 var(--mono);color:var(--ink);border-radius:8px}
+.wn-t{flex:none;margin:0;padding:12px 12px 0;font-size:12px;font-weight:700;line-height:1.3}
+.wn-tabs{flex:none;display:flex;flex-wrap:wrap;gap:4px;padding:8px 12px 0}
+.wn-tab{box-sizing:border-box;display:inline-flex;align-items:center;min-height:var(--hit);min-width:var(--hit);padding:0 10px;border:1px solid var(--edge);border-radius:4px;color:var(--ink2)}
+.wn-tab.on{background:var(--wash);color:var(--ink);box-shadow:inset 0 -2px var(--rose)}
+.wn-tab.fo{outline:2px solid var(--ink);outline-offset:2px}
+.wn-panel{flex:1;min-height:0;box-sizing:border-box;padding:12px;overflow:hidden}
+.wn-ver{margin:0 0 2px;color:var(--ink3)}
+.wn-h{margin:0 0 6px;color:var(--ink);font-size:12px;font-weight:700;line-height:1.3}
+.wn-ul{margin:0;padding:0;list-style:none}
+.wn-ul li{position:relative;margin:0 0 4px;padding-left:14px;color:var(--ink2)}
+.wn-ul li::before{content:"–";position:absolute;left:2px;color:var(--ink3)}
+.wn-foot{flex:none;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 12px;border-top:1px solid var(--edge)}
+.wn-foot .wn-all{margin-right:auto;border-color:transparent}
+.wn-foot .btn{white-space:nowrap}
+.wn-list{flex:1;min-height:0;overflow:hidden;padding:0 12px}
+.wn-blk{padding:12px 0;border-top:1px solid var(--edge)}.wn-blk:first-child{border-top:0}
 [data-os=mac] .rwc{display:none}[data-os=win] .lwc,[data-os=lin] .lwc{display:none}
 .titlebar{height:calc(var(--hit) + 4px);background:var(--ground2);border-bottom:1px solid var(--edge);flex:none;gap:4px}
 .ws{height:22px;padding:0 11px;border-radius:999px;border:1px solid var(--edge);color:var(--ink3);font-weight:700;display:flex;align-items:center;gap:6px;white-space:nowrap}
@@ -1871,9 +1890,16 @@ const imScene=()=>`<div class="term imt">
 const lkViews={
  links:()=>lkChrome()+lkBody(lkShell)+`<div class="status row">${lkSeg}${lkNote}<span>5 panes</span><span style="margin-left:auto">webgl2</span><span>utf-8</span><span>0.0.1-beta2</span></div>`,
  'link-ask':()=>lkChrome()+lkBody(lkShell)+status(),
+ 'whats-new':()=>lkChrome()+lkBody(lkShell)+status(),
  images:()=>lkChrome()+lkBody(imScene())+status()
 };
 ovl['link-ask']=lkAsk();
+/* The What's new window (docs/design.md 6.39), drawn at the first start after an update from 0.0.1-beta4: the two versions this device has not seen, the newest chosen. */
+const wnTabs=(vs,on,fo)=>vs.length<2?'':`<div class="wn-tabs" role="tablist" aria-label="Versions">${vs.map(v=>`<span class="wn-tab${v===on?' on':''}${v===on&&fo?' fo':''}" role="tab" aria-selected="${v===on}"${v===on?'':' tabindex="-1"'}>${v}</span>`).join('')}</div>`;
+const wnPanel=(ver,date,title,pts)=>`<div class="wn-panel" role="tabpanel" aria-label="${ver}"><p class="wn-ver">${ver} · ${date}</p><h4 class="wn-h">${title}</h4><ul class="wn-ul">${pts.map(p=>`<li>${p}</li>`).join('')}</ul></div>`;
+const wnPts=['The terminal engine is libghostty-vt 1.1.0, built by our own script. Its Windows and Linux builds were never run on those systems.','Search steps the engine only when its matches may have moved.','A pane that moves to another window takes the size of that window.','A full tab, and a place that cannot take a pane, show no drop target.'];
+const wnDlg=(style)=>`<div class="scrim"></div><div class="ov float wn-dlg" role="dialog" aria-modal="true" aria-labelledby="wn-title" style="${style}"><h3 class="wn-t" id="wn-title">What's new</h3>${wnTabs(['0.0.2','0.0.1'],'0.0.2',true)}${wnPanel('0.0.2','2026-12-20','New terminal engine and steadier pane moves',wnPts)}<div class="wn-foot"><span class="btn wn-all">All versions</span><span class="btn p">Close</span></div></div>`;
+ovl['whats-new']=wnDlg('left:344px;top:150px');
 ovl['host-shell']=hsDialog();
 /* The host key question for a host known by a key of another type (6.36): the first-contact sentence is replaced by the mark !, the label and the sentence that names the known types, beside a 2 px bar in the warn colour. */
 ovl['hostkey-other']=`<div class="scrim"></div><div class="ov float modal" role="dialog" aria-label="Host key of Talos" style="left:290px;top:110px;width:540px;padding:18px 22px">
@@ -2092,7 +2118,8 @@ const views=[
  ['device-lists','Device lists','The group Sessions and devices of the Account dialog (a revoke that asks a second time, and the empty list), the list of devices of an administrator in the People dialog with the column Owner, and the Device access group with the two switches Sync target and Remote sessions (docs/design.md 6.35): the word ON or OFF is inside the knob, and a switch that the server configuration turned off for good is OFF, dashed, not operable, with its line.'],
  ['links','Links','Links the program marked, in a shell pane (docs/design.md 6.31): two at rest with a dotted underline, one under the pointer with a solid underline and its target in the LINK segment of the status line (cut in the middle) with the notice beside it that says why a click could not open it (the host\u2019s own sentence, here an opener that cannot be started), one with the open gesture held in solid rose, one in text the program underlined itself, and an address with a scheme that is not allowed, which stays plain text. The pointer cursor is the system\u2019s and is not drawn.'],
   ['link-ask','Link dialog','The question Open this link? for a link whose text names one site and whose target is another: the text and the full target in mono, Cancel focused with the 2 px ring, Open the solid rose button. It has the shape of the close confirmation and is a floating layer.'],
-  ['images','Images','Pictures in a shell pane: one in each of the three layers (below the cell backgrounds, between the backgrounds and the text, above the text), pictures clipped at the top and bottom edge of the pane body, a picture made of placeholder cells, and the cursor and a selection drawn over a picture. An animated picture does not move under reduced motion: its first frame if it was never started, else the frame it shows.'],
+  ['whats-new','What\'s new','The What\'s new window of docs/design.md 6.39 at the first start after an update from 0.0.1-beta4: a dialog over the dimmed daily window with a tab for each of the two versions this device has not seen, 0.0.2 chosen with the wash, the 2 px underline and the 2 px ring of the keyboard, the date and title of that version with four of its points, All versions as a quiet button at the left and the solid Close at the right.'],
+ ['images','Images','Pictures in a shell pane: one in each of the three layers (below the cell backgrounds, between the backgrounds and the text, above the text), pictures clipped at the top and bottom edge of the pane body, a picture made of placeholder cells, and the cursor and a selection drawn over a picture. An animated picture does not move under reduced motion: its first frame if it was never started, else the frame it shows.'],
   ['drag','Drag','Reorder panes by drag and drop, drop them as a tab, drag them out into a new window. A place that cannot take the dragged pane (a tab that holds 64 panes, a pane nested 32 splits deep) shows no drop zone, and a release there moves nothing. On Wayland use the palette.'],
  ['tablet','Tablet','The tablet layout of docs/design.md section 6.6, for a window of at least 840 px with a short screen side of at least 480 px: the two-row bar and the tiled panes of the desktop, every control 44 px, no window buttons and no drag region, a divider whose 24 px touch area is the faint hatched band (drawn for this page only), and the key row at the bottom of the window, directly above the status line, while no hardware keyboard is attached.']
 ];
