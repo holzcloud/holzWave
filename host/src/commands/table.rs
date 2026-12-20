@@ -401,6 +401,18 @@ macro_rules! host_commands {
                 run: settings::whats_new, web: same
             }
             {
+                name: whats_new_seen, shell: generated, group: settings, scope: none, mode: sync, cap: CAP_DEFAULT,
+                args: [],
+                answers: Option<String>,
+                run: settings::whats_new_seen, web: unavailable
+            }
+            {
+                name: whats_new_mark_seen, shell: generated, group: settings, scope: none, mode: sync, cap: CAP_DEFAULT,
+                args: [],
+                answers: (),
+                run: settings::whats_new_mark_seen, web: unavailable
+            }
+            {
                 name: app_info, shell: generated, group: settings, scope: none, mode: async, cap: CAP_DEFAULT,
                 args: [],
                 answers: AppInfo,

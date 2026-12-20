@@ -169,6 +169,10 @@ test("the release notes command takes the stored version and answers the release
       assert.ok(release.points.length >= 3 && release.points.every((p) => typeof p === "string"));
     }
   }
+  // The desktop and the phone read and mark the seen version in the session; neither takes a value, so the page cannot
+  // choose what is stored.
+  assert.deepEqual(golden.commands.whats_new_seen, []);
+  assert.deepEqual(golden.commands.whats_new_mark_seen, []);
   const onClose = views.find((v) => v.store === "on_close");
   assert.equal(onClose.unseen, 1, "one release is newer than the stored version");
 });
@@ -1125,6 +1129,7 @@ test("the two image commands are pinned: a pixel read by pane, image, generation
   // The golden has every command once: 124, the six that drive the vault of a phone make 130, the two that hand a file
   // over on a phone make 132, the two that carry the window frame choices make 134, the seven of the link to a server
   // make 141, the six that run the sessions of that server as panes make 147, the page's acknowledgement of a frame
-  // makes 148, the answer to the host key question 149, and the step to the next or previous tab 150, and the release notes 151.
-  assert.equal(Object.keys(golden.commands).length, 151);
+  // makes 148, the answer to the host key question 149, and the step to the next or previous tab 150, the release
+  // notes 151, and the two of the seen version 153.
+  assert.equal(Object.keys(golden.commands).length, 153);
 });

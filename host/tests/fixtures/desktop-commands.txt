@@ -54,6 +54,8 @@ reveal_path|none|async|path,base|()|String
 app_info|none|async||AppInfo|-
 os_text_scale|none|async||u32|-
 whats_new|none|sync|seen|WhatsNewView|String
+whats_new_seen|none|sync||Option<String>|-
+whats_new_mark_seen|none|sync||()|-
 mouse|none|sync|pane,action,button,x,y,mods|()|-
 wheel|none|sync|pane,rows,x,y,mods|()|-
 connections_list|none|async||Vec<ProfileView>|-

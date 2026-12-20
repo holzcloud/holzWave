@@ -1538,6 +1538,25 @@ fn whats_new_answers_the_view_of_the_core_on_the_desktop_and_in_the_browser() {
 }
 
 #[test]
+fn the_seen_version_is_read_and_marked_on_the_desktop() {
+    use holzwave_host::commands::settings::{whats_new_mark_seen, whats_new_seen};
+    // The registry is the browser build's way in and refuses both rows; the desktop calls the plain functions.
+    let world = World::new("whats-new-seen");
+
+    assert_eq!(whats_new_seen(&world.core), None, "nothing is stored at first");
+    whats_new_mark_seen(&world.core);
+    assert_eq!(whats_new_seen(&world.core).as_deref(), Some(env!("CARGO_PKG_VERSION")));
+    // The mark takes no value, so the page cannot choose what is stored.
+    for name in ["whats_new_seen", "whats_new_mark_seen"] {
+        let row = lookup(name).expect("a row");
+        assert_eq!((row.group, row.scope, row.mode, row.web), ("settings", Scope::None, Mode::Sync, Web::Unavailable), "{name}");
+        assert!(row.args.is_empty() && row.error.is_none(), "{name}");
+    }
+    assert_eq!(lookup("whats_new_seen").expect("a row").answer.replace(' ', ""), "Option<String>");
+    assert_eq!(lookup("whats_new_mark_seen").expect("a row").answer, "()");
+}
+
+#[test]
 fn a_fault_in_the_notes_reaches_the_page_as_one_fixed_sentence() {
     use holzwave_core::whats_new::{code, parse_notes};
     use holzwave_host::commands::settings::relay_notes;
@@ -1570,7 +1589,7 @@ impl holzwave_host::local_network::Source for CountingSource {
     }
 }
 
-const UNAVAILABLE_BROWSER: [(&str, &str); 9] = [
+const UNAVAILABLE_BROWSER: [(&str, &str); 11] = [
     ("open_url", r#"{"url":"ftp://example.test/x","pane":null}"#),
     ("reveal_path", r#"{"path":"/no/such/holzwave/path","base":null}"#),
     ("local_network_status", "{}"),
@@ -1580,6 +1599,8 @@ const UNAVAILABLE_BROWSER: [(&str, &str); 9] = [
     ("host_shell_set", r#"{"enabled":true}"#),
     ("window_frame_status", "{}"),
     ("window_frame_set", r#"{"frame":"own","buttons":"flat"}"#),
+    ("whats_new_seen", "{}"),
+    ("whats_new_mark_seen", "{}"),
 ];
 
 #[test]
@@ -1612,10 +1633,11 @@ fn the_commands_that_need_the_desktop_answer_one_sentence_and_run_nothing() {
     assert!(!world.dir.join("local-network.json").exists(), "no choice was stored");
     assert!(!world.dir.join("host_shell.json").exists(), "no host shell choice was stored");
     assert!(!world.dir.join("window_frame.json").exists(), "no window frame choice was stored");
+    assert_eq!(world.core.seen_version(), None, "the browser build stores no seen version");
 }
 
 #[test]
-fn the_unavailable_rows_of_this_group_are_exactly_these_nine() {
+fn the_unavailable_rows_of_these_groups_are_exactly_the_listed_ones() {
     let rows: BTreeSet<&str> =
         COMMANDS.iter().filter(|row| row.web == Web::Unavailable && !FIRST_GROUPS.contains(&row.group) && row.group != "vault" && row.group != "handover" && row.group != "server").map(|row| row.name).collect();
     // The group `vault` has its six unavailable rows pinned in `vault_commands.rs`, `handover` its two in `handover.rs` and `server` its seven below.
@@ -2143,11 +2165,12 @@ fn rows_expected() -> usize {
     golden_commands().len()
 }
 
-/// The 33 commands the browser build does not have: nine of the first table plan, nine of the second (the two that
+/// The 35 commands the browser build does not have: nine of the first table plan, nine of the second (the two that
 /// carry the window frame choices among them), the six that drive the vault of a phone, the two that hand a file over on
-/// a phone and the seven of the link to a server (the browser is that server's own page). The six that run the sessions of
+/// a phone, the seven of the link to a server (the browser is that server's own page) and the two of the seen release
+/// notes (the browser keeps that in its own storage). The six that run the sessions of
 /// a server as panes are in both builds: the browser's worker answers them from its own sessions.
-const THE_UNAVAILABLE: [&str; 33] = [
+const THE_UNAVAILABLE: [&str; 35] = [
     "attach_pane",
     "attach_tab",
     "clipboard_text",
@@ -2179,6 +2202,8 @@ const THE_UNAVAILABLE: [&str; 33] = [
     "vault_reset",
     "vault_status",
     "vault_unlock",
+    "whats_new_mark_seen",
+    "whats_new_seen",
     "window_frame_set",
     "window_frame_status",
 ];
@@ -2460,7 +2485,7 @@ fn surface_file_lists_every_golden_command() {
     let lines = surface_lines();
     let surface_names: BTreeSet<&str> = lines.iter().map(|(name, _)| *name).collect();
 
-    assert_eq!(lines.len(), 151, "one line for each command that was declared");
+    assert_eq!(lines.len(), 153, "one line for each command that was declared");
     assert_eq!(surface_names.len(), lines.len(), "no command twice");
     assert_eq!(surface_names, golden_names);
     for (_, line) in &lines {

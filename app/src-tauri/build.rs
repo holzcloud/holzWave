@@ -94,6 +94,8 @@ fn main() {
     "app_info",
     "os_text_scale",
     "whats_new",
+    "whats_new_seen",
+    "whats_new_mark_seen",
     "open_url",
     "reveal_path",
     "mouse",

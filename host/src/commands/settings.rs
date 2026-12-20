@@ -55,6 +55,18 @@ pub fn relay_notes(decision: Result<WhatsNewView, NotesError>) -> Result<WhatsNe
     decision.map_err(|_| NOTES_UNREADABLE.to_owned())
 }
 
+/// The release version this device saw last, as the session stores it; nothing when none was stored. Only the desktop and
+/// the phone have a session.
+pub fn whats_new_seen(core: &AppCore) -> Option<String> {
+    core.seen_version()
+}
+
+/// Store the app's own version as the seen one. The page cannot choose the value, and a higher stored version is never
+/// lowered. Only the desktop and the phone have a session.
+pub fn whats_new_mark_seen(core: &AppCore) {
+    core.mark_seen_version();
+}
+
 /// The version, the platform the host names and the host name.
 pub fn app_info(core: &AppCore) -> AppInfo {
     core.app_info()

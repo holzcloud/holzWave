@@ -1829,6 +1829,8 @@
     "whats_new": [
       "seen"
     ],
+    "whats_new_mark_seen": [],
+    "whats_new_seen": [],
     "wheel": [
       "pane",
       "rows",

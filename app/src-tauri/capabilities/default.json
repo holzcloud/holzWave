@@ -66,6 +66,8 @@
     "allow-app-info",
     "allow-os-text-scale",
     "allow-whats-new",
+    "allow-whats-new-seen",
+    "allow-whats-new-mark-seen",
     "allow-open-url",
     "allow-reveal-path",
     "allow-mouse",
