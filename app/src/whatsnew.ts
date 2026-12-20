@@ -14,7 +14,7 @@ import { call, windowLabel } from "./bridge.js";
 import { el, loadStyles } from "./dom.js";
 import { focusInput, modalOnScreen } from "./keyboard.js";
 import { pushKeyHandler } from "./keystack.js";
-import { CLOSE, firstStartReleases, metaLine, readWhatsNew, TITLE } from "./whatsnewstate.js";
+import { ALL_VERSIONS, CLOSE, firstStartReleases, hasMore, metaLine, readWhatsNew, stepTab, TABS_LABEL, TITLE } from "./whatsnewstate.js";
 import type { Release, WhatsNewView } from "./whatsnewstate.js";
 
 /** Where the version last seen is kept: read it, and mark the app version as seen. */
@@ -43,6 +43,9 @@ export function useNotesStorage(next: NotesStorage): void {
 
 /** Register what opens the dialog by hand: the palette entry and the row of the phone sheet. */
 export function initWhatsNew(): void {}
+
+/** A press on the scrim this soon after the dialog opened is the tail of the click that asked, not a close. */
+const SETTLE_MS = 500;
 
 /** One dialog at a time. */
 let shown = false;
@@ -80,7 +83,20 @@ export async function checkWhatsNew(): Promise<void> {
   await openDialog(view, firstStartReleases(view), true);
 }
 
-/** Show the dialog for `releases` of `view`. Resolves when it is closed; `mark` says whether closing stores the app version. */
+/** Draw one release into `parent`: the version and the date, the title and the points, all as text. */
+function drawRelease(parent: HTMLElement, release: Release): void {
+  const block = el("div", "wn-release", parent);
+  el("div", "wn-meta", block).textContent = metaLine(release);
+  el("div", "wn-title", block).textContent = release.title;
+  const list = el("ul", "wn-points", block);
+  for (const point of release.points) el("li", "", list).textContent = point;
+}
+
+/**
+ * Show the dialog for `releases` of `view`. Resolves when it is closed; `mark` says whether closing stores the app version. Two or
+ * more releases get a row of tabs, one gets none. `All versions` (drawn when the answer holds more than the tabs) swaps the tabs and the
+ * panel for one list of every release.
+ */
 async function openDialog(view: WhatsNewView, releases: readonly Release[], mark: boolean): Promise<void> {
   if (shown || releases.length === 0) return;
   shown = true;
@@ -102,18 +118,78 @@ async function openDialog(view: WhatsNewView, releases: readonly Release[], mark
     title.id = "whatsnew-title";
     title.textContent = TITLE;
 
+    let tabs: HTMLElement | null = null;
+    const tabButtons: HTMLButtonElement[] = [];
+    if (releases.length >= 2) {
+      tabs = el("div", "wn-tabs", box);
+      tabs.setAttribute("role", "tablist");
+      tabs.setAttribute("aria-label", TABS_LABEL);
+    }
+
     const panel = el("div", "wn-panel", box);
+    panel.id = "whatsnew-panel";
     panel.tabIndex = 0;
-    const release = releases[0]!;
-    el("div", "wn-meta", panel).textContent = metaLine(release);
-    el("div", "wn-title", panel).textContent = release.title;
-    const list = el("ul", "wn-points", panel);
-    for (const point of release.points) el("li", "", list).textContent = point;
 
     const actions = el("div", "dlg-actions", box);
+    let all: HTMLButtonElement | null = null;
+    if (hasMore(view, releases)) {
+      all = el("button", "wn-all", actions);
+      all.type = "button";
+      all.textContent = ALL_VERSIONS;
+    }
     const close = el("button", "wn-close dlg-ok", actions);
     close.type = "button";
     close.textContent = CLOSE;
+
+    /** Choose tab `index`: the panel shows that release and the tab is the one stop of the row. */
+    const choose = (index: number, focus: boolean): void => {
+      tabButtons.forEach((tab, i) => {
+        tab.setAttribute("aria-selected", String(i === index));
+        tab.tabIndex = i === index ? 0 : -1;
+      });
+      const release = releases[index];
+      if (release === undefined) return;
+      panel.replaceChildren();
+      drawRelease(panel, release);
+      panel.setAttribute("aria-labelledby", `whatsnew-tab-${index}`);
+      if (focus) tabButtons[index]?.focus();
+    };
+    const row = tabs;
+    if (row !== null) {
+      panel.setAttribute("role", "tabpanel");
+      releases.forEach((release, index) => {
+        const tab = el("button", "wn-tab", row);
+        tab.type = "button";
+        tab.id = `whatsnew-tab-${index}`;
+        tab.setAttribute("role", "tab");
+        tab.setAttribute("aria-controls", panel.id);
+        tab.textContent = release.version;
+        tab.addEventListener("click", () => choose(index, true));
+        tabButtons.push(tab);
+      });
+      choose(0, false);
+    } else {
+      panel.setAttribute("role", "region");
+      panel.setAttribute("aria-labelledby", title.id);
+      drawRelease(panel, releases[0]!);
+    }
+
+    /** The list of every version: no tabs, one region, the button goes and the keyboard moves to the list. */
+    const showAll = (): void => {
+      tabs?.remove();
+      tabs = null;
+      tabButtons.length = 0;
+      all?.remove();
+      all = null;
+      panel.replaceChildren();
+      panel.removeAttribute("aria-labelledby");
+      panel.setAttribute("role", "region");
+      panel.setAttribute("aria-label", ALL_VERSIONS);
+      for (const release of view.releases) drawRelease(panel, release);
+      panel.scrollTop = 0;
+      panel.focus();
+    };
+    all?.addEventListener("click", showAll);
 
     let pop = (): void => {};
     let done = false;
@@ -128,17 +204,46 @@ async function openDialog(view: WhatsNewView, releases: readonly Release[], mark
       else focusInput();
       resolve();
     };
+
+    /** The controls Tab visits, in the order of the screen: the chosen tab, the panel, `All versions` and `Close`. */
+    const stops = (): HTMLElement[] => {
+      const chosen = tabButtons.find((tab) => tab.getAttribute("aria-selected") === "true");
+      const items: (HTMLElement | null | undefined)[] = [chosen, panel, all, close];
+      return items.filter((n): n is HTMLElement => n !== undefined && n !== null);
+    };
+    /** Tab and Shift+Tab stay inside the dialog: from its last control to its first and back. */
+    const trap = (backwards: boolean): void => {
+      const items = stops();
+      const at = items.indexOf(document.activeElement as HTMLElement);
+      const next = backwards ? (at <= 0 ? items.length - 1 : at - 1) : at < 0 || at === items.length - 1 ? 0 : at + 1;
+      items[next]?.focus();
+    };
+
     pop = pushKeyHandler((e) => {
       // A Cmd chord belongs to the system menu (quit, hide): not the terminal's, so it is consumed and its default is left alone.
       if (e.metaKey) return true;
       if (e.key === "Escape") {
         e.preventDefault();
         finish();
+      } else if (e.key === "Tab") {
+        e.preventDefault();
+        trap(e.shiftKey);
+      } else if (!e.altKey && !e.ctrlKey && e.target instanceof HTMLElement && e.target.getAttribute("role") === "tab") {
+        const at = tabButtons.indexOf(e.target as HTMLButtonElement);
+        const to = at < 0 ? null : stepTab(at, tabButtons.length, e.key);
+        if (to !== null) {
+          e.preventDefault();
+          choose(to, true);
+        }
       }
       // Every other key is the dialog's: the default of a button or a scroll stays, and nothing reaches the terminal.
       return true;
     });
     close.addEventListener("click", finish);
-    panel.focus();
+    const shownAt = performance.now();
+    backdrop.addEventListener("pointerdown", (e) => {
+      if (e.target === backdrop && performance.now() - shownAt > SETTLE_MS) finish();
+    });
+    (tabButtons[0] ?? panel).focus();
   });
 }

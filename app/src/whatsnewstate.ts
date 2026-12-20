@@ -139,3 +139,23 @@ export function hasMore(view: WhatsNewView, shown: readonly Release[]): boolean 
 export function metaLine(release: Release): string {
   return `${release.version} · ${release.date}`;
 }
+
+/**
+ * The tab a key of the tab row chooses: Right and Left step and wrap at both ends, Home and End go to the first and the last. Any
+ * other key, and a row of fewer than two tabs, give null (the key is not the row's).
+ */
+export function stepTab(index: number, count: number, key: string): number | null {
+  if (count < 2) return null;
+  switch (key) {
+    case "ArrowRight":
+      return index >= count - 1 ? 0 : index + 1;
+    case "ArrowLeft":
+      return index <= 0 ? count - 1 : index - 1;
+    case "Home":
+      return 0;
+    case "End":
+      return count - 1;
+    default:
+      return null;
+  }
+}
