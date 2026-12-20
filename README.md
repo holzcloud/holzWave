@@ -198,6 +198,10 @@ Drawings of the design for the server as a sync target and for terminal sessions
 |---|---|---|
 | ![Terminal text with two dotted links at rest, one solid under the pointer with its address in the status line and a notice beside it that says why a click could not open it, one in rose under the open gesture, one underlined by the program, and an address with a scheme that is not allowed left as plain text](docs/design/links.png) | ![The dialog Open this link? that shows the text of a link and the address it goes to, with Cancel focused and Open](docs/design/link-ask.png) | ![A pane with pictures below the cell backgrounds, between the backgrounds and the text and above the text, pictures drawn by placeholder characters, a cursor and a selection over a picture, and pictures clipped at the pane edges](docs/design/images.png) |
 
+| What's new | What's new on a phone |
+|---|---|
+| ![Drawing of the design: the What's new dialog at the first start after an update, with a tab for each of two versions, the date, title and points of the chosen one, All versions at the left and Close at the right](docs/design/whats-new.png) | ![Drawing of the design: the phone sheet with the group About and its row What's new…, the window as a full-screen sheet with two tabs, and the list of all versions](docs/design/phone-whats-new.png) |
+
 The same window is drawn on every platform; only the OS window buttons and the keyboard shortcuts differ. All views and
 the design rules are in [docs/design.md](docs/design.md).
 
@@ -427,6 +431,8 @@ section says what is still untested.
   [libghostty-rs](https://github.com/Uzaaft/libghostty-rs) for the Rust bindings.
 - [Manrope](https://fonts.google.com/specimen/Manrope) and [JetBrains Mono](https://www.jetbrains.com/lp/mono/)
   (SIL Open Font License 1.1).
+- [holzBar](https://github.com/holzcloud/holzBar) for its What's New window: the first start after an update, a tab for
+  each version and the bounds of the notes follow its behaviour. No code was taken from it.
 
 Part of the [holzcloud](https://holzcloud.ch) family: [holzBar](https://github.com/holzcloud/holzBar) ·
 [holzkube-manager](https://github.com/holzcloud/holzkube-manager) ·
