@@ -13,6 +13,8 @@ use holzwave_core::layout::{LoadStatus, MAX_WINDOWS};
 use holzwave_core::session::{
     MAX_CWD_BYTES, MAX_CWDS, MonitorRect, Placement, SESSION_FILE, Session, WindowState,
 };
+use holzwave_core::session::SESSION_VERSION_SEEN;
+use holzwave_core::whats_new::Version;
 
 // Three distinct directories that exist and are absolute on the host. A stored working directory has to be
 // absolute and `/tmp` is not on Windows; forward slashes keep the text valid inside a JSON string there.
@@ -571,4 +573,152 @@ fn a_session_with_windows_survives_save_and_load_and_damaged_copies_never_panic(
             assert!(back.windows.keys().all(|l| holzwave_core::layout::valid_window_label(l)));
         }
     }
+}
+
+// ---- the seen version -----------------------------------------------------------------------------------
+
+fn seen(text: &str) -> Version {
+    Version::parse(text).expect("a version")
+}
+
+#[test]
+fn a_version_3_file_with_a_window_and_a_seen_version_loads_clean_and_round_trips_byte_for_byte() {
+    let text = format!(
+        "{{\n  \"version\": 3,\n  \"window\": {{\n    \"x\": 10,\n    \"y\": 20,\n    \"width\": 1100,\n    \"height\": 700,\n    \"maximized\": true\n  }},\n  \"cwds\": {{\n    \"3\": \"{DIR_A}\"\n  }},\n  \"seen_version\": \"0.0.1\"\n}}\n"
+    );
+    let (session, status) = Session::from_json(&text);
+    assert_eq!(status, LoadStatus::Clean);
+    assert_eq!(session.version, SESSION_VERSION_SEEN);
+    assert_eq!(session.seen_version(), Some(seen("0.0.1")));
+    assert_eq!(session.cwds.len(), 1);
+    assert_eq!(session.to_json(), text);
+}
+
+#[test]
+fn a_session_with_a_seen_version_and_a_windows_table_stays_version_3_when_saved() {
+    let text = r#"{"version": 3, "window": {"x": 0, "y": 0, "width": 1000, "height": 640},
+        "windows": {"window-2": {"x": 5, "y": 6, "width": 800, "height": 600}}, "seen_version": "0.0.2"}"#;
+    let (session, status) = Session::from_json(text);
+    assert_eq!(status, LoadStatus::Clean);
+    assert_eq!(session.version, SESSION_VERSION_SEEN);
+    assert_eq!(session.windows.len(), 1);
+    let saved = session.to_json();
+    assert!(saved.contains("\"version\": 3") && saved.contains("\"window-2\"") && saved.contains("\"seen_version\": \"0.0.2\""));
+    let (back, status) = Session::from_json(&saved);
+    assert_eq!((back, status), (session, LoadStatus::Clean));
+}
+
+#[test]
+fn a_session_without_a_seen_version_is_written_as_before() {
+    let plain = session_with_window(window(0, 0, 1000, 640));
+    let text = plain.to_json();
+    assert!(text.contains("\"version\": 1") && !text.contains("seen_version"), "{text}");
+    let mut with_table = plain.clone();
+    assert!(with_table.set_window_for("window-3", window(1, 2, 800, 600)));
+    let text = with_table.to_json();
+    assert!(text.contains("\"version\": 2") && !text.contains("seen_version"), "{text}");
+    // Versions 1 and 2 are read without a note.
+    for text in [plain.to_json(), with_table.to_json()] {
+        assert_eq!(Session::from_json(&text).1, LoadStatus::Clean);
+    }
+}
+
+#[test]
+fn a_seen_version_that_is_not_a_version_is_dropped_with_one_note_and_the_rest_is_kept() {
+    let long = "1".repeat(33);
+    let bad = [
+        "42".to_string(),
+        r#""""#.to_string(),
+        r#""0.0.1 ""#.to_string(),
+        r#""x.y""#.to_string(),
+        r#""0.0.1-beta0""#.to_string(),
+        format!("\"{long}\""),
+        "true".to_string(),
+        r#"["0.0.1"]"#.to_string(),
+    ];
+    for value in bad {
+        let text = format!(
+            r#"{{"version": 3, "window": {{"x": 1, "y": 2, "width": 900, "height": 600}}, "cwds": {{"4": "{DIR_A}"}}, "seen_version": {value}}}"#
+        );
+        let (session, status) = Session::from_json(&text);
+        assert_eq!(session.seen_version, None, "{value}");
+        assert_eq!(session.version, 1, "{value}: nothing stored, so version 1");
+        assert_eq!(session.window, Some(window(1, 2, 900, 600)), "{value}");
+        assert_eq!(session.cwds.len(), 1, "{value}");
+        let LoadStatus::Repaired(notes) = status else { panic!("{value}: not repaired") };
+        assert_eq!(notes, vec!["the seen version is not a version and was dropped".to_string()], "{value}");
+    }
+}
+
+#[test]
+fn a_null_seen_version_is_nothing_stored_and_not_a_note() {
+    let (session, status) = Session::from_json(r#"{"version": 1, "seen_version": null}"#);
+    assert_eq!((session.seen_version, session.version, status), (None, 1, LoadStatus::Clean));
+}
+
+#[test]
+fn noting_a_seen_version_stores_it_once_and_never_lowers_it() {
+    let mut session = Session::default();
+    assert_eq!(session.seen_version(), None);
+    assert!(session.note_seen(seen("0.0.1")), "an empty session takes it");
+    assert_eq!((session.seen_version(), session.version), (Some(seen("0.0.1")), SESSION_VERSION_SEEN));
+
+    assert!(session.note_seen(seen("0.0.2")), "a higher version replaces it");
+    assert!(!session.note_seen(seen("0.0.1")), "a lower one changes nothing");
+    assert_eq!(session.seen_version(), Some(seen("0.0.2")));
+    assert!(!session.note_seen(seen("0.0.2")), "the same one changes nothing");
+    assert!(!session.note_seen(seen("0.0.2-beta3")), "a pre-release of it is lower");
+    assert_eq!(session.seen_version(), Some(seen("0.0.2")));
+    assert!(session.note_seen(seen("0.0.3")));
+    assert_eq!(session.seen_version(), Some(seen("0.0.3")));
+}
+
+#[test]
+fn the_seen_version_survives_every_cleanup_of_the_session() {
+    let mut session = Session::default();
+    assert!(session.set_cwd(1, DIR_A));
+    assert!(session.set_window_for("window-2", window(1, 2, 800, 600)));
+    assert!(session.note_seen(seen("0.0.2")));
+    assert_eq!(session.version, SESSION_VERSION_SEEN, "a table does not lower the version while a seen one is stored");
+
+    session.forget_panes();
+    assert_eq!(session.seen_version(), Some(seen("0.0.2")));
+    assert!(session.sanitise(&[]).is_empty());
+    assert_eq!(session.seen_version(), Some(seen("0.0.2")));
+    assert_eq!(session.sanitise_windows(&[]).len(), 1, "the frame of a closed window is dropped");
+    assert!(session.windows.is_empty());
+    assert_eq!((session.seen_version(), session.version), (Some(seen("0.0.2")), SESSION_VERSION_SEEN));
+}
+
+#[test]
+fn forgetting_the_last_other_window_keeps_version_3_while_a_seen_version_is_stored() {
+    let mut session = Session::default();
+    assert!(session.set_window_for("window-2", window(1, 2, 800, 600)));
+    assert_eq!(session.version, 2);
+    assert!(session.note_seen(seen("0.0.2")));
+    session.forget_window("window-2");
+    assert_eq!(session.version, SESSION_VERSION_SEEN);
+
+    let mut plain = Session::default();
+    assert!(plain.set_window_for("window-2", window(1, 2, 800, 600)));
+    plain.forget_window("window-2");
+    assert_eq!(plain.version, 1, "without a seen version the version goes back to 1");
+}
+
+#[test]
+fn version_4_with_a_seen_version_is_read_as_version_3_with_a_note() {
+    let (session, status) = Session::from_json(r#"{"version": 4, "seen_version": "0.0.2"}"#);
+    assert_eq!(session.version, SESSION_VERSION_SEEN);
+    assert_eq!(session.seen_version(), Some(seen("0.0.2")));
+    assert!(matches!(status, LoadStatus::Repaired(_)), "{status:?}");
+}
+
+#[test]
+fn a_seen_version_is_saved_and_loaded_from_the_file() {
+    let dir = scratch_dir("session-seen");
+    let mut session = session_with_window(window(100, 80, 1100, 700));
+    assert!(session.note_seen(seen("0.0.1-beta4")));
+    session.save(&dir).unwrap();
+    let (back, status) = Session::load(&dir);
+    assert_eq!((back, status), (session, LoadStatus::Clean));
 }
