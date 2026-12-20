@@ -226,7 +226,7 @@ const extraRows: SheetRow[] = [];
  * different times (the file hand-over is fetched on its own after the start), so the order is fixed here and not by who came first;
  * a caption that is not named comes after these, in the order it was added.
  */
-const GROUP_ORDER: readonly string[] = ["Connections", "Files"];
+const GROUP_ORDER: readonly string[] = ["Connections", "Files", "About"];
 
 /** The place of a caption in `GROUP_ORDER`, or after every named one. */
 function groupRank(caption: string): number {

@@ -6,6 +6,7 @@
 // a phone were not tried.
 import assert from "node:assert/strict";
 import { callsOf } from "./lib.mjs";
+import { open as openDevice } from "./touch-lib.mjs";
 
 export const backends = ["tauri"];
 export const backendNote = "the subject is the desktop's stored version (session.json through the core); the browser build's storage has its own test";
@@ -20,6 +21,10 @@ export default async function ({ engine, page, url, errors }) {
   await accessibilityCase(engine, page, url);
   await allVersionsCase(page, url);
   await scrimCase(page, url);
+  await paletteCase(page, url);
+  await failedOpenCase(page, url);
+  await focusReturnCase(page, url);
+  await sheetRowCase(page, url);
   assert.deepEqual(errors, [], "the page reported errors");
 }
 
@@ -43,7 +48,7 @@ async function open(page, url, { seen = "0.0.1", answer = view([R2, R1], 1), fai
     ([stored, reply, broken]) => {
       window.__MOCK__.on("whats_new_seen", () => stored);
       window.__MOCK__.on("whats_new", async () => {
-        if (broken) throw "boom";
+        if (broken || window.__notesFail === true) throw "boom";
         return structuredClone(reply);
       });
       window.__MOCK__.on("whats_new_mark_seen", () => null);
@@ -322,4 +327,116 @@ async function scrimCase(page, url) {
   await waitCalls(page, "whats_new_mark_seen", 1);
   assert.equal((await callsOf(page, "whats_new_mark_seen")).length, 1);
   await page.waitForFunction(() => document.activeElement?.id === "ime");
+}
+
+const NOTES_UNREADABLE = "The notes of this version cannot be read.";
+const runAction = (page, id) =>
+  page.evaluate(async (a) => (await import(new URL("actions.js", location.href).href)).runAction(a), id);
+
+/** A device that has seen everything: nothing opens by itself, the palette opens the newest versions. */
+const SEEN_ALL = { seen: "0.0.3", answer: view([R3, R2, R1], 0, "never") };
+
+/** The palette lists `What's new…` in the section `whats new`; choosing it asks with the stored version and opens the tabs. */
+async function paletteCase(page, url) {
+  await open(page, url, SEEN_ALL);
+  await settle(page);
+  assert.equal(await dialog(page).count(), 0, "nothing opens by itself when everything was seen");
+  assert.deepEqual(await callsOf(page, "whats_new_mark_seen"), []);
+  await page.keyboard.press("Meta+k");
+  await page.waitForFunction(() => document.activeElement?.classList.contains("palette-input") === true);
+  await page.keyboard.type("what's new");
+  const rows = await page.evaluate(() =>
+    [...document.querySelectorAll(".palette-row")].map((r) => [r.querySelector(".palette-title").textContent, r.querySelector(".palette-section").textContent]),
+  );
+  assert.deepEqual(rows, [["What's new…", "whats new"]], "one entry, in its own section, on every platform");
+  await page.keyboard.press("Enter");
+  await dialog(page).waitFor();
+  assert.deepEqual(await callsOf(page, "whats_new"), [{ seen: "0.0.3" }, { seen: "0.0.3" }], "the palette asks with the stored version");
+  assert.deepEqual(await page.locator(".wn-tab").allTextContents(), ["0.0.3", "0.0.2", "0.0.1"], "the newest versions, whatever was seen");
+  assert.equal(await page.locator(".wn-all").count(), 0, "three of three: nothing more to list");
+  assert.equal(await page.locator(".palette-backdrop:not([hidden])").count(), 0, "the palette is closed");
+  // A second open while the dialog is up does nothing.
+  assert.equal(await runAction(page, "whats_new.open"), true);
+  await settle(page);
+  assert.equal(await dialog(page).count(), 1);
+  assert.equal((await callsOf(page, "whats_new")).length, 2, "a second open asked nothing");
+  await page.keyboard.press("Escape");
+  await dialog(page).waitFor({ state: "detached" });
+  await settle(page);
+  assert.deepEqual(await callsOf(page, "whats_new_mark_seen"), [], "a core that says never has nothing stored");
+}
+
+/** The notes cannot be read: one fixed sentence in the notice line, no dialog, nothing stored. */
+async function failedOpenCase(page, url) {
+  await open(page, url, SEEN_ALL);
+  await page.evaluate(() => {
+    window.__notesFail = true;
+  });
+  await runAction(page, "whats_new.open");
+  await page.getByText(NOTES_UNREADABLE).waitFor();
+  assert.equal(await dialog(page).count(), 0);
+  assert.deepEqual(await callsOf(page, "whats_new_mark_seen"), []);
+  assert.ok(!(await page.locator("body").innerText()).includes("boom"), "the host's own words are never shown");
+  // An answer that fails the page's bounds is the same.
+  await page.evaluate(() => {
+    window.__notesFail = false;
+    window.__MOCK__.on("whats_new", async () => ({ version: "0.0.3", releases: [], unseen: 0, store: "later" }));
+  });
+  await runAction(page, "whats_new.open");
+  await waitCalls(page, "whats_new", 3);
+  await settle(page);
+  assert.equal(await dialog(page).count(), 0);
+  assert.deepEqual(await callsOf(page, "whats_new_mark_seen"), []);
+}
+
+/** An open from a focused control of the page gives the keyboard back to that control. */
+async function focusReturnCase(page, url) {
+  await open(page, url, SEEN_ALL);
+  await page.evaluate(() => {
+    const button = document.createElement("button");
+    button.id = "opener";
+    button.textContent = "opener";
+    document.body.append(button);
+    button.focus();
+  });
+  await runAction(page, "whats_new.open");
+  await dialog(page).waitFor();
+  assert.equal(await activeIs(page, ".wn-tab[aria-selected=true]"), true);
+  await page.keyboard.press("Escape");
+  await dialog(page).waitFor({ state: "detached" });
+  assert.equal(await page.evaluate(() => document.activeElement?.id), "opener", "the keyboard went back to the opener");
+  // The opener goes away while the dialog is up: the keyboard is the terminal's.
+  await runAction(page, "whats_new.open");
+  await dialog(page).waitFor();
+  await page.evaluate(() => document.getElementById("opener").remove());
+  await page.keyboard.press("Escape");
+  await dialog(page).waitFor({ state: "detached" });
+  await page.waitForFunction(() => document.activeElement?.id === "ime");
+}
+
+/** On a phone the sheet has the group About with the row What's new…, after the panes; a tap closes the sheet and opens the dialog. */
+async function sheetRowCase(page, url) {
+  await page.addInitScript(
+    ([stored, reply]) => {
+      window.__MOCK__.on("whats_new_seen", () => stored);
+      window.__MOCK__.on("whats_new", async () => structuredClone(reply));
+      window.__MOCK__.on("whats_new_mark_seen", () => null);
+    },
+    [SEEN_ALL.seen, SEEN_ALL.answer],
+  );
+  await openDevice(page, url);
+  await page.waitForFunction(() => window.__MOCK__.callsOf("whats_new").length >= 1);
+  await page.locator("#phone-top .phone-title").click();
+  await page.waitForSelector("#phone-sheet:not([hidden])");
+  const list = page.locator("#phone-sheet .phone-list[aria-label='About']");
+  assert.deepEqual(await list.locator(".phone-row").allTextContents(), ["What's new…"], "one row in the group About");
+  const high = await list.locator(".phone-row").evaluate((n) => n.getBoundingClientRect().height);
+  assert.ok(high >= 44, `the row is ${high} high`);
+  await list.locator(".phone-row").click();
+  await page.waitForSelector("#phone-sheet", { state: "hidden" });
+  await dialog(page).waitFor();
+  assert.deepEqual(await page.locator(".wn-tab").allTextContents(), ["0.0.3", "0.0.2", "0.0.1"]);
+  assert.equal((await callsOf(page, "whats_new")).length, 2, "the row asked once more, with the stored version");
+  await page.keyboard.press("Escape");
+  await dialog(page).waitFor({ state: "detached" });
 }

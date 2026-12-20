@@ -10,11 +10,17 @@
 //
 // The stored version sits behind one small adapter (`NotesStorage`), so a backend that keeps it elsewhere gives its own. Every text
 // goes in with `textContent`, never as markup, and every failure is said by the page's own sentence or not at all.
+import { registerAction } from "./actions.js";
 import { call, windowLabel } from "./bridge.js";
 import { el, loadStyles } from "./dom.js";
 import { focusInput, modalOnScreen } from "./keyboard.js";
 import { pushKeyHandler } from "./keystack.js";
-import { ALL_VERSIONS, CLOSE, firstStartReleases, hasMore, metaLine, readWhatsNew, stepTab, TABS_LABEL, TITLE } from "./whatsnewstate.js";
+import { addSheetRow } from "./phone.js";
+import { showNotice } from "./status.js";
+import {
+  ALL_VERSIONS, CLOSE, ENTRY, firstStartReleases, hasMore, latestReleases, metaLine, NOTES_UNREADABLE, readWhatsNew, SHEET_GROUP, stepTab,
+  TABS_LABEL, TITLE,
+} from "./whatsnewstate.js";
 import type { Release, WhatsNewView } from "./whatsnewstate.js";
 
 /** Where the version last seen is kept: read it, and mark the app version as seen. */
@@ -41,8 +47,33 @@ export function useNotesStorage(next: NotesStorage): void {
   storage = next;
 }
 
-/** Register what opens the dialog by hand: the palette entry and the row of the phone sheet. */
-export function initWhatsNew(): void {}
+/**
+ * Open the dialog by hand, from the palette or the sheet: the newest versions, whatever this device has seen. A failure of the
+ * command, or an answer that fails the page's bounds, is said by the page's own sentence in the notice line and stores nothing. A
+ * stored version that cannot be read counts as nothing stored: the notes themselves do not depend on it.
+ */
+async function openFromMenu(): Promise<void> {
+  if (shown) return;
+  const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  let seen: string | null = null;
+  try {
+    seen = await storage.read();
+  } catch {
+    // nothing stored, or no way to read it: the notes are still shown
+  }
+  const view = await ask(seen);
+  if (view === null) {
+    showNotice(NOTES_UNREADABLE, "warn");
+    return;
+  }
+  await openDialog(view, latestReleases(view), true, before);
+}
+
+/** Register what opens the dialog by hand: the palette entry (every platform) and the row of the phone sheet (drawn on a phone only). */
+export function initWhatsNew(): void {
+  registerAction({ id: "whats_new.open", title: ENTRY, run: () => void openFromMenu() });
+  addSheetRow(SHEET_GROUP, ENTRY, () => void openFromMenu());
+}
 
 /** A press on the scrim this soon after the dialog opened is the tail of the click that asked, not a close. */
 const SETTLE_MS = 500;
@@ -97,7 +128,12 @@ function drawRelease(parent: HTMLElement, release: Release): void {
  * more releases get a row of tabs, one gets none. `All versions` (drawn when the answer holds more than the tabs) swaps the tabs and the
  * panel for one list of every release.
  */
-async function openDialog(view: WhatsNewView, releases: readonly Release[], mark: boolean): Promise<void> {
+async function openDialog(
+  view: WhatsNewView,
+  releases: readonly Release[],
+  mark: boolean,
+  before: HTMLElement | null = document.activeElement instanceof HTMLElement ? document.activeElement : null,
+): Promise<void> {
   if (shown || releases.length === 0) return;
   shown = true;
   try {
@@ -106,7 +142,6 @@ async function openDialog(view: WhatsNewView, releases: readonly Release[], mark
   } catch {
     // the dialog still works without its style sheets
   }
-  const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   return new Promise<void>((resolve) => {
     const backdrop = el("div", "dlg-backdrop", document.body);
     const box = el("div", "dlg whatsnew", backdrop);

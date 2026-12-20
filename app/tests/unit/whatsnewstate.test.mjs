@@ -42,7 +42,7 @@ test("an answer that breaks a bound reads as null", () => {
     answer([{ ...release(2), title: "x".repeat(61) }], 0), answer([{ ...release(2), title: "" }], 0),
     answer([{ ...release(2), points: ["a", "b"] }], 0), answer([{ ...release(2), points: ["a", "b", "c", "d", "e", "f", "g"] }], 0),
     answer([{ ...release(2), points: ["a", "b", "x".repeat(161)] }], 0), answer([{ ...release(2), points: ["a", "b", 3] }], 0),
-    answer([{ ...release(2), date: "20-12-2026" }], 0), answer([{ ...release(2), date: 20261220 }], 0),
+    answer([{ ...release(2), date: "2026/12/20" }], 0), answer([{ ...release(2), date: 20261220 }], 0),
     answer([{ ...release(2), extra: true }], 0), answer([{ version: "0.0.2", date: "2026-12-20", title: "t" }], 0),
     answer([null], 0), answer([[]], 0),
   ];

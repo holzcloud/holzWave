@@ -134,7 +134,10 @@ async function tapCase(page, url) {
   await page.waitForSelector(".dlg.conns", { state: "detached" });
 }
 
-/** The captions of the groups in the sheet, from the first added group on. */
+/**
+ * The captions of the groups in the sheet, from the first added group on. `About` (the row `What's new…`, which a phone without a
+ * keyboard needs because the palette opens only with one) is added on every start and comes last of the named groups (6.6).
+ */
 async function addedGroups(page) {
   const caps = await captions(page);
   return caps.slice(caps.findIndex((c) => c.startsWith("Panes")) + 1);
@@ -155,7 +158,7 @@ async function orderCase(page, url) {
   assert.equal(await page.evaluate(() => window.__filesFirst), true, "the Files rows were added before the Connections row");
   await openSheet(page);
   assert.deepEqual((await captions(page)).slice(0, 3).map((c) => c.split(" ")[0]), ["Workspaces", "Tabs", "Panes"]);
-  assert.deepEqual(await addedGroups(page), ["Connections", "Files"], "Connections comes before Files");
+  assert.deepEqual(await addedGroups(page), ["Connections", "Files", "About"], "Connections comes before Files");
   assert.equal(await page.locator("#phone-sheet .phone-list[aria-label='Files'] .phone-row").count(), 2, "Files keeps its two rows");
   await page.keyboard.press("Escape");
 
@@ -172,14 +175,14 @@ async function orderCase(page, url) {
   await open(page, url);
   await page.unroute("**/handover.js", held);
   await openSheet(page);
-  assert.deepEqual(await addedGroups(page), ["Connections", "Files"], "Connections comes before Files when it was added first");
+  assert.deepEqual(await addedGroups(page), ["Connections", "Files", "About"], "Connections comes before Files when it was added first");
 
   // A group the order does not name comes after the named ones.
   await page.evaluate(async () => {
     const phone = await import(new URL("phone.js", location.href).href);
     phone.addSheetRow("Later", "A later row", () => {});
   });
-  assert.deepEqual(await addedGroups(page), ["Connections", "Files", "Later"]);
+  assert.deepEqual(await addedGroups(page), ["Connections", "Files", "About", "Later"]);
   await page.keyboard.press("Escape");
 
   // The sheet made again after a change of the class holds each group once.
@@ -190,7 +193,7 @@ async function orderCase(page, url) {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForFunction(() => document.documentElement.classList.contains("layout-phone"));
   await openSheet(page);
-  assert.deepEqual(await addedGroups(page), ["Connections", "Files"], "each group once after the sheet was made again");
+  assert.deepEqual(await addedGroups(page), ["Connections", "Files", "About"], "each group once after the sheet was made again");
   assert.equal(await page.locator("#phone-sheet .phone-list[aria-label='Connections'] .phone-row").count(), 1);
   await page.keyboard.press("Escape");
 }
