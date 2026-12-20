@@ -606,7 +606,7 @@ function sendPasteCue(pane: number): void {
  * A modal layer is on screen: a dialog, a question, the palette or the phone's sheet, each marked `aria-modal`. A layer that stays
  * in the page while it is closed is hidden and has no box, so it does not count.
  */
-function modalOnScreen(): boolean {
+export function modalOnScreen(): boolean {
   return Array.from(document.querySelectorAll('[aria-modal="true"]')).some((node) => node.getClientRects().length > 0);
 }
 

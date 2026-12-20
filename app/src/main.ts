@@ -45,6 +45,7 @@ import { initSelection } from "./selection.js";
 import { renderStatus, showNotice } from "./status.js";
 import { initPeople } from "./people.js";
 import { initWebSession } from "./websession.js";
+import { checkWhatsNew, initWhatsNew } from "./whatsnew.js";
 import type { View } from "./types.js";
 
 // A layout command of a window that is just going (its last pane was closed or moved away, and the shell destroys it)
@@ -81,6 +82,8 @@ async function main() {
     renderOverlay();
     schedule(); // a pane that gained or lost a connection changes which links get their dots
   }, () => void openConnections());
+  // The What's new window: the palette entry and the row of the phone sheet (docs/design.md 6.39).
+  initWhatsNew();
   // Encrypted sync: the state on the title bar and its popover.
   await initSync(() => {});
   // The AI chat: its title-bar button lands between the sync button and the sidebar button.
@@ -135,6 +138,7 @@ async function main() {
   // torn off or restored one) now, and tells it the last title and directory of its panes. A no-op for a shown one.
   await call("window_ready").catch(() => {});
   // The first window of a Mac asks once, after its first layout is on screen, whether holzWave may use the local network (docs/design.md 6.24).
-  void initLocalNetwork();
+  // The first start after an update shows the What's new window once the local network question, when due, is answered (6.39).
+  void initLocalNetwork().catch(() => {}).then(checkWhatsNew);
 }
 void main();
