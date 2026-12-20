@@ -78,6 +78,40 @@ const bounded = (text: unknown, max: number): text is string => typeof text === 
 /** A version text of the grammar and at most 32 characters. */
 const isVersion = (text: unknown): text is string => typeof text === "string" && text.length <= MAX_VERSION_CHARS && VERSION.test(text);
 
+/** The key of the browser build's local storage that holds the version this browser has seen (the browser has no session file). */
+export const SEEN_KEY = "holzwave.whatsNewSeen";
+
+/** The part of the Web Storage interface used here; a missing or a throwing storage is survived. */
+export interface SeenStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+/**
+ * The version seen that `storage` holds, or null. Only a text of the version grammar and at most 32 characters counts (the core
+ * parses what is sent again, but the page does not pass on anything else); a missing key, a storage that throws and a missing
+ * storage all read as nothing stored.
+ */
+export function readSeen(storage: SeenStorage | null | undefined): string | null {
+  if (!storage) return null;
+  try {
+    const text = storage.getItem(SEEN_KEY);
+    return isVersion(text) ? text : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Store `version` as the version seen. A text that is not a version is not stored; a storage that throws (private mode, full) is ignored. */
+export function writeSeen(storage: SeenStorage | null | undefined, version: string): void {
+  if (!storage || !isVersion(version)) return;
+  try {
+    storage.setItem(SEEN_KEY, version);
+  } catch {
+    // the next start asks again, and the core then shows the notes once more or stores the version
+  }
+}
+
 /** One release, or null when any member or bound is off. */
 function readRelease(raw: unknown): Release | null {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;

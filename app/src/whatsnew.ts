@@ -11,22 +11,22 @@
 // The stored version sits behind one small adapter (`NotesStorage`), so a backend that keeps it elsewhere gives its own. Every text
 // goes in with `textContent`, never as markup, and every failure is said by the page's own sentence or not at all.
 import { registerAction } from "./actions.js";
-import { call, windowLabel } from "./bridge.js";
+import { backend, call, windowLabel } from "./bridge.js";
 import { el, loadStyles } from "./dom.js";
 import { focusInput, modalOnScreen } from "./keyboard.js";
 import { pushKeyHandler } from "./keystack.js";
 import { addSheetRow } from "./phone.js";
 import { showNotice } from "./status.js";
 import {
-  ALL_VERSIONS, CLOSE, ENTRY, firstStartReleases, hasMore, latestReleases, metaLine, NOTES_UNREADABLE, readWhatsNew, SHEET_GROUP, stepTab,
-  TABS_LABEL, TITLE,
+  ALL_VERSIONS, CLOSE, ENTRY, firstStartReleases, hasMore, latestReleases, metaLine, NOTES_UNREADABLE, readSeen, readWhatsNew, SHEET_GROUP,
+  stepTab, TABS_LABEL, TITLE, writeSeen,
 } from "./whatsnewstate.js";
 import type { Release, WhatsNewView } from "./whatsnewstate.js";
 
-/** Where the version last seen is kept: read it, and mark the app version as seen. */
+/** Where the version last seen is kept: read it, and mark the app version (`version`, the one the core answered) as seen. */
 export interface NotesStorage {
   read(): Promise<string | null>;
-  mark(): Promise<void>;
+  mark(version: string): Promise<void>;
 }
 
 /** The desktop and the phone: `session.json` of the device, through the core. */
@@ -36,11 +36,35 @@ const desktopStorage: NotesStorage = {
     return typeof stored === "string" ? stored : null;
   },
   async mark() {
+    // the core knows the app version itself
     await call("whats_new_mark_seen");
   },
 };
 
-let storage: NotesStorage = desktopStorage;
+/**
+ * The browser build: no session file, so the version seen is in the local storage of the browser, one per browser profile. The app
+ * version to store is the one of the last answer of `whats_new` (the core never lowers a stored version, so writing it is safe).
+ * The two desktop commands are never called here. Reading the storage object itself can throw (blocked storage): nothing stored then.
+ */
+function browserStorage(): NotesStorage {
+  const area = (): Storage | null => {
+    try {
+      return window.localStorage;
+    } catch {
+      return null;
+    }
+  };
+  return {
+    async read() {
+      return readSeen(area());
+    },
+    async mark(version) {
+      writeSeen(area(), version);
+    },
+  };
+}
+
+let storage: NotesStorage = backend === "web" ? browserStorage() : desktopStorage;
 
 /** Give the dialog another place to keep the version seen (a backend whose session is not a file of the device). */
 export function useNotesStorage(next: NotesStorage): void {
@@ -107,7 +131,7 @@ export async function checkWhatsNew(): Promise<void> {
   const view = await ask(seen);
   if (view === null) return;
   if (view.store === "now") {
-    await storage.mark().catch(() => {});
+    await storage.mark(view.version).catch(() => {});
     return;
   }
   if (view.store !== "on_close" || view.unseen === 0 || modalOnScreen()) return;
@@ -234,7 +258,7 @@ async function openDialog(
       pop();
       backdrop.remove();
       shown = false;
-      if (mark && view.store !== "never") void storage.mark().catch(() => {});
+      if (mark && view.store !== "never") void storage.mark(view.version).catch(() => {});
       if (before !== null && before !== document.body && before.isConnected) before.focus({ preventScroll: true });
       else focusInput();
       resolve();
