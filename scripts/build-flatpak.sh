@@ -512,7 +512,7 @@ EOF
 # ---- --app-cli-free --------------------------------------------------------------------------------------------
 
 APP_IMAGE=holzwave-flatpak-app
-NODE_VERSION=26.11.0
+NODE_VERSION=26.15.0
 
 # The image of the engine build plus Node (nodejs.org, checked against the sha256 it publishes for the container's
 # architecture), for the page build and the Tauri CLI. Nothing downloaded here enters the repository.

@@ -40,7 +40,7 @@
 # Exit status: 0 when every inspection passed (the last line is "bundle-check: ok"), 1 when a build or an
 # inspection failed, 2 when a tool (Docker, npm) is missing. A missing tool is a failed gate, never a skip.
 
-NODE_VERSION=26.11.0
+NODE_VERSION=26.15.0
 
 # HOLZWAVE_LINUX_ARCH=amd64 builds the packages as linux/amd64 (emulated on an Apple Silicon Mac, see
 # scripts/linux-container-test.sh): the images, the target volume and the output directory (target/linux-bundle-amd64)
