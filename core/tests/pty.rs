@@ -395,6 +395,25 @@ mod spawn_options {
     }
 
     #[test]
+    fn process_cwd_reads_a_directory_name_that_is_not_plain_ascii() {
+        let base = common::scratch_dir("pty-names");
+        // Letters outside ASCII, a backslash and characters that a listing tool writes as escapes.
+        for name in ["caf\u{e9} \u{fc} \u{65e5}", "a\\b", "tab\there", "line\nbreak", "del\u{7f}", "plain\\x41"] {
+            let dir = base.join(name);
+            std::fs::create_dir(&dir).unwrap();
+            let options = SpawnOptions::new("/bin/sh", 80, 24).args(["-c", "echo ready; exec sleep 30"]).cwd(&dir);
+            let mut pty = Pty::spawn_with(&options).expect("spawn");
+            let events = watch(pty.take_reader().expect("reader"));
+            read_until(&events, "ready");
+            let found = process_cwd(pty.process_id().expect("process id"));
+            let _ = pty.close();
+            assert_eq!(found, Some(dir.canonicalize().unwrap()), "{name:?}");
+            std::fs::remove_dir(&dir).unwrap();
+        }
+        std::fs::remove_dir(&base).unwrap();
+    }
+
+    #[test]
     fn process_cwd_of_this_process_is_the_current_directory() {
         let cwd = process_cwd(std::process::id()).expect("own working directory");
         assert_eq!(cwd.canonicalize().unwrap(), std::env::current_dir().unwrap().canonicalize().unwrap());

@@ -230,7 +230,9 @@ pub fn process_cwd(pid: u32) -> Option<PathBuf> {
         // network mount, which is where a shell's directory tends to be when something is wrong. The exit status
         // is not read: `-b` makes lsof warn about what it skipped, and a missing process gives no `n` line.
         let mut command = std::process::Command::new("/usr/sbin/lsof");
+        // Nothing is inherited but a UTF-8 locale: without one `lsof` writes every byte outside ASCII as an escape.
         command.args(["-b", "-a", "-p", &pid.to_string(), "-d", "cwd", "-Fn"]).env_clear();
+        command.envs(utf8_locale(Os::Macos).map(|locale| ("LC_CTYPE", locale)));
         parse_lsof_cwd(&output_within(command, LOOKUP_DEADLINE)?)
     }
     #[cfg(not(any(target_os = "linux", target_os = "android", target_os = "macos")))]
@@ -289,7 +291,33 @@ fn parse_lsof_cwd(output: &[u8]) -> Option<PathBuf> {
     output
         .split(|b| *b == b'\n')
         .find(|line| line.starts_with(b"n/"))
-        .map(|line| PathBuf::from(OsString::from_vec(line[1..].to_vec())))
+        .map(|line| PathBuf::from(OsString::from_vec(unescape_lsof(&line[1..]))))
+}
+
+/// A name as `lsof` prints it, read back: it writes a backslash as two and what would break its lines as `\n`, `\t`,
+/// `\r`, `\b`, `\f` or `\x7f`. Other control characters come as `^[`, which cannot be told from a caret in a name and
+/// stays as printed.
+#[cfg(target_os = "macos")]
+fn unescape_lsof(mut name: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(name.len());
+    while let Some((&first, rest)) = name.split_first() {
+        let (byte, used) = match (first, rest) {
+            (b'\\', [b'\\', ..]) => (b'\\', 1),
+            (b'\\', [b'b', ..]) => (0x08, 1),
+            (b'\\', [b'f', ..]) => (0x0c, 1),
+            (b'\\', [b'n', ..]) => (b'\n', 1),
+            (b'\\', [b'r', ..]) => (b'\r', 1),
+            (b'\\', [b't', ..]) => (b'\t', 1),
+            (b'\\', [b'x', high, low, ..]) => match (char::from(*high).to_digit(16), char::from(*low).to_digit(16)) {
+                (Some(high), Some(low)) => (u8::try_from(high * 16 + low).unwrap_or(b'?'), 3),
+                _ => (first, 0),
+            },
+            _ => (first, 0),
+        };
+        out.push(byte);
+        name = &rest[used..];
+    }
+    out
 }
 
 pub struct Pty {
