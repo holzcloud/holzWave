@@ -357,6 +357,26 @@ mod engine_reads {
     }
 
     #[test]
+    fn text_without_a_style_is_hidden_when_the_default_colours_are_the_same() {
+        // OSC 10 and 11 set the default foreground and background: unstyled text then cannot be seen either.
+        let equal = "\x1b]10;#202020\x1b\\\x1b]11;#202020\x1b\\";
+        let mut e = fed(40, 5, &format!("{equal}pre HIDDEN"));
+        let unstyled = read(&mut e, TextRegion::Screen).expect("text");
+        assert_eq!(unstyled.text, "pre HIDDEN");
+        assert_eq!(unstyled.hidden, vec![0..3, 4..10]);
+
+        // A colour of the cell's own that can be told from the background stays visible.
+        let mut e = fed(40, 5, &format!("{equal}pre \x1b[38;2;200;100;50mSHOWN{RESET}"));
+        let mixed = read(&mut e, TextRegion::Screen).expect("text");
+        assert_eq!(mixed.text, "pre SHOWN");
+        assert_eq!(mixed.hidden, vec![0..3]);
+
+        // Default colours that differ hide nothing.
+        let mut e = fed(40, 5, "\x1b]10;#d0d0d0\x1b\\\x1b]11;#202020\x1b\\pre SHOWN");
+        assert!(read(&mut e, TextRegion::Screen).expect("text").hidden.is_empty());
+    }
+
+    #[test]
     fn hidden_ranges_are_exact_for_wide_characters_and_wrapped_lines() {
         let mut e = fed(40, 5, "a\x1b[8m\u{65E5}\x1b[28mb");
         let wide = read(&mut e, TextRegion::Screen).expect("text");

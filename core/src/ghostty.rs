@@ -208,7 +208,7 @@ enum CellText {
     Skip,
     /// Nothing to show.
     Blank,
-    /// The text of the cell, and whether the cell has a style (only a styled cell can be hidden).
+    /// The text of the cell, and whether the cell has a style (a cell without one is drawn in the default colours).
     Text { text: String, styled: bool },
 }
 
@@ -251,15 +251,15 @@ struct Visibility {
     palette: Palette,
     fg: Option<Color>,
     bg: Option<Color>,
+    /// Whether a cell without a style is hidden: a program can set the two default colours to the same one.
+    plain_hidden: bool,
 }
 
 impl Visibility {
     fn new(terminal: &Terminal<'_>) -> Result<Self> {
-        Ok(Self {
-            palette: terminal.color_palette().map_err(eng)?,
-            fg: terminal.fg_color().map_err(eng)?.map(color),
-            bg: terminal.bg_color().map_err(eng)?.map(color),
-        })
+        let fg = terminal.fg_color().map_err(eng)?.map(color);
+        let bg = terminal.bg_color().map_err(eng)?.map(color);
+        Ok(Self { palette: terminal.color_palette().map_err(eng)?, fg, bg, plain_hidden: cell_is_hidden(false, fg, bg) })
     }
 
     fn resolve(&self, c: StyleColor, default: Option<Color>) -> Option<Color> {
@@ -1758,7 +1758,7 @@ impl GhosttyEngine {
                     CellText::Skip => {}
                     CellText::Blank => builder.blank(),
                     CellText::Text { text, styled } => {
-                        let hidden = styled && visibility.hides(&at)?;
+                        let hidden = if styled { visibility.hides(&at)? } else { visibility.plain_hidden };
                         builder.cell(&text, hidden);
                     }
                 }
