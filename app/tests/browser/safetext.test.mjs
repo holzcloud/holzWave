@@ -3,10 +3,16 @@
 // What hides or reorders text does not reach the chrome, and the scripts and emoji that need joiners do: titles, directories and
 // names are fed the way the core feeds them and read back from the real DOM, in both engines.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { cleanLine, invisible } from "../../dist/safetext.js";
 import { callsOf, emit } from "./lib.mjs";
 import { open as openServer, openDialog, sessionTitles, ROWS, SIGNED_IN } from "./serversessions-lib.mjs";
 
+/** The golden file of the core's cleaner: a case added there runs here with no edit. */
+const FIXTURE = JSON.parse(readFileSync(new URL("../fixtures/safetext.json", import.meta.url), "utf8"));
+
 export default async function ({ page, url }) {
+  await fixtureCase(page, url);
   await titleCase(page, url);
   await viewNameCase(page, url);
   await renameCase(page, url);
@@ -44,6 +50,60 @@ const texts = (page, selector) => page.locator(selector).allTextContents();
 /** Say `text` in the status line, the way every part of the page does. */
 const notice = (page, text) =>
   page.evaluate(async (said) => (await import(new URL("status.js", location.href).href)).showNotice(said), text);
+
+/** Every code point of the twin's `invisible` table in the text nodes and names of the chrome, each once. */
+const hidden = (page) =>
+  page.evaluate((ranges) => {
+    const found = new Set();
+    const take = (text) => {
+      for (const c of text) {
+        const code = c.codePointAt(0);
+        if (ranges.some(([first, last]) => code >= first && code <= last)) found.add(code);
+      }
+    };
+    for (const root of document.querySelectorAll("#bar, #status, #overlay .panehead")) {
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      while (walker.nextNode()) take(walker.currentNode.nodeValue);
+      for (const node of [root, ...root.querySelectorAll("[title], [aria-label]")]) {
+        take(node.getAttribute("title") ?? "");
+        take(node.getAttribute("aria-label") ?? "");
+      }
+    }
+    return [...found];
+  }, invisible);
+
+/**
+ * Each case of the golden file as a workspace name, a tab's name, a pane name, a program's title and directory and a status line
+ * notice: what survives is shown unchanged, and nothing that was removed is anywhere in the chrome.
+ */
+async function fixtureCase(page, url) {
+  await open(page, url);
+  const { cases } = FIXTURE;
+  assert.ok(cases.length >= 60, "the golden file holds its cases");
+  for (const { name, input, expected } of cases) {
+    await showView(page, {
+      ...VIEW,
+      workspaces: [{ name: input, active: true }],
+      tabs: [{ title: "shell", active: true, focus: 1 }, { title: input, active: false, focus: 2 }],
+      pane_names: [[1, input]],
+    });
+    await emit(page, "title", { pane: 1, title: input });
+    await emit(page, "cwd", { pane: 1, cwd: input });
+    await notice(page, input);
+    // A notice keeps a blank where a control character stood; elsewhere the control character is removed.
+    const said = /\p{Cc}/u.test(input) ? cleanLine(input) : expected;
+    const shown = expected || "shell";
+    assert.deepEqual(await texts(page, "#bar .ws-chip"), [expected || "ws 1"], `${name}: the workspace chip`);
+    assert.deepEqual(await texts(page, "#bar .tab"), [`1 ${shown}`, `2 ${shown}`], `${name}: a program's title and a tab's name`);
+    assert.deepEqual(await texts(page, ".panehead .ph-title"), [shown], `${name}: the pane header`);
+    assert.deepEqual(await texts(page, ".panehead .ph-ctx"), [expected], `${name}: the directory`);
+    assert.equal(await page.locator("#status [role=status]").textContent(), said, `${name}: the notice`);
+    const kept = new Set(Array.from(expected + said, (c) => c.codePointAt(0)));
+    const extra = (await hidden(page)).filter((code) => !kept.has(code)).map((code) => code.toString(16));
+    assert.deepEqual(extra, [], `${name}: a removed character is in the chrome`);
+  }
+  console.log(`safetext: ${cases.length} cases of the golden file fed to the chrome`);
+}
 
 async function titleCase(page, url) {
   await open(page, url);
