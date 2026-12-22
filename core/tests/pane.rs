@@ -24,7 +24,7 @@ use holzwave_core::engine::{
     CopyOp, CopyState, DomKey, EngineTheme, KeyEvent, Mods, PasteOutcome, Screen, SearchOp, SearchState, SelectMode,
     SelectOp, TerminalEngine, Update,
 };
-use holzwave_core::pane::{EditAction, PaneEvent, PaneHandle, PaneSpec};
+use holzwave_core::pane::{EditAction, PaneEvent, PaneHandle, PaneSpec, REPLY_BACKLOG};
 use holzwave_core::queue::OUTPUT_LIMIT;
 use holzwave_core::wire::{FrameMsg, RowMsg};
 use holzwave_core::Color;
@@ -579,11 +579,19 @@ struct CountingEngine {
     feed_delay: Duration,
     replies: Vec<u8>,
     reset: bool,
+    script: Script,
+}
+
+/// What a [`CountingEngine`] does besides counting. The default is nothing.
+#[derive(Default)]
+struct Script {
+    /// The answer to every chunk of output, as if each had held a query.
+    reply: Vec<u8>,
 }
 
 impl CountingEngine {
     fn new(spy: Arc<Spy>, feed_delay: Duration) -> Self {
-        Self { spy, size: (80, 24), feed_delay, replies: Vec::new(), reset: true }
+        Self { spy, size: (80, 24), feed_delay, replies: Vec::new(), reset: true, script: Script::default() }
     }
 }
 
@@ -595,6 +603,7 @@ impl TerminalEngine for CountingEngine {
             seen |= 1 << (b - b'A');
         }
         self.spy.upper.fetch_or(seen, Ordering::Relaxed);
+        self.replies.extend_from_slice(&self.script.reply);
         if !self.feed_delay.is_zero() {
             thread::sleep(self.feed_delay.mul_f64(bytes.len() as f64 / CHUNK as f64));
         }
@@ -701,6 +710,32 @@ fn spawn_counting(spec: PaneSpec, probe: &Probe, feed_delay: Duration) -> (PaneH
     let pane = PaneHandle::spawn(1, spec, move |_| Ok(CountingEngine::new(engine_spy, feed_delay)), probe.sink())
         .expect("the pane starts");
     (pane, spy)
+}
+
+/// [`spawn_counting`] for an engine that follows a script.
+fn spawn_scripted(spec: PaneSpec, probe: &Probe, script: Script) -> (PaneHandle, Arc<Spy>) {
+    let spy = Arc::new(Spy::default());
+    let engine_spy = spy.clone();
+    let make = move |_: &PaneSpec| Ok(CountingEngine { script, ..CountingEngine::new(engine_spy, Duration::ZERO) });
+    let pane = PaneHandle::spawn(1, spec, make, probe.sink()).expect("the pane starts");
+    (pane, spy)
+}
+
+#[test]
+fn a_program_that_never_reads_its_input_keeps_the_waiting_replies_within_their_bound() {
+    const REPLY: usize = 1024;
+    let probe = Probe::default();
+    // The program writes without end and never reads; every chunk of its output is answered with a kibibyte.
+    let script = Script { reply: vec![b'r'; REPLY], ..Script::default() };
+    let (pane, _spy) = spawn_scripted(spec_sh("stty raw -echo; exec yes"), &probe, script);
+
+    assert!(wait_until(WAIT, || pane.raw_backlog() >= REPLY_BACKLOG), "the backlog never filled: {}", pane.raw_backlog());
+    thread::sleep(Duration::from_millis(500));
+    assert!(pane.raw_backlog() < REPLY_BACKLOG + REPLY, "{} bytes wait", pane.raw_backlog());
+    let answer = pane.selection_text().expect("the actor still answers while the writer is blocked");
+    assert_eq!(answer.as_deref(), Some("scripted selection"));
+    pane.close();
+    assert!(pane.join(Duration::from_secs(3)), "a blocked writer does not hold the pane open");
 }
 
 #[test]
