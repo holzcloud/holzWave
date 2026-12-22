@@ -191,7 +191,7 @@
 /* The `Settings…` button, the last segment (docs/design.md 6.40): a button that looks like the other segments. Its hairline at the left
    is the right border of the segment before it, so it has no border of its own (two would be 2 px). */
 #status button.settings-seg {
-  flex: none; font: inherit; letter-spacing: inherit; text-transform: uppercase; color: inherit; background: none; border: 0;
+  flex: none; font-family: inherit; text-transform: uppercase; color: inherit; background: none; border: 0;
   border-radius: 0; cursor: pointer; padding: 0 .833rem; line-height: var(--hw-hit); white-space: nowrap;
 }
 /* Under the pointer: the wash, and the text underlined as the second cue. The keyboard gets the 2 px ring, inside the segment. */

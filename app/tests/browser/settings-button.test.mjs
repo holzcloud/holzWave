@@ -217,6 +217,16 @@ async function stateCase(page, url) {
   assert.equal(await css(page, "outlineStyle"), "none", "at rest: no ring");
   const dim = await css(page, "color");
 
+  // The type is the other segments' type: the `.label` size and tracking, not the strip's own (a `font: inherit` would take 12 px and no
+  // tracking). The pane count is a span with the same class; the family is the mono of the strip for both.
+  const label = await page.evaluate(() => {
+    const own = getComputedStyle(document.querySelector("#status button.settings-seg"));
+    const other = getComputedStyle(document.querySelector("#status .seg.panes"));
+    return { own: [own.fontSize, own.letterSpacing, own.fontFamily, own.textTransform], other: [other.fontSize, other.letterSpacing, other.fontFamily, other.textTransform] };
+  });
+  assert.deepEqual(label.own, label.other, "the button is set as the other segments are: size, tracking, family and case");
+  assert.notEqual(label.own[1], "normal", "and it is tracked");
+
   await button(page).hover();
   assert.equal(await css(page, "backgroundColor"), await token(page, "--hw-rose-wash"), "under the pointer: the rose wash");
   assert.ok((await css(page, "textDecorationLine")).includes("underline"), "under the pointer: the underline is the second cue");
