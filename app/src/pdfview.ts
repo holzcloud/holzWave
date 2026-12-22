@@ -57,6 +57,15 @@ export interface PdfView {
   dispose(): void;
 }
 
+/** The most pixels of a page's bitmap, and the longest side of it: a page can say it is any size. */
+export const MAX_CANVAS_PIXELS = 2 ** 25;
+export const MAX_CANVAS_SIDE = 16384;
+
+/** The device pixels per CSS pixel a page of `width` × `height` CSS pixels is drawn with: `wanted`, or less to stay in the bounds. */
+export function canvasRatio(width: number, height: number, wanted: number): number {
+  return Math.min(wanted, Math.sqrt(MAX_CANVAS_PIXELS / (width * height)), MAX_CANVAS_SIDE / Math.max(width, height));
+}
+
 /** The scale that makes a page as wide as the room, but never beyond the zoom limits. */
 export function fitScale(pageWidth: number, room: number): number {
   if (!(pageWidth > 0) || !(room > 0)) return 1;
@@ -126,7 +135,11 @@ export async function showPdf(host: HTMLElement, token: string, size: number, st
     cMapPacked: true,
     standardFontDataUrl: new URL("./vendor/pdfjs/standard_fonts/", location.href).href,
   });
-  const doc = await task.promise;
+  // A document that cannot be opened takes its loading task, and the worker of it, with it.
+  const doc = await task.promise.catch((e: unknown) => {
+    void task.destroy().catch(() => {});
+    throw e;
+  });
 
   let page = 1;
   let zoom = 0; // 0 is "fit the width"
@@ -176,7 +189,7 @@ export async function showPdf(host: HTMLElement, token: string, size: number, st
     fitted = area.clientWidth;
     const scale = zoom === 0 ? fitScale(base.width, fitted - 24) : zoom;
     const viewport = p.getViewport({ scale });
-    const ratio = Math.max(1, window.devicePixelRatio || 1);
+    const ratio = canvasRatio(viewport.width, viewport.height, Math.max(1, window.devicePixelRatio || 1));
     canvas.width = Math.floor(viewport.width * ratio);
     canvas.height = Math.floor(viewport.height * ratio);
     canvas.style.width = `${Math.floor(viewport.width)}px`;

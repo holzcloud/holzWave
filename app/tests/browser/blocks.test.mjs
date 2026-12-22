@@ -18,6 +18,8 @@ export default async function ({ page, url, errors }) {
   await pdfCloseCase(page, url);
   await pdfRangeCase(page, url);
   await pdfDamagedCase(page, url);
+  await pdfHugePageCase(page, url);
+  await pdfFailedLoadCase(page, url);
   await safeHtmlCase(page, url);
   // That case feeds the allow-list hostile markup: the policy reports the style and the handlers it parses, nothing else.
   await dropInertReports(page, errors);
@@ -621,6 +623,81 @@ async function pdfRangeCase(page, url) {
   assert.equal(result.refusedText, "The PDF could not be shown.", "a range that is refused while the viewer is open is said in its area");
   assert.equal(result.refusedSaid, "The PDF could not be shown.");
   assert.ok(result.refusedDisabled.length > 0 && result.refusedDisabled.every(Boolean), "the buttons of a document that cannot be shown are off");
+}
+
+/** A one-page PDF whose page is `side` points wide and high, with a cross-reference table that is right. */
+function squarePdf(side) {
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${side} ${side}] >>`,
+  ];
+  let text = "%PDF-1.4\n";
+  const offsets = objects.map((body, i) => {
+    const at = text.length;
+    text += `${i + 1} 0 obj\n${body}\nendobj\n`;
+    return at;
+  });
+  const table = text.length;
+  text += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (const at of offsets) text += `${String(at).padStart(10, "0")} 00000 n \n`;
+  text += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${table}\n%%EOF\n`;
+  return text;
+}
+
+// A page can say it is any size. The bitmap it is drawn into stays bounded, whatever the zoom, and the page keeps its size
+// on the screen.
+async function pdfHugePageCase(page, url) {
+  await open(page, url, []);
+  const result = await page.evaluate(async (text) => {
+    const bytes = Uint8Array.from(text, (c) => c.charCodeAt(0));
+    window.__MOCK__.on("file_range", ({ offset, len }) => bytes.slice(offset, offset + len));
+    const { showPdf } = await import(new URL("pdfview.js", location.href).href);
+    const host = document.body.appendChild(document.createElement("div"));
+    const view = await showPdf(host, "fedcba9876543210fedcba9876543210", bytes.length, () => {});
+    const canvas = host.querySelector("canvas");
+    for (let i = 0; i < 200 && !host.querySelector(".pdf-zoom")?.textContent; i++) await new Promise((r) => setTimeout(r, 20));
+    const out = { width: canvas.width, height: canvas.height, shown: parseFloat(canvas.style.width) };
+    view.dispose();
+    host.remove();
+    return out;
+  }, squarePdf(40000));
+  assert.ok(result.width * result.height <= 2 ** 25, `a bitmap of ${result.width} × ${result.height}`);
+  assert.ok(result.width > 1000, "the page is still drawn");
+  assert.ok(result.shown >= 9000, `the page keeps its size on the screen (${result.shown})`);
+}
+
+// A file that is no PDF: the worker that was started for it ends with the attempt.
+async function pdfFailedLoadCase(page, url) {
+  await open(page, url, []);
+  const result = await page.evaluate(async () => {
+    const bytes = new TextEncoder().encode("this is not a PDF at all".repeat(40));
+    window.__MOCK__.on("file_range", ({ offset, len }) => bytes.slice(offset, offset + len));
+    let started = 0;
+    let ended = 0;
+    const Real = window.Worker;
+    window.Worker = class extends Real {
+      constructor(...args) {
+        super(...args);
+        started += 1;
+      }
+      terminate() {
+        ended += 1;
+        super.terminate();
+      }
+    };
+    const { showPdf } = await import(new URL("pdfview.js", location.href).href);
+    const host = document.body.appendChild(document.createElement("div"));
+    let failed = false;
+    await showPdf(host, "fedcba9876543210fedcba9876543210", bytes.length, () => {}).catch(() => (failed = true));
+    for (let i = 0; i < 100 && ended < started; i++) await new Promise((r) => setTimeout(r, 20));
+    window.Worker = Real;
+    host.remove();
+    return { failed, started, ended };
+  });
+  assert.equal(result.failed, true, "the viewer says the file cannot be shown");
+  assert.equal(result.ended, result.started, "no worker is left behind");
+  assert.ok(result.started > 0, "a worker was started");
 }
 
 // A damaged PDF: the document opens (its page tree counts two pages) but the first page is a reference to nothing. The page request
