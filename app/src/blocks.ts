@@ -23,6 +23,7 @@ import { paneRect } from "./geometry.js";
 import { focusInput } from "./keyboard.js";
 import { pushKeyHandler } from "./keystack.js";
 import { onOverlayRender, renderOverlay } from "./overlay.js";
+import { cleanText } from "./safetext.js";
 import { clearReason, reasonOf, sameFailure, sentenceOf, showReason } from "./reasons.js";
 import type { ReasonCode } from "./reasons.js";
 import { state } from "./state.js";
@@ -80,6 +81,14 @@ const CONFLICTS: readonly string[] = [
   "unsupported: the file changed on disk since it was opened; save again to overwrite it",
 ];
 let refreshing = false;
+
+/**
+ * A file name or a path as a person reads it: control and direction characters are marked with U+FFFD, so their place
+ * shows, and what else hides is removed. Every request uses the name as it is.
+ */
+export function shownName(text: string): string {
+  return cleanText(text.replace(/[\p{Cc}\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu, "\ufffd"));
+}
 
 /** The file of the focused pane (the selected file of a file browser, or what a preview shows), or null when the pane has none. */
 export function focusedFile(): FileRef | null {
@@ -194,7 +203,7 @@ function filesBlock(info: BlockInfo, root: HTMLElement): Instance {
   let failure: ReasonCode | null = null;
 
   const draw = (): void => {
-    setText(path, listing?.path ?? current.path);
+    setText(path, shownName(listing?.path ?? current.path));
     setText(hiddenToggle, showHidden ? "hidden: shown" : "hidden: off");
     hiddenToggle.setAttribute("aria-pressed", String(showHidden));
     up.disabled = !listing?.parent;
@@ -209,7 +218,7 @@ function filesBlock(info: BlockInfo, root: HTMLElement): Instance {
       row.dataset.kind = entry.kind;
       el("span", "bk-icon", row).textContent = entryIcon(entry);
       const name = el("span", "bk-name", row);
-      name.textContent = entry.link ? `${entry.name} →` : entry.name;
+      name.textContent = entry.link ? `${shownName(entry.name)} →` : shownName(entry.name);
       el("span", "bk-size", row).textContent = entry.kind === "dir" ? "" : humanSize(entry.size);
       el("span", "bk-date", row).textContent = shortDate(entry.modified);
       row.addEventListener("click", () => {
@@ -566,7 +575,7 @@ function previewBlock(info: BlockInfo, root: HTMLElement): Instance {
           const url = granted.url;
           if (opened.content === "image") {
             const img = el("img", "bk-image", body);
-            img.alt = opened.name;
+            img.alt = shownName(opened.name);
             img.decoding = "async";
             img.addEventListener("load", () => setText(status, `${facts} · ${img.naturalWidth}×${img.naturalHeight}`));
             img.src = url;

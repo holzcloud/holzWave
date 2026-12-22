@@ -22,7 +22,7 @@
 // Nothing of a file (its name, its path) is kept: the upload folder shown on the label is held in memory until the page goes.
 import { registerAction } from "./actions.js";
 import { HttpError, call, http } from "./bridge.js";
-import { focusedFile, insertIntoChat, revealUploaded } from "./blocks.js";
+import { focusedFile, insertIntoChat, revealUploaded, shownName } from "./blocks.js";
 import type { FileRef } from "./blocks.js";
 import { el, loadStyles } from "./dom.js";
 import { paneBlocks } from "./blockstate.js";
@@ -133,7 +133,7 @@ function fill(node: HTMLElement): void {
   if (folder !== "") {
     const to = el("span", "web-drop-to", box);
     to.append("to ");
-    el("span", "web-drop-folder", to).textContent = folder;
+    el("span", "web-drop-folder", to).textContent = shownName(folder);
   }
   targetFolder = folder;
 }
@@ -336,7 +336,7 @@ export async function downloadFile(file: FileRef): Promise<void> {
   if (old !== null) revoke(old);
   const link = el("a", "web-download", document.body);
   link.href = granted.url;
-  link.download = baseName(file.path);
+  link.download = shownName(baseName(file.path)) || "download";
   link.rel = "noopener";
   link.hidden = true;
   link.click();
@@ -390,7 +390,7 @@ export function openRowMenu(file: FileRef, at: { x: number; y: number } | HTMLEl
   closeMenu(false);
   const node = el("div", "web-menu", document.body);
   node.setAttribute("role", "menu");
-  node.setAttribute("aria-label", `Actions for ${baseName(file.path)}`);
+  node.setAttribute("aria-label", `Actions for ${shownName(baseName(file.path))}`);
   const item = el("button", "web-menu-item", node);
   item.type = "button";
   item.setAttribute("role", "menuitem");

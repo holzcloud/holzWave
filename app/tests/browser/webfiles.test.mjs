@@ -242,6 +242,7 @@ export default async function ({ page, url, errors }) {
     await browserDropCase(page, url);
     await endedCase(page, url);
     await menuCase(page, url);
+  await hiddenNameCase(page, url);
     await keyboardMenuCase(page, url);
     await closeCase(page, url);
     await refusedGrantCase(page, url);
@@ -787,6 +788,24 @@ const closePalette = async (page) => {
 async function openBrowser(page, url, options = {}) {
   await open(page, url, { blocks: [FILES], ...options });
   await page.locator(".block-files .bk-row").first().waitFor();
+}
+
+/** A file name with characters that reorder or hide: the menu's name and the name of the download show where they were. */
+async function hiddenNameCase(page, url) {
+  const name = "shot\u202egpj.sh\u200b";
+  await openBrowser(page, url, { answer: () => ({ status: 404, body: {} }) });
+  await page.evaluate((hostile) => {
+    const entry = { name: hostile, kind: "file", link: false, size: 1, modified: 1760000000, hidden: false };
+    window.__MOCK__.on("files_list", () => ({ path: "/home/holz", parent: "/home", entries: [entry], truncated: false }));
+  }, name);
+  await page.locator(".block-files .bk-up").click();
+  await page.waitForFunction(() => document.querySelectorAll(".block-files .bk-row").length === 1);
+  await page.locator(".block-files .bk-row").click({ button: "right" });
+  await menus(page).waitFor({ state: "visible" });
+  assert.equal(await menus(page).getAttribute("aria-label"), "Actions for shot\ufffdgpj.sh");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => window.__links.length === 1);
+  assert.equal((await links(page))[0].download, "shot\ufffdgpj.sh");
 }
 
 /** The context-menu gesture on a file row opens a menu with one entry, selects the row and grants nothing; a folder row opens none. */

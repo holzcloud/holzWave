@@ -12,6 +12,7 @@ export default async function ({ page, url, errors }) {
   await actionsCase(page, url);
   await browserCase(page, url);
   await previewCase(page, url);
+  await hiddenNamesCase(page, url);
   await failureCase(page, url);
   await editFlagCase(page, url);
   await pdfCase(page, url);
@@ -217,6 +218,27 @@ async function editorCase(page, url, opened) {
   // Escape gives the keyboard back to the terminal.
   await page.keyboard.press("Escape");
   assert.equal(await page.evaluate(() => document.activeElement?.id), "ime");
+}
+
+// A name can hold characters that reorder or hide what stands beside them. The list and the path line show where they
+// are; what is asked of the core keeps the name as it is.
+async function hiddenNamesCase(page, url) {
+  const folder = "evil\u202etxt\u200b.d";
+  const file = "photo\u202egnp.sh\u061c\u00ad";
+  await open(page, url, [FILES]);
+  await page.waitForSelector(".bk-row");
+  await page.evaluate(([dir, name]) => {
+    const entry = (n, kind, link) => ({ name: n, kind, link, size: 1, modified: 1760000000, hidden: false });
+    const entries = [entry(dir, "dir", false), entry(name, "file", true)];
+    window.__MOCK__.on("files_list", () => ({ path: `/srv/${dir}`, parent: "/srv", entries, truncated: false }));
+  }, [folder, file]);
+  const block = page.locator('.block[data-pane="1"]');
+  await block.locator(".bk-up").click();
+  await page.waitForFunction(() => document.querySelector(".bk-row .bk-name")?.textContent.startsWith("evil"));
+  assert.deepEqual(await block.locator(".bk-name").allTextContents(), ["evil\ufffdtxt.d", "photo\ufffdgnp.sh\ufffd \u2192"]);
+  assert.equal(await block.locator(".bk-path").textContent(), "/srv/evil\ufffdtxt.d");
+  await block.locator(".bk-row").first().dblclick();
+  await page.waitForFunction((wanted) => window.__MOCK__.callsOf("files_list").some((c) => c.path === wanted), `/srv/${folder}/${folder}`);
 }
 
 async function previewCase(page, url) {
