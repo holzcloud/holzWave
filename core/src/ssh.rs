@@ -20,6 +20,10 @@
 //! nothing for [`STALL_LIMIT`] ends the shell, and the pane says why. What is typed and a new size still leave during a
 //! pause. [`MAX_BACKLOG`] stays as the last resort for a server that does not stop.
 //!
+//! The way in is bounded too. When [`MAX_UNSENT`] bytes wait for the server to take them, the pane's writer thread waits
+//! in its write, as it does for a local program that does not read; nothing is dropped or cut to make room. A write that
+//! is still waiting when its shell ends is discarded whole, like what was already queued for that shell.
+//!
 //! A pane may also carry a [`Tunnel`] ([`SshLink::attach_with`]): the socket of the app is forwarded back from the host over
 //! the same login ([`crate::pool::Connection::forward`]), and the shell is started by one constant exec line that sets the
 //! three variables `wsh` finds the app by ([`wrapped_shell_command`]). What arrives through the socket is handed to the
@@ -47,7 +51,7 @@ use std::collections::VecDeque;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc;
+use std::sync::{Condvar, mpsc};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
@@ -91,6 +95,11 @@ pub const STALL_LIMIT: Duration = Duration::from_secs(30);
 /// round and send it. Each time it goes round it sends what waits with a chance of at least one half.
 const LET_THROUGH: u32 = 16;
 
+/// The most bytes of input that wait for the server before the next write waits too. A single write larger than this (a
+/// paste) is taken whole, and only when nothing else waits.
+pub const MAX_UNSENT: usize = 256 * 1024;
+/// What a small write counts for at least, so that very many tiny ones cannot grow the queue by their bookkeeping.
+const MIN_UNSENT_WEIGHT: usize = 64;
 /// Nothing is let through any more once this much waits, so typing during a pause never reaches [`MAX_BACKLOG`].
 const LET_THROUGH_CEILING: usize = MAX_BACKLOG - 1024 * 1024;
 
@@ -617,9 +626,66 @@ async fn write_side(write: Arc<WriteHalf>, mut from_sink: tmpsc::UnboundedReceiv
 }
 
 
+/// The room for input that the server has not taken yet ([`MAX_UNSENT`]).
+#[derive(Default)]
+struct Unsent {
+    state: Mutex<UnsentState>,
+    changed: Condvar,
+}
+
+#[derive(Default)]
+struct UnsentState {
+    waiting: usize,
+    /// How many shells have ended on this link.
+    ended: u64,
+}
+
+/// The room one write takes. It is given back when this is dropped, so however a write leaves the queues (sent, kept,
+/// thrown away with a connection) its room is free again.
+struct Held {
+    unsent: Arc<Unsent>,
+    weight: usize,
+}
+
+impl Unsent {
+    fn state(&self) -> std::sync::MutexGuard<'_, UnsentState> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Wait for room for `len` bytes. `None` when a shell ended during the wait.
+    fn hold(self: &Arc<Self>, len: usize) -> Option<Held> {
+        let weight = len.max(MIN_UNSENT_WEIGHT);
+        let mut state = self.state();
+        let ended = state.ended;
+        while state.waiting != 0 && state.waiting.saturating_add(weight) > MAX_UNSENT {
+            state = self.changed.wait(state).unwrap_or_else(PoisonError::into_inner);
+            if state.ended != ended {
+                return None;
+            }
+        }
+        state.waiting = state.waiting.saturating_add(weight);
+        Some(Held { unsent: self.clone(), weight })
+    }
+
+    /// Say that a shell ended. Called before what was queued for it is dropped, so no waiting write takes that room.
+    fn shell_ended(&self) {
+        self.state().ended += 1;
+        self.changed.notify_all();
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        let mut state = self.unsent.state();
+        state.waiting = state.waiting.saturating_sub(self.weight);
+        drop(state);
+        self.unsent.changed.notify_all();
+    }
+}
+
 /// What the connection thread is told.
 enum Cmd {
-    Data(Vec<u8>),
+    Data(Vec<u8>, Held),
     Resize { cols: u16, rows: u16, px_w: u32, px_h: u32 },
     Close,
 }
@@ -745,12 +811,19 @@ impl Read for ChanReader {
 
 struct ChanWriter {
     tx: tmpsc::UnboundedSender<Cmd>,
+    unsent: Arc<Unsent>,
 }
 
 impl Write for ChanWriter {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        // This blocks, so it belongs on a thread that may wait: the pane's writer thread.
+        let Some(held) = self.unsent.hold(buf.len()) else {
+            // The shell this waited for ended. It goes the way of what was already queued for that shell; keeping it for
+            // the next one could cut it at [`MAX_BUFFERED`].
+            return Ok(buf.len());
+        };
         self.tx
-            .send(Cmd::Data(buf.to_vec()))
+            .send(Cmd::Data(buf.to_vec(), held))
             .map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "the connection ended"))?;
         Ok(buf.len())
     }
@@ -800,6 +873,8 @@ impl SshLink {
         backlog.stall = stall;
         let queued = backlog.queued.clone();
         let (cmd_tx, cmd_rx) = tmpsc::unbounded_channel::<Cmd>();
+        let unsent = Arc::new(Unsent::default());
+        let shell_unsent = unsent.clone();
         let state = SharedState::new(ConnState::Connecting);
         let exit = Arc::new(Mutex::new(None));
         let runtime = tokio::runtime::Builder::new_current_thread()
@@ -809,7 +884,8 @@ impl SshLink {
         let thread = {
             let (state, exit) = (state.clone(), exit.clone());
             thread::Builder::new().name("ssh".into()).spawn(move || {
-                let code = runtime.block_on(run(&connection, (cols, rows), cmd_rx, backlog, state.clone(), tunnel.as_ref()));
+                let code =
+                    runtime.block_on(run(&connection, (cols, rows), cmd_rx, backlog, &shell_unsent, state.clone(), tunnel.as_ref()));
                 *exit.lock().unwrap_or_else(PoisonError::into_inner) = Some(code);
                 state.set(ConnState::Closed);
                 // The last owner of a connection (a link made by `connect`) ends its login now, politely, before the
@@ -821,7 +897,7 @@ impl SshLink {
         };
         Ok(Self {
             reader: Some(Box::new(reader)),
-            writer: Some(Box::new(ChanWriter { tx: cmd_tx.clone() })),
+            writer: Some(Box::new(ChanWriter { tx: cmd_tx.clone(), unsent })),
             cmd: cmd_tx,
             state,
             exit,
@@ -901,6 +977,7 @@ async fn run(
     size: (u16, u16),
     mut cmd: tmpsc::UnboundedReceiver<Cmd>,
     out: Backlog,
+    unsent: &Unsent,
     state: SharedState,
     tunnel: Option<&Tunnel>,
 ) -> u32 {
@@ -913,7 +990,7 @@ async fn run(
     loop {
         let retry = starts > 0;
         starts = starts.saturating_add(1);
-        let outcome = session(connection, &mut size, &mut cmd, &out, &state, &mut buffered, &mut attempt, tunnel, retry).await;
+        let outcome = session(connection, &mut size, &mut cmd, &out, unsent, &state, &mut buffered, &mut attempt, tunnel, retry).await;
         match outcome {
             Outcome::Exit(code) => return code,
             Outcome::Closed => return 0,
@@ -952,7 +1029,7 @@ async fn run(
                         () = &mut sleep => break,
                         msg = cmd.recv() => match msg {
                             None | Some(Cmd::Close) => return 0,
-                            Some(Cmd::Data(bytes)) => keep(&mut buffered, &bytes),
+                            Some(Cmd::Data(bytes, _)) => keep(&mut buffered, &bytes),
                             Some(Cmd::Resize { cols, rows, px_w, px_h }) => size = (cols, rows, px_w, px_h),
                         },
                     }
@@ -978,11 +1055,11 @@ async fn wait_for_enter(
     loop {
         match cmd.recv().await {
             None | Some(Cmd::Close) => return false,
-            Some(Cmd::Data(bytes)) if bytes.iter().any(|b| *b == b'\r' || *b == b'\n') => {
+            Some(Cmd::Data(bytes, _)) if bytes.iter().any(|b| *b == b'\r' || *b == b'\n') => {
                 state.set(ConnState::Connecting);
                 return true;
             }
-            Some(Cmd::Data(_)) => {}
+            Some(Cmd::Data(..)) => {}
             Some(Cmd::Resize { cols, rows, px_w, px_h }) => *size = (cols, rows, px_w, px_h),
         }
     }
@@ -1616,6 +1693,7 @@ async fn session(
     size: &mut (u16, u16, u32, u32),
     cmd: &mut tmpsc::UnboundedReceiver<Cmd>,
     out: &Backlog,
+    unsent: &Unsent,
     state: &SharedState,
     buffered: &mut Vec<u8>,
     attempt: &mut u32,
@@ -1637,12 +1715,12 @@ async fn session(
             },
             msg = cmd.recv() => match msg {
                 None | Some(Cmd::Close) => return Outcome::Closed,
-                Some(Cmd::Data(bytes)) => keep(buffered, &bytes),
+                Some(Cmd::Data(bytes, _)) => keep(buffered, &bytes),
                 Some(Cmd::Resize { cols, rows, px_w, px_h }) => *size = (cols, rows, px_w, px_h),
             },
         }
     };
-    let outcome = shell(connection, &session, size, cmd, out, state, buffered, attempt, tunnel, retry).await;
+    let outcome = shell(connection, &session, size, cmd, out, unsent, state, buffered, attempt, tunnel, retry).await;
     // A login that ended under the shell is replaced by the next attempt, once for every user of the connection.
     if matches!(outcome, Outcome::Lost(_)) && session.is_closed() {
         connection.invalidate(&session).await;
@@ -1787,6 +1865,7 @@ async fn shell(
     size: &mut (u16, u16, u32, u32),
     cmd: &mut tmpsc::UnboundedReceiver<Cmd>,
     out: &Backlog,
+    unsent: &Unsent,
     state: &SharedState,
     buffered: &mut Vec<u8>,
     attempt: &mut u32,
@@ -1847,7 +1926,8 @@ async fn shell(
         let writes = async {
             while let Some(next) = queued.recv().await {
                 let done = match next {
-                    Cmd::Data(bytes) => write.data_bytes(bytes).await,
+                    // The room is given back once the channel has taken the bytes.
+                    Cmd::Data(bytes, _held) => write.data_bytes(bytes).await,
                     Cmd::Resize { cols, rows, px_w, px_h } => write.window_change(cols as u32, rows as u32, px_w, px_h).await,
                     Cmd::Close => break,
                 };
@@ -1858,11 +1938,15 @@ async fn shell(
             }
             Outcome::Closed
         };
-        tokio::select! {
-            outcome = writes => outcome,
+        // Pinned here, so that the write on its way still holds its room when the end of the shell is said below.
+        tokio::pin!(writes);
+        let outcome = tokio::select! {
+            outcome = &mut writes => outcome,
             outcome = commands => outcome,
             outcome = pump_output(&mut read, out, &sent) => outcome,
-        }
+        };
+        unsent.shell_ended();
+        outcome
     };
     // First of all: a session task that waits to hand this channel more goes on once nobody reads it.
     drop(read);
@@ -2353,6 +2437,9 @@ mod tests {
         flood: usize,
         /// Everything the shell was sent.
         inputs: Arc<Mutex<Vec<u8>>>,
+        /// After the shell line `hold` the server takes nothing more, and opens no window, until this is set.
+        open: Arc<std::sync::atomic::AtomicBool>,
+        holding: bool,
         index: usize,
     }
 
@@ -2431,9 +2518,19 @@ mod tests {
         }
 
         async fn data(&mut self, channel: ChannelId, data: &[u8], session: &mut Session) -> std::result::Result<(), Self::Error> {
+            // The handler runs inside the session's loop: while it waits here, nothing more is read from the client.
+            while self.holding && !self.open.load(Ordering::SeqCst) {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
             self.inputs.lock().unwrap().extend_from_slice(data);
+            // A holding server only records: an echo would fill the pane, which these tests do not read.
+            if self.holding {
+                return Ok(());
+            }
             let text = String::from_utf8_lossy(data).to_string();
-            if text.trim() == "flood" && self.flood > 0 {
+            if text.trim() == "hold" {
+                self.holding = true;
+            } else if text.trim() == "flood" && self.flood > 0 {
                 // From a task of its own, as fast as the connection takes it, so the handler returns at once.
                 let (handle, total) = (session.handle(), self.flood);
                 tokio::spawn(async move {
@@ -2464,6 +2561,7 @@ mod tests {
         resizes: Arc<Mutex<Vec<(u32, u32)>>>,
         connections: Arc<AtomicUsize>,
         inputs: Arc<Mutex<Vec<u8>>>,
+        open: Arc<std::sync::atomic::AtomicBool>,
     }
 
     /// Start the fake server on a thread of its own; it runs until the process ends.
@@ -2472,18 +2570,32 @@ mod tests {
     }
 
     fn serve_with(drop_first: bool, flood: usize) -> Running {
+        serve_windowed(drop_first, flood, server::Config::default().window_size)
+    }
+
+    fn serve_windowed(drop_first: bool, flood: usize, window_size: u32) -> Running {
         let key = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap();
         let config = Arc::new(server::Config {
             keys: vec![key.clone()],
             auth_rejection_time: Duration::from_millis(0),
             auth_rejection_time_initial: Some(Duration::from_millis(0)),
+            window_size,
             ..Default::default()
         });
+        let open = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let resizes = Arc::new(Mutex::new(Vec::new()));
         let connections = Arc::new(AtomicUsize::new(0));
         let inputs = Arc::new(Mutex::new(Vec::new()));
-        let mut fake =
-            Fake { connections: connections.clone(), drop_first, resizes: resizes.clone(), flood, inputs: inputs.clone(), index: 0 };
+        let mut fake = Fake {
+            connections: connections.clone(),
+            drop_first,
+            resizes: resizes.clone(),
+            flood,
+            inputs: inputs.clone(),
+            open: open.clone(),
+            holding: false,
+            index: 0,
+        };
         let (tx, rx) = mpsc::channel();
         thread::spawn(move || {
             let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
@@ -2495,7 +2607,7 @@ mod tests {
         });
         let addr = rx.recv().unwrap();
         let hosts = pin_server(addr, &key);
-        Running { addr, key, hosts, resizes, connections, inputs }
+        Running { addr, key, hosts, resizes, connections, inputs, open }
     }
 
     /// A known hosts file that holds `key` for the server at `addr`, in a folder of its own.
@@ -3158,6 +3270,108 @@ mod tests {
         assert_eq!(link.state(), ConnState::Connected, "a pane that moves is not ended");
         assert!(link.backlog_bytes() >= LOW_WATER);
         Box::new(link).close().unwrap();
+    }
+
+    /// The window the holding server grants: small, so that what waits is the client's own.
+    const HELD_WINDOW: usize = 64 * 1024;
+    const HELD_PIECE: usize = 4096;
+
+    /// A link to a server that has stopped taking input, and a thread that writes `total` bytes of [`pattern`] into it.
+    /// The count is what the link's writer has accepted.
+    #[allow(clippy::type_complexity)]
+    fn write_into_a_held_server(total: usize) -> (Running, SshLink, Box<dyn Read + Send>, Arc<AtomicUsize>, mpsc::Receiver<io::Result<()>>) {
+        let server = serve_windowed(false, 0, HELD_WINDOW as u32);
+        let mut link = SshLink::connect(pinned(&server), 80, 24).unwrap();
+        let mut reader = link.take_reader().unwrap();
+        let mut writer = link.take_writer().unwrap();
+        let mut greeting = vec![0u8; b"welcome 0\r\n".len()];
+        reader.read_exact(&mut greeting).unwrap();
+        writer.write_all(b"hold\n").unwrap();
+        wait_for("the hold at the server", 10, || server.inputs.lock().unwrap().ends_with(b"hold\n"));
+        let accepted = Arc::new(AtomicUsize::new(0));
+        let (tx, done) = mpsc::channel();
+        let count = accepted.clone();
+        thread::spawn(move || {
+            let mut sent = 0;
+            let result = loop {
+                if sent >= total {
+                    break Ok(());
+                }
+                let n = (total - sent).min(HELD_PIECE);
+                if let Err(e) = writer.write_all(&pattern(sent, n)) {
+                    break Err(e);
+                }
+                sent += n;
+                count.store(sent, Ordering::SeqCst);
+            };
+            let _ = tx.send(result);
+        });
+        (server, link, reader, accepted, done)
+    }
+
+    #[test]
+    fn input_for_a_server_that_takes_none_waits_within_a_bound_and_arrives_whole() {
+        use sha2::{Digest, Sha256};
+        const TOTAL: usize = 8 * 1024 * 1024;
+        let (server, link, _reader, accepted, done) = write_into_a_held_server(TOTAL);
+        thread::sleep(Duration::from_secs(2));
+        let held = accepted.load(Ordering::SeqCst);
+        // The window of the server, what waits here, and the piece that went in last.
+        let bound = HELD_WINDOW + MAX_UNSENT + HELD_PIECE;
+        assert!(held <= bound, "{held} bytes were taken from the writer for a server that takes none");
+        server.open.store(true, Ordering::SeqCst);
+        done.recv_timeout(Duration::from_secs(60)).expect("the writer never finished").unwrap();
+        wait_for("all of the input at the server", 60, || server.inputs.lock().unwrap().len() == 5 + TOTAL);
+        let inputs = server.inputs.lock().unwrap();
+        assert_eq!(Sha256::digest(&inputs[5..]), Sha256::digest(pattern(0, TOTAL)), "in order and unchanged");
+        drop(inputs);
+        Box::new(link).close().unwrap();
+    }
+
+    #[test]
+    fn closing_a_link_ends_a_write_that_waits_for_the_server() {
+        let (_server, link, _reader, accepted, done) = write_into_a_held_server(8 * 1024 * 1024);
+        wait_for("a full queue", 10, || accepted.load(Ordering::SeqCst) >= MAX_UNSENT);
+        thread::sleep(Duration::from_millis(200));
+        assert!(done.try_recv().is_err(), "the write waits");
+        let (tx, closed) = mpsc::channel();
+        thread::spawn(move || {
+            let _ = tx.send(Box::new(link).close().is_ok());
+        });
+        assert!(closed.recv_timeout(Duration::from_secs(20)).expect("the close never returned"));
+        // Either it is refused because the connection is gone, or the rest was discarded with the shell.
+        let _ = done.recv_timeout(Duration::from_secs(10)).expect("the writer is still waiting");
+    }
+
+    #[test]
+    fn the_room_for_unsent_input_is_bounded_and_given_back() {
+        let unsent = Arc::new(Unsent::default());
+        let waiter = |len: usize| {
+            let (unsent, (tx, rx)) = (unsent.clone(), mpsc::channel());
+            thread::spawn(move || {
+                let _ = tx.send(unsent.hold(len));
+            });
+            rx
+        };
+        let short = Duration::from_millis(100);
+        let long = Duration::from_secs(5);
+
+        // More than the whole room is taken when nothing else waits, and then nothing more is.
+        let paste = unsent.hold(MAX_UNSENT * 4).expect("a large write alone is taken whole");
+        let next = waiter(1);
+        assert!(next.recv_timeout(short).is_err(), "it waits");
+        drop(paste);
+        let byte = next.recv_timeout(long).unwrap().expect("room was given back");
+        assert_eq!(unsent.state().waiting, MIN_UNSENT_WEIGHT, "a tiny write counts for its bookkeeping");
+
+        // A write that waits when the shell ends is not taken, though room becomes free right after.
+        let large = waiter(MAX_UNSENT);
+        assert!(large.recv_timeout(short).is_err(), "it waits");
+        unsent.shell_ended();
+        assert!(large.recv_timeout(long).unwrap().is_none());
+        drop(byte);
+        assert_eq!(unsent.state().waiting, 0);
+        assert!(unsent.hold(MAX_UNSENT).is_some(), "the next shell has all of it");
     }
 
     #[test]
