@@ -1087,14 +1087,14 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/cookie/cookie-0.18.3.crate",
-        "sha256": "d55f2d6c30eeec7d5c6f98bd4395d4abb1895629eab97ee6522d340623615f8a",
-        "dest": "cargo/vendor/cookie-0.18.3"
+        "url": "https://static.crates.io/crates/cookie/cookie-0.18.4.crate",
+        "sha256": "6d1051564d50bd034562c2205b1757823903e6bdf5f9cc4b0bb1d3d757889010",
+        "dest": "cargo/vendor/cookie-0.18.4"
     },
     {
         "type": "inline",
-        "contents": "{\"package\": \"d55f2d6c30eeec7d5c6f98bd4395d4abb1895629eab97ee6522d340623615f8a\", \"files\": {}}",
-        "dest": "cargo/vendor/cookie-0.18.3",
+        "contents": "{\"package\": \"6d1051564d50bd034562c2205b1757823903e6bdf5f9cc4b0bb1d3d757889010\", \"files\": {}}",
+        "dest": "cargo/vendor/cookie-0.18.4",
         "dest-filename": ".cargo-checksum.json"
     },
     {

@@ -42,7 +42,7 @@ hyper-util = { version = "=0.1.21", default-features = false, features = ["tokio
 http = "=1.6.0"
 http-body-util = "=0.1.5"
 tower = { version = "=0.5.3", default-features = false, features = ["util"] }
-cookie = { version = "=0.18.3", default-features = false }
+cookie = { version = "=0.18.4", default-features = false }
 rust-embed = "=8.14.0"
 
 # TLS: rustls with the ring provider only, as in the core. The default features of tokio-rustls, instant-acme and rcgen
