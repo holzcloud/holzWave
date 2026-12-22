@@ -11408,6 +11408,517 @@ mod tests {
         assert_arrives_at(&core, &rec, c, 40, 24);
     }
 
+    // ---- every move, with real shells -------------------------------------------------------------------------
+
+    /// Reads one line and keeps it in a shell variable, then says that value, a count and the size of its terminal for
+    /// every line it reads. A value set before a move and read back after it shows that the shell is the same one.
+    #[cfg(unix)]
+    const KEEPS_A_VALUE: &str =
+        "read -r kept; echo \"set $kept\"; n=0; while read -r _; do n=$((n+1)); echo \"$kept/$n $(stty size)\"; done";
+
+    /// Which panes each tab of each workspace of each window holds, in order.
+    type Shape = Vec<(String, Vec<Vec<Vec<PaneId>>>)>;
+
+    fn shape(core: &AppCore) -> Shape {
+        lock(&core.windows)
+            .windows()
+            .map(|(label, layout)| {
+                let spaces = layout.workspaces.iter().map(|w| w.tabs.iter().map(|t| t.panes()).collect()).collect();
+                (label.to_owned(), spaces)
+            })
+            .collect()
+    }
+
+    fn window(label: &str, workspaces: &[&[&[PaneId]]]) -> (String, Vec<Vec<Vec<PaneId>>>) {
+        let workspaces = workspaces.iter().map(|tabs| tabs.iter().map(|panes| panes.to_vec()).collect()).collect();
+        (label.to_owned(), workspaces)
+    }
+
+    /// The set keeps its promises.
+    fn assert_sound(core: &AppCore, after: &str) {
+        lock(&core.windows).check_invariants().unwrap_or_else(|why| panic!("{after}: {why}"));
+    }
+
+    /// The real shells of a test: for each pane the process, and how often it was asked for its value.
+    #[cfg(unix)]
+    struct Shells {
+        core: Arc<AppCore>,
+        rec: Arc<Recorder>,
+        known: BTreeMap<PaneId, (u32, u32)>,
+        /// Grows with every look, so that a pane is given a size it did not have before.
+        looks: u32,
+    }
+
+    #[cfg(unix)]
+    impl Shells {
+        fn new(core: Arc<AppCore>, rec: Arc<Recorder>) -> Shells {
+            Shells { core, rec, known: BTreeMap::new(), looks: 0 }
+        }
+
+        /// The target of the first frame after `mark` whose changed rows of `pane` carry `needle`.
+        fn said_to(&self, pane: PaneId, needle: &str, mark: usize) -> Option<Target> {
+            self.rec.sent().into_iter().skip(mark).find_map(|(target, out)| match out {
+                Out::Frame(f) if f.pane == pane => f
+                    .changed
+                    .iter()
+                    .any(|row| {
+                        let text: String = row.runs.iter().flat_map(|r| r.0.chars()).filter(|c| *c != '\0').collect();
+                        text.contains(needle)
+                    })
+                    .then_some(target),
+                _ => None,
+            })
+        }
+
+        /// Start the shell of each pane and set its value.
+        fn start(&mut self, panes: &[PaneId]) {
+            for &pane in panes {
+                self.core.start_pane(pane, 40, 12, 0, 0).expect("starts");
+                self.core.text(pane, format!("kept{pane}x\r")).expect("the value is typed");
+                let said = format!("set kept{pane}x");
+                assert!(wait_until(WAIT, || self.rec.has_text(pane, &said)), "pane {pane} never kept its value");
+                self.known.insert(pane, (self.core.pid(pane).expect("a shell"), 0));
+            }
+        }
+
+        /// What the page that shows `pane` does with the size of its tile (the first appearance in a window, a new size
+        /// in the same one), and then: the same process, the value it was given, that size, and its output going to the
+        /// window that has the pane.
+        fn kept(&mut self, pane: PaneId, after: &str) {
+            self.looks += 1;
+            let (cols, rows) = (30 + self.looks % 60, 8 + self.looks % 17);
+            let (pid, asked) = self.known.get_mut(&pane).expect("a started pane");
+            *asked += 1;
+            let said = format!("kept{pane}x/{asked} {rows} {cols}");
+            assert_eq!(self.core.pid(pane), Some(*pid), "{after}: pane {pane} has another process");
+            let mark = self.rec.sent().len();
+            self.core.start_pane(pane, cols, rows, 0, 0).expect("a running pane only takes the size");
+            self.core.request_full(pane).expect("a full frame is asked for");
+            self.core.text(pane, "\r".into()).expect("typed");
+            assert!(wait_until(WAIT, || self.said_to(pane, &said, mark).is_some()), "{after}: pane {pane} did not say {said}");
+            let owner = lock(&self.core.windows).window_of(pane).expect("in a window").to_owned();
+            assert_eq!(self.said_to(pane, &said, mark), Some(Target::window(&owner)), "{after}: pane {pane}");
+        }
+
+        /// The layouts are `want`, sound, and every shell is still in its pane: no pane lost, none doubled.
+        fn check(&mut self, after: &str, want: &[(String, Vec<Vec<Vec<PaneId>>>)]) {
+            assert_eq!(shape(&self.core), want, "{after}");
+            assert_sound(&self.core, after);
+            let panes: Vec<PaneId> = self.known.keys().copied().collect();
+            let mut held = lock(&self.core.windows).all_panes();
+            held.sort_unstable();
+            assert_eq!(held, panes, "{after}: the panes of the layouts are the panes with a shell");
+            for pane in panes {
+                self.kept(pane, after);
+            }
+        }
+
+        /// The pane or tab is released over the window `to`, which answers as it was told.
+        fn release(&self, from: &str, pane: PaneId, kind: DropKind, to: &str) {
+            over(&self.rec, CursorSpot::Window { label: to.to_owned(), x: 5.0, y: 6.0 });
+            assert_eq!(self.core.release_outside_in(from, pane, kind), Ok(Released::Handed { to: to.to_owned() }));
+        }
+
+        /// The pane or tab is released over nothing; the new window's label.
+        fn release_on_nothing(&self, from: &str, pane: PaneId, kind: DropKind) -> String {
+            over(&self.rec, CursorSpot::Nothing);
+            match self.core.release_outside_in(from, pane, kind) {
+                Ok(Released::TornOff { label }) => label,
+                other => panic!("no window of its own: {other:?}"),
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn moves_and_swaps_within_a_window_keep_every_shell_at_the_size_of_its_tile() {
+        let (core, rec, _dir) = sh(KEEPS_A_VALUE);
+        let a = only_pane(&core);
+        let b = core.split(false).focus;
+        let c = core.new_tab().focus;
+        let d = core.new_workspace("two").focus;
+        core.select_workspace(0);
+        core.select_tab(0);
+        let mut shells = Shells::new(core.clone(), rec);
+        shells.start(&[a, b, c, d]);
+        let main = MAIN_WINDOW;
+        shells.check("before", &[window(main, &[&[&[a, b], &[c]], &[&[d]]])]);
+
+        core.move_pane_in(main, b, a, Edge::Left).unwrap();
+        shells.check("a side", &[window(main, &[&[&[b, a], &[c]], &[&[d]]])]);
+        core.move_pane_in(main, b, a, Edge::Center).unwrap();
+        shells.check("a swap", &[window(main, &[&[&[a, b], &[c]], &[&[d]]])]);
+        core.move_pane_in(main, b, c, Edge::Right).unwrap();
+        shells.check("onto another tab", &[window(main, &[&[&[a], &[c, b]], &[&[d]]])]);
+        core.move_pane_to_workspace_in(main, b, 1).unwrap();
+        shells.check("onto a chip", &[window(main, &[&[&[a], &[c]], &[&[d, b]]])]);
+        core.select_workspace(0);
+        core.move_tab_in(main, 0, 1).unwrap();
+        shells.check("a tab to another place", &[window(main, &[&[&[c], &[a]], &[&[d, b]]])]);
+        core.move_tab_to_workspace_in(main, 0, 1).unwrap();
+        shells.check("a tab onto a chip", &[window(main, &[&[&[a]], &[&[d, b], &[c]]])]);
+        // The lone pane of the only tab of a workspace: the workspace goes with the move.
+        core.move_pane_to_workspace_in(main, a, 1).unwrap();
+        let after = shape(&core);
+        assert_eq!(after[0].1.len(), 1, "the emptied workspace is gone: {after:?}");
+        shells.check("a lone pane onto a chip", &[window(main, &[&[&[d, b], &[c, a]]])]);
+        let e = core.new_workspace("three").focus;
+        shells.start(&[e]);
+        core.move_tab_to_workspace_in(main, 0, 0).unwrap();
+        shells.check("the only tab of a workspace onto a chip", &[window(main, &[&[&[d, b], &[c, a], &[e]]])]);
+        assert_eq!(shells.rec.exit_count(), 0);
+        assert!(shells.rec.closed_windows().is_empty() && shells.rec.pane_exits().is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn moves_across_windows_keep_every_shell_also_when_the_source_window_goes() {
+        let (core, rec, _dir) = sh(KEEPS_A_VALUE);
+        watch(&core, &rec);
+        let a = only_pane(&core);
+        let b = core.split(false).focus;
+        let c = core.new_tab().focus;
+        let d = core.split(false).focus;
+        core.select_tab(0);
+        let mut shells = Shells::new(core.clone(), rec);
+        shells.start(&[a, b, c, d]);
+        let main = MAIN_WINDOW;
+
+        // A pane and a tab into windows of their own, over nothing and through the palette action.
+        let w = shells.release_on_nothing(main, b, DropKind::Pane);
+        shells.check("a pane torn off", &[window(main, &[&[&[a], &[c, d]]]), window(&w, &[&[&[b]]])]);
+        core.select_tab(1);
+        core.tear_off_tab_in(main, c, false).expect("torn off");
+        let x = core.window_labels()[2].clone();
+        shells.check("a tab torn off", &[window(main, &[&[&[a]]]), window(&w, &[&[&[b]]]), window(&x, &[&[&[c, d]]])]);
+
+        // The lone pane of a window attached back: its window goes.
+        shells.release(&w, b, DropKind::Pane, main);
+        core.attach_pane_in(main, b, Some(a), Some(Edge::Right), None).expect("attached");
+        shells.check("a lone pane to the side", &[window(main, &[&[&[a, b]]]), window(&x, &[&[&[c, d]]])]);
+        // The only tab of a window attached back: its window goes.
+        shells.release(&x, c, DropKind::Tab, main);
+        core.attach_tab_in(main, c, 0).expect("attached");
+        shells.check("an only tab", &[window(main, &[&[&[a, b], &[c, d]]])]);
+        assert_eq!(shells.rec.closed_windows(), vec![w.clone(), x.clone()], "the emptied windows are destroyed");
+
+        // A pane and a tab to another window that keeps its source.
+        let y = shells.release_on_nothing(main, d, DropKind::Pane);
+        core.select_tab(0);
+        shells.release(main, b, DropKind::Pane, &y);
+        core.attach_pane_in(&y, b, None, None, Some(0)).expect("attached as a tab");
+        shells.check("a pane as a tab elsewhere", &[window(main, &[&[&[a], &[c]]]), window(&y, &[&[&[d], &[b]]])]);
+        core.select_tab(1);
+        shells.release(main, c, DropKind::Tab, &y);
+        core.attach_tab_in(&y, c, 0).expect("attached");
+        shells.check("a tab elsewhere", &[window(main, &[&[&[a]]]), window(&y, &[&[&[d], &[b], &[c]]])]);
+
+        // The only pane of `main` traded with a pane of the other window: both windows stay.
+        shells.release(main, a, DropKind::Pane, &y);
+        core.attach_pane_in(&y, a, Some(c), Some(Edge::Center), None).expect("swapped");
+        shells.check("a swap of lone panes", &[window(main, &[&[&[c]]]), window(&y, &[&[&[d], &[b], &[a]]])]);
+
+        // The only pane of `main` leaves: `main` goes and the other window carries on.
+        shells.release(main, c, DropKind::Pane, &y);
+        core.attach_pane_in(&y, c, Some(a), Some(Edge::Bottom), None).expect("attached");
+        shells.check("`main` is left empty", &[window(&y, &[&[&[d], &[b], &[a, c]]])]);
+        assert_eq!(shells.rec.closed_windows().last().map(String::as_str), Some(main));
+        core.window_closed(main); // the window system reports the destroy
+        let z = shells.release_on_nothing(&y, c, DropKind::Pane);
+        shells.check("torn off after `main` went", &[window(&y, &[&[&[d], &[b], &[a]]]), window(&z, &[&[&[c]]])]);
+        assert_eq!(shells.rec.exit_count(), 0, "the app never ended");
+        assert!(shells.rec.pane_exits().is_empty(), "no shell ended");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_window_that_closes_while_a_move_is_on_its_way_loses_no_other_pane_and_doubles_none() {
+        let (core, rec, _dir) = sh(KEEPS_A_VALUE);
+        watch(&core, &rec);
+        let a = only_pane(&core);
+        let b = core.split(false).focus;
+        let c = core.split(false).focus;
+        let w = raw_tear_off(&core, c);
+        let mut shells = Shells::new(core.clone(), rec);
+        shells.start(&[a, b, c]);
+        let main = MAIN_WINDOW;
+
+        // The target closes between the release and its answer.
+        shells.release(main, b, DropKind::Pane, &w);
+        let pid = core.pid(c).expect("a shell");
+        core.window_closed(&w);
+        assert_eq!(core.attach_pane_in(&w, b, Some(c), Some(Edge::Left), None), Err("no such window".to_owned()));
+        assert_eq!(core.attach_tab_in(&w, b, 0), Err("no such window".to_owned()));
+        assert!(wait_until(Duration::from_secs(3), || !process_exists(pid)), "the closed window's shell survived");
+        shells.known.remove(&c);
+        shells.check("the target closed", &[window(main, &[&[&[a, b]]])]);
+
+        // The source closes between the release and the answer.
+        let d = core.split(false).focus;
+        let e = core.split(false).focus;
+        shells.start(&[d, e]);
+        core.tear_off_pane_in(main, d, false).expect("torn off");
+        let x = core.window_labels()[1].clone();
+        shells.release(main, e, DropKind::Pane, &x);
+        core.attach_pane_in(&x, e, Some(d), Some(Edge::Right), None).expect("attached");
+        shells.release(&x, e, DropKind::Pane, main);
+        let pids = [core.pid(d).expect("a shell"), core.pid(e).expect("a shell")];
+        core.window_closed(&x);
+        let answer = core.attach_pane_in(main, e, Some(a), Some(Edge::Left), None).expect("answers");
+        assert_eq!(view_panes(&answer), vec![a, b], "the answer is the window as it is");
+        assert!(wait_until(Duration::from_secs(3), || pids.iter().all(|p| !process_exists(*p))), "shells survived");
+        shells.known.remove(&d);
+        shells.known.remove(&e);
+        shells.check("the source closed", &[window(main, &[&[&[a, b]]])]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_pane_whose_shell_ends_while_it_is_over_another_window_is_not_moved() {
+        let (core, rec, _dir) = sh(KEEPS_A_VALUE);
+        watch(&core, &rec);
+        let a = only_pane(&core);
+        let b = core.split(false).focus;
+        let c = core.split(false).focus;
+        let w = raw_tear_off(&core, c);
+        let mut shells = Shells::new(core.clone(), rec.clone());
+        shells.start(&[a, b, c]);
+        let main = MAIN_WINDOW;
+        over(&rec, CursorSpot::Window { label: w.clone(), x: 5.0, y: 6.0 });
+        core.drag_over_in(main, b, DropKind::Pane).expect("over the other window");
+        // It is also released there, so that the answer is on its way.
+        shells.release(main, b, DropKind::Pane, &w);
+        core.drag_over_in(main, b, DropKind::Pane).expect("still there");
+
+        core.text(b, "\u{4}".into()).expect("the end of input");
+        assert!(wait_until(WAIT, || lock(&core.windows).window_of(b).is_none()), "the shell did not end");
+        shells.known.remove(&b);
+
+        assert_eq!(core.drag_over_in(main, b, DropKind::Pane), Err("no such pane".to_owned()));
+        let mark = rec.sent().len();
+        core.drag_end_in(main).expect("the page gives the drag up");
+        assert_eq!(rec.sent().into_iter().skip(mark).collect::<Vec<_>>(), vec![(Target::window(&w), Out::DragEnd)]);
+        let answer = core.attach_pane_in(&w, b, Some(c), Some(Edge::Left), None).expect("answers");
+        assert_eq!(view_panes(&answer), vec![c]);
+        assert_eq!(core.release_outside_in(main, b, DropKind::Pane), Err("no such pane".to_owned()));
+        shells.check("the source pane exited", &[window(main, &[&[&[a]]]), window(&w, &[&[&[c]]])]);
+    }
+
+    #[test]
+    fn the_outline_in_another_window_goes_when_the_window_the_drag_started_in_closes() {
+        let (core, rec, _dir, a, _b, c, w) = three_panes("sleep 30");
+        over(&rec, CursorSpot::Window { label: MAIN_WINDOW.into(), x: 5.0, y: 6.0 });
+        core.drag_over_in(&w, c, DropKind::Pane).expect("over `main`");
+        let mark = rec.sent().len();
+
+        core.window_closed(&w);
+
+        let told: Vec<_> = rec.sent().into_iter().skip(mark).filter(|(_, o)| matches!(o, Out::DragEnd)).collect();
+        assert_eq!(told, vec![(Target::window(MAIN_WINDOW), Out::DragEnd)]);
+
+        // And the other way round: the window that shows the outline closes, and the end of the drag tells nobody.
+        let x = raw_tear_off(&core, a);
+        over(&rec, CursorSpot::Window { label: x.clone(), x: 5.0, y: 6.0 });
+        let b = panes_in(&core, MAIN_WINDOW)[0];
+        core.drag_over_in(MAIN_WINDOW, b, DropKind::Pane).expect("over the new window");
+        core.window_closed(&x);
+        let mark = rec.sent().len();
+        core.drag_end_in(MAIN_WINDOW).expect("no error");
+        assert_eq!(rec.sent().len(), mark, "nobody is left to tell");
+    }
+
+    #[test]
+    fn a_release_at_the_window_limit_is_refused_and_leaves_everything() {
+        let (core, rec, _dir) = sh("sleep 30");
+        watch(&core, &rec);
+        let a = only_pane(&core);
+        while core.window_labels().len() < holzwave_core::layout::MAX_WINDOWS {
+            let pane = core.split(false).focus;
+            raw_tear_off(&core, pane);
+        }
+        let b = core.split(false).focus;
+        let c = core.new_tab().focus;
+        let d = core.split(false).focus;
+        let before = shape(&core);
+        over(&rec, CursorSpot::Nothing);
+
+        assert_eq!(core.release_outside_in(MAIN_WINDOW, d, DropKind::Pane), Ok(Released::Cancelled));
+        assert_eq!(core.release_outside_in(MAIN_WINDOW, c, DropKind::Tab), Ok(Released::Cancelled));
+        assert!(core.tear_off_pane_in(MAIN_WINDOW, d, false).is_err());
+        assert!(core.tear_off_tab_in(MAIN_WINDOW, c, false).is_err());
+
+        assert_eq!(shape(&core), before);
+        assert_sound(&core, "at the window limit");
+        assert!(lock(&rec.opened).is_empty() && rec.closed_windows().is_empty());
+        assert!(before[0].1[0].iter().flatten().any(|p| *p == a) && before[0].1[0].iter().flatten().any(|p| *p == b));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_drop_beside_a_pane_at_the_depth_limit_is_refused_and_leaves_everything() {
+        let (core, rec, _dir) = sh(KEEPS_A_VALUE);
+        watch(&core, &rec);
+        let a = only_pane(&core);
+        let b = core.split(false).focus;
+        let c = core.split(false).focus;
+        let w = raw_tear_off(&core, c);
+        // Split the pane in focus of the other window until its tab is as deep as a tab may nest.
+        let mut deepest = c;
+        loop {
+            let view = core.split_in(&w, true).expect("the window");
+            if view.focus == deepest {
+                break;
+            }
+            deepest = view.focus;
+        }
+        let mut shells = Shells::new(core.clone(), rec);
+        shells.start(&[a, b]);
+        let before = shape(&core);
+        shells.release(MAIN_WINDOW, b, DropKind::Pane, &w);
+
+        for edge in [Edge::Left, Edge::Right, Edge::Top, Edge::Bottom] {
+            core.attach_pane_in(&w, b, Some(deepest), Some(edge), None).expect("answers");
+        }
+
+        assert_eq!(shape(&core), before, "nothing moved");
+        assert_sound(&core, "at the depth limit");
+        shells.kept(a, "at the depth limit");
+        shells.kept(b, "at the depth limit");
+        // A swap adds no depth, so it works there.
+        core.attach_pane_in(&w, b, Some(deepest), Some(Edge::Center), None).expect("swapped");
+        assert_eq!(lock(&core.windows).window_of(b), Some(w.as_str()));
+        shells.kept(b, "swapped at the depth limit");
+    }
+
+    /// Takes no input at all, and ignores the hang-up of a close.
+    #[cfg(unix)]
+    const TAKES_NOTHING: &str = "stty raw -echo; trap '' HUP; echo ready; exec sleep 1000";
+
+    /// A move or a close answers also when what was pasted is still waiting for the program to take it. Each step runs
+    /// on a thread of its own with a deadline, so a command that does not answer fails the test instead of stopping it.
+    #[cfg(unix)]
+    #[test]
+    fn a_move_and_a_close_answer_while_a_paste_waits_for_a_program_that_takes_nothing() {
+        const DEADLINE: Duration = Duration::from_secs(10);
+        fn within<T: Send + 'static>(what: &str, run: impl FnOnce() -> T + Send + 'static) -> T {
+            let (done, answer) = std::sync::mpsc::channel();
+            std::thread::spawn(move || done.send(run()));
+            answer.recv_timeout(DEADLINE).unwrap_or_else(|_| panic!("{what} did not answer"))
+        }
+        let (core, rec, _dir) = sh(TAKES_NOTHING);
+        watch(&core, &rec);
+        let a = only_pane(&core);
+        let b = core.split(false).focus;
+        let c = core.new_tab().focus;
+        let d = core.split(false).focus;
+        let w = raw_tear_off(&core, d);
+        for pane in [a, b, c, d] {
+            core.start_pane(pane, 80, 24, 0, 0).expect("starts");
+        }
+        assert!(wait_until(WAIT, || [a, b, c, d].iter().all(|p| rec.has_text(*p, "ready"))), "never ready");
+        let pids: Vec<u32> = [b, c, d].iter().map(|p| core.pid(*p).expect("a shell")).collect();
+        for pane in [a, b, c, d] {
+            let core = core.clone();
+            let outcome = within("a paste", move || core.paste(pane, "x".repeat(1 << 20), true));
+            assert_eq!(outcome, Ok(PasteOutcome::Written));
+        }
+
+        core.select_tab(0);
+        let moved = core.clone();
+        within("a move", move || moved.move_pane_in(MAIN_WINDOW, b, a, Edge::Bottom)).unwrap();
+        let closing = core.clone();
+        within("closing a pane", move || closing.close_pane_in(MAIN_WINDOW, b)).unwrap();
+        let closing = core.clone();
+        within("closing a tab", move || closing.close_tab_in(MAIN_WINDOW, 1)).unwrap();
+        let closing = core.clone();
+        let label = w.clone();
+        within("closing a window", move || closing.window_closed(&label));
+
+        assert!(wait_until(DEADLINE, || pids.iter().all(|p| !process_exists(*p))), "a shell survived its close");
+        assert_eq!(shape(&core), vec![window(MAIN_WINDOW, &[&[&[a]]])]);
+        let ending = core.clone();
+        within("the end of the app", move || ending.shutdown());
+    }
+
+    /// The most panes there are in all windows together (the core's `MAX_PANES`).
+    const PANE_LIMIT: usize = 64;
+
+    #[test]
+    fn at_the_pane_limit_a_move_between_windows_still_works_because_it_adds_no_pane() {
+        let (core, rec, _dir) = sh("sleep 30");
+        watch(&core, &rec);
+        let a = only_pane(&core);
+        // Level by level, so that the tree stays shallow.
+        while core.view().panes.len() < PANE_LIMIT {
+            for pane in core.view().panes.iter().map(|p| p.0).collect::<Vec<_>>() {
+                core.focus_pane(pane);
+                core.split(false);
+            }
+        }
+        assert_eq!(core.split(false).panes.len(), PANE_LIMIT, "a split is refused");
+        over(&rec, CursorSpot::Nothing);
+        let Ok(Released::TornOff { label }) = core.release_outside_in(MAIN_WINDOW, a, DropKind::Pane) else {
+            panic!("a pane that leaves adds none, so it gets its window")
+        };
+        let target = core.view().focus;
+        over(&rec, CursorSpot::Window { label: MAIN_WINDOW.into(), x: 5.0, y: 6.0 });
+        core.release_outside_in(&label, a, DropKind::Pane).expect("handed");
+
+        core.attach_pane_in(MAIN_WINDOW, a, Some(target), Some(Edge::Right), None).expect("answers");
+
+        assert_eq!(core.window_labels(), vec![MAIN_WINDOW.to_owned()]);
+        assert_eq!(lock(&core.windows).pane_count(), PANE_LIMIT);
+        assert_sound(&core, "at the pane limit");
+    }
+
+    #[test]
+    fn after_a_restart_each_pane_is_in_the_window_and_tab_where_the_moves_left_it() {
+        let dir = Scratch::new("moves-restart");
+        let other_frame = WindowState { x: 900, y: 40, width: 1000, height: 600, maximized: false };
+        let (left, gone) = {
+            let (core, rec) = core_in(&dir, "/bin/cat", &[]);
+            let a = only_pane(&core);
+            let b = core.split(false).focus;
+            let c = core.new_tab().focus;
+            let d = core.split(false).focus;
+            core.rename_pane(d, "logs");
+            let w = raw_tear_off(&core, b);
+            core.note_window(MAIN_WINDOW, WindowState { x: 10, y: 20, width: 800, height: 500, maximized: false });
+            core.note_window(&w, other_frame);
+            // The tab with `c` and `d` moves over, a pane is traded, then the last pane of `main` follows: `main` goes.
+            let hand = |from: &str, pane: PaneId, kind: DropKind, to: &str| {
+                over(&rec, CursorSpot::Window { label: to.to_owned(), x: 5.0, y: 6.0 });
+                assert_eq!(core.release_outside_in(from, pane, kind), Ok(Released::Handed { to: to.to_owned() }));
+            };
+            hand(MAIN_WINDOW, c, DropKind::Tab, &w);
+            core.attach_tab_in(&w, c, 0).expect("the tab");
+            hand(MAIN_WINDOW, a, DropKind::Pane, &w);
+            core.attach_pane_in(&w, a, Some(c), Some(Edge::Center), None).expect("a swap");
+            hand(MAIN_WINDOW, c, DropKind::Pane, &w);
+            core.attach_pane_in(&w, c, Some(b), Some(Edge::Bottom), None).expect("beside `b`");
+            over(&rec, CursorSpot::Nothing);
+            core.release_outside_in(&w, d, DropKind::Pane).expect("torn off");
+            let left = shape(&core);
+            assert_eq!(left.len(), 2, "{left:?}");
+            assert_eq!(left[0], window(&w, &[&[&[b, c], &[a]]]), "`main` is gone");
+            core.note_window(&left[1].0, WindowState { x: 40, y: 60, width: 700, height: 400, maximized: false });
+            core.shutdown();
+            (left, (d, w))
+        };
+
+        let (again, _rec) = core_in(&dir, "/bin/cat", &[]);
+
+        let back = shape(&again);
+        assert_eq!(back[0].0, MAIN_WINDOW, "the first window is called `main` now");
+        assert_eq!(back[0].1, left[0].1);
+        assert_eq!(back[1], left[1]);
+        assert_sound(&again, "after the restart");
+        assert_eq!(lock(&again.windows).layout(&back[1].0).and_then(|l| l.pane_name(gone.0)), Some("logs"));
+        let main = again.placement(MAIN_WINDOW, &TWO_MONITORS);
+        assert_eq!((main.size, main.position), ((1000, 600), Some((900, 40))), "the frame it had as {}", gone.1);
+        assert_eq!(again.placement(&back[1].0, &TWO_MONITORS).position, Some((40, 60)));
+    }
+
     // ---- wsh through a tunnel ---------------------------------------------------------------------------------------
 
     /// The files of a host, as the pane's saved connection sees them. It remembers every path it was asked about, so a
