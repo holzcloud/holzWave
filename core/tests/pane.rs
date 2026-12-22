@@ -600,6 +600,8 @@ struct Script {
     first_resize: Option<Receiver<()>>,
     /// How many different titles every chunk of output sets.
     titles: usize,
+    /// Output that holds this byte makes the engine panic.
+    panic_on: Option<u8>,
 }
 
 impl CountingEngine {
@@ -610,6 +612,7 @@ impl CountingEngine {
 
 impl TerminalEngine for CountingEngine {
     fn feed(&mut self, bytes: &[u8]) {
+        assert!(!self.script.panic_on.is_some_and(|byte| bytes.contains(&byte)), "scripted engine panic");
         self.spy.fed.fetch_add(bytes.len(), Ordering::Relaxed);
         let mut seen = 0u32;
         for b in bytes.iter().filter(|b| b.is_ascii_uppercase()) {
@@ -1737,5 +1740,148 @@ fn a_tap_that_is_not_read_keeps_small_pieces_of_output_together() {
     assert!(pieces.iter().all(|piece| piece.len() <= MIN_TAP_QUEUE_BYTES), "a piece is at most one read");
     assert!(pieces.len() <= 2, "{bytes} bytes wait in {} pieces", pieces.len());
     pane.close();
+    assert!(pane.join(Duration::from_secs(3)));
+}
+
+// ---- a panic on a thread of the pane ----------------------------------------------------------------------
+
+/// A link whose reader or writer panics the first time it is used.
+struct Panicking {
+    reading: bool,
+}
+
+struct Explodes;
+
+impl std::io::Read for Explodes {
+    fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+        panic!("scripted reader panic")
+    }
+}
+
+impl std::io::Write for Explodes {
+    fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+        panic!("scripted writer panic")
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Link for Panicking {
+    fn take_reader(&mut self) -> Option<Box<dyn std::io::Read + Send>> {
+        if self.reading { Some(Box::new(Explodes)) } else { NullLink::new().take_reader() }
+    }
+
+    fn take_writer(&mut self) -> Option<Box<dyn std::io::Write + Send>> {
+        Some(Box::new(Explodes))
+    }
+
+    fn process_id(&self) -> Option<u32> {
+        None
+    }
+
+    fn resize_px(&self, _: u16, _: u16, _: u32, _: u32) -> holzwave_core::Result<()> {
+        Ok(())
+    }
+
+    fn try_wait(&mut self) -> holzwave_core::Result<Option<u32>> {
+        Ok(None)
+    }
+
+    fn close(self: Box<Self>) -> holzwave_core::Result<u32> {
+        Ok(0)
+    }
+}
+
+/// A link that never ends its output, for the case where only the writer fails.
+struct Endless(Panicking, Option<mpsc::Sender<()>>);
+
+struct Waits(Receiver<()>);
+
+impl std::io::Read for Waits {
+    fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+        let _ = self.0.recv();
+        Ok(0)
+    }
+}
+
+impl Link for Endless {
+    fn take_reader(&mut self) -> Option<Box<dyn std::io::Read + Send>> {
+        let (end, waits) = mpsc::channel();
+        self.1 = Some(end);
+        Some(Box::new(Waits(waits)))
+    }
+
+    fn take_writer(&mut self) -> Option<Box<dyn std::io::Write + Send>> {
+        self.0.take_writer()
+    }
+
+    fn process_id(&self) -> Option<u32> {
+        None
+    }
+
+    fn resize_px(&self, _: u16, _: u16, _: u32, _: u32) -> holzwave_core::Result<()> {
+        Ok(())
+    }
+
+    fn try_wait(&mut self) -> holzwave_core::Result<Option<u32>> {
+        Ok(None)
+    }
+
+    fn close(self: Box<Self>) -> holzwave_core::Result<u32> {
+        Ok(0)
+    }
+}
+
+struct Attach(bool);
+
+impl RemoteAttach for Attach {
+    fn link(&self, _: u32, _: Option<u32>, _: (u16, u16), _: PaneSink) -> holzwave_core::Result<Box<dyn Link>> {
+        Ok(if self.0 {
+            Box::new(Panicking { reading: true })
+        } else {
+            Box::new(Endless(Panicking { reading: false }, None))
+        })
+    }
+
+    fn host(&self) -> String {
+        "server.example".into()
+    }
+}
+
+fn panicking_link(reading: bool) -> PaneSpec {
+    let target = RemoteTarget { session: 1, tail: None, attach: Arc::new(Attach(reading)) };
+    PaneSpec { remote: Some(target), ..PaneSpec::new("unused", 80, 24) }
+}
+
+#[test]
+fn a_panic_of_the_engine_ends_the_pane_and_its_program() {
+    let probe = Probe::default();
+    let script = Script { panic_on: Some(b'P'), ..Script::default() };
+    let (pane, _spy) = spawn_scripted(spec_sh("sleep 0.1; printf P; exec sleep 30"), &probe, script);
+    let pid = pane.pid().expect("a process");
+
+    assert!(wait_until(WAIT, || probe.exited()), "the pane still looks alive: {:?}", probe.events());
+    assert!(pane.join(Duration::from_secs(3)));
+    assert_eq!(probe.exits().len(), 1);
+    assert!(!process_exists(pid), "the program was left running");
+    assert!(pane.text("x".into()).is_err(), "an ended pane takes no input");
+}
+
+#[test]
+fn a_panic_of_the_reader_ends_the_pane() {
+    let probe = Probe::default();
+    let (pane, _spy) = spawn_scripted(panicking_link(true), &probe, Script::default());
+    assert!(wait_until(WAIT, || probe.exited()), "the pane still looks alive: {:?}", probe.events());
+    assert!(pane.join(Duration::from_secs(3)));
+}
+
+#[test]
+fn a_panic_of_the_writer_ends_the_pane() {
+    let probe = Probe::default();
+    let (pane, _spy) = spawn_scripted(panicking_link(false), &probe, Script::default());
+    pane.text("x".into()).expect("accepted");
+    assert!(wait_until(WAIT, || probe.exited()), "the pane still looks alive and drops what is typed");
     assert!(pane.join(Duration::from_secs(3)));
 }

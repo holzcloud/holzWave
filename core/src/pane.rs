@@ -50,6 +50,7 @@
 
 use std::collections::VecDeque;
 use std::io::{ErrorKind, Read, Write};
+use std::panic::{self, AssertUnwindSafe};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
@@ -1316,13 +1317,14 @@ type ReaderWrap = Box<dyn FnOnce(Box<dyn Read + Send>) -> Box<dyn Read + Send> +
 /// unread cannot finish exiting on macOS, because closing a tty waits for its output to drain, and `Pty::close`
 /// waits for the child. Draining is what lets a shell be closed in the middle of a flood.
 fn reader_main(mut reader: Box<dyn Read + Send>, queue: Arc<PaneQueue<Control>>, reaped: Arc<AtomicBool>) {
+    let queue = EndOfOutput(queue);
     let mut buf = vec![0u8; READ_CHUNK];
     let mut draining = false;
     loop {
         match reader.read(&mut buf) {
             Ok(0) => break,
             Ok(n) => {
-                if !draining && !queue.push_output(buf[..n].to_vec()) {
+                if !draining && !queue.0.push_output(buf[..n].to_vec()) {
                     draining = true;
                 }
                 if draining && reaped.load(Ordering::Relaxed) {
@@ -1334,8 +1336,28 @@ fn reader_main(mut reader: Box<dyn Read + Send>, queue: Arc<PaneQueue<Control>>,
             Err(_) => break,
         }
     }
-    // Not a control message: those are delivered before queued output and would drop the shell's last output.
-    queue.finish();
+}
+
+/// Says that the output ended when the reader thread leaves, however it leaves, so that a pane nothing reads for any more
+/// does not look alive. It is [`PaneQueue::finish`] and not a control message: those are delivered before queued output
+/// and would drop the shell's last output.
+struct EndOfOutput(Arc<PaneQueue<Control>>);
+
+impl Drop for EndOfOutput {
+    fn drop(&mut self) {
+        self.0.finish();
+    }
+}
+
+/// Closes the pane when the writer thread panics: it would otherwise go on showing output and lose what is typed.
+struct CloseOnPanic(Arc<PaneQueue<Control>>);
+
+impl Drop for CloseOnPanic {
+    fn drop(&mut self) {
+        if thread::panicking() {
+            self.0.push_control(Control::Close);
+        }
+    }
 }
 
 fn writer_main(
@@ -1343,7 +1365,9 @@ fn writer_main(
     rx: Receiver<Chunk>,
     pending: Arc<AtomicUsize>,
     replies_pending: Arc<AtomicUsize>,
+    queue: Arc<PaneQueue<Control>>,
 ) {
+    let _guard = CloseOnPanic(queue);
     for chunk in rx {
         let (bytes, reply) = match chunk {
             Chunk::Input(bytes) => (bytes, false),
@@ -2202,13 +2226,14 @@ fn engine_main<E, F, S>(
     let reaped = Arc::new(AtomicBool::new(false));
     let reader_reaped = reaped.clone();
     let writer_pending = pending.clone();
+    let writer_queue = queue.clone();
     let threads = thread::Builder::new()
         .name(format!("hw-pane-{pane}-reader"))
         .spawn(move || reader_main(reader, reader_queue, reader_reaped))
         .and_then(|_| {
             thread::Builder::new()
                 .name(format!("hw-pane-{pane}-writer"))
-                .spawn(move || writer_main(writer, rx, writer_pending, writer_replies))
+                .spawn(move || writer_main(writer, rx, writer_pending, writer_replies, writer_queue))
         });
     if let Err(e) = threads {
         let _ = pty.close();
@@ -2260,7 +2285,9 @@ fn engine_main<E, F, S>(
         anchor: None,
     };
     let _ = started.send(Ok(pid));
-    actor.run();
+    // A panic in here is a bug, and the pane must not look alive after it. What `finish` does (end the child, say
+    // `Exited`) does not use the engine that may be the one that panicked.
+    let _ = panic::catch_unwind(AssertUnwindSafe(|| actor.run()));
     actor.finish();
 }
 
