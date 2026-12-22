@@ -36,6 +36,12 @@ use crate::engine::{
 };
 use crate::links::{LinkSpan, MAX_URI_BYTES, SpanBuilder, clean_uri};
 use crate::images::{self, BoundedAlloc, DEFAULT_IMAGE_BYTES, ImageMemory, KITTY_APC_MAX_BYTES};
+
+/// The most input one pass of [`GhosttyEngine::feed`] hands to the parser before it looks at the pane's image memory: the
+/// size of one read of a pane's PTY, so a real pane is never cut and a caller that passes more is sliced. A flood of
+/// tiny pictures grows the bookkeeping by at most the records one slice can declare (about two thousand), which the
+/// budget leaves room for ([`images::IMAGE_BOOKKEEPING_BYTES`]).
+const FEED_SLICE_BYTES: usize = 64 * 1024;
 use crate::textread::{
     Cut, MAX_READ_BYTES, MAX_READ_ROWS, TextBuilder, TextRead, TextRegion, cell_is_hidden, rows_within_budget,
 };
@@ -1197,6 +1203,13 @@ pub struct GhosttyEngine {
     last_images: Option<(u64, (u32, u32))>,
     /// The allocator of `terminal`: its live bytes and its bound.
     image_alloc: &'static BoundedAlloc,
+    /// The image limit this engine was made with, which a drop of the stored pictures puts back.
+    image_bytes: u64,
+    /// How many refusals the allocator had counted at the last drop of the stored pictures (or at the start).
+    refused_seen: usize,
+    /// A drop of the stored pictures could not put the limit back (or could not lower it): the pane keeps pictures off
+    /// by holding the limit at 0, and never leaves it at the default.
+    images_off: bool,
     /// Whether [`TerminalEngine::tick_images`] moves animations on; the page turns it off for people who asked for less
     /// motion.
     animation: bool,
@@ -1315,6 +1328,9 @@ impl GhosttyEngine {
             image_iter: ImageIterator::new().map_err(eng)?,
             last_images: None,
             image_alloc,
+            image_bytes,
+            refused_seen: 0,
+            images_off: false,
             animation: true,
         };
         // Fail closed: an engine whose terminal still allows a medium is not handed out.
@@ -1339,6 +1355,32 @@ impl GhosttyEngine {
     /// refused. The bound is the most a program can make this engine hold for images; see [`images::image_memory_cap`].
     pub fn image_memory(&self) -> ImageMemory {
         self.image_alloc.memory()
+    }
+
+    /// Drop every stored picture, animation frame and placement of both screens, and let the program go on: the limit is
+    /// lowered to 0, which the library answers by deleting what it holds for pictures, and put back at once.
+    ///
+    /// The engine does this by itself between two slices of `feed` when the pane's allocator has refused a request since
+    /// the last drop (a flood of tiny pictures, frames or placements, which the byte limit does not see, has filled the
+    /// pane's cap) or when the small allocations pass [`images::image_small_budget`]; it is public so that tests can
+    /// measure it. Nothing is written into the stream, so it cannot corrupt a sequence that is half fed: a transmission that is
+    /// still open stays open. It never panics. When the limit cannot be lowered or put back the pane keeps pictures off
+    /// (the limit stays at 0 and every later transmission is refused), and [`ImageMemory::relief_failed`] says so.
+    pub fn relieve_images(&mut self) {
+        let lowered = self.terminal.set_kitty_image_storage_limit(Some(0)).is_ok();
+        let restored = lowered && self.terminal.set_kitty_image_storage_limit(Some(self.image_bytes)).is_ok();
+        if !restored {
+            self.images_off = true;
+            // Never leave the default in force after a failure; the next feed tries again.
+            let _ = self.terminal.set_kitty_image_storage_limit(Some(0));
+        }
+        self.image_alloc.note_relief(!restored);
+        self.refused_seen = self.image_alloc.memory().refused;
+    }
+
+    /// Whether a failed drop of the pictures has turned the pane's pictures off (see [`GhosttyEngine::relieve_images`]).
+    pub fn images_are_off(&self) -> bool {
+        self.images_off
     }
 
     /// The generation of the stored image `id` on the screen that is showing, `None` when there is no such image or
@@ -2038,7 +2080,20 @@ impl TerminalEngine for GhosttyEngine {
         self.command_marks.feed(bytes, |exit| push_event(queue, EngineEvent::CommandEnd { exit }));
         // Everything the terminal writes back while it parses program output is program-controlled: bound it.
         self.reply_cap.set(Some(REPLY_CAP));
-        self.terminal.vt_write(bytes);
+        let budget = images::image_small_budget(self.image_bytes);
+        if self.images_off {
+            // A drop of the pictures failed earlier: hold the limit at 0 until it can be set (never the default).
+            let _ = self.terminal.set_kitty_image_storage_limit(Some(0));
+        }
+        for slice in bytes.chunks(FEED_SLICE_BYTES) {
+            self.terminal.vt_write(slice);
+            // The byte limit does not see the records of tiny pictures, frames and placements. They fill the pane's cap
+            // (the allocator refuses what would pass it) or, if they are small allocations, pass the budget for those;
+            // either way the pane drops its pictures, between slices and never inside one.
+            if !self.images_off && images::needs_relief(&self.image_alloc.memory(), budget, self.refused_seen) {
+                self.relieve_images();
+            }
+        }
         self.reply_cap.set(None);
         if let Some(anchor) = self.search.as_mut().and_then(|active| active.anchor.as_mut()) {
             anchor.fed = true;

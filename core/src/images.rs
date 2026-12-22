@@ -50,6 +50,38 @@ pub fn image_memory_cap(image_bytes: u64) -> usize {
     usize::try_from(cap).unwrap_or(usize::MAX)
 }
 
+/// Room, on top of two screens of stored pixels, for the records that are small allocations before the pane drops its
+/// stored pictures (see [`image_small_budget`]).
+///
+/// The library keeps a record for every picture, for every animation frame and for every placement, and the byte limit
+/// does not see them: a picture of one pixel counts 4 bytes against it. What the allocator counts for them was measured
+/// on the pinned engine (`kitty_hostile.rs`, `probe_the_limit_call_frees_the_store`, debug build): one stored picture of
+/// one pixel 144 bytes, one animation frame 42, one virtual placement 146, one shown picture 331, and of these only the
+/// pixels (4 bytes of a picture or frame, 29 more for a shown picture) are small allocations. The records live in the
+/// big arrays of the library, whose growth is a request of [`REFUSE_FROM_BYTES`] or more, so the allocator's cap
+/// refuses it and the pane drops its pictures then (a million pictures reach the cap at about 800 000). The small
+/// allocations are the part the cap cannot refuse; at 4 bytes a record the budget below is not reached by any flood
+/// that was measured, which is why it is a backstop: a library whose records were small allocations would be bounded
+/// by it. 32 MiB are 8 million pixels of records beyond what two full screens hold, and leave the 32 MiB between this
+/// budget and the cap of [`image_memory_cap`] (which adds 64 MiB to two screens) for the overshoot of one slice of
+/// 64 KiB of input (a few MiB) and for a transmission that is open while the flood arrives.
+pub const IMAGE_BOOKKEEPING_BYTES: usize = 32 * 1024 * 1024;
+
+/// What the small allocations of one pane may total before the pane drops its stored pictures: two screens of stored
+/// pixels (pictures under 64 KiB are small allocations and count against the byte limit as well), plus
+/// [`IMAGE_BOOKKEEPING_BYTES`]. Always below [`image_memory_cap`] of the same limit, by 32 MiB.
+pub fn image_small_budget(image_bytes: u64) -> usize {
+    let budget = image_bytes.saturating_mul(2).saturating_add(IMAGE_BOOKKEEPING_BYTES as u64);
+    usize::try_from(budget).unwrap_or(usize::MAX)
+}
+
+/// Whether a pane has to drop its stored pictures: the small allocations passed `small_budget` (see
+/// [`image_small_budget`]), or the allocator refused a request since the last drop (`refused_seen` is the number of
+/// refusals it had counted then), which means the records and pictures of the pane have filled its cap.
+pub fn needs_relief(memory: &ImageMemory, small_budget: usize, refused_seen: usize) -> bool {
+    memory.small > small_budget || memory.refused > refused_seen
+}
+
 /// The eight bytes every PNG file starts with.
 const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
 
@@ -111,6 +143,13 @@ pub struct ImageMemory {
     pub cap: usize,
     /// How many requests have been refused.
     pub refused: usize,
+    /// Live bytes in allocations under [`REFUSE_FROM_BYTES`]: the records of pictures, frames and placements, and the
+    /// pixels of small pictures. These are never refused, so their total is what [`image_small_budget`] watches.
+    pub small: usize,
+    /// How many times the pane dropped its stored pictures because `small` passed its budget.
+    pub relieved: usize,
+    /// How many times a drop or the restore of the limit afterwards failed, which leaves the pane with pictures off.
+    pub relief_failed: usize,
 }
 
 /// The allocator of one terminal: Rust's global allocator behind libghostty's allocator interface, with a count of the
@@ -131,12 +170,23 @@ pub struct BoundedAlloc {
     peak: AtomicUsize,
     cap: usize,
     refused: AtomicUsize,
+    small: AtomicUsize,
+    relieved: AtomicUsize,
+    relief_failed: AtomicUsize,
 }
 
 impl BoundedAlloc {
     /// An allocator that refuses a request of [`REFUSE_FROM_BYTES`] or more that would take the live bytes past `cap`.
     pub fn new(cap: usize) -> Self {
-        Self { live: AtomicUsize::new(0), peak: AtomicUsize::new(0), cap, refused: AtomicUsize::new(0) }
+        Self {
+            live: AtomicUsize::new(0),
+            peak: AtomicUsize::new(0),
+            cap,
+            refused: AtomicUsize::new(0),
+            small: AtomicUsize::new(0),
+            relieved: AtomicUsize::new(0),
+            relief_failed: AtomicUsize::new(0),
+        }
     }
 
     /// The counts so far.
@@ -146,6 +196,25 @@ impl BoundedAlloc {
             peak: self.peak.load(Ordering::Relaxed),
             cap: self.cap,
             refused: self.refused.load(Ordering::Relaxed),
+            small: self.small.load(Ordering::Relaxed),
+            relieved: self.relieved.load(Ordering::Relaxed),
+            relief_failed: self.relief_failed.load(Ordering::Relaxed),
+        }
+    }
+
+    /// Count one drop of the stored pictures; `failed` when the drop or the restore of the limit did not work.
+    pub fn note_relief(&self, failed: bool) {
+        self.relieved.fetch_add(1, Ordering::Relaxed);
+        if failed {
+            self.relief_failed.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    /// Take a freed or failed request out of the count again.
+    fn give_back(&self, size: usize) {
+        self.live.fetch_sub(size, Ordering::Relaxed);
+        if size < REFUSE_FROM_BYTES {
+            self.small.fetch_sub(size, Ordering::Relaxed);
         }
     }
 
@@ -160,6 +229,9 @@ impl BoundedAlloc {
             }
             match self.live.compare_exchange_weak(live, after, Ordering::Relaxed, Ordering::Relaxed) {
                 Ok(_) => {
+                    if size < REFUSE_FROM_BYTES {
+                        self.small.fetch_add(size, Ordering::Relaxed);
+                    }
                     self.peak.fetch_max(after, Ordering::Relaxed);
                     return true;
                 }
@@ -179,13 +251,11 @@ unsafe impl RustAllocator for BoundedAlloc {
         if !self.reserve(layout.size()) {
             return Err(AllocError);
         }
-        Global.allocate(layout).inspect_err(|_| {
-            self.live.fetch_sub(layout.size(), Ordering::Relaxed);
-        })
+        Global.allocate(layout).inspect_err(|_| self.give_back(layout.size()))
     }
 
     unsafe fn deallocate(&self, ptr: NonNull<u8>, layout: Layout) {
-        self.live.fetch_sub(layout.size(), Ordering::Relaxed);
+        self.give_back(layout.size());
         // SAFETY: the caller upholds the trait's contract, and the block came from `Global.allocate` above.
         unsafe { Global.deallocate(ptr, layout) }
     }
@@ -310,6 +380,46 @@ mod tests {
         assert_eq!(image_memory_cap(64 * MIB), (2 * 64 + 64) as usize * MIB as usize);
         assert_eq!(image_memory_cap(0), 64 * MIB as usize, "even with the protocol off the terminal keeps its room");
         assert_eq!(image_memory_cap(u64::MAX), usize::MAX);
+    }
+
+    #[test]
+    fn the_small_count_follows_requests_under_the_refusal_size() {
+        let alloc = BoundedAlloc::new(1 << 20);
+        let small = alloc.allocate(layout(4096)).expect("small");
+        let big = alloc.allocate(layout(REFUSE_FROM_BYTES)).expect("a request at the refusal size is big");
+        let memory = alloc.memory();
+        assert_eq!((memory.live, memory.small), (4096 + REFUSE_FROM_BYTES, 4096), "only the small request is small");
+        unsafe { alloc.deallocate(big.cast(), layout(REFUSE_FROM_BYTES)) };
+        assert_eq!(alloc.memory().small, 4096, "a big free leaves the small count alone");
+        unsafe { alloc.deallocate(small.cast(), layout(4096)) };
+        let memory = alloc.memory();
+        assert_eq!((memory.live, memory.small), (0, 0));
+        // A grow moves a small block to a big one (and the other way) through the same two methods.
+        let block = alloc.allocate(layout(60 * 1024)).expect("block");
+        assert_eq!(alloc.memory().small, 60 * 1024);
+        let grown = unsafe { alloc.grow(block.cast(), layout(60 * 1024), layout(100 * 1024)) }.expect("grown");
+        assert_eq!((alloc.memory().live, alloc.memory().small), (100 * 1024, 0), "the grown block is big");
+        unsafe { alloc.deallocate(grown.cast(), layout(100 * 1024)) };
+        assert_eq!((alloc.memory().live, alloc.memory().small), (0, 0));
+    }
+
+    #[test]
+    fn the_small_budget_stays_under_the_cap_for_every_limit() {
+        const MIB: u64 = 1024 * 1024;
+        for limit in [0, 1, MIB, 16 * MIB, DEFAULT_IMAGE_BYTES, u64::MAX / 4] {
+            assert!(image_small_budget(limit) < image_memory_cap(limit), "limit {limit}");
+        }
+        assert_eq!(image_small_budget(DEFAULT_IMAGE_BYTES), (2 * 64 + 32) * MIB as usize, "160 MiB at the default");
+        assert_eq!(image_small_budget(u64::MAX), usize::MAX, "saturates instead of wrapping");
+    }
+
+    #[test]
+    fn a_pane_drops_its_pictures_for_the_small_budget_or_a_new_refusal() {
+        let memory = |small, refused| ImageMemory { live: 0, peak: 0, cap: 100, refused, small, relieved: 0, relief_failed: 0 };
+        assert!(!needs_relief(&memory(10, 0), 10, 0), "at the budget is not past it");
+        assert!(needs_relief(&memory(11, 0), 10, 0), "past the budget");
+        assert!(needs_relief(&memory(0, 3), 10, 2), "a refusal since the last drop");
+        assert!(!needs_relief(&memory(0, 3), 10, 3), "a refusal the last drop already answered");
     }
 
     #[test]

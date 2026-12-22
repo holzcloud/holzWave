@@ -420,6 +420,7 @@ fn hostile_twenty_thousand_one_pixel_images() {
         }
     }
     case.feed_slice(&stream);
+    assert_eq!(case.engine.image_memory().relieved, 0, "a program that is not hostile loses nothing");
     let out = case.finish(1..=20_000, 19);
     // 20 000 images of 4 bytes are 80 KB, far inside 16 MiB: all of them are kept, and the count is the only cost.
     assert_eq!(out.stored, 20_000);
@@ -464,6 +465,368 @@ fn hostile_a_million_queries_in_one_feed_leave_the_reply_buffer_inside_its_cap()
     assert!(elapsed < Duration::from_secs(20), "a million queries took {elapsed:?}");
     let out = case.finish(1..=2, 4);
     assert_eq!(out.stored, 0, "a query stores nothing");
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Counts of records: pictures, frames and placements that cost bookkeeping and almost nothing against the byte limit.
+// ---------------------------------------------------------------------------------------------------------------
+
+/// Feed `make(n)` for every `n` in `numbers`, in slices of at most 60 KiB, so the test never holds more than one slice.
+fn flood(case: &mut Case, numbers: impl Iterator<Item = u32>, mut make: impl FnMut(u32) -> Vec<u8>) {
+    let mut stream = Vec::new();
+    for n in numbers {
+        stream.extend_from_slice(&make(n));
+        if stream.len() >= 60 * 1024 {
+            case.feed_slice(&std::mem::take(&mut stream));
+        }
+    }
+    case.feed_slice(&stream);
+}
+
+/// One picture of one pixel with the id `id`, stored and not shown (a shown picture adds a placement and takes longer).
+fn tiny_picture(id: u32) -> Vec<u8> {
+    apc(&format!("a=t,f=32,s=1,v=1,i={id},q=2"), &[1, 2, 3, 4])
+}
+
+/// One picture of one pixel with the id `id`, stored and shown at the cursor (which stays where it is).
+fn shown_picture(id: u32) -> Vec<u8> {
+    apc(&format!("a=T,f=32,s=1,v=1,i={id},q=2,C=1"), &[1, 2, 3, 4])
+}
+
+/// One animation frame of one pixel on image `image`.
+fn tiny_frame(image: u32) -> Vec<u8> {
+    animation_frame(image, 1, 1, "z=40,q=2", &[9, 9, 9, 9])
+}
+
+const ALTERNATE_SCREEN: &[u8] = b"\x1b[?1049h";
+const MAIN_SCREEN: &[u8] = b"\x1b[?1049l";
+
+fn counts(case: &Case) -> String {
+    let m = case.engine.image_memory();
+    format!("live={} small={} refused={} relieved={}", m.live, m.small, m.refused, m.relieved)
+}
+
+/// The allocator's count for an empty terminal (measured in a debug build; the same on every run).
+const PROBE_EMPTY_LIVE: usize = 6_648;
+
+/// A drop of the pictures must bring the live bytes back to within this much of an empty terminal (shown pictures are the exception, see
+/// `probe_a_drop_of_shown_pictures`).
+const PROBE_FREED_WITHIN: usize = 16 * 1024;
+
+// The probe of the mechanism, measured on the pinned engine (`packaging/engine/pin.txt`), debug build, limit 16 MiB.
+// What one record costs the pane's allocator (live bytes, and the part of it that is a small allocation):
+//   one stored picture of one pixel      144 bytes (20 000: 2 871 952), 4 of them small (the pixels)
+//   one animation frame of one pixel      42 bytes (100 000: 4 194 020), 4 of them small
+//   one virtual placement                146 bytes (20 000: 2 923 732), none small
+//   one shown picture (picture+placement) 331 bytes (5 000: 1 656 088), 33 of them small
+// So the records are almost all in the big arrays of the library (their growth is a request of 64 KiB or more, which
+// the cap refuses), not in small allocations. The drop (the limit set to 0 and back) frees pictures, frames and
+// placements of both screens: 926 microseconds for 20 000 pictures, about 3 milliseconds for 100 000 pictures or frames.
+const PROBE_PICTURES: u32 = 20_000;
+const PROBE_PICTURE_LIVE: usize = 2_871_952;
+const PROBE_FRAMES: u32 = 100_000;
+const PROBE_FRAME_LIVE: usize = 4_194_020;
+const PROBE_PLACEMENTS: u32 = 20_000;
+const PROBE_PLACEMENT_LIVE: usize = 2_923_732;
+/// A drop of 100 000 records may take this long in a debug build (measured: 3.5 ms).
+const PROBE_RELIEF_BUDGET: Duration = Duration::from_millis(100);
+
+/// Whether `case`'s live bytes are back at an empty terminal's.
+fn assert_freed(case: &Case, what: &str) {
+    let live = case.engine.image_memory().live;
+    assert!(live <= PROBE_EMPTY_LIVE + PROBE_FREED_WITHIN, "{what}: {live} bytes are still live after the drop");
+}
+
+/// The relief, timed.
+fn timed_relief(case: &mut Case) -> Duration {
+    let started = Instant::now();
+    case.engine.relieve_images();
+    started.elapsed()
+}
+
+#[test]
+fn probe_the_limit_call_frees_the_store() {
+    // Pictures: 20 000 of one pixel, then the drop, then one more picture.
+    let mut case = Case::new("probe_pictures");
+    assert!(case.engine.image_memory().live <= PROBE_EMPTY_LIVE + 1024, "{}", counts(&case));
+    flood(&mut case, 1..=PROBE_PICTURES, tiny_picture);
+    let full = counts(&case);
+    let live = case.engine.image_memory().live;
+    assert!(live.abs_diff(PROBE_PICTURE_LIVE) < PROBE_PICTURE_LIVE / 10, "20 000 pictures hold {live}: {full}");
+    assert_eq!(case.engine.image_memory().relieved, 0, "20 000 pictures are no reason to drop anything");
+    let took = timed_relief(&mut case);
+    println!("PROBE pictures: full[{full}] after[{}] relief={took:?}", counts(&case));
+    assert!(took < PROBE_RELIEF_BUDGET, "{took:?}");
+    assert_freed(&case, "pictures");
+    assert!(case.engine.image_generation(1).is_none() && case.engine.image_generation(PROBE_PICTURES).is_none());
+    // The limit is back and the next picture arrives.
+    assert_eq!(case.engine.image_limits().expect("limits").storage_bytes, LIMIT);
+    case.feed(&tiny_picture(30_000));
+    assert!(case.engine.image_generation(30_000).is_some(), "the picture after the drop is stored");
+    assert!(!case.engine.images_are_off());
+    case.finish(1..=2, 9);
+
+    // The cost of the drop at 100 000 pictures.
+    let mut case = Case::new("probe_pictures_100k");
+    flood(&mut case, 1..=100_000, tiny_picture);
+    let took = timed_relief(&mut case);
+    println!("PROBE pictures_100k: relief={took:?} after[{}]", counts(&case));
+    assert!(took < PROBE_RELIEF_BUDGET, "{took:?}");
+    assert_freed(&case, "100 000 pictures");
+    case.finish(1..=2, 24);
+
+    // Frames: one picture with 100 000 animation frames; the frames go with the picture.
+    let mut case = Case::new("probe_frames");
+    case.feed(&tiny_picture(1));
+    flood(&mut case, 0..PROBE_FRAMES, |_| tiny_frame(1));
+    let live = case.engine.image_memory().live;
+    assert!(live.abs_diff(PROBE_FRAME_LIVE) < PROBE_FRAME_LIVE / 10, "{live}");
+    let took = timed_relief(&mut case);
+    println!("PROBE frames_100k: relief={took:?} after[{}]", counts(&case));
+    assert!(took < PROBE_RELIEF_BUDGET, "{took:?}");
+    assert_freed(&case, "frames");
+    assert!(case.engine.image_generation(1).is_none(), "the picture is gone with its frames");
+    case.finish(1..=2, 4);
+
+    // Virtual placements: 20 000 of one picture.
+    let mut case = Case::new("probe_placements");
+    case.feed(&tiny_picture(1));
+    flood(&mut case, 1..=PROBE_PLACEMENTS, |p| virtual_placement(1, p, 1, 1));
+    let live = case.engine.image_memory().live;
+    assert!(live.abs_diff(PROBE_PLACEMENT_LIVE) < PROBE_PLACEMENT_LIVE / 10, "{live}");
+    let took = timed_relief(&mut case);
+    println!("PROBE placements_20k: relief={took:?} after[{}]", counts(&case));
+    assert!(took < PROBE_RELIEF_BUDGET, "{took:?}");
+    assert_freed(&case, "virtual placements");
+    case.finish(1..=2, 4);
+
+    // Both screens: pictures on the main and on the alternate screen; one drop frees both.
+    let mut case = Case::new("probe_screens");
+    flood(&mut case, 1..=5_000, tiny_picture);
+    case.feed(ALTERNATE_SCREEN);
+    flood(&mut case, 5_001..=10_000, tiny_picture);
+    assert!(case.engine.image_generation(7_000).is_some());
+    case.engine.relieve_images();
+    assert!((1..=10_000u32).all(|id| case.engine.image_generation(id).is_none()), "the alternate screen is empty");
+    case.feed(MAIN_SCREEN);
+    assert!((1..=10_000u32).all(|id| case.engine.image_generation(id).is_none()), "and so is the main screen");
+    println!("PROBE screens: after[{}]", counts(&case));
+    assert_freed(&case, "both screens");
+    case.finish(1..=2, 4);
+}
+
+#[test]
+fn probe_a_drop_of_shown_pictures() {
+    // A shown picture is a picture and a placement that the terminal ties to a cell. The drop frees the picture and the
+    // placement, and the terminal keeps its record of the cell. Measured: 5 000 shown pictures hold 1 656 088 bytes,
+    // 210 632 stay after the drop (empty: 6 648).
+    let mut case = Case::new("probe_shown");
+    flood(&mut case, 1..=5_000, shown_picture);
+    case.engine.relieve_images();
+    let live = case.engine.image_memory().live;
+    println!("PROBE shown_5k: after[{}]", counts(&case));
+    assert!(live < PROBE_EMPTY_LIVE + 5_000 * 48, "{live}");
+    assert!((1..=5_000u32).all(|id| case.engine.image_generation(id).is_none()));
+    case.finish(1..=2, 5);
+}
+
+#[test]
+fn hostile_hundred_thousand_one_pixel_images() {
+    // 100 000 pictures cost 11.5 MiB of the pane's 96 MiB cap (limit 16 MiB): the byte limit does not see them and the
+    // cap does, so all of them are stored, nothing is refused and nothing is dropped.
+    let mut case = Case::new("hundred_thousand_images");
+    flood(&mut case, 1..=100_000, tiny_picture);
+    let memory = case.engine.image_memory();
+    assert_eq!((memory.refused, memory.relieved), (0, 0), "{memory:?}");
+    let out = case.finish(1..=100_000, 32);
+    assert_eq!(out.stored, 100_000);
+}
+
+#[test]
+fn hostile_a_million_one_pixel_images_fill_the_cap_and_the_pane_drops_them() {
+    let mut case = Case::new("million_images");
+    let started = Instant::now();
+    flood(&mut case, 1..=1_000_000, tiny_picture);
+    let took = started.elapsed();
+    let memory = case.engine.image_memory();
+    println!("HOSTILE million_images: {took:?} {memory:?}");
+    // 1.7 seconds in a debug build; the million would cost about 140 MiB of the 96 MiB cap.
+    assert!(took < Duration::from_secs(60), "{took:?}");
+    assert!(memory.refused >= 1, "the cap said no when the arrays wanted to grow past it: {memory:?}");
+    assert!(memory.relieved >= 1, "and the pane dropped its pictures: {memory:?}");
+    assert!(memory.peak <= memory.cap, "{memory:?}");
+    assert_eq!(memory.relief_failed, 0);
+    // The pane is usable: a picture of its own arrives and is listed.
+    case.feed(b"\x1b[H");
+    case.feed(&transmit_rgba(2, 2, "i=4000000000,c=2,r=1,q=2", &[7; 16]));
+    assert!(case.engine.image_generation(4_000_000_000).is_some(), "a picture arrives after the flood");
+    let update = case.engine.update().expect("update");
+    let listed = update.images.unwrap_or_default();
+    assert!(listed.iter().any(|p| p.image_id == 4_000_000_000), "and is on the page's list: {listed:?}");
+    let out = case.finish([4_000_000_000u32].into_iter(), 120);
+    assert_eq!(out.stored, 1);
+}
+
+#[test]
+fn hostile_millions_of_animation_frames_fill_the_cap_and_the_pane_drops_them() {
+    let mut case = Case::new("million_frames");
+    for image in [1u32, 2] {
+        case.feed(&tiny_picture(image));
+        flood(&mut case, 0..5_000, |_| tiny_frame(image));
+    }
+    let memory = case.engine.image_memory();
+    assert_eq!((memory.refused, memory.relieved), (0, 0), "10 000 frames are an ordinary animation: {memory:?}");
+    assert!(case.engine.image_generation(1).is_some() && case.engine.image_generation(2).is_some());
+    // Three million frames of 42 bytes are 126 MB of the 96 MiB cap.
+    let started = Instant::now();
+    flood(&mut case, 0..3_000_000, |_| tiny_frame(1));
+    let took = started.elapsed();
+    let memory = case.engine.image_memory();
+    println!("HOSTILE million_frames: {took:?} {memory:?}");
+    assert!(took < Duration::from_secs(60), "{took:?}");
+    assert!(memory.relieved >= 1, "{memory:?}");
+    assert!(memory.peak <= memory.cap, "{memory:?}");
+    case.finish(1..=2, 182);
+}
+
+#[test]
+fn hostile_virtual_placements_are_bounded_and_the_pane_answers() {
+    // 20 000 virtual placements of one picture and 20 000 over 1 000 pictures (about 6 seconds in a debug build, which is
+    // why the count is not higher here; 200 000 are the ignored test below). The bound is the cap and the time.
+    let mut case = Case::new("virtual_placements");
+    case.feed(&tiny_picture(1));
+    let started = Instant::now();
+    flood(&mut case, 1..=20_000, |p| virtual_placement(1, p, 1, 1));
+    let one_picture = started.elapsed();
+    for id in 2..=1_001 {
+        case.feed(&tiny_picture(id));
+    }
+    let started = Instant::now();
+    flood(&mut case, 0..20_000, |n| virtual_placement(2 + n % 1_000, 1 + n / 1_000, 1, 1));
+    let many_pictures = started.elapsed();
+    println!("HOSTILE virtual_placements: one picture {one_picture:?}, many pictures {many_pictures:?} {}", counts(&case));
+    assert!(one_picture < Duration::from_secs(60) && many_pictures < Duration::from_secs(60));
+    let out = case.finish(1..=1_001, 17);
+    assert_eq!(out.stored, 1_001, "placements cost the pictures nothing");
+}
+
+/// 200 000 virtual placements of one picture. About two and a half minutes in a debug build:
+/// `cargo test -p holzwave-core --test kitty_hostile -- --ignored two_hundred_thousand`.
+#[test]
+#[ignore = "takes about two and a half minutes"]
+fn hostile_two_hundred_thousand_virtual_placements() {
+    let mut case = Case::new("two_hundred_thousand_placements");
+    case.feed(&tiny_picture(1));
+    flood(&mut case, 1..=200_000, |p| virtual_placement(1, p, 1, 1));
+    println!("HOSTILE two_hundred_thousand_placements: {}", counts(&case));
+    case.finish(1..=1, 130);
+}
+
+#[test]
+fn hostile_ten_thousand_shown_pictures_stay_under_the_cap() {
+    // 10 000 shown pictures, about one second in a debug build; the bound is the cap.
+    let mut case = Case::new("shown_pictures");
+    let started = Instant::now();
+    flood(&mut case, 1..=10_000, shown_picture);
+    println!("HOSTILE shown_pictures: {:?} {}", started.elapsed(), counts(&case));
+    assert!(started.elapsed() < Duration::from_secs(60));
+    let out = case.finish(1..=10_000, 12);
+    assert_eq!(out.stored, 10_000);
+}
+
+#[test]
+fn hostile_floods_on_the_alternate_screen_and_across_screens_stay_under_the_cap() {
+    // On the alternate screen alone.
+    let mut case = Case::new("alternate_flood");
+    case.feed(ALTERNATE_SCREEN);
+    flood(&mut case, 1..=1_000_000, tiny_picture);
+    let memory = case.engine.image_memory();
+    println!("HOSTILE alternate_flood: {memory:?}");
+    assert!(memory.relieved >= 1 && memory.peak <= memory.cap, "{memory:?}");
+    case.feed(MAIN_SCREEN);
+    case.finish(1..=2, 122);
+
+    // Alternating: 100 000 pictures on each screen, five rounds, and then half a million frames.
+    let mut case = Case::new("alternating_flood");
+    let mut next = 1u32;
+    for round in 0..5 {
+        case.feed(if round % 2 == 0 { ALTERNATE_SCREEN } else { MAIN_SCREEN });
+        flood(&mut case, next..next + 100_000, tiny_picture);
+        next += 100_000;
+        flood(&mut case, 0..100_000, |_| tiny_frame(next - 1));
+    }
+    let memory = case.engine.image_memory();
+    println!("HOSTILE alternating_flood: {memory:?}");
+    assert!(memory.peak <= memory.cap, "{memory:?}");
+    case.finish(1..=2, 24);
+}
+
+#[test]
+fn a_flood_during_an_open_transmission_leaves_the_parser_in_working_order() {
+    let mut case = Case::new("flood_in_transmission");
+    // Most of a picture of 1 000 by 1 000 pixels (4 MB): the first chunk and 600 more of 3 072 bytes, none of them the last.
+    let raw = seeded_pixels(8, 768, 4);
+    let piece = base64(&raw);
+    case.feed_slice(&chunk_first("a=T,f=32,s=1000,v=1000,i=7,c=4,r=2,q=2", &piece, true));
+    for _ in 0..600 {
+        case.feed_slice(&chunk_next(&piece, true));
+    }
+    // The flood arrives while the transmission is open: a new command ends the old one, and the flood fills the cap.
+    flood(&mut case, 1..=1_000_000, tiny_picture);
+    let memory = case.engine.image_memory();
+    println!("HOSTILE flood_in_transmission: {memory:?}");
+    assert!(memory.relieved >= 1 && memory.peak <= memory.cap, "{memory:?}");
+    // The program finishes its picture anyway: chunks without a start are errors, and the parser is not stuck.
+    let remaining = 1_000 * 1_000 * 4 - 601 * 3072;
+    let mut sent = 0;
+    while sent < remaining {
+        let n = (remaining - sent).min(3072);
+        let more = sent + n < remaining;
+        case.feed_slice(&chunk_next(&base64(&raw[..n]), more));
+        sent += n;
+    }
+    case.feed(b"plain text after the picture\r\n");
+    case.feed(&tiny_picture(9));
+    assert!(case.engine.image_generation(9).is_some(), "a picture arrives after the transmission has ended");
+    let out = case.finish([7u32, 9].into_iter(), 123);
+    assert!(out.stored >= 1);
+}
+
+#[test]
+fn a_pane_that_dropped_its_pictures_works_again() {
+    let mut case = Case::new("works_after_the_drop");
+    flood(&mut case, 1..=1_000_000, tiny_picture);
+    assert!(case.engine.image_memory().relieved >= 1);
+    // Text, a stored and shown picture, and the page's list.
+    case.feed(b"\x1b[2J\x1b[Hhello\r\n");
+    case.feed(&transmit_rgba(2, 2, "i=77,c=2,r=1,q=2", &[3; 16]));
+    let update = case.engine.update().expect("update");
+    let listed = update.images.expect("the list changed");
+    assert_eq!(listed.iter().filter(|p| p.image_id == 77).count(), 1, "{listed:?}");
+    assert!(case.engine.screen().expect("screen").to_text().contains("hello"));
+    // The generation of the listed picture is the one the engine reports, so the page can fetch its pixels.
+    let placement = listed.iter().find(|p| p.image_id == 77).expect("listed");
+    assert_eq!(Some(placement.generation), case.engine.image_generation(77));
+    case.finish([77u32].into_iter(), 119);
+}
+
+#[test]
+fn a_pane_that_is_not_hostile_keeps_everything() {
+    // At the default limit: 2 000 pictures of 64 by 64 pixels (16 KiB each, 32 MiB), 300 placements of one of them, and
+    // on the alternate screen one picture of the size of the limit. Nothing is dropped and nothing refused.
+    let mut case = Case::with_limit("benign", 64 * MIB);
+    let pixels = seeded_pixels(3, 64 * 64, 4);
+    flood(&mut case, 1..=2_000, |id| transmit_rgba(64, 64, &format!("i={id},q=2"), &pixels));
+    flood(&mut case, 1..=300, |p| place(1, &format!("p={p},c=2,r=1,q=2")));
+    case.feed(ALTERNATE_SCREEN);
+    feed_chunked(&mut case, "a=T,f=32,s=4096,v=4096,i=1,c=10,r=5,q=2", 4096 * 4096 * 4);
+    assert!(case.engine.image_generation(1).is_some(), "the picture of the size of the limit is stored");
+    case.feed(MAIN_SCREEN);
+    let memory = case.engine.image_memory();
+    assert_eq!(memory.relieved, 0, "{memory:?}");
+    assert_eq!(memory.refused, 0, "{memory:?}");
+    let out = case.finish(1..=2_000, 404);
+    assert_eq!(out.stored, 2_000, "every picture of the main screen is stored");
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -548,8 +911,14 @@ fn the_allocator_refuses_a_flood_past_its_bound_and_the_terminal_survives() {
     assert!(case.engine.image_generation(2).is_some(), "a small image is accepted after the refusal");
     let live = case.engine.image_memory().live;
     assert!(live < held.live + 8 * MIB as usize, "the flood's buffer was freed, {live} bytes are live");
-    let out = case.finish(1..=4, 328);
-    assert_eq!(out.stored, 2);
+    // The cap said no, so the pane dropped its stored pictures (image 1 of both screens went with them) and went on: the
+    // small picture that came after the flood is the only one stored.
+    assert!(memory.relieved >= 1, "{memory:?}");
+    // The resident bound is 426 MiB: measured twice at 341 MiB, plus 25 percent. Without the drop of the pictures the
+    // same case measured 260 MiB (counted peak 184 MiB either way): after the drop the flood fills the cap a second time
+    // from freed blocks that do not fit its growing buffer, and the process maps more.
+    let out = case.finish(1..=4, 426);
+    assert_eq!(out.stored, 1);
 }
 
 #[test]

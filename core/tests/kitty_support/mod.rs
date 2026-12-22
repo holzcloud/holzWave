@@ -286,6 +286,13 @@ pub fn place(image_id: u32, extra: &str) -> Vec<u8> {
     apc(&format!("a=p,i={image_id},{extra}"), &[])
 }
 
+/// A virtual placement of a stored image for Unicode placeholders: `a=p,U=1` with its own placement id, covering `cols` by
+/// `rows` cells. A program makes as many of these as it likes, one per `placement_id`, and none of them draws anything
+/// until placeholder cells name it.
+pub fn virtual_placement(image_id: u32, placement_id: u32, cols: u32, rows: u32) -> Vec<u8> {
+    place(image_id, &format!("U=1,p={placement_id},c={cols},r={rows},q=2"))
+}
+
 /// A delete command: `a=d` plus the target keys, for example `delete("d=I,i=7")`.
 pub fn delete(spec: &str) -> Vec<u8> {
     apc(&format!("a=d,{spec}"), &[])
