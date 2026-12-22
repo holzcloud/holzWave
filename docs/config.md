@@ -980,10 +980,11 @@ The command history (SQLite, in the app data folder, readable by the user only, 
 arrive from the shell through `wsh`: add `eval "$(wsh init bash)"` to `~/.bashrc`, `eval "$(wsh init zsh)"` to `~/.zshrc`
 or `wsh init fish | source` to `~/.config/fish/config.fish`. The hook does nothing outside a holzWave pane and never makes
 the prompt wait. A command is **not** written down when it starts with a space (the shells' own "do not remember"
-convention), holds control characters or is over 4096 bytes, or contains `password`, `passwd`, `secret`, `token`,
-`api_key`, `api-key`, `apikey`, `authorization`, `bearer ` or `sshpass` (in any case). That filter is best effort and no
-guarantee: a secret typed in another form is kept, so use a leading space for such a line, and `Clear all` or
-`Shift+Delete` in the history dialog forgets. At most 100,000 uses are kept; the oldest tenth goes when it is passed.
+convention), holds control characters other than a tab or is over 4096 bytes, or contains `password`, `passwd`, `secret`,
+`token`, `api_key`, `api-key`, `apikey`, `authorization`, `bearer ` or `sshpass` (in any case). That filter is best effort
+and no guarantee: a secret typed in another form is kept, so use a leading space for such a line, and `Clear all` or
+`Shift+Delete` in the history dialog forgets. When more than 100,000 uses are kept, the oldest tenth is dropped; this is
+checked from time to time as commands come in.
 
 **`^R`.** Plain `Ctrl+R` stays with the shell: nothing binds it unless you ask. `wsh init <shell> --ctrl-r` is an opt-in
 addition that also binds `Ctrl+R` to open the history dialog of holzWave, the same one as `Cmd+Shift+H`. Put
@@ -1012,17 +1013,18 @@ filter of the store above applies on top. The command and the directory reach th
 arguments, so that quotes and a trailing backslash survive in Windows PowerShell 5.1 and in PowerShell 7; like the arguments
 of the hooks of the other shells, they are visible in the process list of your own user for a moment.
 
-**Hosts.** Every use is stored with the host it ran on. A command typed in a pane that runs a saved connection is kept
-under `ssh:{id}`, `wsl:{id}` or `docker:{id}` (`{id}` is the connection's id in `connections.json`), every other command
-under `local`. The history dialog and the sidebar list show the commands of the host the focused pane runs on, so a pane on
-a server finds what was typed on that server and a local pane finds the local ones. `Shift+Delete` and `Clear all` forget
-on every host. A Files or Preview pane counts as local.
+**Hosts.** Every use is stored with the host of the pane that reported it: `ssh:{id}`, `wsl:{id}` or `docker:{id}` for a
+pane that runs a saved connection (`{id}` is the connection's id in `connections.json`), `local` for every other pane. The
+history dialog and the sidebar list show the commands of the host the focused pane runs on. `Shift+Delete` and `Clear all`
+forget on every host. A Files or Preview pane counts as local.
 
-**Other hosts.** Commands typed on other hosts are not recorded yet. The shell on the far side of an SSH, WSL or Docker pane
-has no `wsh` and no hook, and the hooks above do nothing outside a holzWave pane. The way in is `wsh` on the remote host
-reaching holzWave over an SSH tunnel, which is not built; a command that does reach holzWave from a pane that runs a saved
-connection is stored under that connection and found from the panes that run it. An `ssh` typed in a local pane is a local
-pane: what you type after it is not recorded either. The directory of a command from another host is not recorded.
+**Other hosts.** Commands typed on other hosts are not recorded. The shell on the far side of an SSH, WSL or Docker pane is
+not given the app's socket, so the hooks above do nothing there, and the list of a pane that runs a connection has no
+commands from that host. The `wsh` tunnel of a saved SSH connection, which is off until `Use wsh on this host` is ticked
+for it, does reach holzWave from the host, but it takes no history: `wsh hist` is refused over it, so a command cannot be
+reported through it and the history dialog cannot be opened from there. An `ssh` typed in a local pane is a local pane:
+what you type after it is not recorded either. Nothing is recorded in a session on a holzWave server or in the browser
+build, whose shells get no socket, nor in a terminal that an integration opened (such as `Shell` in the Context section).
 
 **Sync.** History is not synced. It is a database, not a file per item, so it cannot be carried entry by entry, and a
 command forgotten with `Shift+Delete` must not come back on another computer (deletions of themes and widgets do travel,
