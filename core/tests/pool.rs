@@ -150,6 +150,31 @@ fn a_listing_stops_asking_when_it_is_full() {
     }
 }
 
+// ---- how a save writes ------------------------------------------------------------------------------------------
+
+/// The new content of a private file is never in a file that others may read, and whatever stands at the temporary name
+/// is not written through.
+#[cfg(unix)]
+#[test]
+fn a_save_over_sftp_writes_a_private_file_privately_and_follows_no_link() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let rig = Rig::new("private-save");
+    let secret = rig.root.join("secret.txt");
+    std::fs::write(&secret, "old").unwrap();
+    std::fs::set_permissions(&secret, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let files = rig.files();
+    files.write(secret.to_str().unwrap(), b"new").unwrap();
+    assert_eq!(std::fs::read_to_string(&secret).unwrap(), "new");
+    assert_eq!(std::fs::metadata(&secret).unwrap().permissions().mode() & 0o7777, 0o600);
+    assert_eq!(*rig.server.seen.sftp_write_modes.lock().unwrap(), [0o600], "the mode while the bytes came in");
+
+    symlink(rig.root.join("b.txt"), rig.root.join("a.txt.holzwave-tmp")).unwrap();
+    files.write(&format!("{}/a.txt", rig.root()), b"saved").unwrap();
+    assert_eq!(std::fs::read_to_string(rig.root.join("a.txt")).unwrap(), "saved");
+    assert_eq!(std::fs::read_to_string(rig.root.join("b.txt")).unwrap(), "beta", "the link was not written through");
+    assert!(!rig.root.join("a.txt").is_symlink());
+}
+
 // ---- the tracer -------------------------------------------------------------------------------------------------
 
 #[test]

@@ -297,6 +297,8 @@ pub struct Seen {
     pub disconnects: AtomicUsize,
     /// `sftp` subsystems started.
     pub sftp_sessions: AtomicUsize,
+    /// The mode of each file opened for writing, as it was while its bytes came in.
+    pub sftp_write_modes: Mutex<Vec<u32>>,
     /// Made-up directory entries handed out.
     pub sftp_listed: AtomicUsize,
     /// The path of every Unix socket forward request, in order.
@@ -1068,7 +1070,7 @@ impl russh_sftp::server::Handler for Files {
         }
     }
 
-    async fn open(&mut self, id: u32, path: String, flags: OpenFlags, _a: FileAttributes) -> Result<SftpHandle, Self::Error> {
+    async fn open(&mut self, id: u32, path: String, flags: OpenFlags, a: FileAttributes) -> Result<SftpHandle, Self::Error> {
         if flags.contains(OpenFlags::WRITE) {
             self.log("open-write", &path);
             if self.options.sftp_deny_upload {
@@ -1081,8 +1083,19 @@ impl russh_sftp::server::Handler for Files {
             .read(flags.contains(OpenFlags::READ))
             .write(flags.contains(OpenFlags::WRITE))
             .create(flags.contains(OpenFlags::CREATE))
-            .truncate(flags.contains(OpenFlags::TRUNCATE));
+            .truncate(flags.contains(OpenFlags::TRUNCATE))
+            .create_new(flags.contains(OpenFlags::EXCLUDE));
+        // As `sshd` does: a new file has the mode the client asks for.
+        #[cfg(unix)]
+        if let Some(mode) = a.permissions {
+            std::os::unix::fs::OpenOptionsExt::mode(&mut options, mode & 0o7777);
+        }
         let file = options.open(path).map_err(|e| io_status(&e))?;
+        #[cfg(unix)]
+        if flags.contains(OpenFlags::WRITE) {
+            let mode = std::os::unix::fs::PermissionsExt::mode(&file.metadata().map_err(|e| io_status(&e))?.permissions());
+            self.seen.sftp_write_modes.lock().unwrap().push(mode & 0o7777);
+        }
         Ok(SftpHandle { id, handle: self.handle(Open::File(file)) })
     }
 

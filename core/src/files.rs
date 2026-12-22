@@ -492,8 +492,8 @@ enum Mode {
     Exact(u32),
 }
 
-/// The mode a file is made with while its bytes are written, when the caller will set another one afterwards: nobody but the
-/// owner reads or runs a half-written file.
+/// The mode a file is made with while its bytes are written, when another one is set afterwards: nobody but the owner reads
+/// or runs a half-written file.
 const MODE_WHILE_WRITING: u32 = 0o600;
 
 impl SftpSource {
@@ -504,19 +504,25 @@ impl SftpSource {
         let path = path.to_owned();
         let aside = format!("{path}{TMP_SUFFIX}");
         let old = format!("{path}{OLD_SUFFIX}");
-        // The closure may run twice (a lost connection is made again once): the temporary file is opened with truncate,
-        // so a second run writes it afresh. A message that cannot be an `sftp::Error` comes back as the inner `Err`.
+        // The closure may run twice (a lost connection is made again once): a temporary file that stands there is removed
+        // and made anew. A message that cannot be an `sftp::Error` comes back as the inner `Err`.
         self.run(|c| {
             let (path, aside, old) = (path.clone(), aside.clone(), old.clone());
             async move {
                 let existing = c.metadata(path.clone()).await.ok();
                 let wrote = async {
-                    let flags = OpenFlags::CREATE | OpenFlags::TRUNCATE | OpenFlags::WRITE;
-                    let mut file = match mode {
-                        Mode::KeepOld => c.open_with_flags(aside.clone(), flags).await?,
-                        Mode::Exact(_) => {
-                            let mut attrs = russh_sftp::protocol::FileAttributes::empty();
-                            attrs.permissions = Some(MODE_WHILE_WRITING);
+                    // Exclusive: what stands at the name, a link among it, is never written through. A file that
+                    // replaces another or gets another mode is private while its bytes come in.
+                    let flags = OpenFlags::CREATE | OpenFlags::EXCLUDE | OpenFlags::WRITE;
+                    let mut attrs = russh_sftp::protocol::FileAttributes::empty();
+                    if existing.is_some() || matches!(mode, Mode::Exact(_)) {
+                        attrs.permissions = Some(MODE_WHILE_WRITING);
+                    }
+                    let mut file = match c.open_with_flags_and_attributes(aside.clone(), flags, attrs.clone()).await {
+                        Ok(file) => file,
+                        // Something stands there: a leftover of an earlier save, or a link.
+                        Err(_) => {
+                            let _ = c.remove_file(aside.clone()).await;
                             c.open_with_flags_and_attributes(aside.clone(), flags, attrs).await?
                         }
                     };
