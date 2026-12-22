@@ -24,7 +24,7 @@ export default async function ({ page, url, errors }) {
 
   // Where they sit: after the pane count, before the renderer; only Kubernetes and Azure have one.
   const order = await page.locator("#status > *").evaluateAll((n) => n.map((x) => x.className.replace("seg label ", "")));
-  assert.deepEqual(order, ["mode", "notice", "conns", "panes", "ctx-seg", "ctx-seg", "renderer", "encoding", "version"]);
+  assert.deepEqual(order, ["mode", "notice", "conns", "panes", "ctx-seg", "ctx-seg", "renderer", "encoding", "version", "settings-seg"]);
   assert.equal(await page.locator(part("kube", "ctx-text")).textContent(), "⎈ prod-eu/payments");
   assert.equal(await page.locator(part("azure", "ctx-text")).textContent(), "az holz-prod");
   assert.equal(await page.locator("#status .ctx-seg").count(), 2);

@@ -163,16 +163,17 @@
 
 /* ---- status line ------------------------------------------------------------------------------------------- */
 
-/* As high as the token (28 px at 100 %, its top hairline included) and a size container: the segments on the right give way to
-   the width of the strip itself, in rem, so a larger UI scale gives way earlier (docs/design.md 6.2). */
+/* The token high (28 px at 100 %) under its top hairline, as the tab row is, so a segment is a whole token and a control in it meets the
+   floor; and a size container: the segments on the right give way to the width of the strip itself, in rem, so a larger UI scale
+   gives way earlier (docs/design.md 6.2). */
 #status {
-  box-sizing: border-box; display: flex; align-items: stretch; flex: none; height: var(--hw-hit); min-width: 0; overflow: hidden;
+  box-sizing: border-box; display: flex; align-items: stretch; flex: none; height: calc(var(--hw-hit) + 1px); min-width: 0; overflow: hidden;
   container-type: inline-size;
   background: var(--hw-ground-2); border-top: 1px solid var(--hw-line); color: var(--hw-dim);
   user-select: none; -webkit-user-select: none; cursor: default;
 }
 #status .seg {
-  display: block; flex: none; padding: 0 .833rem; line-height: calc(var(--hw-hit) - 1px); white-space: nowrap;
+  display: block; flex: none; padding: 0 .833rem; line-height: var(--hw-hit); white-space: nowrap;
   border-right: 1px solid var(--hw-line);
 }
 #status .seg:empty { display: none; }
@@ -191,7 +192,7 @@
    is the right border of the segment before it, so it has no border of its own (two would be 2 px). */
 #status button.settings-seg {
   flex: none; font: inherit; letter-spacing: inherit; text-transform: uppercase; color: inherit; background: none; border: 0;
-  border-radius: 0; cursor: pointer; padding: 0 .833rem; line-height: calc(var(--hw-hit) - 1px); white-space: nowrap;
+  border-radius: 0; cursor: pointer; padding: 0 .833rem; line-height: var(--hw-hit); white-space: nowrap;
 }
 /* Under the pointer: the wash, and the text underlined as the second cue. The keyboard gets the 2 px ring, inside the segment. */
 #status button.settings-seg:hover { background: var(--hw-rose-wash); color: var(--hw-ink); text-decoration: underline; }
@@ -336,7 +337,7 @@
    label: it keeps its case and its spacing. The word PRODUCTION has an underline and the mark `!` besides the warn colour. */
 #status button.ctx-seg {
   flex: none; font: inherit; letter-spacing: inherit; text-transform: uppercase; color: inherit; background: none; border: 0;
-  border-right: 1px solid var(--hw-line); border-radius: 0; cursor: pointer; padding: 0 .833rem; line-height: calc(var(--hw-hit) - 1px);
+  border-right: 1px solid var(--hw-line); border-radius: 0; cursor: pointer; padding: 0 .833rem; line-height: var(--hw-hit);
   white-space: nowrap;
 }
 /* Under the pointer: the wash, and the text underlined as the second cue. */

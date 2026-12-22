@@ -625,15 +625,16 @@ async function barBoxes(page, px) {
 }
 
 /**
- * The status line is `--hw-hit` high (docs/design.md section 6, "Size tokens for touch"): 28 px at 100 %, never under 28 px (75 %, where the
- * `rem` form alone would give 21 px), and it grows with the root at 200 %.
+ * The status line is `--hw-hit` high under its top hairline, as the tab row is (docs/design.md section 6, "Size tokens for touch"): 28 px and
+ * the hairline at 100 %, never under 28 px (75 %, where the `rem` form alone would give 21 px), and it grows with the root at 200 %. So a
+ * segment in it is a whole token and a button there meets the floor.
  */
 async function statusSizeCase(page, url) {
   await open(page, url);
   await showView(page, BAR_VIEW);
   for (const [px, hit, label] of [[12, 28, "100 %"], [9, 28, "75 %"], [24, 56, "200 %"]]) {
     const now = await barBoxes(page, px);
-    assert.deepEqual([now.hit, now.status], [hit, hit], `${label}: the status line is as high as the token`);
+    assert.deepEqual([now.hit, now.status], [hit, hit + 1], `${label}: the status line is the token under its hairline`);
   }
   await barBoxes(page, 12);
 }
@@ -1215,16 +1216,17 @@ async function scaleCase(page, url) {
   assert.equal(big.token, "42px");
   assert.equal(big.head, 42, "the header follows the root font size");
   // The bar and the status line are derived from the hit floor (`--hw-hit`, 42 px here): the title row is the token plus 4 rem/12 (48 px),
-  // the tab row the token plus its hairline (43 px) and the bar's own hairline below them is 1 px.
+  // the tab row and the status line the token plus its hairline (43 px) and the bar's own hairline below them is 1 px.
   assert.equal(big.bar, 92, "the bar follows it too");
-  assert.equal(big.status, 42, "the status line is as high as the token");
+  assert.equal(big.status, 43, "the status line is the token under its hairline, as the tab row is");
   const rows = Math.floor((big.canvas - 42 - PAD) / ROW_PX);
   assert.deepEqual(big.resizes.map((r) => r.rows), [rows, rows], "the resize payload is the grid below the header");
 
   const odd = await scaled(13);
   assert.equal(odd.token, "30px", "28/12 of 13 px, snapped to a device pixel");
   assert.equal(odd.head, 30);
-  const rows13 = Math.floor((odd.canvas - 30 - PAD) / ROW_PX);
+  // The page reads the canvas as `clientHeight`, which is a whole number of pixels, and 13 px is a root with a fractional strip (31.33 px).
+  const rows13 = Math.floor((Math.round(odd.canvas) - 30 - PAD) / ROW_PX);
   assert.deepEqual(odd.resizes.map((r) => r.rows), [rows13, rows13]);
 
   const small = await scaled(9, false); // UI scale 75 %: the rem form alone would give 21 px, the floor holds

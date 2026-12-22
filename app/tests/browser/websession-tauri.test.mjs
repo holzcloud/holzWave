@@ -26,7 +26,7 @@ export default async function ({ page, url, errors }) {
   assert.equal(await page.locator("#status .seg.web").count(), 0, "the strip is the one it always was: no segment of the web build");
   assert.deepEqual(
     await page.locator("#status > *").evaluateAll((n) => n.map((x) => x.className.replace("seg label ", ""))),
-    ["mode", "notice", "conns", "panes", "renderer", "encoding", "version"],
+    ["mode", "notice", "conns", "panes", "renderer", "encoding", "version", "settings-seg"],
   );
   const sheets = await page.evaluate(() => Array.from(document.querySelectorAll('link[rel="stylesheet"]')).map((l) => new URL(l.href).pathname));
   assert.ok(!sheets.some((s) => /websession|account/.test(s)), "no style sheet of the web layers is loaded");

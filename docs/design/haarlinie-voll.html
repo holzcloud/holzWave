@@ -209,7 +209,7 @@ p.lead{margin:6px 0 0;color:var(--ink2);max-width:70ch}
 .sec .i.on{background:var(--wash);color:var(--rose);box-shadow:inset 2px 0 var(--rose)}
 .input{margin:4px 12px;border:1px solid var(--edge);border-radius:6px;padding:2px 8px;color:var(--ink3)}
 .sec .input{display:flex;align-items:center;min-height:var(--hit)}
-.status{height:var(--hit);background:var(--ground2);border-top:1px solid var(--edge);flex:none;font-size:10px}
+.status{height:calc(var(--hit) + 1px);background:var(--ground2);border-top:1px solid var(--edge);flex:none;font-size:10px}
 .status span{padding:0 10px;height:100%;display:flex;align-items:center;gap:5px;color:var(--ink3);letter-spacing:.08em;text-transform:uppercase;border-right:1px solid var(--edge);white-space:nowrap}
 .status span:last-child{border:0}
 /* The way into Settings: the last segment of the strip (docs/design.md 6.40). The segment look above is its rest state; the two classes draw the other states. */

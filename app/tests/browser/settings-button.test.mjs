@@ -10,8 +10,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { APP_DIR, callsOf } from "./lib.mjs";
+import { boxesBelow, hitPx, open as openScaled } from "./hit-lib.mjs";
 
-export default async function ({ page, url, errors }) {
+export default async function ({ engine, page, url, errors }) {
   page.setDefaultTimeout(5000); // a dialog that never appears fails here, not at the runner's 30 s limit
   await openCase(page, url);
   await titleCase(page, url);
@@ -19,6 +20,8 @@ export default async function ({ page, url, errors }) {
   await stateCase(page, url);
   await narrowCase(page, url);
   await tabletCase(page, url);
+  await floorCase(page, url);
+  await modesCase(engine, page, url);
   assert.deepEqual(errors, [], "the page reported errors");
 }
 
@@ -279,4 +282,72 @@ async function tabletCase(page, url) {
     return chipSlot() === chipSlot() && document.querySelectorAll("#status .vault-seg").length;
   });
   assert.equal(again, 1, "one place for the chip");
+}
+
+/**
+ * The hit floors: with a mouse the button is at least the token (28 px at 100 % and at 75 %) high and wide, and it grows with the token at
+ * 200 %. The token is read from the page (a probe with `height: var(--hw-hit)`), never typed here. This case passes with the rules of the
+ * strip alone; it is kept as a pin.
+ */
+async function floorCase(page, url) {
+  for (const scale of [100, 75, 200]) {
+    await openScaled(page, url, scale);
+    await page.waitForFunction((px) => getComputedStyle(document.documentElement).fontSize === px, `${(12 * scale) / 100}px`);
+    const h = await hitPx(page);
+    assert.equal(h, Math.max(28, (28 * scale) / 100), `${scale} %: the token is 28 px, and grows with the scale above 100 %`);
+    assert.deepEqual(await boxesBelow(page, "#status", h, "button.settings-seg"), [], `${scale} %: the button is under ${h} px`);
+    const size = await button(page).evaluate((n) => {
+      const r = n.getBoundingClientRect();
+      return [r.width, r.height];
+    });
+    assert.ok(size[0] >= h - 0.5 && size[1] >= h - 0.5, `${scale} %: the button is ${size.join(" by ")}, the floor ${h}`);
+  }
+  // A tablet is a layout class on the root: the token is 44 px there even with a mouse, and the strip and the button follow it.
+  await openScaled(page, url, 100);
+  assert.equal(await hitPx(page), 28, "28 px with a mouse at 100 %");
+  await page.evaluate(() => document.documentElement.classList.add("layout-tablet"));
+  const h = await hitPx(page);
+  assert.equal(h, 44, "44 px on a tablet");
+  assert.deepEqual(await boxesBelow(page, "#status", h, "button.settings-seg"), [], "on a tablet the button is under 44 px");
+}
+
+/**
+ * contrast-high, forced colours and reduced motion. The hairline and the ink come from tokens (the computed colours are not
+ * transparent and the cue under the pointer is still the underline); with forced colours (Chromium only) the ring is `Highlight`, read
+ * against a probe that is drawn with `outline-color: Highlight`; with motion-reduce the button has no transition and no animation.
+ */
+async function modesCase(engine, page, url) {
+  await open(page, url, { os: "linux" });
+  await page.evaluate(() => document.documentElement.classList.add("contrast-high", "motion-reduce"));
+  const line = await page.evaluate(() => {
+    const strip = document.getElementById("status");
+    const before = document.querySelector("#status button.settings-seg").previousElementSibling;
+    return { edge: getComputedStyle(before).borderRightColor, width: getComputedStyle(before).borderRightWidth, ink: getComputedStyle(strip).color };
+  });
+  assert.notEqual(line.edge, "rgba(0, 0, 0, 0)", "contrast-high: the hairline before the button is drawn");
+  assert.equal(line.width, "1px", "the hairline is 1 px");
+  assert.equal(await css(page, "color"), line.ink, "the button takes the ink of the strip, which contrast-high swaps");
+  assert.equal(await css(page, "color"), await token(page, "--hw-dim", "color"), "and that ink is the dim token of the mode");
+  await button(page).hover();
+  assert.ok((await css(page, "textDecorationLine")).includes("underline"), "contrast-high: the underline still shows under the pointer");
+  assert.equal(await css(page, "transitionDuration"), "0s", "motion-reduce: no transition");
+  assert.equal(await css(page, "animationName"), "none", "motion-reduce: no animation");
+
+  if (engine === "chromium") {
+    await keyboardTo(page);
+    await page.emulateMedia({ forcedColors: "active" });
+    const ring = await page.evaluate(() => {
+      const node = document.querySelector("#status button.settings-seg");
+      const probe = document.createElement("div");
+      probe.style.cssText = "outline: 2px solid Highlight";
+      document.body.append(probe);
+      const want = getComputedStyle(probe).outlineColor;
+      probe.remove();
+      const style = getComputedStyle(node);
+      return { got: style.outlineColor, want, width: style.outlineWidth, style: style.outlineStyle };
+    });
+    assert.deepEqual([ring.style, ring.width], ["solid", "2px"], "forced colours: the ring stays 2 px");
+    assert.equal(ring.got, ring.want, "forced colours: the ring is Highlight");
+    await page.emulateMedia({ forcedColors: "none" });
+  }
 }
