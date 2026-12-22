@@ -359,8 +359,37 @@ async function switchedWorkspaceTabCase(page, url) {
   }
 }
 
+/** A pane's shell ends while its header is held: the outline goes and the release moves nothing. */
+async function exitedPaneCase(page, url) {
+  const without = {
+    ...HELD,
+    workspaces: [{ ...HELD.workspaces[0], pane_ids: [2, 3, 4] }, HELD.workspaces[1]],
+    tabs: [{ ...HELD.tabs[0], focus: 2, pane_ids: [2] }, HELD.tabs[1], HELD.tabs[2]],
+    focus: 2,
+    panes: [[2, { x: 0, y: 0, w: 1, h: 1 }]],
+    dividers: [],
+  };
+  for (const [why, to] of [
+    ["onto a pane", (h) => h.bottom],
+    ["onto a tab", (h) => h.tab(1)],
+    ["onto a chip", (h) => h.chip(1)],
+    ["outside the window", (h) => ({ x: h.width + 50, y: 200 })],
+  ]) {
+    const h = await held(page, url);
+    await h.pick(h.grip);
+    assert.equal(await h.over(h.bottom), 1);
+    await emit(page, "pane-exit", { pane: 1, code: 0 });
+    await h.change(without);
+    assert.equal(await h.outlines(), 0, "the source pane exited: the outline goes without a move of the pointer");
+    assert.equal(await h.over(await to(h)), 0, `a pane that exited ${why}: no outline`);
+    await page.mouse.up();
+    await page.waitForTimeout(100);
+    assert.deepEqual(await h.moves(), [], `a pane that exited ${why}: nothing moves`);
+  }
+}
+
 async function interruptedCases(page, url) {
-  for (const one of [closedTabCase, switchedWorkspaceTabCase]) await one(page, url);
+  for (const one of [closedTabCase, switchedWorkspaceTabCase, exitedPaneCase]) await one(page, url);
 }
 
 /**

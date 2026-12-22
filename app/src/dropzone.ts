@@ -98,6 +98,19 @@ function listed(ids: unknown): number[] | null {
   return Array.isArray(ids) && ids.length > 0 && ids.every((id): id is number => Number.isSafeInteger(id)) ? ids : null;
 }
 
+/**
+ * Whether the window still holds `pane`, in a shown tab or not: false once its shell ended and the layout let it go, or
+ * it went to another window. A view that does not list the panes of its workspaces cannot say, and refuses nothing.
+ */
+export function windowHolds(
+  view: { panes: readonly (readonly [number, unknown])[]; workspaces: readonly { pane_ids?: unknown }[] },
+  pane: number,
+): boolean {
+  const lists = view.workspaces.map((w) => listed(w.pane_ids));
+  if (lists.every((ids) => ids === null)) return true;
+  return view.panes.some(([id]) => id === pane) || lists.some((ids) => ids?.includes(pane));
+}
+
 /** The panes of a tab; a view without the list says only which one has the focus. */
 const panesOfTab = (tab: { focus: number; pane_ids?: unknown }): number[] => listed(tab.pane_ids) ?? [tab.focus];
 

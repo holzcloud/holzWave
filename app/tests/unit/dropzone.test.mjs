@@ -22,6 +22,7 @@ import {
   sideTakes,
   tabNow,
   tabTakes,
+  windowHolds,
 } from "../../dist/dropzone.js";
 import { leavePane } from "../../dist/frames.js";
 
@@ -272,4 +273,11 @@ test("a tab that is held is found again by its panes, and not at all when that i
   const bare = holdTab({ tabs: [{ focus: 1 }, { focus: 3 }], workspaces: [{}] }, 1);
   assert.equal(tabNow({ tabs: [{ focus: 3 }] }, bare), 0);
   assert.equal(tabNow({ tabs: [{ focus: 1 }] }, bare), -1);
+});
+
+test("a pane is held by the window while a tab or a workspace lists it", () => {
+  const view = { panes: [[1, R]], workspaces: [{ pane_ids: [1, 2] }, { pane_ids: [5] }] };
+  for (const id of [1, 2, 5]) assert.equal(windowHolds(view, id), true, `pane ${id}`);
+  assert.equal(windowHolds(view, 3), false, "no tab holds it any more");
+  assert.equal(windowHolds({ panes: [[1, R]], workspaces: [{}, { pane_ids: "1" }] }, 3), true, "a view without the lists refuses nothing");
 });

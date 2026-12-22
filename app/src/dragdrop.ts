@@ -42,6 +42,7 @@ import {
   sideTakes,
   tabNow,
   tabTakes,
+  windowHolds,
   type Under,
   type Zone,
 } from "./dropzone.js";
@@ -128,7 +129,7 @@ function sourceOf(e: PointerEvent): Source | null {
 
 /** What was picked up as it is in `view` (a tab may be at another place in the strip), or null when it is gone. */
 function found(source: Source, view: View): Source | null {
-  if (source.kind === "pane") return source;
+  if (source.kind === "pane") return windowHolds(view, source.pane) ? source : null;
   const index = tabNow(view, source.held);
   return index < 0 ? null : { ...source, index };
 }
