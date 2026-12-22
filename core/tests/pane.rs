@@ -1992,3 +1992,18 @@ fn a_size_report_of_a_mirrored_session_is_not_sent_along_with_a_paste() {
     pane.close();
     assert!(pane.join(Duration::from_secs(3)));
 }
+
+#[test]
+fn a_paste_cue_into_a_held_pane_says_that_nothing_was_pasted() {
+    let probe = Probe::default();
+    // The program turned on bracketed paste, where a cue is bytes for it, and then failed.
+    let spec = PaneSpec { linger: Some(Duration::from_secs(60)), ..spec_sh("printf '\\033[?2004h'; exit 3") };
+    let pane = spawn(spec, &probe);
+    assert!(wait_until(WAIT, || probe.events().contains(&PaneEvent::Held { code: Some(3) })), "{:?}", probe.events());
+
+    let error = pane.paste_cue().expect_err("nobody is there to be told");
+
+    assert_eq!(error.to_string(), holzwave_core::pane::PASTE_CLOSED);
+    pane.close();
+    assert!(pane.join(Duration::from_secs(3)));
+}

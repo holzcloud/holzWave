@@ -1664,6 +1664,9 @@ impl<E: TerminalEngine, S: FnMut(PaneEvent)> Actor<E, S> {
             Control::Paste { reply, .. } => {
                 let _ = reply.send(Err(Error::Refused(PASTE_CLOSED.into())));
             }
+            Control::PasteCue { reply } => {
+                let _ = reply.send(Err(Error::Refused(PASTE_CLOSED.into())));
+            }
             // A wheel scrolls the screen locally or does nothing; bytes for the program are dropped.
             Control::Wheel(event) => {
                 if matches!(self.engine.wheel(&event), Ok(WheelOutcome::Scrolled)) {
