@@ -165,6 +165,15 @@ impl LocalSource {
     }
 }
 
+/// `path` opened for reading when it is a regular file: a pipe or a device would hold the reading thread for as long as
+/// its other end pleases.
+fn open_file(path: &Path) -> Result<fs::File> {
+    if !fs::metadata(path)?.is_file() {
+        return Err(Error::Unsupported("not a regular file".into()));
+    }
+    Ok(fs::File::open(path)?)
+}
+
 impl FileSource for LocalSource {
     fn label(&self) -> String {
         "This computer".into()
@@ -207,8 +216,7 @@ impl FileSource for LocalSource {
 
     fn read(&self, path: &str, limit: u64) -> Result<Vec<u8>> {
         let limit = limit.min(MAX_READ);
-        let p = self.resolve(path)?;
-        let file = fs::File::open(&p)?;
+        let file = open_file(&self.resolve(path)?)?;
         let meta = file.metadata()?;
         if !meta.is_file() {
             return Err(Error::Unsupported("not a regular file".into()));
@@ -228,7 +236,7 @@ impl FileSource for LocalSource {
     fn read_range(&self, path: &str, offset: u64, len: u64) -> Result<Vec<u8>> {
         use std::io::{Seek, SeekFrom};
         let len = len.min(MAX_READ);
-        let mut file = fs::File::open(self.resolve(path)?)?;
+        let mut file = open_file(&self.resolve(path)?)?;
         file.seek(SeekFrom::Start(offset))?;
         let mut bytes = Vec::new();
         file.take(len).read_to_end(&mut bytes)?;
@@ -237,12 +245,13 @@ impl FileSource for LocalSource {
 
     fn write(&self, path: &str, bytes: &[u8]) -> Result<()> {
         let p = self.resolve(path)?;
-        // The new content is written aside and renamed over the old file; the permissions of the old file are kept.
-        let permissions = fs::metadata(&p).ok().map(|m| m.permissions());
-        crate::persist::write_atomic(&p, bytes)?;
-        if let Some(permissions) = permissions {
-            let _ = fs::set_permissions(&p, permissions);
-        }
+        // The new content is written aside and renamed over the old file; the permissions of the old file are kept. A
+        // file that replaces another is private while its bytes come in, whatever the old mode was.
+        let Some(permissions) = fs::metadata(&p).ok().map(|m| m.permissions()) else {
+            return Ok(crate::persist::write_atomic(&p, bytes)?);
+        };
+        crate::persist::write_atomic_private(&p, bytes)?;
+        let _ = fs::set_permissions(&p, permissions);
         Ok(())
     }
 }
