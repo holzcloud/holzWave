@@ -38,6 +38,7 @@ export default async function ({ page, url }) {
   await facts(page, url);
   await shortcutCase(page, url);
   await editCase(page, url);
+  await lineKeysCase(page, url);
   await repeatCase(page, url);
   await bracketCase(page, url);
   await handlerCase(page, url);
@@ -231,10 +232,6 @@ async function editCase(page, url) {
   // The other chords of the six step aside the same way.
   assert.deepEqual(await commands(arrow("Backspace", { altKey: true })), ["key"], "with Kitty keyboard flags Option+Backspace is a key for the program");
   // Cmd+Left and Cmd+Right are the exception: a program that reads its keys gets Home and End, pressed and released.
-  const homeEnd = (code, pane) => [
-    ["key", { pane, code, key: code, mods: 0, repeat: false, release: false, composing: false }],
-    ["key", { pane, code, key: code, mods: 0, repeat: false, release: true, composing: false }],
-  ];
   assert.deepEqual(await hold(page, arrow("ArrowLeft", { metaKey: true }), 0), homeEnd("Home", focus), "with Kitty keyboard flags Cmd+Left is Home");
   assert.deepEqual(await hold(page, arrow("ArrowRight", { metaKey: true }), 0), homeEnd("End", focus), "with Kitty keyboard flags Cmd+Right is End");
   // Both modes at once still go to the encoder.
@@ -254,6 +251,12 @@ async function editCase(page, url) {
   assert.deepEqual(await steps(arrow("Backspace", { altKey: true })), [["send_edit", "delete_word_back"]], "Option+Backspace steps again without the flags");
 }
 
+/** The two `key` commands of one Home or End press and release for `pane`: the chord's own modifiers are not part of it. */
+const homeEnd = (code, pane) => [
+  ["key", { pane, code, key: code, mods: 0, repeat: false, release: false, composing: false }],
+  ["key", { pane, code, key: code, mods: 0, repeat: false, release: true, composing: false }],
+];
+
 /** A full frame for `pane` whose header carries `modes` (every mode not named is off). */
 const modesFrame = (page, pane, seq, modes) =>
   page.evaluate(
@@ -271,6 +274,70 @@ async function hold(page, init, repeats) {
   await keydown(page, init);
   for (let i = 0; i < repeats; i++) await keydown(page, { ...init, repeat: true });
   return (await sent(page)).slice(before);
+}
+
+/**
+ * The two line actions in a program that reads its keys: a chord bound to them (Ctrl+Alt+A here) and the palette entry send Home and
+ * End like Cmd+Left and Cmd+Right, a held chord keeps stepping, no other Cmd chord becomes a key, a text field of the page keeps
+ * its own line editing, and the other four edit actions still step aside.
+ */
+async function lineKeysCase(page, url) {
+  await open(page, url);
+  const focus = await page.evaluate(() => window.__MOCK__.view().focus);
+  const arrow = (key, extra) => ({ key, code: key, ...extra });
+  const names = async (init) => (await hold(page, init, 0)).map(([c]) => c);
+  const run = (id) => page.evaluate(async (a) => (await import(new URL("actions.js", location.href).href)).runAction(a), id);
+  const act = async (id) => {
+    const before = (await sent(page)).length;
+    await run(id);
+    return (await sent(page)).slice(before);
+  };
+
+  // Normal screen: the palette entries still send the core's steps.
+  assert.deepEqual((await act("edit.line_start")).map(([c, a]) => [c, a.action]), [["send_edit", "line_start"]], "palette: line start on the normal screen");
+  assert.deepEqual((await act("edit.line_end")).map(([c, a]) => [c, a.action]), [["send_edit", "line_end"]], "palette: line end on the normal screen");
+
+  await modesFrame(page, focus, 1, { alt: true });
+  assert.deepEqual(await act("edit.line_start"), homeEnd("Home", focus), "palette: line start on the alternate screen is Home");
+  assert.deepEqual(await act("edit.line_end"), homeEnd("End", focus), "palette: line end on the alternate screen is End");
+
+  // A held Cmd+Right: one press and two repeats are three End presses and three releases, in order, none of them marked as repeat.
+  const held = await hold(page, arrow("ArrowRight", { metaKey: true }), 2);
+  assert.deepEqual(held, [...homeEnd("End", focus), ...homeEnd("End", focus), ...homeEnd("End", focus)], "a held Cmd+Right keeps stepping");
+  // The keyup of the chord sends no third event.
+  const before = (await sent(page)).length;
+  await page.evaluate(() => (document.getElementById("ime") ?? window).dispatchEvent(new KeyboardEvent("keyup", { bubbles: true, key: "ArrowRight", code: "ArrowRight", metaKey: true })));
+  assert.deepEqual((await sent(page)).slice(before), [], "the keyup of the chord sends nothing more");
+
+  // No other Cmd chord reaches a program.
+  assert.deepEqual(await names(arrow("ArrowLeft", { metaKey: true, shiftKey: true })), [], "Cmd+Shift+Left sends nothing");
+  assert.deepEqual(await names({ key: "j", code: "KeyJ", metaKey: true }), [], "an unbound Cmd chord sends nothing");
+  // The other four edit actions still step aside for the program.
+  assert.deepEqual(await names(arrow("Backspace", { altKey: true })), ["key"], "Option+Backspace is still one key for the program");
+
+  // Rebinding: Ctrl+Alt+A takes the line start, and the old chord is nobody's.
+  await page.evaluate(async () => {
+    const chords = await import(new URL("chords.js", location.href).href);
+    chords.setBindingTable([{ action: "edit.line_start", chord: "Ctrl+Alt+A" }, { action: "edit.line_end", chord: "Ctrl+Alt+E" }]);
+  });
+  const rebound = { key: "\u00e5", code: "KeyA", ctrlKey: true, altKey: true };
+  assert.deepEqual(await hold(page, rebound, 0), homeEnd("Home", focus), "a rebound chord sends Home on the alternate screen");
+  assert.deepEqual(await hold(page, { key: "e", code: "KeyE", ctrlKey: true, altKey: true }, 0), homeEnd("End", focus), "a rebound line end sends End");
+  assert.deepEqual(await names(arrow("ArrowLeft", { metaKey: true })), [], "the old chord Cmd+Left sends nothing after the rebinding");
+  await modesFrame(page, focus, 2, {});
+  assert.deepEqual((await hold(page, rebound, 0)).map(([c, a]) => [c, a.action]), [["send_edit", "line_start"]], "the rebound chord steps again without the modes");
+  await page.evaluate(async () => (await import(new URL("chords.js", location.href).href)).setBindingTable([]));
+
+  // A text field of the page keeps its own Cmd+Left, Cmd+Right and the others: the action does not run there.
+  await modesFrame(page, focus, 3, { alt: true });
+  await run("search.open");
+  await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Search scrollback");
+  const fieldBefore = (await sent(page)).length;
+  for (const key of ["ArrowLeft", "ArrowRight"]) {
+    await page.evaluate((k) => document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, composed: true, key: k, code: k, metaKey: true })), key);
+  }
+  const fieldCalls = (await sent(page)).slice(fieldBefore).map(([c]) => c);
+  assert.equal(fieldCalls.includes("key") || fieldCalls.includes("send_edit"), false, `a text field keeps its own line editing, got ${JSON.stringify(fieldCalls)}`);
 }
 
 /**

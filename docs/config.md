@@ -479,7 +479,12 @@ chord can be changed or unbound like any other. They apply only while the shell'
 on the alternate screen (vim, less, htop) gets the key itself, and so does a program that asked for the Kitty keyboard
 protocol on the normal screen (fish 4, for example), which gets the key encoded by that protocol. When the program turns
 the protocol off again, the chords send their bytes again. The Kitty case is covered by tests of the engine and of the
-page; it was not tried with a real fish 4 on screen. Windows has no default for any of the six: PowerShell (PSReadLine)
+page; it was not tried with a real fish 4 on screen. `edit.line_start` and `edit.line_end` are the exception to "they apply
+only while the shell's line editor reads the keys": when the program reads its keys they send `Home` and `End` as keys
+through the key encoder, with no modifier, so `Cmd+Left` and `Cmd+Right` still go to the start and the end of the line in a
+program that understands those keys. A chord you bind to the two actions does the same, and so does their entry in the
+command palette. No other `Cmd` chord is sent to a program. The alternate screen and the Kitty flags are covered by page tests
+in WebKit and Chromium; this was not tried with a real vim, a real Claude Code or a real fish 4. Windows has no default for any of the six: PowerShell (PSReadLine)
 and `cmd` bind `Ctrl+Left`, `Ctrl+Right`, `Ctrl+Backspace`, `Home` and `End` themselves.
 
 | Action id | macOS | Windows | Linux |
