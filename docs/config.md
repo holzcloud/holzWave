@@ -125,6 +125,16 @@ carrying the bytes. A server that shares terminals with other people caps the me
 `workers.max_image_mib` (see [the server configuration](#the-server-configuration)); the smaller number then holds, and a server
 that sets it to 0 shows no pictures whatever the setting is.
 
+The setting counts the pixels of the pictures, but a picture also costs the pane some bookkeeping, and a picture of one
+pixel counts 4 bytes against the setting while its bookkeeping is about 150 bytes (an animation frame about 40, a
+placement about 150). That bookkeeping is held inside the same bound, twice the setting plus 64 MiB (192 MiB at the
+default). When the pictures, frames and placements of a program fill it, so that the terminal engine has to refuse a
+request, the pane drops every picture it keeps, on both screens, and goes on: a program that floods the pane loses its
+pictures and is told nothing else, and the pane keeps running. The bookkeeping that is made of small allocations, which
+the engine never refuses, has a budget of its own, twice the setting plus 32 MiB (160 MiB at the default); passing it
+has the same effect. An ordinary program never gets there: 100 000 pictures of one pixel, 2 000 pictures of 64 by 64
+pixels with 300 placements, and a picture of the size of the setting were kept whole in the engine's tests.
+
 The page keeps the decoded pictures of one pane within `image_memory_mib` and those of all its panes together within four
 times that, so a page that shows fifty panes with pictures does not hold fifty times the setting. A picture that no
 placement asks for any more is let go of after five seconds, and a picture that did not fit or whose pull failed is asked

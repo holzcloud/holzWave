@@ -333,6 +333,12 @@ What the cap bounds is the pictures a pane keeps. It does not bound everything:
   program that never ends a transmission held 88 MiB counted and 162 MiB resident. The resident number is larger because freed
   memory stays mapped until the pane closes. At the default cap the resident number was not measured; the same ratio gives
   about 350 MiB, which is also what one legitimate 64 MiB picture costs (289 MiB measured).
+- Pictures that are tiny cost more than the cap counts: a picture of one pixel counts 4 bytes against `workers.max_image_mib`
+  and costs the pane about 150 bytes of bookkeeping, an animation frame about 40 and a placement about 150. That bookkeeping
+  is inside the same bound (192 MiB at the default). When a program's pictures, frames and placements fill it and the
+  terminal engine refuses a request, the pane drops every picture it keeps, on both screens, and goes on; the small
+  allocations that the engine never refuses have a budget of twice the cap plus 32 MiB (160 MiB at the default) with the same
+  effect. A program that floods loses its pictures; an ordinary one never reaches either number.
 - The sum over a server is bounded, but it is large: that number times the panes of everybody. A person may have 64 panes by
   default, so one person whose every pane is hit at once is bounded by 64 times 192 MiB, about 12 GiB counted at the default
   cap. Lower `workers.max_image_mib` and `workers.max_panes` for a server that many people share.
