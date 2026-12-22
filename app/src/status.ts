@@ -11,7 +11,7 @@ import { getCopyMode } from "./copymode.js";
 import { connSummary, paneConns } from "./connstate.js";
 import { el, setAttr, setText, stageTop } from "./dom.js";
 import { contextSegments, followLayout, showContext } from "./integratecontext.js";
-import { NOTICE_MS, paneCountText, rendererText } from "./labels.js";
+import { NOTICE_MS, noticeText, paneCountText, rendererText } from "./labels.js";
 import { state } from "./state.js";
 import { cutMiddle, hostPartLength } from "./links.js";
 import { renderWeb } from "./websession.js";
@@ -90,7 +90,7 @@ let noticeTimer: ReturnType<typeof setTimeout> | undefined;
  */
 export function showNotice(text: string, tone: NoticeTone = "plain"): void {
   clearTimeout(noticeTimer);
-  notice = text;
+  notice = noticeText(text);
   noticeTone = tone;
   noticeTimer = setTimeout(clearNotice, NOTICE_MS);
   renderStatus();

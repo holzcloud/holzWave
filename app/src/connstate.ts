@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // What the page knows about the connections of its panes: the last answer of `pane_connections`, and the words for
 // it. Pure: no DOM, so node can test it. Every name comes from the core and is put on the screen with `textContent`.
+import { cleanText } from "./safetext.js";
 
 export type ConnStateName = "connecting" | "connected" | "reconnecting" | "failed" | "closed";
 
@@ -144,7 +145,7 @@ export function readPaneConns(raw: unknown): PaneConn[] {
     const conn: PaneConn = {
       pane: o.pane,
       profile: o.profile.slice(0, 64),
-      name: o.name.slice(0, 256),
+      name: cleanText(o.name, 256),
       state: o.state as ConnStateName,
       attempt: count(o.attempt),
       of: count(o.of),
@@ -178,7 +179,7 @@ export function readConnections(raw: unknown): Connection[] {
     const text = (v: unknown, max = 256): string => (typeof v === "string" ? v.slice(0, max) : "");
     out.push({
       id: o.id.slice(0, 64),
-      name: o.name.slice(0, 256),
+      name: cleanText(o.name, 256),
       kind: o.kind as Connection["kind"],
       host: text(o.host),
       port: typeof o.port === "number" ? o.port : 22,

@@ -3,10 +3,16 @@
 // What hides or reorders text does not reach the chrome, and the scripts and emoji that need joiners do: titles, directories and
 // names are fed the way the core feeds them and read back from the real DOM, in both engines.
 import assert from "node:assert/strict";
-import { emit } from "./lib.mjs";
+import { callsOf, emit } from "./lib.mjs";
+import { open as openServer, openDialog, sessionTitles, ROWS, SIGNED_IN } from "./serversessions-lib.mjs";
 
 export default async function ({ page, url }) {
   await titleCase(page, url);
+  await viewNameCase(page, url);
+  await renameCase(page, url);
+  await noticeCase(page, url);
+  await connectionCase(page, url);
+  await serverCase(page, url);
 }
 
 const OVERRIDE = "evil\u202efdp.txt";
@@ -35,6 +41,10 @@ async function showView(page, view) {
 
 const texts = (page, selector) => page.locator(selector).allTextContents();
 
+/** Say `text` in the status line, the way every part of the page does. */
+const notice = (page, text) =>
+  page.evaluate(async (said) => (await import(new URL("status.js", location.href).href)).showNotice(said), text);
+
 async function titleCase(page, url) {
   await open(page, url);
   await showView(page, VIEW);
@@ -47,4 +57,86 @@ async function titleCase(page, url) {
   assert.deepEqual(await texts(page, ".panehead .ph-ctx"), ["/srv/gpj.sh"], "a directory is shown cleaned");
   await emit(page, "cwd", { pane: 1, cwd: `/srv/${FAMILY}` });
   assert.deepEqual(await texts(page, ".panehead .ph-ctx"), [`/srv/${FAMILY}`]);
+}
+
+async function viewNameCase(page, url) {
+  await open(page, url);
+  await showView(page, {
+    ...VIEW,
+    workspaces: [{ name: "pro\u202etxt.d", active: true }, { name: "\u200b\u2066\u2069", active: false }],
+    tabs: [{ title: "bu\u200bild", active: true, focus: 1 }, { title: "\u200b", active: false, focus: 2 }],
+    pane_names: [[1, "a\u202dp\u00adi"]],
+  });
+  assert.deepEqual(await texts(page, "#bar .ws-chip"), ["protxt.d", "ws 2"], "a workspace of which nothing is left reads as the automatic name");
+  assert.deepEqual(await texts(page, "#bar .tab"), ["1 build", "2 shell"], "so does a tab");
+  assert.deepEqual(await texts(page, ".panehead .ph-title"), ["api"], "a pane name");
+}
+
+async function renameCase(page, url) {
+  await open(page, url);
+  await showView(page, VIEW);
+  const field = page.locator("input.rename-input");
+  const typed = async (open, value) => {
+    await open.dblclick();
+    await field.fill(value);
+    await page.keyboard.press("Enter");
+    assert.equal(await field.count(), 0, "the editor is closed");
+  };
+  const tab = page.locator("#bar .tab").nth(0);
+  const chip = page.locator("#bar .ws-chip").nth(0);
+  const head = page.locator(".panehead .ph-title");
+
+  await typed(tab, "do\u200bcs\u202e");
+  assert.deepEqual(await callsOf(page, "rename_tab"), [{ index: 0, name: "docs" }], "a pasted override never reaches the core");
+  await typed(chip, "\u2067holz\u2069Wave");
+  assert.deepEqual(await callsOf(page, "rename_workspace"), [{ index: 0, name: "holzWave" }]);
+  await typed(head, `${FAMILY}\u200b`);
+  assert.deepEqual(await callsOf(page, "rename_pane"), [{ pane: 1, name: FAMILY }], "the joiners of an emoji stay");
+
+  // A name of which nothing is left is no name: nothing is sent, and the editor closes as with Escape.
+  await typed(tab, "\u200b\u202e");
+  await typed(head, "\u2066\u2069");
+  assert.equal((await callsOf(page, "rename_tab")).length, 1);
+  assert.equal((await callsOf(page, "rename_pane")).length, 1);
+  // A field that was emptied still asks for the automatic name.
+  await typed(chip, "");
+  await showView(page, { ...VIEW, pane_names: [[1, "api"]] });
+  await typed(head, "");
+  assert.deepEqual((await callsOf(page, "rename_pane")).at(-1), { pane: 1, name: "" });
+}
+
+async function noticeCase(page, url) {
+  await open(page, url);
+  await notice(page, "Copied report\u202efdp.exe\u200b to ~/in");
+  assert.equal(await page.locator("#status [role=status]").textContent(), "Copied reportfdp.exe to ~/in");
+  await notice(page, `two\nlines ${FAMILY}`);
+  assert.equal(await page.locator("#status [role=status]").textContent(), `two lines ${FAMILY}`);
+}
+
+/** The name of a pane's connection (a synced file or a far host can hold it) in the header and in the Connections dialog. */
+async function connectionCase(page, url) {
+  await page.addInitScript(() => {
+    const name = "we\u202eb\u200b01";
+    window.__MOCK__.on("connections_list", () => [
+      { id: "c1", name, kind: "ssh", host: "example.net", port: 22, user: "holz", auth: "key", key_path: "", jump: null },
+    ]);
+    window.__MOCK__.on("pane_connections", () => [{ pane: 1, profile: "c1", name, state: "connected", attempt: 0, of: 0, secs: 0 }]);
+  });
+  await open(page, url);
+  await showView(page, VIEW);
+  await page.waitForFunction(() => document.querySelector(".panehead .ph-ctx")?.textContent === "web01");
+  await page.evaluate(async () => (await import(new URL("actions.js", location.href).href)).runAction("connections.open"));
+  await page.waitForSelector(".dlg.conns .cx-name");
+  assert.deepEqual(await texts(page, ".conns .cx-name"), ["web01"]);
+  assert.equal(await page.locator("#cx-name").inputValue().then((v) => v === "" || v === "web01"), true);
+}
+
+/** What a server says: the titles and directories of its sessions, and the name it knows this device by. */
+async function serverCase(page, url) {
+  const rows = [{ ...ROWS[0], title: "car\u202ego\u200b build", cwd: "/home/holz/\u2066core\u2069" }];
+  await openServer(page, url, { view: { ...SIGNED_IN, name: "Holz\u202e Mac\u200bBook" }, rows });
+  await openDialog(page);
+  await page.waitForSelector(".conns .cx-sess");
+  assert.deepEqual(await sessionTitles(page), ["cargo build"]);
+  assert.deepEqual(await texts(page, ".conns .cx-sess-dir"), ["~/core"]);
 }

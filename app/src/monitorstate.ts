@@ -6,6 +6,7 @@
 // on the screen as text.
 import { REASONS, sentenceOf } from "./reasons.js";
 import type { ReasonCode } from "./reasons.js";
+import { cleanText } from "./safetext.js";
 
 export interface MonProc {
   pid: number;
@@ -39,7 +40,7 @@ export function readSample(raw: unknown): MonSample | null {
     const q = p as Record<string, unknown>;
     procs.push({
       pid: num(q["pid"]),
-      name: typeof q["name"] === "string" ? q["name"].slice(0, 40) : "",
+      name: cleanText(q["name"], 40),
       cpu: num(q["cpu"], 100 * 4096),
       mem: num(q["mem"]),
     });
@@ -89,16 +90,16 @@ export type MonNoteKind = "connecting" | "no_answer" | "unsupported";
 
 const LABEL_MAX = 64;
 
-/** `text` without control characters and cut to `max` characters, with an ellipsis when it was cut. */
+/** `text` without what hides or reorders text and cut to `max` characters, with an ellipsis when it was cut. */
 function plain(text: string, max: number): string {
-  const chars = Array.from(text.replace(/[\u0000-\u001f\u007f-\u009f]/g, ""));
+  const chars = Array.from(cleanText(text));
   return chars.length > max ? `${chars.slice(0, max).join("")}…` : chars.join("");
 }
 
 /**
  * The words of the line above the bars. `label` is the connection's name and `detail` the reason code of the failure (for
  * `no_answer`: the two sentences of the code, docs/design.md 6.37, never the core's own text) or the host's system word (for
- * `unsupported`); both are bounded and stripped of control characters, and neither is ever markup: the caller sets the text
+ * `unsupported`); both are bounded and cleaned, and neither is ever markup: the caller sets the text
  * with `textContent`. The tone is the second cue's partner: a `warn` line is also underlined and marked with `!` by the stylesheet.
  */
 export function noteWords(kind: MonNoteKind, label: string, detail: string): { text: string; tone: "plain" | "warn" } {

@@ -3,7 +3,7 @@
 // The pure part of the people dialog (docs/design.md 6.29): the reading of what `GET /api/admin/accounts` answers, the state
 // words with their glyphs, the time words and the invitation. No DOM and no network here, so node tests it on the compiled file.
 // The server sends data and codes, never a sentence; every sentence the dialog says is here.
-import { CHANGE_FAILED, wholeId } from "./accountstate.js";
+import { CHANGE_FAILED, shownStr, wholeId } from "./accountstate.js";
 import { messageFor } from "./loginstate.js";
 
 /** The most accounts the page takes from the server, and the longest strings. */
@@ -38,13 +38,12 @@ export interface People {
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const str = (v: unknown, max: number): string | null => (typeof v === "string" && v.length <= max ? v : null);
 
 function readRow(raw: unknown): Row | null {
   if (!isObject(raw)) return null;
   const id = wholeId(raw.id, MAX_ID);
-  const username = str(raw.username, MAX_NAME);
-  const displayName = str(raw.display_name, MAX_NAME);
+  const username = shownStr(raw.username, MAX_NAME);
+  const displayName = shownStr(raw.display_name, MAX_NAME);
   if (id === null || id === "" || username === null || displayName === null) return null;
   const role = raw.role === "admin" || raw.role === "member" ? raw.role : null;
   const state = raw.state === "active" || raw.state === "disabled" || raw.state === "locked_out" ? raw.state : null;

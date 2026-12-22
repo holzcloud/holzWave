@@ -6,6 +6,24 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import * as safetext from "../../dist/safetext.js";
+import { readMe } from "../../dist/accountstate.js";
+import { blockContext, blockTitle, chatTitles, setChatTitle } from "../../dist/blockstate.js";
+import { readConnections, readPaneConns } from "../../dist/connstate.js";
+import { readDevices, shown } from "../../dist/devicestate.js";
+import { parseOutcome } from "../../dist/handoverstate.js";
+import { readHits } from "../../dist/historystate.js";
+import { readHostKeyPrompt } from "../../dist/hostkeystate.js";
+import { noticeText } from "../../dist/labels.js";
+import { readPrompt } from "../../dist/loginpromptstate.js";
+import { readPeek, readSession } from "../../dist/loginstate.js";
+import { noteWords } from "../../dist/monitorstate.js";
+import { readAccounts } from "../../dist/peoplestate.js";
+import { plain, readServerView } from "../../dist/serverstate.js";
+import { readSessions } from "../../dist/sessionstate.js";
+import { readWidgets } from "../../dist/sidebarstate.js";
+import { readSync } from "../../dist/syncstate.js";
+import { readSessionInfo } from "../../dist/websessionstate.js";
+import { shownFolder, uploadingText } from "../../dist/webstate.js";
 
 const { cleanLine, cleanText, isInvisible } = safetext;
 const FIXTURE = JSON.parse(readFileSync(new URL("../fixtures/safetext.json", import.meta.url), "utf8"));
@@ -77,4 +95,102 @@ test("a line turns each control character into a blank, as the core's does", () 
 test("a long run of nothing but removed characters ends at once", () => {
   assert.equal(cleanText("\u200b".repeat(1_000_000)), "");
   assert.equal(cleanText(`x${"\u{e0041}".repeat(200_000)}y`), "xy");
+});
+
+// ---- the places where text enters the page -------------------------------------------------------------------------------------------
+
+/** A name with an override, a zero-width space and a soft hyphen, and what is left of it. */
+const BAD = "ma\u202ein\u200b ho\u00adst";
+const GOOD = "main host";
+/** A name whose joiners must stay. */
+const FAMILY = "\u{1f468}\u200d\u{1f469}\u200d\u{1f467}";
+const AT = "2026-01-05T10:00:00Z";
+
+test("a device name, its address and its owner", () => {
+  for (const [input, expected] of [[BAD, GOOD], [FAMILY, FAMILY], ["a\u200bb", "ab"]]) assert.equal(shown(input, 64), expected);
+  assert.equal(shown("\u200b\u2060", 64), null, "a name of which nothing is left is none");
+  const [row] = readDevices({ devices: [{ id: 1, name: BAD, platform: "linux", created_at: AT, username: FAMILY }] }, true);
+  assert.deepEqual([row.name, row.owner], [GOOD, FAMILY]);
+});
+
+test("what the server and the link say", () => {
+  assert.equal(plain(BAD, 64), GOOD);
+  assert.equal(plain("zero\u200bwidth", 64), "zerowidth");
+  assert.equal(plain(FAMILY, 64), FAMILY);
+  const view = readServerView({ state: "signed_in", url: "https://x.example", name: BAD, locked: false, sync_on: false, remote_on: true, error: BAD });
+  assert.deepEqual([view.name, view.error], [GOOD, GOOD]);
+  const [session] = readSessions([{ id: 1, title: BAD, cwd: `/srv/${BAD}`, cols: 80, rows: 24, started: 1, attached: 0, held: false }]);
+  assert.deepEqual([session.title, session.cwd], [GOOD, `/srv/${GOOD}`]);
+});
+
+test("the names of the account, its sessions and passkeys, of the people and of the sign-in providers", () => {
+  const me = readMe({
+    account: { id: 7, username: BAD, display_name: BAD, role: "admin" },
+    oidc: { id: "o", name: BAD },
+    password: true,
+    totp: false,
+    passkeys: [{ id: 1, name: BAD, created_at: AT }],
+    sessions: [{ id: "s", device: BAD, addr: "1.2.3.4", created_at: AT, last_seen: AT, current: true }],
+    secrets: { state: "unlocked", passphrase: true, recovery: false },
+  });
+  const text = JSON.stringify(me);
+  assert.equal(text.includes("\u202e") || text.includes("\u200b"), false);
+  assert.equal(me.passkeys[0].name, GOOD);
+  assert.equal(me.sessions[0].device, GOOD);
+  const people = readAccounts({ admins: 1, accounts: [{ id: 2, username: BAD, display_name: FAMILY, role: "member", state: "active", last_signin: null }] });
+  assert.deepEqual([people.rows[0].username, people.rows[0].displayName], [GOOD, FAMILY]);
+  const session = readSession({ state: "anonymous", methods: { oidc: [{ id: "p", name: BAD }] } });
+  assert.equal(session.providers[0].name, GOOD);
+  assert.equal(readPeek({ role: "member", username: BAD }).username, GOOD);
+});
+
+test("the sync's message and the names of the web session", () => {
+  assert.equal(readSync({ state: "error", error: BAD }).error, GOOD);
+  assert.equal(readSync({ state: "error", error: "\u200b" }).error, null);
+  const info = readSessionInfo({ state: "signed_in", csrf: "c", account: { id: 1, username: BAD, display_name: FAMILY, role: "member" } });
+  assert.deepEqual([info.account.username, info.account.displayName], [GOOD, FAMILY]);
+});
+
+test("connection names, in the list and on a pane", () => {
+  const [saved] = readConnections([{ id: "c", name: BAD, kind: "ssh" }]);
+  const [pane] = readPaneConns([{ pane: 1, profile: "c", name: BAD, state: "connected" }]);
+  assert.deepEqual([saved.name, pane.name], [GOOD, GOOD]);
+});
+
+test("the questions of a far host keep their lines and lose what hides", () => {
+  const id = "0".repeat(32);
+  const prompt = readPrompt({
+    id, connection: BAD, host: BAD, name: BAD, instructions: `${BAD}\n${FAMILY}\t`, prompts: [{ text: BAD, echo: false }],
+  });
+  assert.deepEqual(
+    [prompt.connection, prompt.host, prompt.name, prompt.instructions, prompt.prompts[0].text],
+    [GOOD, GOOD, GOOD, `${GOOD}\n${FAMILY}`, GOOD],
+  );
+  const key = readHostKeyPrompt({ id, connection: BAD, host: BAD, port: 22, key_type: "ssh-ed25519", fingerprint: `SHA256:${"a".repeat(43)}`, known_types: [] });
+  assert.deepEqual([key.connection, key.host], [GOOD, GOOD]);
+});
+
+test("the headers of a block, a chat title and the monitor's line", () => {
+  const files = { pane: 1, kind: "files", path: `/srv/${BAD}`, source: "c", source_label: BAD };
+  assert.equal(blockTitle({ ...files, kind: "editor" }), GOOD);
+  assert.equal(blockContext(files), `${GOOD} · /srv/${GOOD}`);
+  assert.equal(setChatTitle("x", "a\u200bb"), true);
+  assert.equal(chatTitles.get("x"), "ab");
+  assert.equal(noteWords("connecting", BAD, "").text, `Connecting to ${GOOD} …`);
+});
+
+test("file names of a hand-over, places in the history, widget titles and upload names", () => {
+  const done = parseOutcome({ kind: "done", name: BAD, size: 1, shown: `~/${BAD}`, renamed: false });
+  assert.deepEqual([done.name, done.shown], [GOOD, `~/${GOOD}`]);
+  const [hit] = readHits([{ cmd: "ls", cwd: `/srv/${BAD}`, host: BAD, last: 1, count: 1, exit: 0, marks: [] }]);
+  assert.deepEqual([hit.cwd, hit.host], [`/srv/${GOOD}`, GOOD]);
+  const { widgets } = readWidgets({ widgets: [{ id: "w", title: BAD, kind: "list", items: [{ label: BAD, command: "ls" }] }] });
+  assert.deepEqual([widgets[0].title, widgets[0].items[0].label], [GOOD, GOOD]);
+  // What is already marked with the replacement character stays marked; the rest is removed.
+  assert.equal(shownFolder("/a\u202eb\u200bc"), "/a\ufffdbc");
+  assert.equal(uploadingText("a\u202eb\u200bc"), "Uploading a\ufffdbc");
+});
+
+test("a status line notice is one clean line", () => {
+  assert.equal(noticeText(`${BAD}\n${FAMILY}`), `${GOOD} ${FAMILY}`);
 });

@@ -4,6 +4,7 @@
 // the page, so node tests import it. The modules that act on the page live in `web.ts` and its neighbours.
 import { MARKS, PRIORITY } from "./attentionstate.js";
 import type { Kind } from "./attentionstate.js";
+import { cleanText } from "./safetext.js";
 
 /** The status line says this when the browser refused a read of the clipboard. */
 export const CLIPBOARD_REFUSED = "The browser did not allow reading the clipboard.";
@@ -220,7 +221,8 @@ export function shownFolder(path: string): string {
   // eslint-disable-next-line no-control-regex
   const clean = path.replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "\ufffd");
   const characters = Array.from(clean);
-  return characters.length <= SHOWN_FOLDER ? clean : `\u2026${characters.slice(-(SHOWN_FOLDER - 1)).join("")}`;
+  // Cleaned after the cut: the end of the path is what is kept.
+  return characters.length <= SHOWN_FOLDER ? cleanText(clean) : `\u2026${cleanText(characters.slice(-(SHOWN_FOLDER - 1)).join(""))}`;
 }
 
 /** The longest file name the address carries, in UTF-8 bytes. */
@@ -332,7 +334,7 @@ function shownName(name: string): string {
   // eslint-disable-next-line no-control-regex
   const clean = name.replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "\ufffd");
   const characters = Array.from(clean);
-  return characters.length <= SHOWN_CHARS ? clean : `${characters.slice(0, SHOWN_CHARS - 1).join("")}\u2026`;
+  return characters.length <= SHOWN_CHARS ? cleanText(clean) : `${cleanText(characters.slice(0, SHOWN_CHARS - 1).join(""))}\u2026`;
 }
 
 /** The status line while a file is on its way. */

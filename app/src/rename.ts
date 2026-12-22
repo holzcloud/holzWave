@@ -4,6 +4,7 @@
 // click elsewhere confirm, Escape cancels. The field is the page's own: its keys never reach the terminal, and what
 // is typed goes to the core, which cleans it. A name from the core is only ever shown with `textContent`.
 import { focusInput } from "./keyboard.js";
+import { cleanText } from "./safetext.js";
 
 /** The longest name the editor takes; the core cuts to the same limit. */
 const MAX_NAME = 128;
@@ -17,8 +18,9 @@ export function isRenaming(): boolean {
 
 /**
  * Open the editor over `anchor` with `initial` as its text (the empty text when the label is automatic, with
- * `placeholder` showing what that label is). `commit` gets the text when it was confirmed and changed. A second call
- * closes the first editor, confirming it.
+ * `placeholder` showing what that label is). `commit` gets the text, cleaned of what hides or reorders text, when it was
+ * confirmed and changed; a text of which nothing is left is dropped as with Escape. A second call closes the first editor,
+ * confirming it.
  */
 export function startRename(anchor: HTMLElement, initial: string, placeholder: string, commit: (name: string) => void): void {
   open?.blur();
@@ -44,7 +46,9 @@ export function startRename(anchor: HTMLElement, initial: string, placeholder: s
     const text = input.value;
     input.remove();
     focusInput();
-    if (confirmed && text !== initial) commit(text);
+    const name = cleanText(text);
+    // A field that was emptied asks for the automatic name; a text of which nothing is left is no name.
+    if (confirmed && name !== initial && (name !== "" || text === "")) commit(name);
   };
   input.addEventListener("keydown", (e) => {
     // Nothing typed here is a shortcut or terminal input.

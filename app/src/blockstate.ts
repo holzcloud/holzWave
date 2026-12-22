@@ -6,6 +6,7 @@
 
 import { isChatId } from "./chatstate.js";
 import { TOOLS, integrationContextText, isVerbId } from "./integratestate.js";
+import { cleanText } from "./safetext.js";
 
 export type BlockKind = "files" | "preview" | "monitor" | "chat" | "integration";
 
@@ -195,8 +196,8 @@ export function shortDate(secs: number | null, now: Date = new Date()): string {
  */
 export function blockTitle(b: BlockInfo): string {
   if (b.kind === "chat") return "chat";
-  if (b.kind === "integration") return b.path.replace(/_/g, " ");
-  return b.kind === "files" ? "files" : b.kind === "monitor" ? "system" : baseName(b.path);
+  if (b.kind === "integration") return cleanText(b.path.replace(/_/g, " "));
+  return b.kind === "files" ? "files" : b.kind === "monitor" ? "system" : cleanText(baseName(b.path));
 }
 
 /** The most characters of a chat's title the header keeps. */
@@ -206,13 +207,11 @@ const CHAT_TITLE_MAX = 120;
 export const chatTitles = new Map<string, string>();
 
 /**
- * Remember the title of a chat for its pane header: control characters are removed and the text is cut at 120
+ * Remember the title of a chat for its pane header: what hides or reorders text is removed and the text is cut at 120
  * characters; an empty title puts the words `new chat` back. True when the stored title changed.
  */
 export function setChatTitle(conversation: string, title: string): boolean {
-  const clean = Array.from(title.replace(/[\p{Cc}\u{202A}-\u{202E}\u{2066}-\u{2069}]/gu, ""))
-    .slice(0, CHAT_TITLE_MAX)
-    .join("");
+  const clean = cleanText(title, CHAT_TITLE_MAX);
   const before = chatTitles.get(conversation) ?? "";
   if (clean === "") chatTitles.delete(conversation);
   else chatTitles.set(conversation, clean);
@@ -232,8 +231,12 @@ export function goneChats(previous: readonly BlockInfo[], next: readonly BlockIn
   return [...gone];
 }
 
-/** The context of a block pane's header: where it reads from, and for a browser the folder. */
+/** The context of a block pane's header: where it reads from, and for a browser the folder. The path is cleaned here, where it is shown. */
 export function blockContext(b: BlockInfo): string {
+  return cleanText(rawContext(b));
+}
+
+function rawContext(b: BlockInfo): string {
   if (b.kind === "monitor") return `${b.source === "local" ? "local" : b.source_label || b.source} · 1 s`;
   if (b.kind === "chat") return chatTitles.get(b.path) ?? "new chat";
   if (b.kind === "integration") return integrationContextText(b.pane) ?? b.source_label;

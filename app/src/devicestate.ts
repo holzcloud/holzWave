@@ -10,6 +10,7 @@
 // use is not carried on. Everything the page shows from an answer is put in with `textContent`.
 import { agoText, CHANGE_FAILED, wholeId } from "./accountstate.js";
 import { messageFor } from "./loginstate.js";
+import { cleanText } from "./safetext.js";
 
 export { DEVICE_CODE_ALPHABET, normaliseDeviceCode } from "./loginstate.js";
 
@@ -75,19 +76,14 @@ const MAX_ID = 128;
 export const MAX_PERSON_DEVICES = 64;
 export const MAX_ALL_DEVICES = 1000;
 
-// Control characters, line and paragraph separators and the characters that change the direction of text: none of them has a place
-// in a name that a person reads to decide something.
-// Written as a string: the compiler turns a separator in a regular expression literal into the raw character, which a regular
-// expression literal cannot hold.
-const UNSEEN = new RegExp("[\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]", "gu");
-
-/** A string from the server made fit for the page: no control or direction character, at most `max` characters, never empty. Null for anything else. */
+/**
+ * A string from the server made fit for the page: without what hides or reorders text, at most `max` characters, never empty. Null for
+ * anything else.
+ */
 export function shown(v: unknown, max: number): string | null {
   if (typeof v !== "string" || v.length > max * 8) return null;
-  const clean = v.replace(UNSEEN, "").trim();
-  if (clean === "") return null;
-  const chars = Array.from(clean);
-  return chars.length <= max ? clean : chars.slice(0, max).join("");
+  const clean = cleanText(v).trim();
+  return clean === "" ? null : cleanText(clean, max);
 }
 
 const time = (v: unknown): number | null => {

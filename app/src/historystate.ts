@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // The command history on the page: the shape of the core's `history_search` answer, and the words and pieces that show
 // a hit. Pure, so node tests them. Every command comes from a shell and goes onto the screen as text only.
+import { cleanText } from "./safetext.js";
 
 export interface Hit {
   cmd: string;
@@ -28,8 +29,8 @@ export function readHits(raw: unknown): Hit[] {
     const marks = Array.isArray(o["marks"]) ? (o["marks"] as unknown[]).filter((m): m is number => Number.isInteger(m) && (m as number) >= 0) : [];
     out.push({
       cmd: o["cmd"].slice(0, 4096),
-      cwd: typeof o["cwd"] === "string" ? o["cwd"].slice(0, 4096) : "",
-      host: typeof o["host"] === "string" ? o["host"].slice(0, 128) : "",
+      cwd: cleanText(o["cwd"]),
+      host: cleanText(o["host"], 128),
       last: typeof o["last"] === "number" && Number.isFinite(o["last"]) ? o["last"] : 0,
       count: typeof o["count"] === "number" && o["count"] > 0 ? Math.floor(o["count"]) : 1,
       exit: typeof o["exit"] === "number" && Number.isInteger(o["exit"]) ? o["exit"] : null,

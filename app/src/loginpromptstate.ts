@@ -5,6 +5,7 @@
 // The core sends `login-prompt` with the saved connection's name and host (from the person's own list) and the server's
 // words, already cleaned and bounded. The page does not trust that either: it reads the payload strictly, cuts every string
 // to its bound and drops what is not well formed. Everything it keeps is put on the screen with `textContent`.
+import { cleanText } from "./safetext.js";
 
 /** The sentence that always stands above what the server wrote. */
 export const serverTextLine = "This text comes from the server, not from holzWave.";
@@ -37,13 +38,10 @@ export interface LoginPrompt {
   prompts: LoginPromptLine[];
 }
 
-// Control characters other than a line break, the bidirectional controls, the zero-width and invisible format characters.
-const HIDDEN = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028\u2029\u202a-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]/g;
-const TAGS = /[\u{e0000}-\u{e007f}]/gu;
-
-/** `text` without the characters nobody can see, cut to `max` characters (code points). */
+/** `text` without what hides or reorders text, line by line so that its lines stay, cut to `max` characters (code points). */
 export function clean(text: string, max: number): string {
-  return Array.from(text.replace(HIDDEN, "").replace(TAGS, "")).slice(0, max).join("").trim();
+  const lines = text.split("\n").map((line) => cleanText(line));
+  return Array.from(lines.join("\n")).slice(0, max).join("").trim();
 }
 
 const ID = /^[0-9a-f]{32}$/;
@@ -73,7 +71,7 @@ export function readPrompt(raw: unknown): LoginPrompt | null {
     connection,
     host: clean(o.host, MAX_CONNECTION),
     name: clean(o.name, MAX_NAME),
-    instructions: Array.from(o.instructions.replace(HIDDEN, "").replace(TAGS, "")).slice(0, MAX_INSTRUCTIONS).join("").trim(),
+    instructions: clean(o.instructions, MAX_INSTRUCTIONS),
     prompts,
   };
 }

@@ -3,6 +3,7 @@
 // What the sidebar knows: the widgets as the core lists them (read defensively), the Pomodoro clock, and the state of a
 // host in the list. Pure functions, so node tests them.
 import type { PaneConn } from "./connstate.js";
+import { cleanText } from "./safetext.js";
 
 export interface ListItem {
   label: string;
@@ -37,7 +38,7 @@ export function readWidgets(raw: unknown): WidgetsAnswer {
     if (typeof w !== "object" || w === null) continue;
     const x = w as Record<string, unknown>;
     const id = text(x["id"], 32);
-    const title = text(x["title"], 40);
+    const title = cleanText(x["title"], 40);
     if (!ID.test(id) || title === "") continue;
     if (x["kind"] === "note") widgets.push({ id, title, kind: "note" });
     else if (x["kind"] === "timer") {
@@ -47,7 +48,7 @@ export function readWidgets(raw: unknown): WidgetsAnswer {
       for (const i of (x["items"] as unknown[]).slice(0, 50)) {
         if (typeof i !== "object" || i === null) continue;
         const y = i as Record<string, unknown>;
-        const label = text(y["label"], 60);
+        const label = cleanText(y["label"], 60);
         const command = typeof y["command"] === "string" ? y["command"].slice(0, 1024) : undefined;
         const url = typeof y["url"] === "string" && /^https?:\/\//.test(y["url"]) ? y["url"].slice(0, 2048) : undefined;
         if (label === "" || (command === undefined) === (url === undefined)) continue;

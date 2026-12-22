@@ -6,6 +6,7 @@
 // The host answers one of five kinds (`done`, `cancelled`, `too_large`, `failed`, `unavailable`) with a cleaned file name and a
 // size and never a sentence of its own; every sentence of the page is made here from the constants below. A name is another app's
 // text: it is cut to 255 characters before anything shows it, and the page puts it in with `textContent` only.
+import { cleanText } from "./safetext.js";
 
 /** The largest file the host hands over, in the unit the spec's lines use (the host's limit is 256 MiB). */
 export const LIMIT_MB = 256;
@@ -72,12 +73,6 @@ export function formatSize(bytes: number): string {
   return `${text.endsWith(".0") ? text.slice(0, -2) : text} ${UNITS[unit]}`;
 }
 
-/** At most `max` characters of `text`, cut between characters (never inside a surrogate pair). */
-function capped(text: string, max: number): string {
-  const chars = [...text];
-  return chars.length <= max ? text : chars.slice(0, max).join("");
-}
-
 /**
  * Read the host's answer. The kinds are exactly the host's; an unknown kind, a missing field or a field of the wrong type is
  * `null`, and so is anything that throws when it is read. A name is cut to 255 characters and a place to 512. Fields the page
@@ -103,10 +98,10 @@ function readOutcome(raw: unknown): Outcome | null {
       return { kind: o.kind };
     case "done":
       if (!text(o.name) || !count(o.size) || !text(o.shown) || typeof o.renamed !== "boolean") return null;
-      return { kind: "done", name: capped(o.name, MAX_NAME_CHARS), size: o.size, shown: capped(o.shown, MAX_SHOWN_CHARS), renamed: o.renamed };
+      return { kind: "done", name: cleanText(o.name, MAX_NAME_CHARS), size: o.size, shown: cleanText(o.shown, MAX_SHOWN_CHARS), renamed: o.renamed };
     case "too_large":
       if (!text(o.name) || !(o.size === null || o.size === undefined || count(o.size))) return null;
-      return { kind: "too_large", name: capped(o.name, MAX_NAME_CHARS), size: o.size ?? null };
+      return { kind: "too_large", name: cleanText(o.name, MAX_NAME_CHARS), size: o.size ?? null };
     default:
       return null;
   }

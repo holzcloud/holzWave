@@ -5,6 +5,7 @@
 // The core owns every value: nothing here decides what a setting is, it only refuses what is not shaped
 // like one, so that a value of the wrong type or a colour that is not #rrggbb never reaches a style.
 import { onAccentOf } from "./a11y.js";
+import { cleanText } from "./safetext.js";
 
 /** The view the core sends: `get_settings`, `set_setting`, `reset_setting`, `reload_settings` and the `settings` event. */
 export interface SettingsView {
@@ -257,7 +258,8 @@ export function readSettingsView(raw: unknown): SettingsView | null {
     if (!isObject(t) || typeof t.name !== "string" || t.name === "" || !oneOf(t.kind, ["dark", "light"] as const)) continue;
     themes.push({ name: t.name, kind: t.kind, builtin: t.builtin === true });
   }
-  const warnings = Array.isArray(raw.warnings) ? raw.warnings.filter((w): w is string => typeof w === "string") : [];
+  // A warning may quote a file of the person or of a synced copy.
+  const warnings = Array.isArray(raw.warnings) ? raw.warnings.filter((w): w is string => typeof w === "string").map((w) => cleanText(w)) : [];
   const keybindings = readBindingRows(raw.keybindings);
   const overrides = readOverrides(s.keybindings);
   const theme = raw.theme;

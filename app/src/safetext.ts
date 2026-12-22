@@ -6,7 +6,7 @@
 // the cases and the tables both sides are held to, so a change on one side only fails a test.
 //
 // The tables are the core's, derived from the Unicode Character Database and the emoji data of version 18.0.0, read from
-// https://www.unicode.org/Public/: DerivedGeneralCategory-18.0.0.txt (2026-06-29), DerivedCoreProperties-18.0.0.txt (2026-08-07),
+// www.unicode.org/Public/: DerivedGeneralCategory-18.0.0.txt (2026-06-29), DerivedCoreProperties-18.0.0.txt (2026-08-07),
 // PropList-18.0.0.txt (2026-08-07), emoji-data.txt 18.0.0 (2026-01-30) and emoji-sequences.txt 18.0 (2026-04-30). These data files
 // are Copyright (c) 1991-2026 Unicode, Inc. and are used under the Unicode License v3 (LICENSES/Unicode-3.0.txt; the notice is also
 // in THIRD-PARTY-NOTICES.txt).

@@ -201,11 +201,11 @@ test("malformed theme entries and warnings are left out, the rest stays", () => 
   const view = sample();
   view.themes.push({ name: 5, kind: "dark", builtin: true }, null, { name: "Odd", kind: "dim", builtin: false });
   view.themes.push({ name: "Mine", kind: "light", builtin: false });
-  view.warnings.push(7, null);
+  view.warnings.push(7, null, "a\u202eb\u200bc is no key");
   const read = readSettingsView(view);
   assert.ok(read);
   assert.deepEqual(read.themes.map((t) => t.name), ["aubergine", "Schiefer", "Papier", "Mine"]);
-  assert.deepEqual(read.warnings, ["settings.json: font_size 9999 is outside 8..=40; 40 is used"]);
+  assert.deepEqual(read.warnings, ["settings.json: font_size 9999 is outside 8..=40; 40 is used", "abc is no key"]);
 });
 
 test("themeLabel shows the two German built-in names in English and leaves every stored id alone", () => {

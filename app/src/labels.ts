@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Text the chrome shows, as pure functions: no DOM, no state, so node can import and test this module.
 import { REASONS } from "./reasons.js";
+import { cleanLine } from "./safetext.js";
 import type { ReasonCode } from "./reasons.js";
 
 /** The label of a tab: its number (the digit of its Cmd chord), a space and its title. */
@@ -26,6 +27,11 @@ export function paneCountText(count: number): string {
 
 /** How long a notice stays in the status line. */
 export const NOTICE_MS = 5000;
+
+/** A notice as it is shown: one line, without what hides or reorders text, whoever wrote it. */
+export function noticeText(text: string): string {
+  return cleanLine(text);
+}
 
 /**
  * What the status line says when a pane or tab was not given a window: `reason` is the code the reason table (docs/design.md

@@ -5,6 +5,7 @@
 // no network here, so node tests it on the compiled file. The server sends data and codes, never a sentence.
 import { CODE_MISMATCH, FAILED, messageFor, SECRET_RULE } from "./loginstate.js";
 import type { Account } from "./websessionstate.js";
+import { cleanText } from "./safetext.js";
 
 /** The line of the dialog after a change was made. */
 export const SAVED = "Saved.";
@@ -56,6 +57,8 @@ const MAX_ID = 128;
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const str = (v: unknown, max: number): string | null => (typeof v === "string" && v.length <= max ? v : null);
+/** A string that is shown: `str` without what hides or reorders text. */
+export const shownStr = (v: unknown, max: number): string | null => (typeof v === "string" && v.length <= max ? cleanText(v) : null);
 /**
  * An id the way the server sends it: the server numbers its accounts and passkeys, so a whole non-negative number arrives and is kept
  * as its digits (the form it has in a path); a bounded string is kept as it is. Anything else (a fraction, a negative number, a number
@@ -72,7 +75,7 @@ const time = (v: unknown): number | null => {
 function readPasskey(raw: unknown): Passkey | null {
   if (!isObject(raw)) return null;
   const id = wholeId(raw.id, MAX_ID);
-  const name = str(raw.name, MAX_NAME);
+  const name = shownStr(raw.name, MAX_NAME);
   const createdMs = time(raw.created_at);
   if (id === null || id === "" || name === null || createdMs === null) return null;
   if (raw.last_used === null || raw.last_used === undefined) return { id, name, createdMs, lastUsedMs: null };
@@ -83,8 +86,8 @@ function readPasskey(raw: unknown): Passkey | null {
 function readSessionRow(raw: unknown): SessionRow | null {
   if (!isObject(raw) || typeof raw.current !== "boolean") return null;
   const id = str(raw.id, MAX_ID);
-  const device = str(raw.device, MAX_DEVICE);
-  const addr = str(raw.addr, MAX_ADDR);
+  const device = shownStr(raw.device, MAX_DEVICE);
+  const addr = shownStr(raw.addr, MAX_ADDR);
   const createdMs = time(raw.created_at);
   const lastSeenMs = time(raw.last_seen);
   if (id === null || id === "" || device === null || addr === null || createdMs === null || lastSeenMs === null) return null;
@@ -96,8 +99,8 @@ export function readMe(raw: unknown): Me | null {
   if (!isObject(raw) || !isObject(raw.account)) return null;
   const a = raw.account;
   const id = wholeId(a.id, MAX_ID);
-  const username = str(a.username, MAX_NAME);
-  const displayName = str(a.display_name, MAX_NAME);
+  const username = shownStr(a.username, MAX_NAME);
+  const displayName = shownStr(a.display_name, MAX_NAME);
   const role = a.role === "admin" || a.role === "member" ? a.role : null;
   if (id === null || id === "" || username === null || displayName === null || role === null) return null;
 
@@ -105,7 +108,7 @@ export function readMe(raw: unknown): Me | null {
   if (raw.oidc !== null && raw.oidc !== undefined) {
     if (!isObject(raw.oidc)) return null;
     const oid = str(raw.oidc.id, 64);
-    const oname = str(raw.oidc.name, MAX_NAME);
+    const oname = shownStr(raw.oidc.name, MAX_NAME);
     if (oid === null || oname === null) return null;
     oidc = { id: oid, name: oname };
   }

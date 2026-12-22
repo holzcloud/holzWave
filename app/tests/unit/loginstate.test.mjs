@@ -253,14 +253,14 @@ function closure(entry) {
 }
 
 test("the_login_page_loads_exactly_the_modules_the_edge_serves_before_sign_in", () => {
-  assert.deepEqual(closure("login"), ["bridge", "login", "loginpasskey", "loginstate", "secretsteps", "webhttp", "webtransport"]);
+  assert.deepEqual(closure("login"), ["bridge", "login", "loginpasskey", "loginstate", "safetext", "secretsteps", "webhttp", "webtransport"]);
 });
 
 test("the_login_page_takes_nothing_but_http_from_the_bridge_and_uses_no_network_api", () => {
   const source = readFileSync(join(DIST, "login.js"), "utf8");
   const fromBridge = [...source.matchAll(/import\s*\{([^}]*)\}\s*from\s*["']\.\/bridge\.js["']/g)].flatMap((m) => m[1].split(",").map((s) => s.trim()));
   assert.deepEqual(fromBridge.sort(), ["HttpError", "http"]);
-  for (const name of ["login", "loginstate", "loginpasskey", "secretsteps"]) {
+  for (const name of ["login", "loginstate", "loginpasskey", "safetext", "secretsteps"]) {
     const text = readFileSync(join(DIST, `${name}.js`), "utf8");
     assert.doesNotMatch(text, /\bfetch\s*\(|WebSocket|XMLHttpRequest|sendBeacon|innerHTML|outerHTML|insertAdjacentHTML|document\.write|localStorage|sessionStorage|document\.cookie|console\./, name);
     assert.doesNotMatch(text, /https?:\/\//, `${name} has an absolute address`);

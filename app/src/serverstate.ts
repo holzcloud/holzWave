@@ -11,6 +11,7 @@
 import { reasonOf, sameFailure } from "./reasons.js";
 import type { ReasonCode } from "./reasons.js";
 import { STRINGS } from "./vaultstate.js";
+import { cleanLine, cleanText } from "./safetext.js";
 
 // ---- the words of the dialog (docs/design.md 6.35, the tables `Screen` and `State`) -----------------------------------------------
 
@@ -82,10 +83,6 @@ function own(object: Record<string, unknown>, key: string): unknown {
   return Object.hasOwn(object, key) ? object[key] : undefined;
 }
 
-// Control characters, line and paragraph separators and the characters that change the direction of text. Written as a string: the
-// compiler turns a separator in a regular expression literal into the raw character, which a literal cannot hold.
-const UNSEEN = new RegExp("[\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]", "gu");
-
 /** The longest sentence of the host that is shown, in characters. */
 export const MAX_SENTENCE = 200;
 /** The longest device name that is shown, in characters (the host keeps no more). */
@@ -95,9 +92,12 @@ export const MAX_ADDRESS = 253;
 /** The longest address the host may ask the system browser to open. */
 const MAX_OPEN_URL = 2048;
 
-/** `text` as one line of plain text: unseen characters are blanks, the ends are trimmed and the length is bounded. */
+/**
+ * `text` as one line of plain text: a control character is a blank, what hides or reorders text is removed, the ends are trimmed and
+ * the length is bounded.
+ */
 export function plain(text: unknown, max: number): string {
-  return typeof text === "string" ? text.replace(UNSEEN, " ").trim().slice(0, max) : "";
+  return cleanText(cleanLine(text).trim(), max);
 }
 
 /** The states of the link as the host spells them. */

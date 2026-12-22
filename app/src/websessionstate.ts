@@ -4,6 +4,7 @@
 // and what it says in the status line about it. No DOM, no network and no clock of its own: every function that depends
 // on time takes `now` (milliseconds), so node tests it on the compiled file with the clock in the table.
 import { messageFor } from "./loginstate.js";
+import { cleanText } from "./safetext.js";
 
 /** A wrong passphrase and a wrong recovery code say the same (design 6.28). */
 export const UNLOCK_FAILED = "That did not unlock your secrets.";
@@ -93,7 +94,7 @@ function readAccount(raw: unknown): Account | null {
   const displayName = text(raw.display_name, 128);
   const role = raw.role === "admin" || raw.role === "member" ? raw.role : null;
   if (id === null || id === "" || username === null || displayName === null || role === null) return null;
-  return { id, username, displayName, role };
+  return { id, username: cleanText(username), displayName: cleanText(displayName), role };
 }
 
 /** The answer of `GET /api/session` as the page uses it, or null when it is not an answer of the documented shape. */

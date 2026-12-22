@@ -6,6 +6,7 @@
 import { LOCKED_LINE, NOT_SIGNED_IN, SIGNED_IN, UNREACHABLE } from "./serverstate.js";
 import type { ServerView } from "./serverstate.js";
 import { STRINGS } from "./vaultstate.js";
+import { cleanText } from "./safetext.js";
 
 /**
  * The phases of the core's `sync_status`. `signed_out` is a server that refused the token of this device: no run is made until the
@@ -55,7 +56,7 @@ export function readSync(raw: unknown): SyncStatus {
   const o = raw as Record<string, unknown>;
   const state = typeof o["state"] === "string" && PHASES.has(o["state"]) ? (o["state"] as SyncPhase) : "off";
   const last = typeof o["last"] === "number" && Number.isFinite(o["last"]) ? o["last"] : null;
-  const error = typeof o["error"] === "string" && o["error"] !== "" ? o["error"].slice(0, 400) : null;
+  const error = cleanText(o["error"], 400) || null;
   return {
     configured: o["configured"] === true,
     transport: o["transport"] === "server" ? "server" : "webdav",

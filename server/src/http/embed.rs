@@ -43,6 +43,7 @@ pub const PUBLIC_FILES: &[&str] = &[
     "/webhttp.js",
     "/webtransport.js",
     "/loginstate.js",
+    "/safetext.js",
     "/loginpasskey.js",
     "/secretsteps.js",
     "/favicon.ico",

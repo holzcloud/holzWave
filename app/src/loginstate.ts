@@ -7,6 +7,7 @@
 // The server answers with a status and a code and never with a sentence; the page chooses every word from this file, and
 // the words are the ones of the table at the end of design 6.28. A failed sign-in has one sentence whatever went wrong,
 // so nothing here depends on which detail was refused.
+import { cleanText } from "./safetext.js";
 
 /** Every failed sign-in: an unknown account, a wrong password, a wrong code and a wrong passkey say the same. */
 export const FAILED = "Sign-in failed. Check your details or ask an admin.";
@@ -88,7 +89,7 @@ export function readSession(raw: unknown): SessionView | null {
   if (!isObject(raw)) return null;
   const state = raw.state;
   if (state !== "anonymous" && state !== "signed_in" && state !== "locked") return null;
-  const host = typeof raw.host === "string" ? raw.host.slice(0, MAX_HOST) : "";
+  const host = cleanText(raw.host, MAX_HOST);
   const methods = isObject(raw.methods) ? raw.methods : {};
   const providers: Provider[] = [];
   if (Array.isArray(methods.oidc)) {
@@ -96,7 +97,8 @@ export function readSession(raw: unknown): SessionView | null {
       if (providers.length >= MAX_PROVIDERS) break;
       if (!isObject(p) || typeof p.id !== "string" || typeof p.name !== "string") continue;
       if (!PROVIDER_ID.test(p.id) || p.name === "" || p.name.length > MAX_NAME) continue;
-      providers.push({ id: p.id, name: p.name });
+      const name = cleanText(p.name);
+      if (name !== "") providers.push({ id: p.id, name });
     }
   }
   return {
@@ -162,7 +164,8 @@ export function readPeek(raw: unknown): { role: Role; username?: string } | null
   const role = raw.role === "admin" || raw.role === "administrator" ? "administrator" : raw.role === "member" ? "member" : null;
   if (role === null) return null;
   const username = raw.username;
-  if (typeof username === "string" && username !== "" && username.length <= 128) return { role, username };
+  const name = typeof username === "string" && username.length <= 128 ? cleanText(username) : "";
+  if (name !== "") return { role, username: name };
   return { role };
 }
 
