@@ -212,7 +212,8 @@ pub struct View {
     /// of another window.
     pub full: bool,
     /// Each pane of the shown tab that is nested as deep as a tab may nest, with the panes of that tab that can still be
-    /// put beside it: the page shows no drop target on its sides for any other pane. Normally empty.
+    /// put beside it: the page shows no drop target on its sides for any other pane. The focus pane of a tab that is not
+    /// shown is listed too, for the tab item as a target of that tab's own panes. Normally empty.
     pub deep: Vec<(PaneId, Vec<PaneId>)>,
 }
 
@@ -10257,7 +10258,10 @@ mod tests {
         assert_eq!(View::of(&layout, 1, 1).deep.len(), 2);
         assert_eq!(View::of(&layout, 1, 1).workspaces.iter().map(|w| w.room).collect::<Vec<_>>(), [false, false, true]);
         layout.select_tab(2);
-        assert!(View::of(&layout, 1, 1).full);
+        let view = View::of(&layout, 1, 1);
+        assert!(view.full);
+        let focus = view.tabs[0].focus;
+        assert_eq!(view.deep.iter().map(|(pane, _)| *pane).collect::<Vec<_>>(), [focus], "the deep focus of a tab that is not shown");
     }
 
     #[test]

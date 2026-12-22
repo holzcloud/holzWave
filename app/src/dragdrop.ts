@@ -129,7 +129,12 @@ function dropAt(source: Source, x: number, y: number): Drop | null {
       return tab === source.index ? null : { box, send: () => call("move_tab", { from: source.index, to: tab }) };
     }
     const into = view.tabs[tab];
-    if (!into || into.active || !tabTakes(view, tab)) return null;
+    if (!into || into.active) return null;
+    // The tab may hold the dragged pane already (the tab was switched since the press). Then the pane is taken out
+    // before it is put beside the focus pane, so a full tab takes it and only the depth limit can refuse it.
+    if (into.pane_ids?.includes(source.pane)) {
+      if (into.focus === source.pane || !sideTakes(view, into.focus, source.pane)) return null;
+    } else if (!tabTakes(view, tab)) return null;
     return { box, send: () => call("move_pane", { pane: source.pane, target: into.focus, edge: "right" }) };
   }
   if (chip >= 0 && under) {

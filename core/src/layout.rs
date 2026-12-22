@@ -146,7 +146,9 @@ pub struct DropRoom {
     /// The shown tab holds `MAX_PANES_PER_TAB` panes.
     pub full: bool,
     /// Each pane of the shown tab that is nested `MAX_SPLIT_DEPTH` deep, with the panes of that tab that can still be put
-    /// beside it, in tree order. At most `MAX_PANES_PER_TAB` entries of at most `MAX_SPLIT_DEPTH` ids, normally none.
+    /// beside it, in tree order. After them the same entry for the focus pane of each other tab of the shown workspace
+    /// that is that deep: the page asks it when a pane of that tab is dragged back onto it. At most
+    /// `MAX_PANES_PER_TAB` entries and one per other tab, each of at most `MAX_SPLIT_DEPTH` ids; normally none.
     pub deep: Vec<(PaneId, Vec<PaneId>)>,
 }
 
@@ -754,6 +756,12 @@ impl Layout {
         let fits_shown_tab = |w: &Workspace| w.tabs.get(w.active).is_some_and(|t| t.fits_beside(t.focus));
         let mut deep = Vec::new();
         self.tab().root.deep_panes(0, &mut Vec::new(), &mut Vec::new(), &mut deep);
+        let w = self.workspace();
+        for (_, tab) in w.tabs.iter().enumerate().filter(|&(i, _)| i != w.active) {
+            let mut found = Vec::new();
+            tab.root.deep_panes(0, &mut Vec::new(), &mut Vec::new(), &mut found);
+            deep.extend(found.into_iter().find(|(pane, _)| *pane == tab.focus));
+        }
         DropRoom {
             tabs: self.workspace().tabs.iter().map(|t| t.fits_beside(t.focus)).collect(),
             workspaces: self.workspaces.iter().map(fits_shown_tab).collect(),
@@ -2273,6 +2281,15 @@ mod tests {
                 seen.insert(("onto a workspace", moved));
             }
         }
+        // A tab that is not shown takes one of its own panes, dragged back onto it, beside its focus pane.
+        for (i, tab) in l.workspace().tabs.iter().enumerate().filter(|(i, _)| *i != shown_tab) {
+            let deep = room.deep.iter().find(|(p, _)| *p == tab.focus).map(|(_, beside)| beside);
+            for pane in tab.panes().into_iter().filter(|&p| p != tab.focus) {
+                let moved = moves(pane, tab.focus, Edge::Right);
+                assert_eq!(moved, deep.is_none_or(|beside| beside.contains(&pane)), "{pane} onto its own tab {i}, not shown");
+                seen.insert(("its own tab, not shown", moved));
+            }
+        }
         // The shown tab and workspace, for a pane that comes from elsewhere.
         assert_eq!(room.tabs[shown_tab], moves(loose, l.tab().focus, Edge::Right));
         assert_eq!(room.workspaces[shown_workspace], moves(elsewhere, l.tab().focus, Edge::Right));
@@ -2304,9 +2321,11 @@ mod tests {
         let room = l.drop_room();
         assert_eq!(room.tabs, [false, false, true, false], "a deep focus, a full tab, room, a deep focus");
         assert_eq!(room.workspaces, [false, false, true]);
-        assert_eq!(room.deep.len(), 2, "the two panes at the end of the chain");
         let order = l.tab().panes();
-        for (pane, beside) in &room.deep {
+        let shown: Vec<_> = room.deep.iter().filter(|(pane, _)| order.contains(pane)).collect();
+        assert_eq!(shown.len(), 2, "the two panes at the end of the chain");
+        assert_eq!(room.deep.len(), 3, "and the focus of the tab that is not shown and as deep");
+        for (pane, beside) in shown {
             assert_eq!(beside.len(), 31, "beside {pane}: every other pane of the chain, and neither of the pair");
             let in_order: Vec<PaneId> = order.iter().copied().filter(|p| beside.contains(p)).collect();
             assert_eq!(*beside, in_order, "in the order of the tree");
@@ -2317,9 +2336,17 @@ mod tests {
             assert!(seen.contains(&(kind, true)) && seen.contains(&(kind, false)), "{kind}: {seen:?}");
         }
 
+        // A small tab is shown: the full one and both deep ones are not, and each is asked about its own panes.
+        l.select_tab(2);
+        let seen = assert_the_drop_room_is_what_the_moves_decide(&l, a, elsewhere);
+        for moved in [true, false] {
+            assert!(seen.contains(&("its own tab, not shown", moved)), "{moved}: {seen:?}");
+        }
+
         l.select_tab(1);
         assert!(l.drop_room().full);
-        assert!(l.drop_room().deep.is_empty(), "a full tree that grew level by level is shallow");
+        let shown = l.tab().panes();
+        assert!(l.drop_room().deep.iter().all(|(pane, _)| !shown.contains(pane)), "a full tree that grew level by level is shallow");
         let seen = assert_the_drop_room_is_what_the_moves_decide(&l, loose, elsewhere);
         assert!(seen.contains(&("from outside, on a side", false)) && !seen.contains(&("from outside, on a side", true)));
     }

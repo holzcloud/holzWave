@@ -139,6 +139,7 @@ export default async function ({ page, url }) {
   await hoverCase(page, url);
   await hiddenTabCase(page, url);
   await limitsCase(page, url);
+  await ownTabCase(page, url);
   await noticeCase(page, url); // last: it installs a fake clock that stays on the page
 }
 
@@ -188,6 +189,50 @@ async function limitsCase(page, url) {
   await dropPaneOne(await chip(), true, "move_pane_to_workspace", [{ pane: 1, workspace: 1 }], "a chip with room");
 
   await otherWindowLimitsCase(page, url);
+}
+
+/**
+ * The tab is switched while a pane is held, and the pane is dragged back onto the item of its own tab, which is not shown
+ * now. The pane is taken out first, so a full tab takes it back; the depth limit of the focus pane still holds, and the
+ * focus pane itself has no other place to go. A pane of another tab is refused as before.
+ */
+async function ownTabCase(page, url) {
+  const centre = (b) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 });
+  await open(page, url);
+  const left = await paneBox(page, VIEW.panes[0][1]);
+  const grip = { x: left.x + left.w - 100, y: left.y + 8 };
+  const full = [1, 2, ...Array.from({ length: 62 }, (_, i) => 100 + i)];
+  /** Tab "two" is shown with pane 3; tab "one" holds `ids` (pane 1 among them unless said otherwise) and is full. */
+  const switched = ({ focus = 2, ids = full, deep = [] } = {}) => ({
+    ...VIEW,
+    tabs: [
+      { title: "one", active: false, focus, pane_ids: ids, room: false },
+      { title: "two", active: true, focus: 3, pane_ids: [3], room: true },
+    ],
+    focus: 3,
+    panes: [[3, { x: 0, y: 0, w: 1, h: 1 }]],
+    dividers: [],
+    full: false,
+    deep,
+  });
+  const dragBack = async (view, outline, moves, why) => {
+    await reset(page, VIEW);
+    await emit(page, "layout", VIEW);
+    await drag(page, grip, { x: grip.x, y: grip.y + 40 }, { release: false });
+    await page.evaluate((v) => window.__MOCK__.setView(v), view);
+    await emit(page, "layout", view);
+    const to = centre(await page.locator("#bar .tab").nth(0).boundingBox());
+    await page.mouse.move(to.x, to.y, { steps: 6 });
+    assert.equal(await page.locator(".drop-outline").count(), outline ? 1 : 0, `${why}: the outline`);
+    await page.mouse.up();
+    assert.deepEqual(await sent(page, "move_pane"), moves, `${why}: the move`);
+  };
+  const back = [{ pane: 1, target: 2, edge: "right" }];
+  await dragBack(switched(), true, back, "a full tab's own pane");
+  await dragBack(switched({ focus: 1 }), false, [], "the focus pane of its own tab");
+  await dragBack(switched({ deep: [[2, []]] }), false, [], "its own tab whose focus is too deep");
+  await dragBack(switched({ deep: [[2, [1]]] }), true, back, "its own tab whose focus is deep but is lifted by taking the pane out");
+  await dragBack(switched({ ids: full.map((id) => (id === 1 ? 99 : id)) }), false, [], "a full tab that does not hold the pane");
 }
 
 /**

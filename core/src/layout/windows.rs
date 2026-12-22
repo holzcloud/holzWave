@@ -758,7 +758,8 @@ mod tests {
             let main = set.layout(MAIN_WINDOW).unwrap();
             let room = main.drop_room();
             assert_eq!(room.full, shown == 1);
-            assert_eq!(room.deep.is_empty(), shown == 1);
+            let shown_panes = main.tab().panes();
+            assert_eq!(!room.deep.iter().any(|(pane, _)| shown_panes.contains(pane)), shown == 1);
             for target in main.tab().panes() {
                 let takes = !room.full && !room.deep.iter().any(|(pane, _)| *pane == target);
                 for edge in [Edge::Left, Edge::Right, Edge::Top, Edge::Bottom] {

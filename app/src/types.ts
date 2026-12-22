@@ -46,7 +46,8 @@ export interface View {
   full: boolean;
   /**
    * The core's room data: each pane of the shown tab nested as deep as a tab may nest, with the panes of the tab that can
-   * still be put beside it. Normally empty. The page only hides drop targets with it; the core refuses by itself.
+   * still be put beside it, and the same for the focus pane of each tab that is not shown. Normally empty. The page only
+   * hides drop targets with it; the core refuses by itself.
    */
   deep: [number, number[]][];
 }
