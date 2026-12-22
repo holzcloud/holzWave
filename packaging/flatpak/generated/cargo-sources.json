@@ -5517,14 +5517,14 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/rcgen/rcgen-0.14.11.crate",
-        "sha256": "83cc7c8e8367375810f3aaec74e67c1eeecbd2a32efabeaaa7fd210dc61f0ceb",
-        "dest": "cargo/vendor/rcgen-0.14.11"
+        "url": "https://static.crates.io/crates/rcgen/rcgen-0.14.12.crate",
+        "sha256": "583c44c2a24fa99b42f798a62fb22a13ec819d1d381d58a424453ebfda8e724e",
+        "dest": "cargo/vendor/rcgen-0.14.12"
     },
     {
         "type": "inline",
-        "contents": "{\"package\": \"83cc7c8e8367375810f3aaec74e67c1eeecbd2a32efabeaaa7fd210dc61f0ceb\", \"files\": {}}",
-        "dest": "cargo/vendor/rcgen-0.14.11",
+        "contents": "{\"package\": \"583c44c2a24fa99b42f798a62fb22a13ec819d1d381d58a424453ebfda8e724e\", \"files\": {}}",
+        "dest": "cargo/vendor/rcgen-0.14.12",
         "dest-filename": ".cargo-checksum.json"
     },
     {

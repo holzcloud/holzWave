@@ -11430,7 +11430,7 @@ DEALINGS IN THE SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: rcgen 0.14.11 https://github.com/rustls/rcgen
+    crate: rcgen 0.14.12 https://github.com/rustls/rcgen
 
 Copyright (c) 2019-2026 est31 <MTest31@outlook.com> and contributors
 

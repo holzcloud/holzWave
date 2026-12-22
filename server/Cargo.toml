@@ -51,7 +51,7 @@ tokio-rustls = { version = "=0.26.6", default-features = false, features = ["rin
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
 rustls-pki-types = "=1.16.0"
 instant-acme = { version = "=0.8.6", default-features = false, features = ["ring", "hyper-rustls"] }
-rcgen = { version = "=0.14.11", default-features = false, features = ["ring", "pem"] }
+rcgen = { version = "=0.14.12", default-features = false, features = ["ring", "pem"] }
 
 # Sign-in. The default features of openidconnect select reqwest 0.12 with aws-lc-rs, so they are off and the HTTP exchange
 # goes through an adapter over the reqwest of the core's spelling (ring provider, platform verifier).
