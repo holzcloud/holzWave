@@ -37,8 +37,8 @@ serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util", "signal", "fs", "process"] }
 tokio-util = { version = "=0.7.20", features = ["codec"] }
 axum = { version = "=0.8.9", default-features = false, features = ["http1", "tokio", "json", "query", "ws"] }
-hyper = { version = "=1.13.0", default-features = false, features = ["http1", "server"] }
-hyper-util = { version = "=0.1.21", default-features = false, features = ["tokio", "server", "http1", "service"] }
+hyper = { version = "=1.13.1", default-features = false, features = ["http1", "server"] }
+hyper-util = { version = "=0.1.22", default-features = false, features = ["tokio", "server", "http1", "service"] }
 http = "=1.6.0"
 http-body-util = "=0.1.5"
 tower = { version = "=0.5.3", default-features = false, features = ["util"] }
@@ -78,4 +78,4 @@ rustix = { version = "=1.1.6", features = ["fs", "process", "thread", "net", "ev
 webauthn-authenticator-rs = { version = "=0.6.2", default-features = false, features = ["softpasskey"] }
 tokio-tungstenite = { version = "=0.30.0", default-features = false, features = ["handshake"] }
 ring = "=0.17.14"
-hyper = { version = "=1.13.0", default-features = false, features = ["http1", "http2", "client", "server"] }
+hyper = { version = "=1.13.1", default-features = false, features = ["http1", "http2", "client", "server"] }
