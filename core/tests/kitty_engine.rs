@@ -11,7 +11,7 @@
 
 mod kitty_support;
 
-use holzwave_core::engine::{ImageChunk, ImageLayer, ImagePlacement, Update};
+use holzwave_core::engine::{MAX_IMAGE_CHUNK_BYTES, ImageChunk, ImageLayer, ImagePlacement, Update};
 use holzwave_core::{GhosttyEngine, TerminalEngine};
 use kitty_support::*;
 
@@ -103,6 +103,18 @@ fn the_pixels_come_back_in_bounded_windows_and_only_for_the_generation_asked_for
 
     assert_eq!(engine.image_chunk(7, generation + 1, 0, 16), None, "another generation is not this image");
     assert_eq!(engine.image_chunk(8, generation, 0, 16), None, "no image 8");
+}
+
+#[test]
+fn one_window_is_never_larger_than_the_chunk_limit_whatever_is_asked_for() {
+    let mut engine = engine_with(64 * MIB);
+    // 1200 by 1000 pixels are 4.8 million bytes as RGBA, more than one window may hold.
+    engine.feed(&apc("a=t,f=24,s=1200,v=1000,i=9", &vec![7; 3_600_000]));
+    let generation = engine.image_generation(9).expect("the image is stored");
+    let window = engine.image_chunk(9, generation, 0, usize::MAX).expect("a window");
+    assert_eq!((window.total, window.bytes.len()), (4_800_000, MAX_IMAGE_CHUNK_BYTES));
+    let rest = engine.image_chunk(9, generation, usize::MAX, usize::MAX).expect("past the end");
+    assert_eq!((rest.offset, rest.bytes.len()), (4_800_000, 0));
 }
 
 #[test]

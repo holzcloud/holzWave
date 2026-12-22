@@ -75,3 +75,17 @@ fn scrollback_can_be_scrolled_and_returns_to_bottom() {
     e.scroll_to_bottom();
     assert_eq!(e.screen().unwrap().to_text(), live.to_text());
 }
+
+#[test]
+fn one_cell_holds_a_bounded_cluster_however_many_marks_a_program_writes() {
+    // The bound is the engine library's; a frame and a screen carry every code point a cell holds.
+    let mut e = GhosttyEngine::new(20, 5, 100).expect("engine");
+    e.feed(b"a");
+    for _ in 0..100 {
+        e.feed("\u{301}".repeat(1000).as_bytes());
+    }
+    let screen = e.screen().expect("screen");
+    let cluster = &screen.cells[0].text;
+    assert!(cluster.starts_with("a\u{301}"), "{cluster:?}");
+    assert!(cluster.chars().count() <= 65, "{} code points in one cell", cluster.chars().count());
+}
