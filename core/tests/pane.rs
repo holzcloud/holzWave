@@ -2007,3 +2007,15 @@ fn a_paste_cue_into_a_held_pane_says_that_nothing_was_pasted() {
     pane.close();
     assert!(pane.join(Duration::from_secs(3)));
 }
+
+#[test]
+fn a_title_that_another_follows_at_once_still_reaches_the_page_before_it() {
+    let probe = Probe::default();
+    let pane = spawn(spec_sh("printf '\\033]2;one\\007\\033]2;two\\007'; sleep 30"), &probe);
+
+    assert!(wait_until(WAIT, || probe.titles().len() >= 2), "{:?}", probe.titles());
+
+    assert_eq!(probe.titles(), ["one", "two"]);
+    pane.close();
+    assert!(pane.join(Duration::from_secs(3)));
+}

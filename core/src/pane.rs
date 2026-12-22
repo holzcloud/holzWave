@@ -2019,7 +2019,11 @@ impl<E: TerminalEngine, S: FnMut(PaneEvent)> Actor<E, S> {
     fn drain_events(&mut self) {
         for event in self.engine.take_events() {
             match event {
-                EngineEvent::Title(title) => self.title = Some(title),
+                EngineEvent::Title(title) => {
+                    self.title = Some(title);
+                    // At once when the last one is long enough ago, so that only a run of titles is thinned out.
+                    self.tell_title(false);
+                }
                 EngineEvent::Bell => {
                     if self.bell_gate.pass(Instant::now()) {
                         (self.sink)(PaneEvent::Bell);
@@ -2042,7 +2046,6 @@ impl<E: TerminalEngine, S: FnMut(PaneEvent)> Actor<E, S> {
                 }
             }
         }
-        self.tell_title(false);
     }
 
     /// Look at the engine and send a frame when something differs from the last one sent.
