@@ -35,7 +35,7 @@ use crate::engine::{
     SelectOp, Span, TerminalEngine, Update, WheelEvent, WheelOutcome, Width, sanitize_program_bytes, sanitize_program_path,
 };
 use crate::links::{LinkSpan, MAX_URI_BYTES, SpanBuilder, clean_uri};
-use crate::images::{self, BoundedAlloc, DEFAULT_IMAGE_BYTES, ImageMemory, KITTY_APC_MAX_BYTES};
+use crate::images::{self, BoundedAlloc, DEFAULT_IMAGE_BYTES, ImageMemory, KITTY_APC_MAX_BYTES, ProcessMember};
 
 /// The most input one pass of [`GhosttyEngine::feed`] hands to the parser before it looks at the pane's image memory: the
 /// size of one read of a pane's PTY, so a real pane is never cut and a caller that passes more is sliced. A flood of
@@ -1213,6 +1213,11 @@ pub struct GhosttyEngine {
     /// Whether [`TerminalEngine::tick_images`] moves animations on; the page turns it off for people who asked for less
     /// motion.
     animation: bool,
+    /// How many refusals the process cap had counted when `feed` last looked (or at the start).
+    process_refused_seen: usize,
+    /// The engine's place in the process count of picture memory. The last field, so that the terminal has given its
+    /// memory back before the engine stops being counted.
+    _member: ProcessMember,
 }
 
 /// What the engine lets a program's images use, as the terminal reports it back. The three media are how a program can
@@ -1240,6 +1245,8 @@ impl GhosttyEngine {
     /// is how a program learns that there is no graphics support. When the limit is reached the library evicts the
     /// oldest images that are not shown first; an image bigger than the limit is refused with an error reply.
     ///
+    /// All engines of the process together are bounded too, see [`images::image_process_cap`].
+    ///
     /// Whatever the limit, a program cannot make the engine read a file, a temporary file or shared memory (direct
     /// transmission only), one escape sequence is bounded at [`KITTY_APC_MAX_BYTES`], and a PNG is decoded by the
     /// bounded decoder of [`images`].
@@ -1253,6 +1260,8 @@ impl GhosttyEngine {
             return Err(Error::Engine("the PNG decoder could not be installed".into()));
         }
         ensure_pinned_engine()?;
+        // Before the terminal allocates: the process cap follows this limit, and a failure below leaves the count again.
+        let member = ProcessMember::join(image_bytes);
         // The terminal's allocator counts what the library holds for images and refuses a request that would take it past
         // the bound (see [`BoundedAlloc`]). It must live as long as the terminal, and the terminal borrows it for
         // `'static`, so it is leaked: about 64 bytes per engine for the life of the process (said in the doc of
@@ -1332,6 +1341,8 @@ impl GhosttyEngine {
             refused_seen: 0,
             images_off: false,
             animation: true,
+            process_refused_seen: images::process_image_memory().refused,
+            _member: member,
         };
         // Fail closed: an engine whose terminal still allows a medium is not handed out.
         let limits = engine.image_limits()?;
@@ -1362,8 +1373,8 @@ impl GhosttyEngine {
     ///
     /// The engine does this by itself between two slices of `feed` when the pane's allocator has refused a request since
     /// the last drop (a flood of tiny pictures, frames or placements, which the byte limit does not see, has filled the
-    /// pane's cap) or when the small allocations pass [`images::image_small_budget`]; it is public so that tests can
-    /// measure it. Nothing is written into the stream, so it cannot corrupt a sequence that is half fed: a transmission that is
+    /// pane's cap), when the small allocations pass [`images::image_small_budget`], or when the process is full and the
+    /// pane holds more than its share ([`images::needs_process_relief`]); it is public so that tests can measure it. Nothing is written into the stream, so it cannot corrupt a sequence that is half fed: a transmission that is
     /// still open stays open. It never panics. When the limit cannot be lowered or put back the pane keeps pictures off
     /// (the limit stays at 0 and every later transmission is refused), and [`ImageMemory::relief_failed`] says so.
     pub fn relieve_images(&mut self) {
@@ -2089,9 +2100,18 @@ impl TerminalEngine for GhosttyEngine {
             self.terminal.vt_write(slice);
             // The byte limit does not see the records of tiny pictures, frames and placements. They fill the pane's cap
             // (the allocator refuses what would pass it) or, if they are small allocations, pass the budget for those;
-            // either way the pane drops its pictures, between slices and never inside one.
-            if !self.images_off && images::needs_relief(&self.image_alloc.memory(), budget, self.refused_seen) {
-                self.relieve_images();
+            // either way the pane drops its pictures, between slices and never inside one. A pane that holds more than
+            // its share does the same when the panes of the process together have filled the process cap.
+            if !self.images_off {
+                let own = self.image_alloc.memory();
+                let process = images::process_image_memory();
+                let refused_since = process.refused != self.process_refused_seen;
+                self.process_refused_seen = process.refused;
+                if images::needs_relief(&own, budget, self.refused_seen)
+                    || images::needs_process_relief(own.live, &process, images::largest_pane_bound(), refused_since)
+                {
+                    self.relieve_images();
+                }
             }
         }
         self.reply_cap.set(None);

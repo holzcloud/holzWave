@@ -11,7 +11,7 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr::NonNull;
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use std::alloc::{AllocError, Allocator as RustAllocator, Global, Layout};
 
@@ -82,6 +82,142 @@ pub fn needs_relief(memory: &ImageMemory, small_budget: usize, refused_seen: usi
     memory.small > small_budget || memory.refused > refused_seen
 }
 
+/// The process cap (see [`image_process_cap`]) as a multiple of the largest image limit of the process: the pictures of
+/// three panes that each hold one of the full limit, and the whole bound of a fourth pane while its picture arrives (two
+/// screens, [`image_memory_cap`]).
+///
+/// Measured on the pinned engine (`kitty_process_cap_sizes.rs`, debug build, limit 64 MiB): a picture of the limit's size
+/// keeps 67 116 216 bytes and holds 151 005 304 while it arrives. Four panes with one such picture each therefore need
+/// 352 353 952 bytes (336 MiB) while the fourth arrives, so four times the limit plus the room (320 MiB) would refuse
+/// ordinary use. Five times the limit plus [`PROCESS_IMAGE_ROOM`] is 384 MiB at the default, and it holds at every
+/// setting because it uses the pane's own bound for the picture that is arriving. A fifth picture of the full limit does
+/// not fit. The page keeps the decoded pictures of all panes within four times the setting.
+pub const PROCESS_IMAGE_SCREENS: u64 = 5;
+
+/// The part of the process cap that does not follow the setting: the same room that [`image_memory_cap`] gives one pane
+/// for a picture that is arriving.
+pub const PROCESS_IMAGE_ROOM: u64 = 64 * 1024 * 1024;
+
+/// Live bytes of all allocators of the process.
+static PROCESS_LIVE: AtomicUsize = AtomicUsize::new(0);
+/// The most [`PROCESS_LIVE`] has been.
+static PROCESS_PEAK: AtomicUsize = AtomicUsize::new(0);
+/// Requests the process cap has refused.
+static PROCESS_REFUSED: AtomicUsize = AtomicUsize::new(0);
+/// Engines alive.
+static PROCESS_ENGINES: AtomicUsize = AtomicUsize::new(0);
+/// The largest image limit any engine of the process was made with; it never goes down.
+static PROCESS_LARGEST_LIMIT: AtomicU64 = AtomicU64::new(0);
+
+fn process_cap_for(largest_limit: u64) -> usize {
+    let cap = largest_limit.saturating_mul(PROCESS_IMAGE_SCREENS).saturating_add(PROCESS_IMAGE_ROOM);
+    usize::try_from(cap).unwrap_or(usize::MAX)
+}
+
+/// What all engines of the process may hold for images together: a request of [`REFUSE_FROM_BYTES`] or more that would
+/// take their live bytes past it is refused. It follows the largest image limit any engine of the process was made with,
+/// so a person who raises the setting is not held back by it (see [`PROCESS_IMAGE_SCREENS`]).
+pub fn image_process_cap() -> usize {
+    process_cap_for(PROCESS_LARGEST_LIMIT.load(Ordering::Relaxed))
+}
+
+/// The bound of one pane with the largest image limit of the process ([`image_memory_cap`]): the room the process has to
+/// keep free for one pane's picture to arrive.
+pub fn largest_pane_bound() -> usize {
+    image_memory_cap(PROCESS_LARGEST_LIMIT.load(Ordering::Relaxed))
+}
+
+/// What the allocators of all engines of the process have seen, in bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ProcessImageMemory {
+    /// Live allocations of all engines right now.
+    pub live: usize,
+    /// The most live allocations since the process started or since [`reset_process_image_peak`].
+    pub peak: usize,
+    /// The bound, [`image_process_cap`].
+    pub cap: usize,
+    /// How many requests the process cap has refused (those an engine's own cap refuses are not counted here).
+    pub refused: usize,
+    /// Engines alive.
+    pub engines: usize,
+}
+
+/// The counts of the whole process so far.
+pub fn process_image_memory() -> ProcessImageMemory {
+    ProcessImageMemory {
+        live: PROCESS_LIVE.load(Ordering::Relaxed),
+        peak: PROCESS_PEAK.load(Ordering::Relaxed),
+        cap: image_process_cap(),
+        refused: PROCESS_REFUSED.load(Ordering::Relaxed),
+        engines: PROCESS_ENGINES.load(Ordering::Relaxed),
+    }
+}
+
+/// Start the process peak again from what is live now, so that a measurement sees only its own peak.
+pub fn reset_process_image_peak() {
+    PROCESS_PEAK.store(PROCESS_LIVE.load(Ordering::Relaxed), Ordering::Relaxed);
+}
+
+/// Take `size` bytes into the process count, or say no when a big request would pass the process cap.
+fn reserve_process(size: usize) -> bool {
+    let mut live = PROCESS_LIVE.load(Ordering::Relaxed);
+    loop {
+        let after = live.saturating_add(size);
+        if size >= REFUSE_FROM_BYTES && after > image_process_cap() {
+            PROCESS_REFUSED.fetch_add(1, Ordering::Relaxed);
+            return false;
+        }
+        match PROCESS_LIVE.compare_exchange_weak(live, after, Ordering::Relaxed, Ordering::Relaxed) {
+            Ok(_) => {
+                PROCESS_PEAK.fetch_max(after, Ordering::Relaxed);
+                return true;
+            }
+            Err(seen) => live = seen,
+        }
+    }
+}
+
+/// One engine's membership in the process count: it raises the largest limit the process cap follows and counts the
+/// engine until it is dropped, also when a panic unwinds.
+#[derive(Debug)]
+pub(crate) struct ProcessMember;
+
+impl ProcessMember {
+    pub(crate) fn join(image_bytes: u64) -> Self {
+        PROCESS_LARGEST_LIMIT.fetch_max(image_bytes, Ordering::Relaxed);
+        PROCESS_ENGINES.fetch_add(1, Ordering::Relaxed);
+        Self
+    }
+}
+
+impl Drop for ProcessMember {
+    fn drop(&mut self) {
+        PROCESS_ENGINES.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+/// Whether a pane that holds `own_live` bytes has to drop its stored pictures because the process is full.
+///
+/// A pane over its fair share (the process cap divided by the engines alive) is asked first: a pane under it keeps its
+/// pictures. The process is full when its live bytes are past the cap (small allocations are never refused), or when the
+/// process cap has refused a request since the pane last looked (`refused_since`) and there is no longer room for the
+/// whole bound of one pane, `pane_bound` ([`largest_pane_bound`]). The second form is the one that happens with big
+/// pictures: a refused request keeps the count under the cap.
+///
+/// The share shrinks with every new pane, and a pane that is idle is not looked at, so small pictures (never refused) in
+/// panes filled one after another could still creep past the cap. So once the live bytes are past the cap and the bound
+/// of one more pane, every pane that holds anything worth dropping does when its own output arrives, whatever its share.
+/// That is the one case in which a pane under its share loses pictures, and it takes a flood in many panes to get there.
+pub fn needs_process_relief(own_live: usize, process: &ProcessImageMemory, pane_bound: usize, refused_since: bool) -> bool {
+    if process.live > process.cap.saturating_add(pane_bound) {
+        return own_live >= REFUSE_FROM_BYTES;
+    }
+    if own_live <= process.cap / process.engines.max(1) {
+        return false;
+    }
+    process.live > process.cap || (refused_since && process.live > process.cap.saturating_sub(pane_bound))
+}
+
 /// The eight bytes every PNG file starts with.
 const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
 
@@ -141,7 +277,7 @@ pub struct ImageMemory {
     pub peak: usize,
     /// The bound: a request of [`REFUSE_FROM_BYTES`] or more that would take `live` past it is refused.
     pub cap: usize,
-    /// How many requests have been refused.
+    /// How many requests of this pane have been refused, by its own cap or by the process cap.
     pub refused: usize,
     /// Live bytes in allocations under [`REFUSE_FROM_BYTES`]: the records of pictures, frames and placements, and the
     /// pixels of small pictures. These are never refused, so their total is what [`image_small_budget`] watches.
@@ -153,17 +289,20 @@ pub struct ImageMemory {
 }
 
 /// The allocator of one terminal: Rust's global allocator behind libghostty's allocator interface, with a count of the
-/// live bytes and a bound on them.
+/// live bytes, a bound on them, and a second count and bound shared by every terminal of the process
+/// ([`image_process_cap`]).
 ///
 /// The library holds the data of a Kitty transmission that is still arriving in one growing buffer, and its zlib
 /// inflate and PNG decode write to buffers sized from what the program declares. Since 1.1.0 the library itself bounds
 /// each chunk of a transmission against the image limit; this allocator still bounds the total of what one terminal
-/// holds, whatever the library's own accounting says. A refused request makes the library drop that transmission and
-/// answer the program with an error; the terminal stays usable (tested with floods and a zlib bomb).
+/// holds, whatever the library's own accounting says. A refused request makes the library answer the program with an
+/// error; the terminal stays usable (tested with floods and a zlib bomb). A transmission whose piece was refused stays
+/// open with what has arrived, which is why a refusal makes the pane drop its pictures (that frees it).
 ///
-/// It is shared by nothing: every engine has its own, so one pane cannot use up the room of another. The count is exact
-/// for what the library allocates through it (the images and their loading buffers; the scrollback of the terminal is
-/// not allocated here, the library maps that memory itself).
+/// Every engine has its own, so the bound of one pane does not depend on the others. The process bound is the sum of
+/// all of them and refuses like the pane's own. The count is exact for what the library allocates through it (the images
+/// and their loading buffers; the scrollback of the terminal is not allocated here, the library maps that memory
+/// itself).
 #[derive(Debug)]
 pub struct BoundedAlloc {
     live: AtomicUsize,
@@ -176,7 +315,8 @@ pub struct BoundedAlloc {
 }
 
 impl BoundedAlloc {
-    /// An allocator that refuses a request of [`REFUSE_FROM_BYTES`] or more that would take the live bytes past `cap`.
+    /// An allocator that refuses a request of [`REFUSE_FROM_BYTES`] or more that would take its live bytes past `cap`,
+    /// or those of the process past [`image_process_cap`].
     pub fn new(cap: usize) -> Self {
         Self {
             live: AtomicUsize::new(0),
@@ -212,13 +352,19 @@ impl BoundedAlloc {
 
     /// Take a freed or failed request out of the count again.
     fn give_back(&self, size: usize) {
+        PROCESS_LIVE.fetch_sub(size, Ordering::Relaxed);
         self.live.fetch_sub(size, Ordering::Relaxed);
         if size < REFUSE_FROM_BYTES {
             self.small.fetch_sub(size, Ordering::Relaxed);
         }
     }
 
-    /// Take `size` bytes into the count, or say no when a big request would pass the cap.
+    /// Take `size` bytes into the counts, or say no when a big request would pass the pane's cap or the process cap. The
+    /// pane's own cap is asked first, so what it refuses is never charged to the process; what the process refuses is
+    /// taken out of the pane's count again. Either refusal is one of the pane's: the library keeps a transmission open
+    /// after one of its pieces is refused, with what has arrived of it, and only the drop of the pane's pictures that a
+    /// refusal leads to frees it. Only a pane that is sending a picture makes a request this large, so a quiet pane is
+    /// not refused for what other panes hold.
     fn reserve(&self, size: usize) -> bool {
         let mut live = self.live.load(Ordering::Relaxed);
         loop {
@@ -229,6 +375,11 @@ impl BoundedAlloc {
             }
             match self.live.compare_exchange_weak(live, after, Ordering::Relaxed, Ordering::Relaxed) {
                 Ok(_) => {
+                    if !reserve_process(size) {
+                        self.live.fetch_sub(size, Ordering::Relaxed);
+                        self.refused.fetch_add(1, Ordering::Relaxed);
+                        return false;
+                    }
                     if size < REFUSE_FROM_BYTES {
                         self.small.fetch_add(size, Ordering::Relaxed);
                     }
@@ -420,6 +571,34 @@ mod tests {
         assert!(needs_relief(&memory(11, 0), 10, 0), "past the budget");
         assert!(needs_relief(&memory(0, 3), 10, 2), "a refusal since the last drop");
         assert!(!needs_relief(&memory(0, 3), 10, 3), "a refusal the last drop already answered");
+    }
+
+    #[test]
+    fn the_process_cap_follows_the_largest_limit_and_cannot_overflow() {
+        const MIB: u64 = 1024 * 1024;
+        assert_eq!(process_cap_for(DEFAULT_IMAGE_BYTES), 384 * MIB as usize);
+        assert_eq!(process_cap_for(0), 64 * MIB as usize);
+        assert_eq!(process_cap_for(u64::MAX), usize::MAX);
+        for limit in [0, MIB, DEFAULT_IMAGE_BYTES, 512 * MIB] {
+            assert!(image_memory_cap(limit) <= process_cap_for(limit), "one pane alone never meets the process cap");
+        }
+    }
+
+    #[test]
+    fn only_a_pane_over_its_share_gives_up_its_pictures_and_only_when_the_process_is_full() {
+        let process = |live| ProcessImageMemory { live, peak: live, cap: 100, refused: 0, engines: 4 };
+        // Share 25, one pane's bound 40, so there is no room for one more pane above 60.
+        assert!(!needs_process_relief(25, &process(200), 40, true), "at its share");
+        assert!(needs_process_relief(26, &process(101), 40, false), "past the cap");
+        assert!(!needs_process_relief(26, &process(100), 40, false), "nothing was refused");
+        assert!(needs_process_relief(26, &process(61), 40, true), "a refusal and no room left");
+        assert!(!needs_process_relief(26, &process(60), 40, true), "the room is back");
+        // Past the cap and one more pane's bound, the share no longer protects a pane that holds something.
+        let far = ProcessImageMemory { cap: 1 << 20, ..process((1 << 20) + 41) };
+        assert!(needs_process_relief(REFUSE_FROM_BYTES, &far, 40, false));
+        assert!(!needs_process_relief(REFUSE_FROM_BYTES - 1, &far, 40, false), "nothing worth dropping");
+        let none = ProcessImageMemory { engines: 0, ..process(101) };
+        assert!(!needs_process_relief(100, &none, 40, false), "no engine counted: the share is the whole cap");
     }
 
     #[test]
