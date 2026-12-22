@@ -419,7 +419,8 @@ a real touch screen or with a screen reader.
 
 [Architecture](docs/architecture.md) · [Design](docs/design.md) · [Building](docs/building.md) ·
 [Sync format](docs/sync.md) · [Configuration files](docs/config.md) · [Server guide](docs/server.md) ·
-[Installation](docs/install.md) · [Distribution channels](docs/distribution.md) · [Privacy statement](PRIVACY.md) ·
+[Installation](docs/install.md) · [Distribution channels](docs/distribution.md) · [Security notes](docs/security.md) ·
+[Privacy statement](PRIVACY.md) ·
 [Profile schema](docs/integrations.schema.json) · [View schema](docs/integration-view.schema.json)
 
 Questions and bug reports go to [GitHub Issues](https://github.com/holzcloud/holzWave/issues).

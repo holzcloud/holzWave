@@ -1,0 +1,48 @@
+<!--
+  SPDX-FileCopyrightText: 2026 holzcloud.ch
+  SPDX-License-Identifier: GPL-3.0-only
+-->
+# Security notes
+
+What holzWave does with what a program, or a far host, writes into a pane. Each point below is held by tests. How to report
+a problem is in the [security policy](../SECURITY.md).
+
+## What program output cannot do
+
+- **The window title is never reported back.** A program can set a title; no query returns it into the input.
+- **The clipboard is not reachable.** A program can neither read nor write it, and a clipboard query gets no text back.
+- **Replies and events are capped.** The answers to a program's queries and the events a pane reports have fixed bounds,
+  and so does the input that waits for an SSH server that does not take it.
+- **Pictures are bounded** per pane and for the whole app ([configuration](config.md)).
+- **Titles and names lose characters that hide or reorder text,** such as direction overrides and zero-width characters.
+  Emoji sequences and right-to-left scripts stay as they are.
+
+## Fixed on main after 0.0.2
+
+These are fixed in the source and are not in a release yet. 0.0.2 and earlier do not have the fixes.
+
+- A refused clipboard request wrote text of the program's own choosing back into the input.
+- A flood of small pictures filled a pane's picture store for good.
+- The pictures of all panes together had no bound.
+- Titles and names kept characters that hide or reorder text.
+- A search in a large history could use up the memory of the app.
+- Unstyled text in equal default colours was not reported as hidden.
+- A resize during a search in a large history could freeze a pane.
+- The sizes named by a holzWave server queued without bound and could bypass the pacing of frames.
+- Titles from a program reached the window without a pace.
+- A slow reader of a pane's output could hold many times its bound.
+- A pane with a failed thread did not end.
+- Debug output of a pane's settings included the values of environment variables.
+- A size report was sent late; a directory name with non-ASCII letters was read wrongly on macOS; a held pane accepted a
+  paste cue.
+- Input for an SSH server that takes none waited without bound.
+- Some Markdown sources made the preview use up memory or run for a very long time.
+- A very long directory listing from an SFTP server was read into memory as a whole.
+- The copied form of a document exceeded its limits at the deepest level.
+- The paste preview left some invisible characters unmarked, and a held key could answer its question.
+- A PDF page could ask for a very large bitmap, and a failed load kept its worker.
+- A run of text in a row could claim more cells than the row has.
+- File names with hidden characters were shown, and saved by a download, without a sign of them.
+- Saving a file over SFTP could write through a link and did not keep the temporary file private; saving a local private
+  file widened its mode for a moment; opening a named pipe as a file held a thread.
+- The build used a Node.js version behind a security release.
