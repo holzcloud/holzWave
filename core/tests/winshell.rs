@@ -464,3 +464,12 @@ fn the_script_formula_gives_a_drive_root_for_a_root() {
     let (host, path) = parse_osc7("file://HOST/C:/").unwrap();
     assert_eq!(windows_path_from_osc7(&host, &path.to_string_lossy(), "HOST").as_deref(), Some(r"C:\"));
 }
+
+#[test]
+fn text_that_a_shell_would_run_stays_data_through_the_encoding() {
+    for text in ["a\"b'c", "line\r\nbreak", "$(Remove-Item x)", "`n`0", "-Command x", "nul\0byte", "\u{1f600} \u{fc}", &"x".repeat(20_000)] {
+        let encoded = encode_command(text);
+        assert!(encoded.bytes().all(|b| b.is_ascii_alphanumeric() || b"+/=".contains(&b)), "{:.40?}", encoded);
+        assert_eq!(utf16le_to_string(&base64_decode(&encoded)), text);
+    }
+}

@@ -444,3 +444,97 @@ fn a_debug_print_of_spawn_options_names_the_variables_and_never_their_values() {
     assert!(shown.contains("SERVICE_KEY"), "{shown}");
     assert!(!shown.contains("value-4c9e"), "{shown}");
 }
+
+/// What a person, a settings file or a launch could put into a spawn: each must reach the child as one piece of data.
+mod hostile_values {
+    use super::*;
+    use holzwave_core::pty::SpawnOptions;
+
+    /// Quotes, spaces, leading dashes, a newline, what a shell would run, and a very long one. `MARK` is replaced with a
+    /// file that exists afterwards only if something ran the text.
+    fn values(mark: &std::path::Path) -> Vec<String> {
+        let mark = mark.display();
+        vec![
+            "a\"b'c".into(),
+            "two words".into(),
+            "-n".into(),
+            "--help".into(),
+            "line\nbreak".into(),
+            format!("$(touch {mark})"),
+            format!("`touch {mark}`"),
+            format!("; touch {mark} #"),
+            "x".repeat(100_000),
+        ]
+    }
+
+    /// The bytes the child printed as hexadecimal pairs, so that the terminal in between changes none of them.
+    fn bytes_of(options: &SpawnOptions) -> Vec<u8> {
+        let mut pty = Pty::spawn_with(options).expect("spawn_with");
+        let events = watch(pty.take_reader().expect("reader"));
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut printed = Vec::new();
+        loop {
+            match events.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+                Ok(Event::Data(data)) => printed.extend_from_slice(&data),
+                Ok(Event::End) => break,
+                Err(_) => panic!("the child did not finish"),
+            }
+        }
+        let _ = pty.close();
+        String::from_utf8(printed)
+            .expect("od prints ASCII")
+            .split_whitespace()
+            .map(|pair| u8::from_str_radix(pair, 16).unwrap_or_else(|_| panic!("not a byte: {pair:?}")))
+            .collect()
+    }
+
+    #[test]
+    fn every_argument_and_variable_arrives_unchanged_and_nothing_in_it_runs() {
+        let dir = common::scratch_dir("pty-hostile");
+        let mark = dir.join("ran");
+        for value in values(&mark) {
+            let as_argument = SpawnOptions::new("/bin/sh", 80, 24)
+                .args(["-c", "printf '%s\\0' \"$@\" | od -An -v -tx1", "sh", value.as_str()]);
+            assert!(bytes_of(&as_argument) == [value.as_bytes(), b"\0"].concat(), "argument {:.40?}", value);
+            let as_variable = SpawnOptions::new("/bin/sh", 80, 24)
+                .args(["-c", "printf '%s' \"$HW_VALUE\" | od -An -v -tx1"])
+                .env("HW_VALUE", value.as_str());
+            assert!(bytes_of(&as_variable) == value.as_bytes(), "variable {:.40?}", value);
+        }
+        assert!(!mark.exists(), "a value was run");
+        std::fs::remove_dir(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_program_and_a_directory_with_such_a_name_are_taken_as_names() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = common::scratch_dir("pty-hostile-names");
+        // No slash in a file name, so the mark is a bare name that would appear beside the program or in the directory.
+        let odd = dir.join("-n a \"b\" $(touch ran) `touch ran`; touch ran\nx");
+        std::fs::create_dir(&odd).unwrap();
+        let program = odd.join("-p 'q' $(touch ran)");
+        std::fs::write(&program, "#!/bin/sh\npwd | od -An -v -tx1\n").unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let options = SpawnOptions::new(program.to_str().unwrap(), 80, 24).cwd(&odd);
+        let printed = bytes_of(&options);
+
+        let expected = [odd.canonicalize().unwrap().to_str().unwrap().as_bytes(), b"\n"].concat();
+        assert_eq!(printed, expected);
+        assert!(!odd.join("ran").exists() && !dir.join("ran").exists(), "a name was run");
+        std::fs::remove_file(&program).unwrap();
+        std::fs::remove_dir(&odd).unwrap();
+        std::fs::remove_dir(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_nul_byte_refuses_the_start() {
+        for options in [
+            SpawnOptions::new("/bin/sh\0x", 80, 24),
+            SpawnOptions::new("/bin/sh", 80, 24).args(["-c", "true\0false"]),
+            SpawnOptions::new("/bin/sh", 80, 24).env("HW_VALUE", "a\0b"),
+        ] {
+            assert!(Pty::spawn_with(&options).is_err(), "{options:?}");
+        }
+    }
+}
