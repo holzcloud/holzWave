@@ -89,6 +89,19 @@ test("previewOf marks invisible and bidirectional format characters", () => {
   assert.equal(p.control, false, "format characters are marked but are not terminal control sequences");
 });
 
+test("previewOf marks every character that shows nothing of its own", () => {
+  const p = previewOf("a\u061cb\u00adc\u034fd\u115fe\u180ef\u3164g\uffa0h\ufff9i\u{e0041}j\u{1d173}k\u{e0100}");
+  assert.equal(
+    p.shown[0],
+    "a<U+061C>b<U+00AD>c<U+034F>d<U+115F>e<U+180E>f<U+3164>g<U+FFA0>h<U+FFF9>i<U+E0041>j<U+1D173>k<U+E0100>",
+  );
+  assert.equal(p.control, false);
+});
+
+test("previewOf leaves the selectors of an emoji as they are", () => {
+  assert.deepEqual(previewOf("ok \u2714\ufe0f \u00e9 \u0645\u0631\u062d\u0628\u0627").shown, ["ok \u2714\ufe0f \u00e9 \u0645\u0631\u062d\u0628\u0627"]);
+});
+
 test("previewOf does not flag tabs, newlines or plain text as control sequences", () => {
   assert.equal(previewOf("a\tb\nc\r\nd").control, false);
   assert.equal(previewOf("plain text").control, false);

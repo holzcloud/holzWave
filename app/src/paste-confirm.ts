@@ -47,15 +47,20 @@ export const PREVIEW_COLUMNS = 80;
 const BREAK = /\r\n|\n|\r/g;
 /** C0 without tab, LF, CR; DEL; C1. */
 const CONTROL_SEQUENCE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/;
-/** Everything that is replaced in the preview: C0, DEL, C1, zero-width, bidirectional and invisible format characters. */
-const INVISIBLE = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g;
+/**
+ * Everything that is replaced in the preview: the controls, the line and paragraph separators, and every character that
+ * shows nothing of its own (zero-width, bidirectional, soft hyphen, fillers, tag characters, interlinear marks).
+ */
+const INVISIBLE = /[\p{Cc}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\ufff9-\ufffb]/gu;
 
 /** A control character as its picture (U+2400 block), anything else invisible as `<U+XXXX>`. */
 function mark(line: string): string {
   return line.replace(INVISIBLE, (c) => {
-    const n = c.charCodeAt(0);
+    const n = c.codePointAt(0) as number;
     if (n <= 0x1f) return String.fromCharCode(0x2400 + n);
     if (n === 0x7f) return "\u2421";
+    // The two selectors that choose between the text and the emoji picture of the character before them.
+    if (n === 0xfe0e || n === 0xfe0f) return c;
     return `<U+${n.toString(16).toUpperCase().padStart(4, "0")}>`;
   });
 }
