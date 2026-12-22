@@ -546,3 +546,22 @@ fn output_while_a_search_is_open_does_not_let_its_matches_grow_without_end() {
     let selected = run(&mut e, SearchOp::Prev).current.expect("a current match");
     assert_eq!(run(&mut e, SearchOp::Prev).current, Some(selected - 1), "one match older");
 }
+
+#[test]
+fn a_resize_does_not_step_far_back_through_a_very_large_list_of_matches() {
+    // Each step walks every match, and a window that is dragged resizes many times: with over a hundred thousand
+    // matches, sixty steps back to where the current match was is more than a resize may cost.
+    let mut e = wide_engine();
+    rows_of_a(&mut e, 1_000);
+    let mut state = set(&mut e, "a");
+    for _ in 0..60 {
+        state = run(&mut e, SearchOp::Prev);
+    }
+    assert_eq!(state.current, Some(state.total - 61));
+    e.resize(190, 50, (0, 0)).expect("resize");
+    let resized = e.update().expect("update").search.expect("a search");
+    assert_eq!(resized.current, None, "the place is given up, {resized:?}");
+    // The next move selects again, from the newest match.
+    let next = run(&mut e, SearchOp::Prev);
+    assert_eq!(next.current, Some(next.total - 1), "{next:?}");
+}

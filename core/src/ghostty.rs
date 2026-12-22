@@ -793,6 +793,10 @@ fn viewport_edge(term: &Terminal<'_>, at: GridRef<'_>, rows: u16) -> Result<Edge
 /// The most `select_next` and `select_prev` steps spent putting a lost selection back (see [`restore_selection`]).
 const MAX_RESTORE_STEPS: usize = 4096;
 
+/// The most matches all those steps together may walk: a step walks every match the search holds, so in a long list only
+/// a few steps fit. About 0.3 s on the machine it was measured on.
+const MAX_RESTORE_WORK: usize = 4_000_000;
+
 /// The active search and what the engine knows about its selected match.
 ///
 /// The library has no call that only reads the selected match: it comes with the step that selects it. So the engine
@@ -883,7 +887,8 @@ fn screen_index(terminal: &Terminal<'_>) -> Result<usize> {
 /// engine last saw and the number of matches then. A list at [`MAX_SEARCH_MATCHES`] has no fixed oldest end, so there
 /// the place is counted from the newest match instead. The match is re-selected by stepping from whichever end of the list is nearer (`select_prev` from no
 /// selection lands on the oldest match, `select_next` on the newest). A match list so long that this would take more
-/// than [`MAX_RESTORE_STEPS`] steps is left alone: the current match stays unset until the user moves.
+/// than [`MAX_RESTORE_STEPS`] steps, or walk more than [`MAX_RESTORE_WORK`] matches, is left alone: the current match
+/// stays unset until the user moves.
 ///
 /// Only called while the library holds no selection.
 fn restore_selection(
@@ -906,7 +911,8 @@ fn restore_selection(
         }
     };
     let (from_oldest, from_newest) = (place + 1, total - place);
-    if from_oldest.min(from_newest) > MAX_RESTORE_STEPS {
+    let steps = from_oldest.min(from_newest);
+    if steps > MAX_RESTORE_STEPS || steps.saturating_mul(total) > MAX_RESTORE_WORK {
         return Ok(false);
     }
     if from_oldest <= from_newest {
