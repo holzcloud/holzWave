@@ -57,6 +57,8 @@ async fn tracer_a_secret_survives_the_lock_after_the_last_sign_out_and_is_read_b
     env.wait_state(&alice, StoreState::Locked, "the sign-out").await;
     let to_locked = ended.elapsed();
     assert!(to_locked < Duration::from_secs(1), "locked {to_locked:?} after the sign-out");
+    // The key leaves memory first and the gate writes its line after that, so the line is waited for, not read at once.
+    env.eventually("the lock line", || env.audit_since(mark).iter().any(|r| r.action == "secrets.lock")).await;
     let rows = env.audit_since(mark);
     let words = sorted_words(&rows);
     assert_eq!(words, ["secrets.lock/ok", "signout/ok"], "{rows:?}");
@@ -130,6 +132,8 @@ async fn last_session_two_browsers_the_store_stays_open_until_the_second_one_end
     assert_eq!(env.sign_out(&two).await.status, 204);
     env.wait_state(&alice, StoreState::Locked, "the second sign-out").await;
     assert!(ended.elapsed() < SECOND, "locked {:?} after the sign-out", ended.elapsed());
+    // The key leaves memory first and the gate writes its line after that, so the line is waited for, not read at once.
+    env.eventually("the lock line", || env.audit_since(mark).iter().any(|r| r.action == "secrets.lock")).await;
     let rows = env.audit_since(mark);
     assert_eq!(sorted_words(&rows), ["secrets.lock/ok", "signout/ok", "signout/ok"], "{rows:?}");
     println!("last session: two browsers, one sign-out leaves it open, the second locks in {:?}", ended.elapsed());
