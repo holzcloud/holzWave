@@ -2958,7 +2958,7 @@ impl AppCore {
                 if to == label || lock(&self.windows).layout(&to).is_none() {
                     return Ok(Released::Cancelled);
                 }
-                lock(&self.drops).begin(kind, pane, label, Instant::now());
+                lock(&self.drops).begin(kind, pane, label, &to, Instant::now());
                 self.sink.send(Target::window(&to), Out::IncomingDrop { kind, pane, x, y });
                 Ok(Released::Handed { to })
             }
@@ -3088,7 +3088,7 @@ impl AppCore {
         if self.exiting.load(Ordering::SeqCst) {
             return Err("the app is closing".into());
         }
-        let Some(from) = lock(&self.drops).source(kind, pane, Instant::now()) else {
+        let Some(from) = lock(&self.drops).source(kind, pane, label, Instant::now()) else {
             return self.view_in(label);
         };
         let (moved, came, view, source_view) = {
@@ -10848,7 +10848,7 @@ mod tests {
         );
         assert_eq!(without_rev(&core.view()), without_rev(&before), "nothing moved before the other page answers");
         assert_eq!(panes_in(&core, &w), vec![c]);
-        assert_eq!(lock(&core.drops).source(DropKind::Pane, b, Instant::now()).as_deref(), Some(MAIN_WINDOW));
+        assert_eq!(lock(&core.drops).source(DropKind::Pane, b, &w, Instant::now()).as_deref(), Some(MAIN_WINDOW));
         assert_eq!(panes_in(&core, MAIN_WINDOW), vec![a, b]);
     }
 
@@ -11224,7 +11224,7 @@ mod tests {
         assert!(core.attach_pane_in("window-404", b, Some(c), Some(Edge::Left), None).is_err(), "no such window");
         unchanged(&core);
         assert_eq!(rec.sent().len(), mark, "no event for an answer that changed nothing");
-        assert!(lock(&core.drops).source(DropKind::Pane, b, Instant::now()).is_some(), "the drop is still waiting");
+        assert!(lock(&core.drops).source(DropKind::Pane, b, &w, Instant::now()).is_some(), "the drop is still waiting");
 
         // The right answer works once; the same answer again finds nothing.
         core.attach_pane_in(&w, b, Some(c), Some(Edge::Left), None).expect("the right answer");
@@ -11234,12 +11234,32 @@ mod tests {
     }
 
     #[test]
+    fn only_the_window_a_drop_was_handed_to_can_answer_it() {
+        let (core, rec, _dir, a, b, c, w) = three_panes("sleep 30");
+        let d = core.split(false).focus;
+        let other = raw_tear_off(&core, d);
+        hand_over(&core, &rec, b, &w, DropKind::Pane);
+        let mark = rec.sent().len();
+
+        // A window that was not asked names the pane for itself, with every kind of answer.
+        core.attach_pane_in(&other, b, None, None, Some(0)).expect("answers");
+        core.attach_pane_in(&other, b, Some(d), Some(Edge::Left), None).expect("answers");
+        core.attach_pane_in(&other, b, Some(d), Some(Edge::Center), None).expect("answers");
+        assert_eq!(panes_in(&core, MAIN_WINDOW), vec![a, b], "the pane stayed where it was");
+        assert_eq!(rec.sent().len(), mark, "and nobody was told of anything");
+
+        // The window that was asked still can.
+        core.attach_pane_in(&w, b, Some(c), Some(Edge::Right), None).expect("the right answer");
+        assert_eq!(panes_in(&core, &w), vec![b, c]);
+    }
+
+    #[test]
     fn a_drop_that_waited_too_long_or_whose_pane_went_elsewhere_is_not_answered() {
         let (core, rec, _dir, a, b, c, w) = three_panes("sleep 30");
 
         // Too old.
         let long_ago = Instant::now().checked_sub(crate::windows::DROP_TTL * 2).expect("the clock has run that long");
-        lock(&core.drops).begin(DropKind::Pane, b, MAIN_WINDOW, long_ago);
+        lock(&core.drops).begin(DropKind::Pane, b, MAIN_WINDOW, &w, long_ago);
         core.attach_pane_in(&w, b, Some(c), Some(Edge::Left), None).expect("answers");
         assert_eq!(panes_in(&core, MAIN_WINDOW), vec![a, b], "an expired drop moves nothing");
 

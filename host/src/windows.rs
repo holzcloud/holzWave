@@ -235,30 +235,33 @@ struct InFlight {
     kind: DropKind,
     pane: PaneId,
     from: String,
+    to: String,
     at: Instant,
 }
 
 /// The one drop that is between two windows: the window where the gesture started released a pane (or tab) over
 /// another window, and that window has to answer with where in it the pane goes. Only a drop that was handed over,
-/// for that very pane and kind, and not too long ago, can be answered; a stale or repeated answer finds nothing.
+/// for that very pane and kind, by that window, and not too long ago, can be answered; a stale, repeated or foreign
+/// answer finds nothing.
 #[derive(Debug, Default)]
 pub struct Drops(Option<InFlight>);
 
 impl Drops {
-    /// A drop of `pane` from the window `from` is handed over now. It replaces any earlier one.
-    pub fn begin(&mut self, kind: DropKind, pane: PaneId, from: &str, now: Instant) {
-        self.0 = Some(InFlight { kind, pane, from: from.to_owned(), at: now });
+    /// A drop of `pane` from the window `from` is handed to the window `to` now. It replaces any earlier one.
+    pub fn begin(&mut self, kind: DropKind, pane: PaneId, from: &str, to: &str, now: Instant) {
+        self.0 = Some(InFlight { kind, pane, from: from.to_owned(), to: to.to_owned(), at: now });
     }
 
-    /// The window the drop of `pane` came from, if that drop is in flight and not expired at `now`. An expired drop
-    /// is forgotten. Does not consume it: [`Drops::finish`] does, after the move worked.
-    pub fn source(&mut self, kind: DropKind, pane: PaneId, now: Instant) -> Option<String> {
+    /// The window the drop of `pane` came from, if that drop is in flight, was handed to the window `to` and is not
+    /// expired at `now`. An expired drop is forgotten. Does not consume it: [`Drops::finish`] does, after the move
+    /// worked.
+    pub fn source(&mut self, kind: DropKind, pane: PaneId, to: &str, now: Instant) -> Option<String> {
         let flight = self.0.as_ref()?;
         if now.saturating_duration_since(flight.at) > DROP_TTL {
             self.0 = None;
             return None;
         }
-        (flight.kind == kind && flight.pane == pane).then(|| flight.from.clone())
+        (flight.kind == kind && flight.pane == pane && flight.to == to).then(|| flight.from.clone())
     }
 
     /// The drop of `pane` is done (or given up).
@@ -558,33 +561,35 @@ mod tests {
     fn a_drop_in_flight_is_answered_once_for_its_pane_and_kind() {
         let t0 = Instant::now();
         let mut drops = Drops::default();
-        assert_eq!(drops.source(DropKind::Pane, 7, t0), None, "nothing is in flight");
+        assert_eq!(drops.source(DropKind::Pane, 7, "window-2", t0), None, "nothing is in flight");
 
-        drops.begin(DropKind::Pane, 7, "main", t0);
+        drops.begin(DropKind::Pane, 7, "main", "window-2", t0);
 
-        assert_eq!(drops.source(DropKind::Pane, 7, t0).as_deref(), Some("main"));
-        assert_eq!(drops.source(DropKind::Tab, 7, t0), None, "another kind is not this drop");
-        assert_eq!(drops.source(DropKind::Pane, 8, t0), None, "another pane is not this drop");
+        assert_eq!(drops.source(DropKind::Pane, 7, "window-2", t0).as_deref(), Some("main"));
+        assert_eq!(drops.source(DropKind::Tab, 7, "window-2", t0), None, "another kind is not this drop");
+        assert_eq!(drops.source(DropKind::Pane, 8, "window-2", t0), None, "another pane is not this drop");
+        assert_eq!(drops.source(DropKind::Pane, 7, "window-4", t0), None, "a window that was not asked");
+        assert_eq!(drops.source(DropKind::Pane, 7, "main", t0), None, "nor the one it came from");
         assert!(!drops.is_empty(), "a refused question does not consume the drop");
         drops.finish(DropKind::Pane, 8);
         assert!(!drops.is_empty(), "finishing another pane keeps it");
         drops.finish(DropKind::Pane, 7);
         assert!(drops.is_empty());
-        assert_eq!(drops.source(DropKind::Pane, 7, t0), None, "a repeated answer finds nothing");
+        assert_eq!(drops.source(DropKind::Pane, 7, "window-2", t0), None, "a repeated answer finds nothing");
     }
 
     #[test]
     fn a_drop_in_flight_expires_and_a_newer_one_replaces_it() {
         let t0 = Instant::now();
         let mut drops = Drops::default();
-        drops.begin(DropKind::Pane, 7, "main", t0);
-        assert_eq!(drops.source(DropKind::Pane, 7, t0 + DROP_TTL).as_deref(), Some("main"), "up to the limit");
-        assert_eq!(drops.source(DropKind::Pane, 7, t0 + DROP_TTL + Duration::from_millis(1)), None, "past it");
+        drops.begin(DropKind::Pane, 7, "main", "window-2", t0);
+        assert_eq!(drops.source(DropKind::Pane, 7, "window-2", t0 + DROP_TTL).as_deref(), Some("main"), "up to the limit");
+        assert_eq!(drops.source(DropKind::Pane, 7, "window-2", t0 + DROP_TTL + Duration::from_millis(1)), None, "past it");
         assert!(drops.is_empty(), "an expired drop is forgotten");
 
-        drops.begin(DropKind::Pane, 7, "main", t0);
-        drops.begin(DropKind::Tab, 9, "window-3", t0);
-        assert_eq!(drops.source(DropKind::Pane, 7, t0), None, "the older drop was replaced");
-        assert_eq!(drops.source(DropKind::Tab, 9, t0).as_deref(), Some("window-3"));
+        drops.begin(DropKind::Pane, 7, "main", "window-2", t0);
+        drops.begin(DropKind::Tab, 9, "window-3", "window-2", t0);
+        assert_eq!(drops.source(DropKind::Pane, 7, "window-2", t0), None, "the older drop was replaced");
+        assert_eq!(drops.source(DropKind::Tab, 9, "window-2", t0).as_deref(), Some("window-3"));
     }
 }
