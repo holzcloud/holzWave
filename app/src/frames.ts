@@ -279,13 +279,15 @@ function maskedRuns(row: RowMsg, cols: number, allow: (uri: string) => boolean):
       prev = false;
       continue;
     }
-    const [text, n, fg, bg, flags] = run;
+    const [text, count, fg, bg, flags] = run;
     if (!flaggedRun(run)) {
       out.push(run);
       prev = false;
-      col += n;
+      col += count;
       continue;
     }
+    // A row has `cols` cells; what a run says beyond them is not walked.
+    const n = Math.max(0, Math.min(count, cols - col));
     const chars = typeof text === "string" ? Array.from(text) : [];
     // The pieces of this run: [from, to) in cells of the run and whether the cue stays on them.
     let from = 0;

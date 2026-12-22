@@ -482,3 +482,12 @@ test("the header, the cursor, the cluster tails and the sizes are what the call 
   assert.deepEqual(masked.lines.slice(1), plain.lines.slice(1), "and only in the row with a link");
   assert.deepEqual(toRenderFrame(mirror, false, filterOf([])), { ...masked, focused: false });
 });
+
+test("a run that says it is longer than the row is split over the cells of the row only", () => {
+  const LINK = 16;
+  const long = { y: 0, runs: [["ab", 4_000_000, 0xffffff, 0, LINK]], links: [[0, 1, "https://example.org/"]] };
+  const mirror = applyFrame(undefined, full({ changed: [long] })).mirror;
+  const frame = toRenderFrame(mirror, true, { key: "all", allow: () => true });
+  const cells = frame.lines[0].reduce((sum, run) => sum + run[1], 0);
+  assert.ok(cells <= 10, `${cells} cells in a row of 10`);
+});
