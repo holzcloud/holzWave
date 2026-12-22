@@ -201,3 +201,25 @@ fn the_terminator_of_a_d_mark_is_no_bell() {
     e.feed(b"\x1b]133;D;0\x07");
     assert_eq!(e.take_events(), vec![EngineEvent::CommandEnd { exit: Some(0) }]);
 }
+
+/// A program can change its title as fast as it can write, and nobody reads the queue while it does: the queue holds at
+/// most 64 events, drops the oldest and keeps the newest, so what the page shows next is the latest title.
+#[test]
+fn a_flood_of_titles_keeps_the_newest_64_events() {
+    let mut e = engine(20, 3);
+    for n in 0..10_000 {
+        e.feed(format!("\x1b]2;title {n}\x07").as_bytes());
+    }
+    let events = e.take_events();
+    assert!(events.len() <= 64, "{} events are waiting", events.len());
+    assert_eq!(events.len(), 64, "the queue keeps all 64 places, not fewer");
+    assert_eq!(events.first(), Some(&title("title 9936")), "the oldest event kept is the 64th from the end");
+    assert_eq!(events.last(), Some(&title("title 9999")), "the newest title is the last event");
+    assert!(e.take_events().is_empty(), "an event is delivered once");
+
+    // The same through the other program-controlled events, mixed: still at most 64 at a time.
+    for n in 0..5_000 {
+        e.feed(format!("\x1b]2;again {n}\x07\x1b]7;file:///tmp/{n}\x07\x07").as_bytes());
+    }
+    assert!(e.take_events().len() <= 64);
+}

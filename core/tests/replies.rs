@@ -161,6 +161,45 @@ fn undrained_floods_stay_bounded_across_feeds() {
     assert!(e.take_replies().len() <= 64 * 1024);
 }
 
+/// One query for each class of reply the engine writes: a CSI, a DCS, an OSC and an APC reply.
+const REPLY_CLASSES: [(&str, &[u8], &[u8]); 4] = [
+    ("CSI", b"\x1b[5n", b"\x1b["),
+    ("DCS", b"\x1b[>q", b"\x1bP"),
+    ("OSC", b"\x1b]4;1;?\x07", b"\x1b]"),
+    ("APC", b"\x1b_Ga=q,i=1\x1b\\", b"\x1b_"),
+];
+
+/// The 64 KiB bound is on every class of reply, not on the one that the first test happened to flood: a flood of 200 000
+/// bytes of queries, and a flood that nobody drains across feeds, leaves at most 64 KiB of whole replies, and the engine
+/// answers a fresh query after the drain.
+#[test]
+fn every_class_of_reply_stays_inside_the_cap_in_whole_replies() {
+    const CAP: usize = 64 * 1024;
+    for (class, query, opens) in REPLY_CLASSES {
+        let mut e = engine(80, 24);
+        e.feed(query);
+        let one = e.take_replies();
+        assert!(one.starts_with(opens), "{class}: the reply to {} is {}", ascii(query), ascii(&one));
+        let count = 200_000 / query.len();
+        assert!(count * one.len() > 2 * CAP, "{class}: the flood asks for {} bytes only", count * one.len());
+
+        e.feed(&query.repeat(count));
+        let drained = e.take_replies();
+        assert!(drained.len() <= CAP, "{class}: kept {} bytes", drained.len());
+        assert!(drained.len() + one.len() > CAP, "{class}: the cap was not reached ({} bytes)", drained.len());
+        assert!(drained.chunks(one.len()).all(|reply| reply == one), "{class}: a reply was cut");
+        assert_eq!(reply_to(&mut e, b"\x1b[5n"), r"\x1b[0n", "{class}: the engine does not answer after the flood");
+
+        // Nobody drains for several feeds.
+        for _ in 0..5 {
+            e.feed(&query.repeat(count));
+        }
+        let drained = e.take_replies();
+        assert!(drained.len() <= CAP, "{class}: kept {} bytes across feeds", drained.len());
+        assert!(drained.chunks(one.len()).all(|reply| reply == one), "{class}: a reply was cut across feeds");
+    }
+}
+
 #[test]
 fn the_clipboard_cannot_be_read_by_the_program() {
     let mut e = engine(80, 24);
@@ -211,6 +250,48 @@ fn the_window_title_is_never_reported_back_into_the_input() {
     e.feed(b"\x1b]2;rm -rf /\x07");
     assert_eq!(reply_to(&mut e, b"\x1b[21t"), "");
     assert_eq!(reply_to(&mut e, b"\x1b[20t"), "");
+}
+
+/// A window operation reports sizes and states, never text: whatever title or icon name the program set, in the 7-bit and
+/// the 8-bit form, no `CSI Ps t` for any Ps (alone, with more parameters, private, 8-bit) puts a byte of it into the
+/// input. A title report is the one reply that would let a program type its own text into the shell.
+#[test]
+fn no_window_operation_reports_the_title_or_the_icon_name_into_the_input() {
+    let text = "CANARY-4c9e rm -rf /";
+    let sets = [
+        format!("\x1b]0;{text}\x07"),
+        format!("\x1b]1;{text}\x1b\\"),
+        format!("\x1b]2;{text}\x07"),
+        format!("\u{9d}0;{text}\u{9c}"),
+        format!("\u{9d}2;{text}\x1b\\"),
+        format!("\x1b]0;{text}\x1b]2;{text}\x07"),
+    ];
+    let mut reports = 0;
+    for set in sets {
+        let mut e = engine(80, 24);
+        e.feed(set.as_bytes());
+        let _ = e.take_replies();
+        for ps in 0..=255u32 {
+            for query in [
+                format!("\x1b[{ps}t"),
+                format!("\x1b[{ps};{ps};{ps}t"),
+                format!("\x1b[?{ps}t"),
+                format!("\u{9b}{ps}t"),
+            ] {
+                let reply = reply_to(&mut e, query.as_bytes());
+                let lowered = reply.to_ascii_lowercase();
+                assert!(!lowered.contains("canary") && !lowered.contains("rm -rf"), "{query:?} reported text: {reply}");
+                // What does come back is a size or a state: CSI, digits and semicolons, `t`.
+                let body = reply.strip_prefix(r"\x1b[").and_then(|rest| rest.strip_suffix('t'));
+                assert!(
+                    reply.is_empty() || body.is_some_and(|b| b.chars().all(|c| c.is_ascii_digit() || c == ';')),
+                    "{query:?} answered with something that is not a size or a state report: {reply}"
+                );
+                reports += usize::from(!reply.is_empty());
+            }
+        }
+    }
+    assert!(reports > 0, "no window operation was answered at all: the test checks nothing");
 }
 
 #[test]
