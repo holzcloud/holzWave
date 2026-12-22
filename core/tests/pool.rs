@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 use common::ssh_server::{self, Options, Server};
 use holzwave_core::blocks::Blocks;
 use holzwave_core::connections::{Connections, KNOWN_HOSTS_FILE, SecretChange};
-use holzwave_core::files::{FileSource, SftpSource};
+use holzwave_core::files::{FileSource, MAX_ENTRIES, SftpSource};
 use holzwave_core::monitor::{Reading, RemoteMonitors};
 use holzwave_core::pool::{COOLDOWN_FATAL, COOLDOWN_LOST, Connection, IDLE, MAX_CONNECTIONS, Open, SessionPool};
 use holzwave_core::profiles::{Auth, Kind, Profile};
@@ -124,6 +124,32 @@ fn pollster<F: std::future::Future>(future: F) -> F::Output {
     tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(future)
 }
 
+// ---- how much a listing takes -----------------------------------------------------------------------------------
+
+/// A host can make a directory as long as it likes: the listing stops asking at its bound, by entries and by name bytes.
+#[test]
+fn a_listing_stops_asking_when_it_is_full() {
+    for (tag, entries, length, most_kept, most_asked) in
+        [("many", 200_000, 8, MAX_ENTRIES, MAX_ENTRIES + 1000), ("long", 20_000, 10_000, 500, 500)]
+    {
+        let dir = Scratch::new(tag);
+        let root = dir.path().canonicalize().unwrap();
+        let server = ssh_server::start(Options::password().sftp(root.clone()).sftp_made_up(entries, length));
+        let known = dir.path().join("known_hosts");
+        server.trust(&known);
+        let conn = Connection::standalone("Test host", server.exec_target(SshAuth::Password("pw".into()), &known)).unwrap();
+        let files = SftpSource::on(conn);
+        for _ in 0..2 {
+            let listing = files.list(root.to_str().unwrap()).unwrap();
+            assert!(listing.truncated, "{tag}: the listing says it was cut");
+            assert!(listing.entries.len() <= most_kept, "{tag}: {} entries kept", listing.entries.len());
+            assert!(listing.entries.len() >= most_kept.min(300), "{tag}: {} entries kept", listing.entries.len());
+        }
+        let asked = server.seen.sftp_listed.load(Ordering::SeqCst);
+        assert!(asked <= 2 * most_asked, "{tag}: the host was asked for {asked} entries");
+    }
+}
+
 // ---- the tracer -------------------------------------------------------------------------------------------------
 
 #[test]
@@ -139,7 +165,7 @@ fn one_login_serves_files_and_commands() {
     assert_eq!(rig.connections(), 1, "one TCP connection for the file browser and the command runner");
     assert_eq!(rig.logins(), 1, "one successful login");
     assert_eq!(rig.refused(), 0);
-    assert_eq!(rig.server.seen.sftp_sessions.load(Ordering::SeqCst), 1, "one SFTP session");
+    assert_eq!(rig.server.seen.sftp_sessions.load(Ordering::SeqCst), 2, "one SFTP channel for files and one for listings");
     assert_eq!(rig.server.seen.commands(), ["echo ok"], "one exec channel");
 }
 

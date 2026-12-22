@@ -16,8 +16,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use russh_sftp::client::SftpSession;
-use russh_sftp::protocol::{FileType, OpenFlags};
+use russh_sftp::client::error::Error as SftpError;
+use russh_sftp::client::{RawSftpSession, SftpSession};
+use russh_sftp::protocol::{File, FileType, OpenFlags, StatusCode};
 use serde::Serialize;
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 
@@ -27,6 +28,8 @@ use crate::{Error, Result};
 
 /// The most entries a listing holds; the rest is cut and the listing says so.
 pub const MAX_ENTRIES: usize = 5000;
+/// The most bytes of names a listing over SFTP holds.
+const MAX_LIST_NAMES: usize = 4 * 1024 * 1024;
 /// The longest path accepted.
 pub const MAX_PATH: usize = 4096;
 /// The most bytes one read returns unless the caller asks for less.
@@ -302,6 +305,95 @@ impl SftpSource {
         }
         Err(Error::Unsupported("sftp: the connection could not be made again".into()))
     }
+
+    /// [`Self::run`] for a listing, on the channel that reads a directory reply by reply.
+    fn run_listing(&self, path: &str) -> Result<(String, Vec<Entry>, bool)> {
+        let _lease = self.conn.lease();
+        for attempt in 0..2 {
+            let (session, lister) =
+                self.conn.block_on(self.conn.lister()).map_err(|e| Error::Unsupported(format!("sftp: {e}")))?;
+            let outcome = self.conn.block_on(async { tokio::time::timeout(REQUEST_TIMEOUT, listing(&lister, path)).await });
+            let (error, again) = match outcome {
+                Ok(Ok(value)) => return Ok(value),
+                Ok(Err(e)) if is_connection_error(&e) => (format!("sftp: {e}"), attempt == 0),
+                Ok(Err(e)) => return Err(Error::Unsupported(format!("sftp: {e}"))),
+                Err(_) => ("sftp: the request timed out".into(), false),
+            };
+            self.conn.block_on(async {
+                self.conn.drop_lister(&session, &lister).await;
+                if session.is_closed() {
+                    self.conn.invalidate(&session).await;
+                }
+            });
+            if !again {
+                return Err(Error::Unsupported(error));
+            }
+        }
+        Err(Error::Unsupported("sftp: the connection could not be made again".into()))
+    }
+}
+
+/// The directory at `path` as the server resolves it, its entries and whether some were left out.
+async fn listing(lister: &RawSftpSession, path: &str) -> std::result::Result<(String, Vec<Entry>, bool), SftpError> {
+    let resolved = lister.realpath(path).await?.files.into_iter().next();
+    let dir = resolved.ok_or_else(|| SftpError::UnexpectedBehavior("no path in the answer".into()))?.filename;
+    let (files, truncated) = read_names(lister, &dir).await?;
+    let mut entries = Vec::with_capacity(files.len());
+    for file in files {
+        let meta = file.attrs;
+        let name = file.filename;
+        let link = meta.file_type() == FileType::Symlink;
+        let (kind, size, modified) = if link {
+            // A link shows what it points to; one that points nowhere is an other entry.
+            match lister.stat(under(&dir, &name)).await {
+                Ok(target) => (kind_of(target.attrs.file_type()), target.attrs.len(), target.attrs.modified().ok().and_then(secs)),
+                Err(_) => (Kind::Other, 0, None),
+            }
+        } else {
+            (kind_of(meta.file_type()), meta.len(), meta.modified().ok().and_then(secs))
+        };
+        let hidden = name.starts_with('.');
+        entries.push(Entry { name, kind, link, size: if kind == Kind::Dir { 0 } else { size }, modified, hidden });
+    }
+    Ok((dir, entries, truncated))
+}
+
+/// The entries of `dir` up to the bounds of a listing, asked for one reply at a time: the server is not asked for more
+/// once a bound is reached, however long it says the directory is. The flag says that entries were left out.
+async fn read_names(lister: &RawSftpSession, dir: &str) -> std::result::Result<(Vec<File>, bool), SftpError> {
+    let handle = lister.opendir(dir).await?.handle;
+    let mut files = Vec::new();
+    let mut names = 0usize;
+    let mut truncated = false;
+    let outcome = 'read: loop {
+        match lister.readdir(handle.clone()).await {
+            Ok(reply) => {
+                for file in reply.files {
+                    if file.filename == "." || file.filename == ".." {
+                        continue;
+                    }
+                    if files.len() >= MAX_ENTRIES || names + file.filename.len() > MAX_LIST_NAMES {
+                        truncated = true;
+                        break 'read Ok(());
+                    }
+                    names += file.filename.len();
+                    files.push(file);
+                }
+            }
+            Err(SftpError::Status(status)) if status.status_code == StatusCode::Eof => break Ok(()),
+            Err(e) => break Err(e),
+        }
+    };
+    let closed = lister.close(handle).await;
+    outcome?;
+    closed?;
+    Ok((files, truncated))
+}
+
+/// `name` in the directory `dir` (SFTP paths are POSIX paths).
+fn under(dir: &str, name: &str) -> String {
+    let separator = if dir.is_empty() || dir.ends_with('/') { "" } else { "/" };
+    format!("{dir}{separator}{name}")
 }
 
 fn is_connection_error(e: &russh_sftp::client::error::Error) -> bool {
@@ -320,36 +412,7 @@ impl FileSource for SftpSource {
 
     fn list(&self, path: &str) -> Result<Listing> {
         bad(path)?;
-        let path = path.to_owned();
-        let (dir, mut entries, truncated) = self.run(|c| {
-            let path = path.clone();
-            async move {
-                let dir = c.canonicalize(path).await?;
-                let mut entries = Vec::new();
-                let mut truncated = false;
-                for item in c.read_dir(dir.clone()).await? {
-                    if entries.len() >= MAX_ENTRIES {
-                        truncated = true;
-                        break;
-                    }
-                    let meta = item.metadata();
-                    let name = item.file_name();
-                    let link = item.file_type() == FileType::Symlink;
-                    let (kind, size, modified) = if link {
-                        // A link shows what it points to; one that points nowhere is an other entry.
-                        match c.metadata(item.path()).await {
-                            Ok(target) => (kind_of(target.file_type()), target.len(), target.modified().ok().and_then(secs)),
-                            Err(_) => (Kind::Other, 0, None),
-                        }
-                    } else {
-                        (kind_of(item.file_type()), meta.len(), meta.modified().ok().and_then(secs))
-                    };
-                    let hidden = name.starts_with('.');
-                    entries.push(Entry { name, kind, link, size: if kind == Kind::Dir { 0 } else { size }, modified, hidden });
-                }
-                Ok((dir, entries, truncated))
-            }
-        })?;
+        let (dir, mut entries, truncated) = self.run_listing(path)?;
         entries.sort_by(order);
         Ok(Listing { parent: parent_of(&dir), path: dir, entries, truncated })
     }

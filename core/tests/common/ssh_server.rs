@@ -102,6 +102,9 @@ pub struct Options {
     pub sftp_refuse_overwrite: bool,
     /// A write to an open file fails.
     pub sftp_fail_writes: bool,
+    /// Every directory holds this many made-up entries with names of this length, handed out a thousand bytes short of a
+    /// packet at a time.
+    pub sftp_made_up: Option<(usize, usize)>,
     /// Opening a file for writing is refused.
     pub sftp_deny_upload: bool,
     /// A forward request for a socket path that is still bound is refused, as `sshd` does without `StreamLocalBindUnlink`:
@@ -155,6 +158,7 @@ impl Options {
             exec_script: Vec::new(),
             sftp_refuse_overwrite: false,
             sftp_fail_writes: false,
+            sftp_made_up: None,
             sftp_deny_upload: false,
             stale_sockets: false,
             kbd: Vec::new(),
@@ -247,6 +251,12 @@ impl Options {
         self
     }
 
+    /// The same server, and every directory lists `entries` made-up files whose names are `name` bytes long.
+    pub fn sftp_made_up(mut self, entries: usize, name: usize) -> Self {
+        self.sftp_made_up = Some((entries, name));
+        self
+    }
+
     /// The same server, and every write to an open file fails.
     pub fn sftp_fail_writes(mut self) -> Self {
         self.sftp_fail_writes = true;
@@ -287,6 +297,8 @@ pub struct Seen {
     pub disconnects: AtomicUsize,
     /// `sftp` subsystems started.
     pub sftp_sessions: AtomicUsize,
+    /// Made-up directory entries handed out.
+    pub sftp_listed: AtomicUsize,
     /// The path of every Unix socket forward request, in order.
     pub forwards: Mutex<Vec<String>>,
     /// The path of every cancel of a Unix socket forward, in order.
@@ -625,7 +637,7 @@ impl server::Server for Factory {
             index,
             shells: HashSet::new(),
             channels: HashMap::new(),
-            open: HashSet::new(),
+            open: HashSet::new(), sftp: HashSet::new(),
             kbd_at: 0,
         }
     }
@@ -643,6 +655,8 @@ struct Handler {
     channels: HashMap<ChannelId, Channel<Msg>>,
     /// The session channels that are open now, for [`Options::max_channels`].
     open: HashSet<ChannelId>,
+    /// The ones of them that run the `sftp` subsystem.
+    sftp: HashSet<ChannelId>,
     /// The round of the keyboard-interactive login this connection is at.
     kbd_at: usize,
 }
@@ -748,6 +762,15 @@ impl server::Handler for Handler {
         Ok(())
     }
 
+    // The end of an SFTP client's input ends its subsystem, and with it the channel, as `sshd` does. The close the server
+    // then sends is not reported back to it, so the place is freed here.
+    async fn channel_eof(&mut self, channel: ChannelId, _session: &mut Session) -> Result<(), Self::Error> {
+        if self.sftp.remove(&channel) {
+            self.open.remove(&channel);
+        }
+        Ok(())
+    }
+
     async fn channel_close(&mut self, channel: ChannelId, _session: &mut Session) -> Result<(), Self::Error> {
         self.open.remove(&channel);
         self.channels.remove(&channel);
@@ -757,6 +780,7 @@ impl server::Handler for Handler {
     async fn subsystem_request(&mut self, id: ChannelId, name: &str, session: &mut Session) -> Result<(), Self::Error> {
         if let (Some(root), "sftp", Some(channel)) = (&self.options.sftp_root, name, self.channels.remove(&id)) {
             self.seen.sftp_sessions.fetch_add(1, Ordering::SeqCst);
+            self.sftp.insert(id);
             session.channel_success(id)?;
             let files = Files { root: root.clone(), handles: HashMap::new(), next: 0, seen: self.seen.clone(), options: self.options.clone() };
             tokio::spawn(russh_sftp::server::run(channel.into_stream(), files));
@@ -934,6 +958,8 @@ struct Files {
 
 enum Open {
     Dir(Vec<File>),
+    /// A directory of made-up entries; the number handed out so far.
+    MadeUp(usize),
     File(std::fs::File),
 }
 
@@ -996,6 +1022,9 @@ impl russh_sftp::server::Handler for Files {
     }
 
     async fn opendir(&mut self, id: u32, path: String) -> Result<SftpHandle, Self::Error> {
+        if self.options.sftp_made_up.is_some() {
+            return Ok(SftpHandle { id, handle: self.handle(Open::MadeUp(0)) });
+        }
         let mut files = Vec::new();
         for item in std::fs::read_dir(self.guard(&path)?).map_err(|e| io_status(&e))? {
             let item = item.map_err(|e| io_status(&e))?;
@@ -1006,6 +1035,16 @@ impl russh_sftp::server::Handler for Files {
     }
 
     async fn readdir(&mut self, id: u32, handle: russh_sftp::protocol::SftpHandle) -> Result<Name, Self::Error> {
+        if let (Some((entries, length)), Some(Open::MadeUp(done))) = (self.options.sftp_made_up, self.handles.get_mut(&handle)) {
+            let batch = (100_000 / length.max(1)).clamp(1, 1000).min(entries - *done);
+            if batch == 0 {
+                return Err(StatusCode::Eof);
+            }
+            let files = (*done..*done + batch).map(|n| File::dummy(format!("{n:0length$}"))).collect();
+            *done += batch;
+            self.seen.sftp_listed.fetch_add(batch, Ordering::SeqCst);
+            return Ok(Name { id, files });
+        }
         match self.handles.get_mut(&handle) {
             Some(Open::Dir(files)) if !files.is_empty() => Ok(Name { id, files: std::mem::take(files) }),
             _ => Err(StatusCode::Eof),

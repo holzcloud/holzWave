@@ -49,7 +49,7 @@ use std::time::{Duration, Instant};
 
 use russh::client::Handle;
 use russh::Disconnect;
-use russh_sftp::client::SftpSession;
+use russh_sftp::client::{RawSftpSession, SftpSession};
 use tokio::sync::mpsc as tmpsc;
 
 use crate::ssh::{
@@ -69,6 +69,17 @@ pub const COOLDOWN_LOST: Duration = Duration::from_secs(3);
 /// How long one login (connect, host key, authentication, jump hosts) may take, when no person has to answer a question.
 /// A login that does (see [`crate::ssh::SshTarget::asks_a_person`]) gets this and the time of every round of questions.
 pub const OPEN_TIMEOUT: Duration = Duration::from_secs(20);
+/// How often, and how far apart, a refused SFTP channel is asked for again after the other one was ended: the server
+/// frees the place a moment after the close.
+const CHANNEL_WAITS: u32 = 10;
+const CHANNEL_WAIT: Duration = Duration::from_millis(50);
+
+/// The other of a session's two SFTP channels: the one for files or the one for listings.
+#[derive(Clone, Copy)]
+enum Other {
+    Files,
+    Lister,
+}
 /// How often the reaper looks for idle sessions.
 const REAP_EVERY: Duration = Duration::from_secs(30);
 /// The bound of closing a session politely.
@@ -155,6 +166,8 @@ impl Drop for OwnedRuntime {
 pub struct Session {
     handle: Handle<Client>,
     sftp: tokio::sync::Mutex<Option<Arc<SftpSession>>>,
+    /// The channel that lists directories one reply at a time, which [`SftpSession`] cannot do.
+    lister: tokio::sync::Mutex<Option<Arc<RawSftpSession>>>,
     /// Set when the session was handed to its first user.
     handed_out: AtomicBool,
     /// The forwarded sockets of this login. A replaced session takes them with it.
@@ -169,7 +182,7 @@ impl std::fmt::Debug for Session {
 
 impl Session {
     fn new(handle: Handle<Client>, forwards: Arc<Forwards>) -> Self {
-        Self { handle, sftp: tokio::sync::Mutex::new(None), handed_out: AtomicBool::new(false), forwards }
+        Self { handle, sftp: tokio::sync::Mutex::new(None), lister: tokio::sync::Mutex::new(None), handed_out: AtomicBool::new(false), forwards }
     }
 
     /// The `russh` handle: open a channel with it.
@@ -180,6 +193,42 @@ impl Session {
     /// Whether the connection has ended.
     pub fn is_closed(&self) -> bool {
         self.handle.is_closed()
+    }
+
+    /// A new channel with the `sftp` subsystem. A server that limits the channels of a connection may refuse one more:
+    /// then the session's other SFTP channel is ended and the channel asked for again, so that such a server needs only
+    /// one for files and listings. The other slot is only tried, never waited for.
+    async fn sftp_channel(&self, other: Other) -> std::result::Result<russh::Channel<russh::client::Msg>, String> {
+        let mut waits = 0;
+        let channel = loop {
+            match self.handle.channel_open_session().await {
+                Ok(channel) => break channel,
+                Err(e) => {
+                    if (waits == 0 && !self.end_channel(other).await) || waits == CHANNEL_WAITS {
+                        return Err(channel_text(&e));
+                    }
+                    waits += 1;
+                    tokio::time::sleep(CHANNEL_WAIT).await;
+                }
+            }
+        };
+        channel.request_subsystem(true, "sftp").await.map_err(|e| e.to_string())?;
+        Ok(channel)
+    }
+
+    /// End the SFTP channel `which`, if the session holds one and nobody is opening it just now.
+    async fn end_channel(&self, which: Other) -> bool {
+        match which {
+            Other::Files => {
+                let Some(sftp) = self.sftp.try_lock().ok().and_then(|mut slot| slot.take()) else { return false };
+                let _ = sftp.close().await;
+            }
+            Other::Lister => {
+                let Some(lister) = self.lister.try_lock().ok().and_then(|mut slot| slot.take()) else { return false };
+                let _ = lister.close_session();
+            }
+        }
+        true
     }
 
     /// True for the first call only: the session was just made for this user, so a failure to open a channel on it is
@@ -442,8 +491,7 @@ impl Connection {
                     return Ok(sftp.clone());
                 }
                 let opened = tokio::time::timeout(OPEN_TIMEOUT, async {
-                    let channel = on.handle.channel_open_session().await.map_err(|e| channel_text(&e))?;
-                    channel.request_subsystem(true, "sftp").await.map_err(|e| e.to_string())?;
+                    let channel = on.sftp_channel(Other::Lister).await?;
                     SftpSession::new(channel.into_stream()).await.map_err(|e| e.to_string())
                 })
                 .await;
@@ -460,6 +508,50 @@ impl Connection {
             .await
             .map_err(|_| OpenError::ended())??;
         Ok((session, sftp))
+    }
+
+    /// The SFTP channel for directory listings on the connection's session, made on first use. The caller reads it reply
+    /// by reply and stops where its bound is.
+    pub(crate) async fn lister(self: &Arc<Self>) -> std::result::Result<(Arc<Session>, Arc<RawSftpSession>), OpenError> {
+        let session = self.session(Open::Interactive).await?;
+        let on = session.clone();
+        let lister = self
+            .handle
+            .spawn(async move {
+                let mut slot = on.lister.lock().await;
+                if let Some(lister) = slot.as_ref() {
+                    return Ok(lister.clone());
+                }
+                let opened = tokio::time::timeout(OPEN_TIMEOUT, async {
+                    let channel = on.sftp_channel(Other::Files).await?;
+                    let raw = RawSftpSession::new(channel.into_stream());
+                    raw.init().await.map_err(|e| e.to_string())?;
+                    Ok::<_, String>(raw)
+                })
+                .await;
+                match opened {
+                    Ok(Ok(raw)) => {
+                        let raw = Arc::new(raw);
+                        *slot = Some(raw.clone());
+                        Ok(raw)
+                    }
+                    Ok(Err(why)) => Err(OpenError::lost(why)),
+                    Err(_) => Err(OpenError::lost("the connection timed out")),
+                }
+            })
+            .await
+            .map_err(|_| OpenError::ended())??;
+        Ok((session, lister))
+    }
+
+    /// Forget the listing channel `stale` of `session`, if it is still the one it holds, and end it.
+    pub(crate) async fn drop_lister(&self, session: &Arc<Session>, stale: &Arc<RawSftpSession>) {
+        let mut slot = session.lister.lock().await;
+        if slot.as_ref().is_some_and(|current| Arc::ptr_eq(current, stale)) {
+            *slot = None;
+            drop(slot);
+            let _ = stale.close_session();
+        }
     }
 
     /// Forget the SFTP session `stale` of `session`, if it is still the one it holds, and end it.

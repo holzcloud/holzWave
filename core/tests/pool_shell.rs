@@ -306,6 +306,21 @@ fn a_changed_host_key_is_loud_on_the_pane() {
     pane.close();
 }
 
+#[test]
+fn a_listing_and_a_read_take_turns_when_the_server_allows_no_third_channel() {
+    // The pane takes one channel; listings and files have the one place that is left.
+    let w = World::new("two-channels", |o| o.max_channels(2), true, "pw");
+    let mut pane = w.pane();
+    pane.out.until("welcome 0", 10);
+    let files = w.files();
+    for _ in 0..2 {
+        assert_eq!(names(&files, w.root()), ["a.txt", "b.txt"]);
+        assert_eq!(files.read(&format!("{}/a.txt", w.root()), 64).unwrap(), b"alpha");
+    }
+    assert_eq!(w.logins(), 1, "one login");
+    pane.close();
+}
+
 const REFUSED_CHANNEL: &str = "the server refuses another channel on this connection; it limits how many can be open at once";
 
 #[test]
