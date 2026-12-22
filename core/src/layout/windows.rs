@@ -526,16 +526,24 @@ impl WindowSet {
     /// to each layout. Everything that was done is a note of `Repaired`. A set without a window called `main` makes
     /// its first window `main`: the shell starts with the window of its configuration, and no note is made of it.
     pub fn from_json(text: &str) -> (WindowSet, LoadStatus) {
+        let (set, status, _) = WindowSet::from_json_naming_main(text);
+        (set, status)
+    }
+
+    /// [`WindowSet::from_json`], and the label the document had for the window that the set named `main` because no
+    /// window had that name. What is kept under a window label elsewhere (its saved frame) belongs to `main` now.
+    /// `None` when the document has a `main`, and when the label was not a usable one of its own.
+    pub fn from_json_naming_main(text: &str) -> (WindowSet, LoadStatus, Option<String>) {
         let value: Value = match serde_json::from_str(text) {
             Ok(value) => value,
-            Err(e) => return (WindowSet::new().0, LoadStatus::Reset(format!("not a layout: {e}"))),
+            Err(e) => return (WindowSet::new().0, LoadStatus::Reset(format!("not a layout: {e}")), None),
         };
         let Some(list) = value.get("windows") else {
             let (layout, status) = Layout::from_json(text);
-            return (WindowSet::from_layout(layout), status);
+            return (WindowSet::from_layout(layout), status, None);
         };
         let Some(list) = list.as_array() else {
-            return (WindowSet::new().0, LoadStatus::Reset("not a window list: windows is not a list".into()));
+            return (WindowSet::new().0, LoadStatus::Reset("not a window list: windows is not a list".into()), None);
         };
 
         let mut notes = Vec::new();
@@ -587,19 +595,19 @@ impl WindowSet {
         }
         if kept.is_empty() {
             let reason = if notes.is_empty() { "no windows".to_string() } else { notes.join("; ") };
-            return (WindowSet::new().0, LoadStatus::Reset(reason));
+            return (WindowSet::new().0, LoadStatus::Reset(reason), None);
         }
 
         let mut set = WindowSet { windows: kept, next_id: 0 };
         set.sync();
-        set.repair_labels(&mut notes);
+        let renamed = set.repair_labels(&mut notes);
         let status = if notes.is_empty() { LoadStatus::Clean } else { LoadStatus::Repaired(notes) };
-        (set, status)
+        (set, status, renamed)
     }
 
     /// Labels: unusable ones (not valid, or the second use of one) are cleared, `main` goes to the first window when
-    /// nobody has it, and every cleared one gets a fresh label.
-    fn repair_labels(&mut self, notes: &mut Vec<String>) {
+    /// nobody has it, and every cleared one gets a fresh label. Answers the usable label that `main` replaced.
+    fn repair_labels(&mut self, notes: &mut Vec<String>) -> Option<String> {
         let mut used: HashSet<String> = HashSet::new();
         let mut cleared = 0usize;
         for (label, _) in &mut self.windows {
@@ -611,11 +619,13 @@ impl WindowSet {
         if cleared > 0 {
             notes.push(format!("{cleared} window label(s) not valid or used twice were replaced"));
         }
+        let mut renamed = None;
         if !used.contains(MAIN_WINDOW) {
             // The first window takes the name; whatever it had before is free again.
             let first = &mut self.windows[0].0;
             used.remove(first.as_str());
-            *first = MAIN_WINDOW.to_string();
+            let before = std::mem::replace(first, MAIN_WINDOW.to_string());
+            renamed = (!before.is_empty()).then_some(before);
             used.insert(MAIN_WINDOW.to_string());
         }
         for index in 0..self.windows.len() {
@@ -626,6 +636,7 @@ impl WindowSet {
             }
         }
         self.sync();
+        renamed
     }
 
     /// Check what the set promises (see the module documentation); the reason on failure. For tests and for the

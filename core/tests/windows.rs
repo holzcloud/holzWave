@@ -81,3 +81,44 @@ fn the_end_of_the_last_window_is_the_end_of_the_app_and_nothing_else_is() {
     assert_eq!(set.close_pane(first), SetClose::LastPane);
     assert_eq!(set.all_panes(), vec![first]);
 }
+
+#[test]
+fn the_set_tells_which_window_it_named_main_and_the_frame_of_that_window_goes_with_the_name() {
+    let (mut set, _first) = WindowSet::new();
+    let second = set.new_tab(MAIN_WINDOW).unwrap();
+    let torn = set.tear_off_pane(second).unwrap();
+    let main_left = WindowState { x: 0, y: 0, width: 1000, height: 640, maximized: false };
+    let stayed = WindowState { x: 1100, y: 50, width: 800, height: 500, maximized: true };
+
+    // With both windows nothing is renamed.
+    let (_, status, renamed) = WindowSet::from_json_naming_main(&set.to_json().unwrap());
+    assert_eq!((status, renamed), (LoadStatus::Clean, None));
+
+    set.close_window(MAIN_WINDOW).expect("another window is left");
+    let (back, status, renamed) = WindowSet::from_json_naming_main(&set.to_json().unwrap());
+    assert_eq!(status, LoadStatus::Clean, "naming a window `main` is no repair");
+    assert_eq!(back.labels(), [MAIN_WINDOW]);
+    assert_eq!(renamed.as_deref(), Some(torn.label.as_str()));
+
+    let mut session = Session::default();
+    session.set_window_for(MAIN_WINDOW, main_left);
+    session.set_window_for(&torn.label, stayed);
+    assert!(session.frame_to_main(&torn.label));
+    assert_eq!(session.window_for(MAIN_WINDOW), Some(stayed));
+    assert!(session.windows.is_empty(), "nothing is left under the old label");
+    assert!(!session.frame_to_main(&torn.label), "once moved, there is nothing to move");
+    assert_eq!(session.window_for(MAIN_WINDOW), Some(stayed), "and `main` keeps what it has");
+}
+
+#[test]
+fn a_label_that_is_not_usable_is_not_reported_as_the_one_main_replaced() {
+    let (layout, _) = Layout::new();
+    let layout = serde_json::to_value(&layout).unwrap();
+    let text = serde_json::json!({"version": 2, "windows": [{"label": "../main", "layout": layout}]}).to_string();
+
+    let (set, status, renamed) = WindowSet::from_json_naming_main(&text);
+
+    assert_eq!(set.labels(), [MAIN_WINDOW]);
+    assert!(matches!(status, LoadStatus::Repaired(_)), "{status:?}");
+    assert_eq!(renamed, None);
+}

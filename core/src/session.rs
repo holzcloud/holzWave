@@ -448,6 +448,19 @@ impl Session {
         true
     }
 
+    /// The window that was saved as `label` is called `main` now (see [`WindowSet::from_json_naming_main`]): its
+    /// frame becomes the one of `main`. Without a frame under `label` the one of `main` stays. Call it before
+    /// [`Session::sanitise_windows`], which drops the frames of labels that no window has. Answers whether anything
+    /// changed.
+    ///
+    /// [`WindowSet::from_json_naming_main`]: crate::layout::WindowSet::from_json_naming_main
+    pub fn frame_to_main(&mut self, label: &str) -> bool {
+        let Some(frame) = self.windows.remove(label) else { return false };
+        self.set_window(frame);
+        self.version = self.content_version();
+        true
+    }
+
     /// Forget the frame of a window that is gone. `main` is kept: the first window of the next start takes its frame.
     pub fn forget_window(&mut self, label: &str) {
         self.windows.remove(label);

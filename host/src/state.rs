@@ -1277,7 +1277,8 @@ impl AppCore {
         // panes belong to other panes now: pane ids are small per-device counters.
         let adopted_layout = applied.iter().any(|name| name == "layout.json");
         let path = dir.join("layout.json");
-        let windows = Arc::new(Mutex::new(load_layout(&path)));
+        let (set, renamed_to_main) = load_layout(&path);
+        let windows = Arc::new(Mutex::new(set));
         let writes = Arc::new(AtomicUsize::new(0));
 
         let job_windows = windows.clone();
@@ -1337,14 +1338,18 @@ impl AppCore {
             if adopted_layout {
                 session.forget_panes();
             }
+            // The window that stayed when the first one was closed is `main` from here on and keeps its frame. It goes
+            // first: the frame is still under its old label.
+            let moved = renamed_to_main.is_some_and(|label| session.frame_to_main(&label));
             // A directory of a pane that is not in the layout is of no use and must not be written back, and neither
             // is the frame of a window that is not in it.
             let set = lock(&windows);
             session.sanitise(&set.all_panes());
             session.sanitise_windows(&set.labels());
             drop(set);
-            if adopted_layout {
-                // Written now, so a start that ends before the next save does not bring the old directories back.
+            if adopted_layout || moved {
+                // Written now, so a start that ends before the next save does not bring the old directories back, and
+                // the layout cannot be saved with the new name while the frame is still under the old one.
                 if let Err(e) = session.save(&dir) {
                     eprintln!("holzwave: cannot save {SESSION_FILE}: {e}");
                 }
@@ -4384,21 +4389,22 @@ fn clamp_cell(px: u32) -> u32 {
 
 /// Read the layout file: the layouts of all windows. A file that is missing gives a fresh layout. One that is damaged or inconsistent is
 /// repaired or replaced, and its original bytes are copied to `<path>.bad` before anything can overwrite them. One
-/// that is larger than `MAX_LAYOUT_BYTES` is not read; it is moved to `<path>.bad`.
-fn load_layout(path: &Path) -> WindowSet {
+/// that is larger than `MAX_LAYOUT_BYTES` is not read; it is moved to `<path>.bad`. With the layouts comes the label
+/// that the window now called `main` had in the file, when it had another one.
+fn load_layout(path: &Path) -> (WindowSet, Option<String>) {
     load_layout_noting(path, &mut |note| eprintln!("holzwave: {note}"))
 }
 
 /// [`load_layout`], with what it has to say given to `note`. The notes name the file and not the folder, which holds the
 /// person's home directory; they are only logged.
-fn load_layout_noting(path: &Path, note: &mut dyn FnMut(String)) -> WindowSet {
+fn load_layout_noting(path: &Path, note: &mut dyn FnMut(String)) -> (WindowSet, Option<String>) {
     let name = file_name_of(path);
     match persist::read_limited(path, MAX_LAYOUT_BYTES) {
-        Ok(None) => WindowSet::new().0,
+        Ok(None) => (WindowSet::new().0, None),
         Ok(Some(bytes)) => {
-            let (layout, status) = match std::str::from_utf8(&bytes) {
-                Ok(text) => WindowSet::from_json(text),
-                Err(e) => (WindowSet::new().0, LoadStatus::Reset(format!("not UTF-8: {e}"))),
+            let (layout, status, renamed) = match std::str::from_utf8(&bytes) {
+                Ok(text) => WindowSet::from_json_naming_main(text),
+                Err(e) => (WindowSet::new().0, LoadStatus::Reset(format!("not UTF-8: {e}")), None),
             };
             match &status {
                 LoadStatus::Clean => {}
@@ -4411,7 +4417,7 @@ fn load_layout_noting(path: &Path, note: &mut dyn FnMut(String)) -> WindowSet {
                     keep_bad_copy(path, note);
                 }
             }
-            layout
+            (layout, renamed)
         }
         Err(e) if e.kind() == std::io::ErrorKind::InvalidData => {
             let bad = persist::bad_path(path);
@@ -4419,11 +4425,11 @@ fn load_layout_noting(path: &Path, note: &mut dyn FnMut(String)) -> WindowSet {
             if let Err(e) = std::fs::rename(path, &bad) {
                 note(format!("cannot move {name} to {}: {e}", file_name_of(&bad)));
             }
-            WindowSet::new().0
+            (WindowSet::new().0, None)
         }
         Err(e) => {
             note(persist::read_error_words(&name, MAX_LAYOUT_BYTES, &e));
-            WindowSet::new().0
+            (WindowSet::new().0, None)
         }
     }
 }
@@ -10508,6 +10514,54 @@ mod tests {
         assert_eq!((main.size, main.position, main.maximized), ((1200, 700), Some((100, 80)), false));
         let other = again.placement(&label, &TWO_MONITORS);
         assert_eq!((other.size, other.position, other.maximized), ((800, 500), Some((1300, 90)), true));
+    }
+
+    /// The first window is closed and the other one stays: at the next start it is `main`, and it has to open where
+    /// and as large as the person left it, not where the closed window was.
+    #[test]
+    fn a_restart_after_the_first_window_was_closed_keeps_the_frame_of_the_window_that_stayed() {
+        let dir = Scratch::new("survivor-frame");
+        let left = WindowState { x: 1300, y: 90, width: 800, height: 500, maximized: true };
+        {
+            let (core, _rec) = core_in(&dir, "/bin/cat", &[]);
+            let second = core.split(false).focus;
+            let label = raw_tear_off(&core, second);
+            core.note_window(MAIN_WINDOW, WindowState { x: 100, y: 80, width: 1200, height: 700, maximized: false });
+            core.note_window(&label, left);
+            core.window_closed(MAIN_WINDOW);
+            core.shutdown();
+        }
+
+        // Twice: the first start names the window `main` and may or may not have written the layout since.
+        for start in 1..=2 {
+            let (again, _rec) = core_in(&dir, "/bin/cat", &[]);
+            assert_eq!(again.window_labels(), vec![MAIN_WINDOW.to_owned()], "start {start}");
+            let main = again.placement(MAIN_WINDOW, &TWO_MONITORS);
+            assert_eq!(
+                (main.size, main.position, main.maximized),
+                ((800, 500), Some((1300, 90)), true),
+                "start {start}"
+            );
+            again.shutdown();
+        }
+    }
+
+    #[test]
+    fn a_window_that_stayed_without_a_saved_frame_takes_the_one_of_the_first_window() {
+        let dir = Scratch::new("survivor-no-frame");
+        {
+            let (core, _rec) = core_in(&dir, "/bin/cat", &[]);
+            let second = core.split(false).focus;
+            raw_tear_off(&core, second);
+            core.note_window(MAIN_WINDOW, WindowState { x: 100, y: 80, width: 1200, height: 700, maximized: false });
+            core.window_closed(MAIN_WINDOW);
+            core.shutdown();
+        }
+
+        let (again, _rec) = core_in(&dir, "/bin/cat", &[]);
+
+        let main = again.placement(MAIN_WINDOW, &TWO_MONITORS);
+        assert_eq!((main.size, main.position), ((1200, 700), Some((100, 80))));
     }
 
     #[test]
