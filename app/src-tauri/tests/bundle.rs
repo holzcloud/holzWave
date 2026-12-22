@@ -199,6 +199,25 @@ fn the_base_file_is_the_same_for_every_platform() {
     assert!(conf["bundle"].get("linux").is_none(), "the base file has a Linux bundle section");
 }
 
+#[test]
+fn the_linux_packages_name_the_publisher_and_say_what_holzwave_is() {
+    // The Linux overlay is the only place for these fields: the Windows installer keeps its install folder under the
+    // manufacturer (the publisher), so changing it there would move where an existing install is found on upgrade.
+    let bundle = &linux_conf()["bundle"];
+    assert_eq!(bundle["publisher"], "holzcloud.ch", "the publisher is holzcloud.ch in every channel");
+    let short = bundle["shortDescription"].as_str().expect("a short description");
+    assert!(!short.trim().is_empty(), "the short description is empty");
+    assert!(short.chars().count() <= 80, "the short description is the one-line summary of the package: {short:?}");
+    assert!(!short.contains('\n') && !short.ends_with('.'), "one line, no full stop: {short:?}");
+    assert!(!bundle["longDescription"].as_str().expect("a long description").trim().is_empty());
+    assert_eq!(bundle["homepage"], "https://holzcloud.ch/holzwave", "the project page the README and the AppStream file give");
+    for (name, file) in [("tauri.conf.json", conf()), ("tauri.windows.conf.json", windows_conf())] {
+        for key in ["publisher", "shortDescription", "longDescription", "homepage"] {
+            assert!(file["bundle"].get(key).is_none(), "{name} sets bundle.{key}: the Linux overlay is the only place");
+        }
+    }
+}
+
 const WINDOWS_CONF: &str = include_str!("../tauri.windows.conf.json");
 
 fn windows_conf() -> Value {

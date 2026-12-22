@@ -2,6 +2,10 @@
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "bundle": {
     "targets": ["deb", "rpm", "appimage"],
+    "publisher": "holzcloud.ch",
+    "shortDescription": "holzWave, a terminal emulator for every screen",
+    "longDescription": "holzWave is an open-source terminal emulator written from scratch in Rust, built on Tauri 3 and libghostty, with tiled panes, tabs and workspaces and a WebGL2 renderer. It is a pre-release.",
+    "homepage": "https://holzcloud.ch/holzwave",
     "linux": {
       "deb": { "desktopTemplate": "linux/holzwave.desktop" },
       "rpm": { "desktopTemplate": "linux/holzwave.desktop" }
