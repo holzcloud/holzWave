@@ -406,6 +406,52 @@ async function switchedWorkspacePaneCase(page, url) {
   assert.deepEqual(await onto.moves(), [["move_pane", { pane: 1, target: 5, edge: "right" }]]);
 }
 
+/** A pane is held while the tab is switched: a pane of the tab shown now takes it as a pane from outside. */
+async function switchedTabPaneCase(page, url) {
+  const two = (extra) => ({
+    ...HELD,
+    tabs: HELD.tabs.map((t, i) => ({ ...t, active: i === 1 })),
+    focus: 3,
+    panes: [[3, { x: 0, y: 0, w: 1, h: 1 }]],
+    dividers: [],
+    ...extra,
+  });
+  for (const [why, view, outline, moves] of [
+    ["a tab with room", two({}), 1, [["move_pane", { pane: 1, target: 3, edge: "right" }]]],
+    ["a full tab", two({ full: true }), 0, []],
+  ]) {
+    const h = await held(page, url);
+    await h.pick(h.grip);
+    await h.change(view);
+    const three = await paneBox(page, view.panes[0][1]);
+    assert.equal(await h.over({ x: three.x + three.w - 10, y: three.y + three.h / 2 }), outline, `${why}: the outline`);
+    await page.mouse.up();
+    assert.deepEqual(await h.moves(), moves, `${why}: the move`);
+  }
+}
+
+/** Escape takes the outline away at once and the release that follows sends nothing, over every kind of target. */
+async function escapeCase(page, url) {
+  for (const [why, from, to] of [
+    ["a pane over a pane", (h) => h.grip, (h) => h.bottom],
+    ["a pane over a tab", (h) => h.grip, (h) => h.tab(1)],
+    ["a pane over a chip", (h) => h.grip, (h) => h.chip(1)],
+    ["a tab over a tab", (h) => h.tab(1), (h) => h.tab(2)],
+    ["a tab over a chip", (h) => h.tab(1), (h) => h.chip(1)],
+  ]) {
+    const h = await held(page, url);
+    await h.pick(await from(h));
+    assert.equal(await h.over(await to(h)), 1, `${why}: a target`);
+    await page.keyboard.press("Escape");
+    assert.equal(await h.outlines(), 0, `${why}: Escape takes the outline away`);
+    await page.mouse.move(h.width / 2, 300, { steps: 3 });
+    await page.mouse.up();
+    assert.equal(await h.outlines(), 0);
+    assert.deepEqual(await h.moves(), [], `${why}: nothing is sent`);
+    assert.deepEqual(await sent(page, "select_tab"), [], `${why}: the release selects no tab`);
+  }
+}
+
 /** The window loses the keyboard, or the release never arrives: no drag stays behind and the next press is a clean one. */
 async function lostPointerCase(page, url) {
   const losses = [
@@ -434,7 +480,7 @@ async function lostPointerCase(page, url) {
 }
 
 async function interruptedCases(page, url) {
-  for (const one of [closedTabCase, switchedWorkspaceTabCase, exitedPaneCase, switchedWorkspacePaneCase, lostPointerCase]) await one(page, url);
+  for (const one of [closedTabCase, switchedWorkspaceTabCase, exitedPaneCase, switchedWorkspacePaneCase, switchedTabPaneCase, escapeCase, lostPointerCase]) await one(page, url);
 }
 
 /**
