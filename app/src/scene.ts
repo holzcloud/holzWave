@@ -228,6 +228,13 @@ function cleanNames(v: View): View {
  * the core has left. The same `rev` again is the same view (the answer and the event of one change) and is
  * applied as it always was.
  */
+let viewApplied: () => void = () => {};
+
+/** Call `fn` after every view the page has taken over (drag and drop looks again at what it holds). */
+export function onViewApplied(fn: () => void): void {
+  viewApplied = fn;
+}
+
 export function applyView(v: View): void {
   // A view without a number is not one of the core's; the page does not drop what it cannot order.
   if (typeof v.rev === "number") {
@@ -262,6 +269,7 @@ export function applyView(v: View): void {
   renderOverlay();
   syncBlink(); // the focus may have moved to a pane whose cursor blinks, or away from one
   schedule();
+  viewApplied();
 }
 
 /**

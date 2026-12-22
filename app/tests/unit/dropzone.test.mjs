@@ -14,11 +14,13 @@ import {
   beyondSlop,
   chipTakes,
   dropZone,
+  holdTab,
   leavingPanes,
   neighbour,
   outlineOf,
   outsideBeyond,
   sideTakes,
+  tabNow,
   tabTakes,
 } from "../../dist/dropzone.js";
 import { leavePane } from "../../dist/frames.js";
@@ -250,4 +252,24 @@ test("a pane of another window lands nowhere where the core would refuse it", ()
     assert.equal(on(under, { ...LIMITS, full: true }, "tab")?.cmd, "attach_tab", JSON.stringify(under));
   }
   assert.deepEqual(attachFor("pane", 5, { part: "pane", pane: 2, zone: "left" }, LIMITS.tabs, 1), { cmd: "attach_pane", args: { pane: 5, target: 2, edge: "left" } }, "without the room data: as before");
+});
+
+test("a tab that is held is found again by its panes, and not at all when that is not certain", () => {
+  const tab = (focus, pane_ids) => ({ focus, pane_ids });
+  const before = { tabs: [tab(1, [1, 2]), tab(3, [3, 4]), tab(5, [5])], workspaces: [{ pane_ids: [1, 2, 3, 4, 5] }, { pane_ids: [6] }] };
+  const held = holdTab(before, 1);
+  const now = (...tabs) => tabNow({ tabs }, held);
+  assert.equal(now(...before.tabs), 1);
+  assert.equal(now(before.tabs[1], before.tabs[2]), 0, "a tab before it closed");
+  assert.equal(now(tab(4, [4]), before.tabs[2]), 0, "one of its own shells ended");
+  assert.equal(now(tab(7, [3, 4, 7]), before.tabs[2]), 0, "it was split");
+  assert.equal(now(before.tabs[0], before.tabs[2]), -1, "it closed");
+  assert.equal(now(tab(6, [6])), -1, "another workspace is shown");
+  assert.equal(now(tab(1, [1, 2, 3]), tab(4, [4])), -1, "one of its panes is in another tab now");
+  assert.equal(now(before.tabs[0], tab(3, [3, 4, 5])), -1, "a pane of another tab is in it");
+  assert.equal(holdTab(before, 3), null, "no such tab");
+  // A view without the lists knows a tab by its focus pane.
+  const bare = holdTab({ tabs: [{ focus: 1 }, { focus: 3 }], workspaces: [{}] }, 1);
+  assert.equal(tabNow({ tabs: [{ focus: 3 }] }, bare), 0);
+  assert.equal(tabNow({ tabs: [{ focus: 1 }] }, bare), -1);
 });

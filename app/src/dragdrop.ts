@@ -15,6 +15,9 @@
 // drop to the window under the pointer, which gets `incoming-drop`, works out the zone here and answers with `attach_*`.
 // The page that let a pane go forgets it when the layout without it arrives (scene.ts).
 //
+// The view can change while the button is held. The target under the pointer is then worked out again, and a drag whose
+// pane or tab is gone is given up: a move never goes to whatever took its place.
+//
 // While such a drag is outside its window, the page asks the shell every 60 ms to show the drop outline in the window
 // under the pointer (`drag_over`; the shell reads the pointer). That window gets `drag-hover` with a pane id and the
 // pointer in its own coordinates, works out the zone and shows the outline; `drag-end` (sent when the pointer leaves it,
@@ -28,6 +31,8 @@ import {
   beyondSlop,
   chipTakes,
   dropZone,
+  type HeldTab,
+  holdTab,
   HOVER_POLL_MS,
   HOVER_TTL_MS,
   leavingPanes,
@@ -35,6 +40,7 @@ import {
   outlineOf,
   outsideBeyond,
   sideTakes,
+  tabNow,
   tabTakes,
   type Under,
   type Zone,
@@ -43,14 +49,14 @@ import { paneAt, paneRect } from "./geometry.js";
 import { focusInput } from "./keyboard.js";
 import { refusalText } from "./labels.js";
 import { reasonOf, sameFailure } from "./reasons.js";
-import { canvas, markLeaving, unmarkLeaving } from "./scene.js";
+import { canvas, markLeaving, onViewApplied, unmarkLeaving } from "./scene.js";
 import { state } from "./state.js";
 import { showNotice } from "./status.js";
 import { tearOffAllowed } from "./tablet.js";
 import { NOT_AVAILABLE } from "./webstate.js";
 import type { View } from "./types.js";
 
-type Source = { kind: "pane"; pane: number } | { kind: "tab"; index: number };
+type Source = { kind: "pane"; pane: number } | { kind: "tab"; index: number; held: HeldTab };
 
 /** A box on the window, in CSS pixels. */
 interface Box {
@@ -74,6 +80,10 @@ interface Press {
   y: number;
   active: boolean;
   drop: Drop | null;
+  /** Where the pointer is now. */
+  at: { x: number; y: number };
+  /** What was picked up is gone: the rest of this drag does nothing. */
+  gone: boolean;
 }
 
 let applyView: (v: View) => void = () => {};
@@ -100,7 +110,10 @@ function sourceOf(e: PointerEvent): Source | null {
   // A ⋯, a × and `Take over` are buttons, not handles: a press on one drags nothing, so a finger that moves a few pixels still presses it.
   if (target?.closest(".close, .ph-take, .ph-more")) return null;
   const tab = indexOf(target, ".tab");
-  if (tab >= 0) return { kind: "tab", index: tab };
+  if (tab >= 0) {
+    const held = state.view && holdTab(state.view, tab);
+    return held ? { kind: "tab", index: tab, held } : null;
+  }
   const head = target?.closest<HTMLElement>(".panehead");
   if (head) {
     const pane = Number(head.dataset.pane);
@@ -113,10 +126,18 @@ function sourceOf(e: PointerEvent): Source | null {
   return null;
 }
 
-/** What dropping `source` at the window point would do, or null when nothing. */
-function dropAt(source: Source, x: number, y: number): Drop | null {
+/** What was picked up as it is in `view` (a tab may be at another place in the strip), or null when it is gone. */
+function found(source: Source, view: View): Source | null {
+  if (source.kind === "pane") return source;
+  const index = tabNow(view, source.held);
+  return index < 0 ? null : { ...source, index };
+}
+
+/** What dropping `picked` at the window point would do, or null when nothing. */
+function dropAt(picked: Source, x: number, y: number): Drop | null {
   const view = state.view;
-  if (!view) return null;
+  const source = view && found(picked, view);
+  if (!view || !source) return null;
   const under = document.elementFromPoint(x, y);
   // The items (a tab or chip with its ×) are the targets: a drop over the × is a drop on its tab or chip.
   const tab = indexOf(under, ".tab-item");
@@ -190,7 +211,8 @@ let hoverChain: Promise<unknown> = Promise.resolve();
 function pollHover(): void {
   if (!tearOffAllowed(state.os)) return; // a browser and Android have no second window to show the outline in
   const view = state.view;
-  const gone = press?.active && view ? leavingPanes(press.source, view) : null;
+  const source = press?.active && !press.gone && view ? found(press.source, view) : null;
+  const gone = source && view ? leavingPanes(source, view) : null;
   if (!gone || hoverPending) return; // a slow shell is not asked again before it answered
   hoverSent = true;
   hoverPending = true;
@@ -240,6 +262,24 @@ function swallowNextClick(): void {
   setTimeout(() => window.removeEventListener("click", stop, true), 0);
 }
 
+/** What was picked up is gone: nothing is a target for it any more, and the release that still comes sends nothing. */
+function giveUp(): void {
+  if (!press) return;
+  press.gone = true;
+  press.drop = null;
+  showOutline(null);
+  stopHover();
+  document.documentElement.classList.remove("dragging");
+}
+
+/** The view changed while a drag goes on: what was picked up may be gone, and what is under the pointer another target. */
+function onView(): void {
+  if (!press?.active || press.gone || !state.view) return;
+  if (!found(press.source, state.view)) return giveUp();
+  press.drop = dropAt(press.source, press.at.x, press.at.y);
+  showOutline(press.drop?.box ?? null);
+}
+
 function onMove(e: PointerEvent): void {
   if (!press || e.pointerId !== press.pointer) return;
   if (!press.active) {
@@ -248,6 +288,9 @@ function onMove(e: PointerEvent): void {
     document.documentElement.classList.add("dragging");
   }
   e.preventDefault();
+  press.at = { x: e.clientX, y: e.clientY };
+  if (press.gone) return;
+  if (!state.view || !found(press.source, state.view)) return giveUp();
   press.drop = dropAt(press.source, e.clientX, e.clientY);
   showOutline(press.drop?.box ?? null);
   hoverOutside(outsideBeyond(e.clientX, e.clientY, window.innerWidth, window.innerHeight));
@@ -258,12 +301,12 @@ function onUp(e: PointerEvent): void {
   const done = press;
   if (done.active) {
     e.preventDefault();
-    done.drop = dropAt(done.source, e.clientX, e.clientY);
+    done.drop = done.gone ? null : dropAt(done.source, e.clientX, e.clientY);
     swallowNextClick();
   }
   end();
   if (done.active && done.drop) void done.drop.send().then(applyView);
-  else if (done.active && outsideBeyond(e.clientX, e.clientY, window.innerWidth, window.innerHeight)) releaseOutside(done.source);
+  else if (done.active && !done.gone && outsideBeyond(e.clientX, e.clientY, window.innerWidth, window.innerHeight)) releaseOutside(done.source);
   if (done.active) focusInput();
 }
 
@@ -287,7 +330,8 @@ function releaseOutside(source: Source): void {
     return;
   }
   const view = state.view;
-  const gone = view && leavingPanes(source, view);
+  const now = view && found(source, view);
+  const gone = view && now && leavingPanes(now, view);
   if (!gone) return;
   markLeaving(gone.ids);
   // After the calls of the outline (`end` queued the last one): the shell takes the outline away itself, but a late
@@ -323,7 +367,8 @@ function onDown(e: PointerEvent): void {
     e.stopPropagation();
     if (source.kind === "pane" && source.pane !== state.view.focus) void call("focus_pane", { pane: source.pane }).then(applyView);
   }
-  press = { source, pointer: e.pointerId, x: e.clientX, y: e.clientY, active: false, drop: null };
+  const at = { x: e.clientX, y: e.clientY };
+  press = { source, pointer: e.pointerId, ...at, active: false, drop: null, at, gone: false };
   window.addEventListener("pointermove", onMove, true);
   window.addEventListener("pointerup", onUp, true);
   window.addEventListener("pointercancel", onCancel, true);
@@ -455,6 +500,7 @@ export async function initDragDropEvents(): Promise<void> {
 /** Listen for drags and register the five actions. `apply` takes the core's answer. Call once, after `initScene`. */
 export function initDragDrop(apply: (v: View) => void): void {
   applyView = apply;
+  onViewApplied(onView);
   // Capture, so a header press on the canvas is seen before the selection gesture.
   document.addEventListener("pointerdown", onDown, true);
   registerAction({ id: "pane.swap_next", title: "Swap with next pane", run: swapWithNext });

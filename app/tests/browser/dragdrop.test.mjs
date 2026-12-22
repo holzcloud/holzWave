@@ -140,6 +140,7 @@ export default async function ({ page, url }) {
   await hiddenTabCase(page, url);
   await limitsCase(page, url);
   await ownTabCase(page, url);
+  await interruptedCases(page, url);
   await noticeCase(page, url); // last: it installs a fake clock that stays on the page
 }
 
@@ -233,6 +234,133 @@ async function ownTabCase(page, url) {
   await dragBack(switched({ deep: [[2, []]] }), false, [], "its own tab whose focus is too deep");
   await dragBack(switched({ deep: [[2, [1]]] }), true, back, "its own tab whose focus is deep but is lifted by taking the pane out");
   await dragBack(switched({ ids: full.map((id) => (id === 1 ? 99 : id)) }), false, [], "a full tab that does not hold the pane");
+}
+
+// ---- interrupted drags --------------------------------------------------------------------------------------------
+// Something else happens while the button is held: the view changes (a tab or workspace switch, a close, a shell that
+// ends), Escape, or the window loses the pointer. A drag then moves what was picked up or nothing.
+
+/** Workspace "alpha" is shown with the tabs one (panes 1 and 2), two (pane 3) and three (pane 4). */
+const HELD = {
+  ...VIEW,
+  workspaces: [
+    { name: "alpha", active: true, pane_ids: [1, 2, 3, 4] },
+    { name: "beta", active: false, pane_ids: [5, 6] },
+  ],
+  tabs: [
+    { title: "one", active: true, focus: 1, pane_ids: [1, 2] },
+    { title: "two", active: false, focus: 3, pane_ids: [3] },
+    { title: "three", active: false, focus: 4, pane_ids: [4] },
+  ],
+};
+
+/** The same window with workspace "beta" shown: tabs five (pane 5) and six (pane 6). */
+const BETA = {
+  ...HELD,
+  workspaces: HELD.workspaces.map((w, i) => ({ ...w, active: i === 1 })),
+  tabs: [
+    { title: "five", active: true, focus: 5, pane_ids: [5] },
+    { title: "six", active: false, focus: 6, pane_ids: [6] },
+  ],
+  focus: 5,
+  panes: [[5, { x: 0, y: 0, w: 1, h: 1 }]],
+  dividers: [],
+};
+
+const middleOf = (b) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 });
+
+/** A page showing HELD, with what the cases below need to drag in it and to change it while the button is held. */
+async function held(page, url) {
+  await page.mouse.up();
+  await open(page, url);
+  await reset(page, HELD);
+  await emit(page, "layout", HELD);
+  const left = await paneBox(page, HELD.panes[0][1]);
+  const right = await paneBox(page, HELD.panes[1][1]);
+  return {
+    grip: { x: left.x + left.w - 100, y: left.y + 8 },
+    bottom: { x: right.x + right.w / 2, y: right.y + right.h - 10 },
+    width: await page.evaluate(() => window.innerWidth),
+    tab: async (i) => middleOf(await page.locator("#bar .tab").nth(i).boundingBox()),
+    chip: async (i) => middleOf(await page.locator("#bar .ws-chip").nth(i).boundingBox()),
+    change: async (view) => {
+      await page.evaluate((v) => window.__MOCK__.setView(v), view);
+      await emit(page, "layout", view);
+    },
+    /** Press at `from` and move far enough for a drag; the button stays down. */
+    pick: (from) => drag(page, from, { x: from.x, y: from.y + 40 }, { release: false, steps: 3 }),
+    over: async (to) => {
+      await page.mouse.move(to.x, to.y, { steps: 6 });
+      return page.locator(".drop-outline").count();
+    },
+    outlines: () => page.locator(".drop-outline").count(),
+    moves: async () => {
+      const all = await page.evaluate(() => window.__MOCK__.calls.map(([cmd, args]) => [cmd, args]));
+      return all.filter(([cmd]) => /^(move_|release_outside|tear_off|drag_over)/.test(cmd));
+    },
+  };
+}
+
+/** A tab is held while another tab closes: the drag still moves the tab that was picked up, or nothing. */
+async function closedTabCase(page, url) {
+  const h = await held(page, url);
+  const withoutOne = {
+    ...HELD,
+    workspaces: [{ ...HELD.workspaces[0], pane_ids: [3, 4] }, HELD.workspaces[1]],
+    tabs: [{ ...HELD.tabs[1], active: true }, HELD.tabs[2]],
+    focus: 3,
+    panes: [[3, { x: 0, y: 0, w: 1, h: 1 }]],
+    dividers: [],
+  };
+  await h.pick(await h.tab(1));
+  await h.change(withoutOne);
+  assert.equal(await h.over(await h.tab(1)), 1, "a tab before the held one closed: the next place is still a target");
+  await page.mouse.up();
+  assert.deepEqual(await h.moves(), [["move_tab", { from: 0, to: 1 }]], "the held tab is moved from where it is now");
+
+  const again = await held(page, url);
+  await again.pick(await again.tab(1));
+  await again.change(withoutOne);
+  await page.mouse.move(again.width + 50, 200, { steps: 6 });
+  await page.mouse.up();
+  await page.waitForFunction(() => window.__MOCK__.callsOf("release_outside").length === 1);
+  assert.deepEqual(await sent(page, "release_outside"), [{ pane: 3, kind: "tab" }], "the held tab is torn off, not the one at its old place");
+
+  // The held tab itself closes: nothing is left to move, and nothing else is moved instead.
+  const gone = await held(page, url);
+  const withoutTwo = { ...HELD, workspaces: [{ ...HELD.workspaces[0], pane_ids: [1, 2, 4] }, HELD.workspaces[1]], tabs: [HELD.tabs[0], HELD.tabs[2]] };
+  await gone.pick(await gone.tab(1));
+  assert.equal(await gone.over(await gone.tab(0)), 1);
+  await gone.change(withoutTwo);
+  assert.equal(await gone.outlines(), 0, "the held tab closed: the outline goes without a move of the pointer");
+  assert.equal(await gone.over(await gone.tab(1)), 0, "and no tab is a target");
+  assert.equal(await gone.over(await gone.chip(1)), 0, "nor is a chip");
+  await page.mouse.move(gone.width + 50, 200, { steps: 6 });
+  await page.mouse.up();
+  await page.waitForTimeout(100);
+  assert.deepEqual(await gone.moves(), [], "a closed tab moves nothing");
+  assert.deepEqual(await sent(page, "select_tab"), [], "the release selects no tab");
+}
+
+/** A tab is held while the workspace is switched: no tab of the other workspace moves in its place. */
+async function switchedWorkspaceTabCase(page, url) {
+  for (const [why, to] of [
+    ["onto a tab", (h) => h.tab(0)],
+    ["onto a chip", (h) => h.chip(0)],
+    ["outside the window", async (h) => ({ x: h.width + 50, y: 200 })],
+  ]) {
+    const h = await held(page, url);
+    await h.pick(await h.tab(1));
+    await h.change(BETA);
+    assert.equal(await h.over(await to(h)), 0, `a tab of a hidden workspace ${why}: no outline`);
+    await page.mouse.up();
+    await page.waitForTimeout(100);
+    assert.deepEqual(await h.moves(), [], `a tab of a hidden workspace ${why}: nothing moves`);
+  }
+}
+
+async function interruptedCases(page, url) {
+  for (const one of [closedTabCase, switchedWorkspaceTabCase]) await one(page, url);
 }
 
 /**

@@ -89,6 +89,49 @@ export function sideTakes(view: { full?: unknown; deep?: unknown }, target: numb
   });
 }
 
+// ---- a view that changes during a drag ---------------------------------------------------------
+// While a pane or a tab is held, a tab or workspace can be switched or closed and a shell can end. A move names a tab by
+// its place in the strip, so the page remembers which panes the picked-up tab held and finds it again by them.
+
+/** The pane ids a view lists for a tab or a workspace, or null when it lists none. */
+function listed(ids: unknown): number[] | null {
+  return Array.isArray(ids) && ids.length > 0 && ids.every((id): id is number => Number.isSafeInteger(id)) ? ids : null;
+}
+
+/** The panes of a tab; a view without the list says only which one has the focus. */
+const panesOfTab = (tab: { focus: number; pane_ids?: unknown }): number[] => listed(tab.pane_ids) ?? [tab.focus];
+
+/** A tab as it was when it was picked up: its panes, and the panes the rest of the window held then. */
+export interface HeldTab {
+  own: ReadonlySet<number>;
+  other: ReadonlySet<number>;
+}
+
+/** Remember the tab at `index`, or null when there is none. */
+export function holdTab(
+  view: { tabs: readonly { focus: number; pane_ids?: unknown }[]; workspaces: readonly { pane_ids?: unknown }[] },
+  index: number,
+): HeldTab | null {
+  const tab = view.tabs[index];
+  if (!tab) return null;
+  const own = new Set(panesOfTab(tab));
+  const all = [...view.workspaces.flatMap((w) => listed(w.pane_ids) ?? []), ...view.tabs.flatMap(panesOfTab)];
+  return { own, other: new Set(all.filter((id) => !own.has(id))) };
+}
+
+/**
+ * The place of the held tab among the tabs shown now, or -1: it is closed, its workspace is not the shown one, or it
+ * cannot be told for certain (one of its panes is in another tab now, or a pane of another tab is in it). A drag then
+ * moves nothing rather than whatever is at the old place.
+ */
+export function tabNow(view: { tabs: readonly { focus: number; pane_ids?: unknown }[] }, held: HeldTab): number {
+  const found = view.tabs.flatMap((tab, i) => (panesOfTab(tab).some((id) => held.own.has(id)) ? [i] : []));
+  const [at] = found;
+  const tab = at === undefined ? undefined : view.tabs[at];
+  if (found.length !== 1 || at === undefined || !tab) return -1;
+  return panesOfTab(tab).some((id) => held.other.has(id)) ? -1 : at;
+}
+
 // ---- between windows ---------------------------------------------------------------------------
 // A drag that ends outside the window tears a pane or a tab off, and one that ends over another window is handed to
 // that window, which works out where in it the drop lands. The maths of both sides is here, without the DOM.
