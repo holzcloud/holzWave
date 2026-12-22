@@ -1981,7 +1981,16 @@ impl<E: TerminalEngine, S: FnMut(PaneEvent)> Actor<E, S> {
             // page decides how fast frames do.
             self.encoder.request_full();
         }
+        self.send_size_report();
         self.dirty = true;
+    }
+
+    /// A program that turned on in-band size reports (mode 2048) is told the new size as input, and the engine puts that
+    /// report among its replies while it resizes. It is sent at once: the program may be waiting for it before it writes
+    /// anything, and a report left behind would go out with the next paste.
+    fn send_size_report(&mut self) {
+        let replies = self.engine.take_replies();
+        self.writer.reply(replies);
     }
 
     fn resize(&mut self, cols: u16, rows: u16, cell_px: (u32, u32)) {
@@ -1996,6 +2005,7 @@ impl<E: TerminalEngine, S: FnMut(PaneEvent)> Actor<E, S> {
             let px_h = cell_px.1.saturating_mul(u32::from(rows));
             let _ = pty.resize_px(cols, rows, px_w, px_h);
         }
+        self.send_size_report();
         if self.engine.size().ok() != before {
             // A different grid is a reset for the webview.
             self.restart_frames();

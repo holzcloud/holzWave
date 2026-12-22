@@ -602,6 +602,8 @@ struct Script {
     titles: usize,
     /// Output that holds this byte makes the engine panic.
     panic_on: Option<u8>,
+    /// What a resize leaves in the replies, as an engine does for a program that asked to be told the size.
+    size_report: Vec<u8>,
 }
 
 impl CountingEngine {
@@ -631,6 +633,7 @@ impl TerminalEngine for CountingEngine {
 
     fn resize(&mut self, cols: u16, rows: u16, _cell_px: (u32, u32)) -> holzwave_core::Result<()> {
         self.spy.resizes.lock().unwrap().push((cols, rows));
+        self.replies.extend_from_slice(&self.script.size_report);
         if let Some(release) = self.script.first_resize.take() {
             let _ = release.recv_timeout(WAIT);
         }
@@ -1893,4 +1896,99 @@ fn a_debug_print_of_a_spec_names_the_variables_and_never_their_values() {
     let shown = format!("{spec:?} {spec:#?}");
     assert!(shown.contains("SERVICE_KEY"), "{shown}");
     assert!(!shown.contains("value-4c9e"), "{shown}");
+}
+
+#[test]
+fn the_size_report_a_program_asked_for_reaches_it_when_the_pane_is_resized() {
+    let probe = Probe::default();
+    // Mode 2048: the terminal tells the program each new size as input. The program prints every report it reads and
+    // nothing else, so nothing but the report can bring it.
+    let script = "stty raw -echo; printf '\\033[?2048h'; while IFS= read -r -d t r; do printf 'got<%s>\\r\\n' \"${r#?}\"; done";
+    let pane = spawn(PaneSpec::new("/bin/bash", 80, 24).args(["-c", script]), &probe);
+    assert!(wait_until(WAIT, || probe.has_text("got<[48;24;80;")), "no report when the mode was set: {:?}", probe.events());
+
+    pane.resize(100, 30, (0, 0)).expect("resize");
+
+    assert!(wait_until(WAIT, || probe.has_text("got<[48;30;100;")), "the report of the new size never arrived");
+    pane.close();
+    assert!(pane.join(Duration::from_secs(3)));
+}
+
+/// A session on a server whose link keeps what is written to it.
+#[derive(Clone, Default)]
+struct Written {
+    sink: Held,
+    bytes: Arc<Mutex<Vec<u8>>>,
+}
+
+struct Keeps(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for Keeps {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+struct KeepingLink(NullLink, Arc<Mutex<Vec<u8>>>);
+
+impl Link for KeepingLink {
+    fn take_reader(&mut self) -> Option<Box<dyn std::io::Read + Send>> {
+        self.0.take_reader()
+    }
+
+    fn take_writer(&mut self) -> Option<Box<dyn std::io::Write + Send>> {
+        Some(Box::new(Keeps(self.1.clone())))
+    }
+
+    fn process_id(&self) -> Option<u32> {
+        None
+    }
+
+    fn resize_px(&self, _: u16, _: u16, _: u32, _: u32) -> holzwave_core::Result<()> {
+        Ok(())
+    }
+
+    fn try_wait(&mut self) -> holzwave_core::Result<Option<u32>> {
+        Ok(None)
+    }
+
+    fn close(self: Box<Self>) -> holzwave_core::Result<u32> {
+        Box::new(self.0).close()
+    }
+}
+
+impl RemoteAttach for Written {
+    fn link(&self, s: u32, t: Option<u32>, size: (u16, u16), sink: PaneSink) -> holzwave_core::Result<Box<dyn Link>> {
+        self.sink.link(s, t, size, sink)?;
+        Ok(Box::new(KeepingLink(NullLink::new(), self.bytes.clone())))
+    }
+
+    fn host(&self) -> String {
+        "server.example".into()
+    }
+}
+
+#[test]
+fn a_size_report_of_a_mirrored_session_is_not_sent_along_with_a_paste() {
+    let probe = Probe::default();
+    let session = Written::default();
+    let target = RemoteTarget { session: 1, tail: None, attach: Arc::new(session.clone()) };
+    let spec = PaneSpec { remote: Some(target), ..PaneSpec::new("unused", 80, 24) };
+    let script = Script { size_report: b"size report".to_vec(), ..Script::default() };
+    let (pane, spy) = spawn_scripted(spec, &probe, script);
+    session.sink.sink().grid(90, 30);
+    assert!(wait_until(WAIT, || !spy.resizes.lock().unwrap().is_empty()), "the engine never got the size");
+
+    assert_eq!(pane.paste("typed".into(), true).expect("paste"), PasteOutcome::Written);
+
+    assert!(wait_until(WAIT, || !session.bytes.lock().unwrap().is_empty()), "nothing was written");
+    thread::sleep(Duration::from_millis(50));
+    assert_eq!(String::from_utf8_lossy(&session.bytes.lock().unwrap()), "typed");
+    pane.close();
+    assert!(pane.join(Duration::from_secs(3)));
 }
