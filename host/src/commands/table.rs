@@ -95,16 +95,12 @@ macro_rules! host_commands {
                 run: terminal::resize, web: same
             }
             {
+                // no page caller: the page scrolls with `wheel`. This one only moves a pane's own viewport, and the real-server
+                // and session tests use it for that.
                 name: scroll, shell: generated, group: terminal, scope: none, mode: sync, cap: CAP_DEFAULT,
                 args: [pane: PaneId, rows: i32],
                 answers: (), fails: String,
                 run: terminal::scroll, web: same
-            }
-            {
-                name: scroll_to_bottom, shell: generated, group: terminal, scope: none, mode: sync, cap: CAP_DEFAULT,
-                args: [pane: PaneId],
-                answers: (), fails: String,
-                run: terminal::scroll_to_bottom, web: same
             }
             {
                 name: request_full, shell: generated, group: terminal, scope: none, mode: sync, cap: CAP_DEFAULT,
@@ -377,6 +373,8 @@ macro_rules! host_commands {
                 run: settings::set_setting, web: same
             }
             {
+                // no page caller: the settings dialog has no reset control. It changes nothing that `set_setting`, which it goes
+                // through, cannot.
                 name: reset_setting, shell: generated, group: settings, scope: none, mode: async, cap: CAP_DEFAULT,
                 args: [key: String],
                 answers: SettingsView, fails: String,
@@ -537,12 +535,6 @@ macro_rules! host_commands {
                 args: [source: String, path: String],
                 answers: Opened, fails: String,
                 run: files::file_open, web: same
-            }
-            {
-                name: file_stat, shell: generated, group: files, scope: none, mode: async, cap: CAP_DEFAULT,
-                args: [source: String, path: String],
-                answers: Entry, fails: String,
-                run: files::file_stat, web: same
             }
             {
                 name: file_save, shell: generated, group: files, scope: none, mode: async, cap: CAP_LARGE,
@@ -731,6 +723,8 @@ macro_rules! host_commands {
                 run: ai::ai_key_set, web: same
             }
             {
+                // no page caller: the one command that only reads a secret and answers `secrets are locked` on a locked store
+                // (`ai_profiles` says `unreadable` there), which is how the server's tests prove that a read is refused.
                 name: ai_has_key, shell: generated, group: ai, scope: none, mode: async, cap: CAP_DEFAULT,
                 args: [profile: String, slot: KeySlot],
                 answers: bool, fails: AiFault,

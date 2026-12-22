@@ -228,8 +228,6 @@ pub struct Attempt {
 pub enum How<'a> {
     /// `file_open` of a path, through the person's worker.
     Open(&'a str),
-    /// `file_stat` of a path.
-    Stat(&'a str),
     /// `files_list` of a path.
     List(&'a str),
     /// `file_save` of text into a path.
@@ -282,14 +280,6 @@ impl Person {
     /// The text of a file, read as this person; a missing text member (an empty file) is the empty string.
     pub async fn read(&self, path: &str) -> Result<String, String> {
         self.open(path).await.map(|opened| opened["text"].as_str().unwrap_or("").to_owned())
-    }
-
-    /// `file_stat` as this person.
-    pub async fn stat(&self, path: &str) -> Result<Value, String> {
-        match self.ask("file_stat", json!({"source": "local", "path": path})).await {
-            Reply::Ok(value) => Ok(value),
-            Reply::Err(value) => Err(value.as_str().map_or_else(|| value.to_string(), str::to_owned)),
-        }
     }
 
     /// The panes this person has started, in the order they were started.
@@ -503,24 +493,23 @@ impl World {
         assert!(sent.is_ok(), "text to pane {pane}: {sent:?}");
         let deadline = Instant::now() + wait;
         let status_file = format!("{base}-st.txt");
-        loop {
-            let looked = person.stat(&status_file).await;
-            if looked.is_ok() {
-                break;
+        let status = loop {
+            let looked = person.read(&status_file).await;
+            if let Ok(status) = &looked {
+                break status.clone();
             }
             if Instant::now() >= deadline {
                 let tmp = person.ask("files_list", json!({"source": "local", "path": format!("{}/.tmp", person.home.display())})).await;
                 let home = person.ask("files_list", json!({"source": "local", "path": person.home.display().to_string()})).await;
                 panic!(
-                    "the command {command:?} left no result for {} within {wait:?}: stat said {looked:?}; .tmp holds {}; the home holds {}",
+                    "the command {command:?} left no result for {} within {wait:?}: the read said {looked:?}; .tmp holds {}; the home holds {}",
                     person.name,
                     tmp.text(),
                     home.text()
                 );
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-        let status = person.read(&status_file).await.unwrap_or_else(|e| panic!("the status of {command:?}: {e}"));
+        };
         let status = status.trim().parse().unwrap_or_else(|_| panic!("the status of {command:?} is a number, not {status:?}"));
         let text = person.read(&format!("{base}-out.txt")).await.unwrap_or_else(|e| panic!("the output of {command:?}: {e}"));
         Out { status, text }
@@ -534,7 +523,6 @@ impl World {
                 return Attempt { ok: out.status == 0, status: Some(out.status), text: out.text };
             }
             How::Open(path) => person.ask("file_open", json!({"source": "local", "path": path})).await,
-            How::Stat(path) => person.ask("file_stat", json!({"source": "local", "path": path})).await,
             How::List(path) => person.ask("files_list", json!({"source": "local", "path": path})).await,
             How::Save(path, text) => {
                 person

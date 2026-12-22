@@ -20,7 +20,7 @@ use holzwave_core::ai::service::AskEvent;
 use holzwave_core::blocks::{Block, BlockKind, BlockView, Blocks, Grant, LOCAL, Opened, Saved};
 use holzwave_core::conn::ConnState;
 use holzwave_core::connections::{ConnView, Connections, ProfileView, RemoteConn, SecretChange, home_dir as user_home};
-use holzwave_core::files::{Entry, FileSource, Listing};
+use holzwave_core::files::{FileSource, Listing};
 use holzwave_core::integrate::run::Launch as PaneLaunch;
 use holzwave_core::engine::{
     CopyOp, CopyState, DomKey, EngineTheme, Mods, MouseAction, MouseButton, MouseEvent, PasteOutcome, SearchOp,
@@ -2399,10 +2399,6 @@ impl AppCore {
         self.blocks.list(&self.connections, source, path).map_err(|e| e.to_string())
     }
 
-    pub fn file_stat(&self, source: &str, path: &str) -> Result<Entry, String> {
-        self.blocks.stat(&self.connections, source, path).map_err(|e| e.to_string())
-    }
-
     pub fn file_open(&self, source: &str, path: &str) -> Result<Opened, String> {
         self.blocks.open(&self.connections, source, path).map_err(|e| e.to_string())
     }
@@ -4266,13 +4262,6 @@ impl AppCore {
         }
     }
 
-    pub fn scroll_to_bottom(&self, pane: PaneId) -> Result<(), String> {
-        match self.handle(pane) {
-            Some(handle) => handle.scroll_to_bottom().map_err(|e| e.to_string()),
-            None => Ok(()),
-        }
-    }
-
     /// Make the next frame of the pane a full one: the webview reconnected or saw a gap in the sequence numbers.
     pub fn request_full(&self, pane: PaneId) -> Result<(), String> {
         match self.handle(pane) {
@@ -5064,6 +5053,7 @@ fn write_session(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use holzwave_core::files::Entry;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::{Duration, Instant};
 

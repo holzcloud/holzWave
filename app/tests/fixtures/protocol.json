@@ -1514,10 +1514,6 @@
       "expected_modified",
       "expected_digest"
     ],
-    "file_stat": [
-      "source",
-      "path"
-    ],
     "files_list": [
       "source",
       "path"
@@ -1730,9 +1726,6 @@
     "scroll": [
       "pane",
       "rows"
-    ],
-    "scroll_to_bottom": [
-      "pane"
     ],
     "search": [
       "pane",

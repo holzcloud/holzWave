@@ -8,7 +8,7 @@
 //! granted file is named by a token that only the core knows; nothing here widens that.
 
 use holzwave_core::blocks::{Opened, Saved};
-use holzwave_core::files::{Entry, Listing};
+use holzwave_core::files::Listing;
 
 use super::wire::{GrantAnswer, GrantWhy};
 use crate::ranges::CHUNK;
@@ -53,11 +53,6 @@ pub fn files_list(core: &AppCore, source: String, path: String) -> Result<Listin
 /// What a file is: its kind, size, and for Markdown the sanitised HTML, for small text the content.
 pub fn file_open(core: &AppCore, source: String, path: String) -> Result<Opened, String> {
     core.file_open(&source, &path)
-}
-
-/// One entry, following links.
-pub fn file_stat(core: &AppCore, source: String, path: String) -> Result<Entry, String> {
-    core.file_stat(&source, &path)
 }
 
 /// Save the editor's text over a file (written aside and renamed over it). `expected_modified` is the change time the file

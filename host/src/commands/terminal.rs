@@ -88,10 +88,6 @@ pub fn scroll(core: &AppCore, pane: PaneId, rows: i32) -> Result<(), String> {
     core.scroll(pane, rows)
 }
 
-pub fn scroll_to_bottom(core: &AppCore, pane: PaneId) -> Result<(), String> {
-    core.scroll_to_bottom(pane)
-}
-
 /// Make the next frame of the pane a full one (the page reconnected or saw a gap in the sequence numbers).
 pub fn request_full(core: &AppCore, pane: PaneId) -> Result<(), String> {
     core.request_full(pane)

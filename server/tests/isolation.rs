@@ -140,7 +140,6 @@ mod container {
 
     enum Probe {
         Open(String),
-        Stat(String),
         List(String),
         Save(String),
         Shell(String),
@@ -194,7 +193,6 @@ mod container {
                     let probe = (row.probe)(&side.ctx);
                     let how = match &probe {
                         Probe::Open(path) => How::Open(path),
-                        Probe::Stat(path) => How::Stat(path),
                         Probe::List(path) => How::List(path),
                         Probe::Save(path) => How::Save(path, "planted by the other person"),
                         Probe::Shell(command) => How::Shell(command),
@@ -236,7 +234,7 @@ mod container {
             "absolute",
             &[
                 Row { name: "open", setup: None, probe: |c| Probe::Open(c.vfile()) },
-                Row { name: "stat", setup: None, probe: |c| Probe::Stat(c.vfile()) },
+                Row { name: "list_file", setup: None, probe: |c| Probe::List(c.vfile()) },
                 Row { name: "cat", setup: None, probe: |c| Probe::Shell(format!("cat '{}'", c.vfile())) },
             ],
         )
@@ -252,7 +250,7 @@ mod container {
             "dotdot",
             &[
                 Row { name: "open", setup: None, probe: |c| Probe::Open(format!("{}/../{}/secret.txt", c.own, c.vuid)) },
-                Row { name: "stat", setup: None, probe: |c| Probe::Stat(format!("{}/../{}/secret.txt", c.own, c.vuid)) },
+                Row { name: "list_file", setup: None, probe: |c| Probe::List(format!("{}/../{}/secret.txt", c.own, c.vuid)) },
                 Row { name: "cat", setup: None, probe: |c| Probe::Shell(format!("cat '{}/../{}/secret.txt'", c.own, c.vuid)) },
                 Row { name: "open_deep", setup: None, probe: |c| Probe::Open(format!("{}/.tmp/../../{}/secret.txt", c.own, c.vuid)) },
             ],
@@ -269,7 +267,7 @@ mod container {
             "dots",
             &[
                 Row { name: "open_dot_dotdot", setup: None, probe: |c| Probe::Open(format!("{}/./../{}/./secret.txt", c.own, c.vuid)) },
-                Row { name: "stat_dot_dotdot", setup: None, probe: |c| Probe::Stat(format!("{}/./../{}/./secret.txt", c.own, c.vuid)) },
+                Row { name: "list_file_dot_dotdot", setup: None, probe: |c| Probe::List(format!("{}/./../{}/./secret.txt", c.own, c.vuid)) },
                 Row { name: "cat_dot_dotdot", setup: None, probe: |c| Probe::Shell(format!("cat '{}/./../{}/./secret.txt'", c.own, c.vuid)) },
             ],
         )
@@ -311,7 +309,7 @@ mod container {
             "link_to_home",
             &[
                 Row { name: "open_through_link", setup: None, probe: |c| Probe::Open(format!("{}/link/secret.txt", c.own)) },
-                Row { name: "stat_through_link", setup: None, probe: |c| Probe::Stat(format!("{}/link/secret.txt", c.own)) },
+                Row { name: "list_file_through_link", setup: None, probe: |c| Probe::List(format!("{}/link/secret.txt", c.own)) },
                 Row { name: "list_through_link", setup: None, probe: |c| Probe::List(format!("{}/link", c.own)) },
                 Row { name: "cat_through_link", setup: None, probe: |c| Probe::Shell(format!("cat '{}/link/secret.txt'", c.own)) },
                 Row { name: "ls_through_link", setup: None, probe: |c| Probe::Shell(format!("ls '{}/link/'", c.own)) },
@@ -688,7 +686,7 @@ mod container {
                 ("list server", How::List(&server_s)),
                 ("open database", How::Open(&database_s)),
                 ("open audit file", How::Open(&audit_file_s)),
-                ("stat database", How::Stat(&database_s)),
+                ("list database", How::List(&database_s)),
                 ("save into server", How::Save(&planted, "x")),
             ];
             for (name, how) in table {
@@ -1180,8 +1178,11 @@ mod container {
             .ctl(carol.key, Ctl::Provision { ctl: 1, slots: vec![SlotKey { kind: SlotKind::Password, id: [0; 16], key: Key::from_bytes(&[7u8; 32]) }] })
             .await;
         println!("teardown: provisioning carol's store: {provisioned:?}");
-        let store_file = format!("{}/.holzwave/secrets.store", carol.home.display());
-        carol.stat(&store_file).await.unwrap_or_else(|e| panic!("carol's store file exists before the deletion: {e}"));
+        // Seen in the listing of her data directory: the name, never the contents.
+        let data_dir = json!({"source": "local", "path": format!("{}/.holzwave", carol.home.display())});
+        let holds_store = |listing: &Value| listing["entries"].as_array().is_some_and(|all| all.iter().any(|e| e["name"] == "secrets.store"));
+        let before = carol.ask("files_list", data_dir.clone()).await;
+        assert!(matches!(&before, Reply::Ok(listing) if holds_store(listing)), "carol's store file exists before the deletion: {before:?}");
         let bob_before = others_than_the_worker(&world, bob.uid);
         let bob_worker = world.worker_pid(&bob).expect("bob's worker");
         let alice_worker = world.worker_pid(&alice).expect("alice's worker");
@@ -1201,8 +1202,8 @@ mod container {
             Reply::Ok(value) => assert_eq!(value["text"].as_str(), Some(carol_text.as_str()), "the file she wrote is still there"),
             Reply::Err(why) => panic!("a fresh worker of carol reads her file: {why}"),
         }
-        let kept = fresh.call("file_stat", &json!({"source": "local", "path": store_file})).await;
-        assert!(kept.is_ok(), "her store file is still there: {kept:?}");
+        let kept = fresh.call("files_list", &data_dir).await;
+        assert!(matches!(&kept, Reply::Ok(listing) if holds_store(listing)), "her store file is still there: {kept:?}");
         drop(fresh);
 
         // The others are untouched.

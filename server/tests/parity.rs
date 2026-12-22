@@ -712,6 +712,8 @@ fn unregistered() -> Vec<(String, &'static str)> {
         ("constructor".to_owned(), "a name of another system"),
         (format!("{real}\u{0}"), "a NUL"),
         ("window_ready.".to_owned(), "a real name and a dot"),
+        ("scroll_to_bottom".to_owned(), "a command that was removed"),
+        ("file_stat".to_owned(), "a command that was removed"),
     ]
 }
 
@@ -1209,7 +1211,6 @@ const KNOWN_ECHOES: &[(&str, &str)] = &[
     ("file_grant", "source"),
     ("files_list", "source"),
     ("file_open", "source"),
-    ("file_stat", "source"),
     ("file_save", "source"),
     ("block_open", "source"),
     ("connect", "id"),

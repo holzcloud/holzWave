@@ -2034,7 +2034,6 @@ fn the_file_commands_answer_what_the_core_answers() {
     assert_eq!(world.call("files_list", &args(&dir)), same_as(world.core.files_list("local", &dir)));
     for path in [&text, &markdown, &missing] {
         assert_eq!(world.call("file_open", &args(path)), same_as(world.core.file_open("local", path)), "open {path}");
-        assert_eq!(world.call("file_stat", &args(path)), same_as(world.core.file_stat("local", path)), "stat {path}");
     }
     assert!(matches!(world.call("file_open", &args(&missing)), Outcome::Err(_)));
     assert!(matches!(world.call("files_list", &args(&missing)), Outcome::Err(_)));
@@ -2052,7 +2051,6 @@ fn the_file_commands_answer_what_the_core_answers() {
         std::os::unix::fs::symlink(&text, &link).expect("a link");
         let link = link.to_string_lossy().into_owned();
         assert_eq!(world.call("file_open", &args(&link)), same_as(world.core.file_open("local", &link)));
-        assert_eq!(world.call("file_stat", &args(&link)), same_as(world.core.file_stat("local", &link)));
     }
 }
 
@@ -2485,7 +2483,7 @@ fn surface_file_lists_every_golden_command() {
     let lines = surface_lines();
     let surface_names: BTreeSet<&str> = lines.iter().map(|(name, _)| *name).collect();
 
-    assert_eq!(lines.len(), 153, "one line for each command that was declared");
+    assert_eq!(lines.len(), 151, "one line for each command that was declared");
     assert_eq!(surface_names.len(), lines.len(), "no command twice");
     assert_eq!(surface_names, golden_names);
     for (_, line) in &lines {

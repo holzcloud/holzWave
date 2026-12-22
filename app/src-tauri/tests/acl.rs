@@ -196,8 +196,8 @@ fn every_row_of_the_table_is_in_the_handler_the_manifest_and_the_capability() {
         assert!(permissions.contains(&permission_of(row.name)), "the row {} is not granted by the capability", row.name);
     }
     // The rows of the table and the commands of the AI and the integrations that are still written out.
-    assert_eq!(COMMANDS.len(), 153);
-    assert_eq!(handler.len(), 153);
+    assert_eq!(COMMANDS.len(), 151);
+    assert_eq!(handler.len(), 151);
     assert_eq!(handler.iter().filter(|name| lookup(name).is_none()).count(), 0);
 }
 
@@ -312,16 +312,16 @@ fn a_command_added_to_one_list_only_fails_with_its_name() {
     assert_eq!(problems, ["command brand_new is in the invoke handler but not in the build.rs manifest"]);
 
     // In the manifest and the handler but never granted.
-    let handler = set(&["get_layout", "scroll_to_bottom"]);
-    let manifest = set(&["get_layout", "scroll_to_bottom"]);
+    let handler = set(&["get_layout", "scroll"]);
+    let manifest = set(&["get_layout", "scroll"]);
     let permissions = with_fixed(&["allow-get-layout"]);
     assert_eq!(
         parity_problems(&handler, &manifest, &permissions),
-        ["permission allow-scroll-to-bottom is missing from capabilities/default.json"]
+        ["permission allow-scroll is missing from capabilities/default.json"]
     );
 
     // A permission nobody asked for.
-    let permissions = with_fixed(&["allow-get-layout", "allow-scroll-to-bottom", "core:window:allow-destroy"]);
+    let permissions = with_fixed(&["allow-get-layout", "allow-scroll", "core:window:allow-destroy"]);
     assert_eq!(
         parity_problems(&handler, &manifest, &permissions),
         ["permission core:window:allow-destroy in capabilities/default.json belongs to no manifest command"]

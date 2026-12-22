@@ -1130,6 +1130,7 @@ test("the two image commands are pinned: a pixel read by pane, image, generation
   // over on a phone make 132, the two that carry the window frame choices make 134, the seven of the link to a server
   // make 141, the six that run the sessions of that server as panes make 147, the page's acknowledgement of a frame
   // makes 148, the answer to the host key question 149, and the step to the next or previous tab 150, the release
-  // notes 151, and the two of the seen version 153.
-  assert.equal(Object.keys(golden.commands).length, 153);
+  // notes 151, and the two of the seen version 153. Two commands without a caller (the jump to the bottom and the file
+  // stat) left the protocol: 151.
+  assert.equal(Object.keys(golden.commands).length, 151);
 });

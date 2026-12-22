@@ -66,9 +66,11 @@ await runTest("transport", {}, async ({ harness, open }) => {
     }
     return out;
   };
+  /** The viewport back to the live screen: a scroll down past everything there is. */
+  const toBottom = () => socket.ok("scroll", { pane, rows: 1_000_000 });
   /** All the rows of the pane from the top of its history to its bottom, in order, read page by page with the viewport. */
   const wholeHistory = async (wanted) => {
-    await socket.ok("scroll_to_bottom", { pane });
+    await toBottom();
     const pages = [(await socket.screen(pane)).split("\n")];
     for (let i = 0; i < 400; i++) {
       await socket.ok("scroll", { pane, rows: -rows });
@@ -77,7 +79,7 @@ await runTest("transport", {}, async ({ harness, open }) => {
       pages.unshift(next);
       if (wanted(stitch(pages).join("\n"))) break;
     }
-    await socket.ok("scroll_to_bottom", { pane });
+    await toBottom();
     return stitch(pages).join("\n");
   };
 
