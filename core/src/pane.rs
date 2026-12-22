@@ -96,6 +96,10 @@ pub const DEFAULT_FRAME_INTERVAL: Duration = Duration::from_millis(8);
 /// limit, and a query nobody read the answer of is not worth keeping.
 pub const REPLY_BACKLOG: usize = 256 * 1024;
 
+/// The least time between two [`PaneEvent::Title`] of one pane. A program can set a title every few bytes and each event is
+/// a message to the page; of the titles set within this time only the newest is told.
+pub const TITLE_GAP: Duration = Duration::from_millis(50);
+
 /// The most bytes of one text input ([`PaneHandle::text`]) the actor accepts. It is what a person typed or an IME
 /// committed, so this is generous.
 pub const MAX_TEXT_BYTES: usize = 1 << 20;
@@ -1407,6 +1411,9 @@ struct Actor<E: TerminalEngine, S: FnMut(PaneEvent)> {
     bell_gate: Gate,
     /// The same for the end of a command.
     end_gate: Gate,
+    /// The newest title the program set and the page was not told yet, and when a title was last told ([`TITLE_GAP`]).
+    title: Option<String>,
+    title_told: Option<Instant>,
     /// [`PaneSpec::headless`]: no frame is wanted, so none is built and nothing wakes for one.
     headless: bool,
     /// The taps ([`PaneHandle::attach_tap`]), in the order they were attached.
@@ -1432,6 +1439,9 @@ impl<E: TerminalEngine, S: FnMut(PaneEvent)> Actor<E, S> {
             };
             if let Some(deadline) = self.cwd.deadline() {
                 wait = wait.min(deadline.saturating_duration_since(Instant::now()));
+            }
+            if self.title.is_some() {
+                wait = wait.min(self.title_told.map_or(Duration::ZERO, |told| TITLE_GAP.saturating_sub(told.elapsed())));
             }
             // An animation wakes the pane only for the time the engine named, and only when no frame is waiting anyway:
             // a dirty pane already waits for its frame interval, or for the acknowledgement that releases its frame.
@@ -1464,6 +1474,7 @@ impl<E: TerminalEngine, S: FnMut(PaneEvent)> Actor<E, S> {
             }
             // On the clock and not on a timeout, like the exit poll below.
             self.expire_credit();
+            self.tell_title(false);
             // The clock has passed the due time of an animation: a frame is due, built by the rule below.
             if self.image_due.is_some_and(|due| self.now_ms() >= due) {
                 self.dirty = true;
@@ -1513,6 +1524,17 @@ impl<E: TerminalEngine, S: FnMut(PaneEvent)> Actor<E, S> {
         }
     }
 
+    /// Tell the page the newest title, when the last one was told [`TITLE_GAP`] ago or the pane is `ending`.
+    fn tell_title(&mut self, ending: bool) {
+        if !ending && self.title_told.is_some_and(|told| told.elapsed() < TITLE_GAP) {
+            return;
+        }
+        if let Some(title) = self.title.take() {
+            self.title_told = Some(Instant::now());
+            (self.sink)(PaneEvent::Title(title));
+        }
+    }
+
     /// The program ended and the output was shown: with [`PaneSpec::linger`] set, keep the pane when the status is not
     /// zero, is unknown, or the pane is younger than the linger time. `known` is the status the caller already has.
     fn hold_if_wanted(&mut self, known: Option<u32>) {
@@ -1531,6 +1553,8 @@ impl<E: TerminalEngine, S: FnMut(PaneEvent)> Actor<E, S> {
     fn hold(&mut self, code: Option<u32>) {
         self.holding = true;
         self.image_due = None;
+        // Nothing more of the program is read, so the title it left is told now.
+        self.tell_title(true);
         let line = match code {
             Some(code) => format!("[holzWave] exited with status {code}. Press Enter to close."),
             None => "[holzWave] exited. Press Enter to close.".to_owned(),
@@ -1916,7 +1940,7 @@ impl<E: TerminalEngine, S: FnMut(PaneEvent)> Actor<E, S> {
     fn drain_events(&mut self) {
         for event in self.engine.take_events() {
             match event {
-                EngineEvent::Title(title) => (self.sink)(PaneEvent::Title(title)),
+                EngineEvent::Title(title) => self.title = Some(title),
                 EngineEvent::Bell => {
                     if self.bell_gate.pass(Instant::now()) {
                         (self.sink)(PaneEvent::Bell);
@@ -1939,6 +1963,7 @@ impl<E: TerminalEngine, S: FnMut(PaneEvent)> Actor<E, S> {
                 }
             }
         }
+        self.tell_title(false);
     }
 
     /// Look at the engine and send a frame when something differs from the last one sent.
@@ -2026,6 +2051,7 @@ impl<E: TerminalEngine, S: FnMut(PaneEvent)> Actor<E, S> {
         for tap in self.taps.drain(..) {
             tap.close(false);
         }
+        self.tell_title(true);
         (self.sink)(PaneEvent::Exited { code });
         // Callers waiting for an answer must not wait for their timeout: dropping what is left drops their
         // reply channels.
@@ -2220,6 +2246,8 @@ fn engine_main<E, F, S>(
         holding: false,
         bell_gate: Gate::new(),
         end_gate: Gate::new(),
+        title: None,
+        title_told: None,
         headless: spec.headless,
         taps: Vec::new(),
         timer_wakes,

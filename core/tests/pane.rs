@@ -22,12 +22,12 @@ use std::time::{Duration, Instant};
 
 use common::{scratch_dir, wait_until};
 use holzwave_core::engine::{
-    CopyOp, CopyState, DomKey, EngineTheme, KeyEvent, Mods, PasteOutcome, Screen, SearchOp, SearchState, SelectMode,
+    CopyOp, CopyState, DomKey, EngineEvent, EngineTheme, KeyEvent, Mods, PasteOutcome, Screen, SearchOp, SearchState, SelectMode,
     SelectOp, TerminalEngine, Update,
 };
 use holzwave_core::conn::{Link, NullLink};
 use holzwave_core::pane::{
-    EditAction, PaneEvent, PaneHandle, PaneSink, PaneSpec, REPLY_BACKLOG, RemoteAttach, RemoteTarget,
+    EditAction, PaneEvent, PaneHandle, PaneSink, PaneSpec, REPLY_BACKLOG, RemoteAttach, RemoteTarget, TITLE_GAP,
 };
 use holzwave_core::queue::OUTPUT_LIMIT;
 use holzwave_core::wire::{FrameMsg, RowMsg};
@@ -548,6 +548,8 @@ struct Spy {
     resizes: Mutex<Vec<(u16, u16)>>,
     /// The engine calls of the routing tests, as text, in order.
     calls: Mutex<Vec<String>>,
+    /// How many titles the engine has set.
+    titles: AtomicUsize,
     /// How many of the next `update` calls fail. Each failing call takes one.
     fail_updates: AtomicUsize,
 }
@@ -584,6 +586,7 @@ struct CountingEngine {
     replies: Vec<u8>,
     reset: bool,
     script: Script,
+    titles: Vec<EngineEvent>,
 }
 
 /// What a [`CountingEngine`] does besides counting. The default is nothing.
@@ -593,11 +596,13 @@ struct Script {
     reply: Vec<u8>,
     /// The first resize waits until something arrives here: an engine thread that is busy.
     first_resize: Option<Receiver<()>>,
+    /// How many different titles every chunk of output sets.
+    titles: usize,
 }
 
 impl CountingEngine {
     fn new(spy: Arc<Spy>, feed_delay: Duration) -> Self {
-        Self { spy, size: (80, 24), feed_delay, replies: Vec::new(), reset: true, script: Script::default() }
+        Self { spy, size: (80, 24), feed_delay, replies: Vec::new(), reset: true, script: Script::default(), titles: Vec::new() }
     }
 }
 
@@ -610,6 +615,10 @@ impl TerminalEngine for CountingEngine {
         }
         self.spy.upper.fetch_or(seen, Ordering::Relaxed);
         self.replies.extend_from_slice(&self.script.reply);
+        for _ in 0..self.script.titles {
+            let n = self.spy.titles.fetch_add(1, Ordering::Relaxed) + 1;
+            self.titles.push(EngineEvent::Title(format!("title {n}")));
+        }
         if !self.feed_delay.is_zero() {
             thread::sleep(self.feed_delay.mul_f64(bytes.len() as f64 / CHUNK as f64));
         }
@@ -668,6 +677,10 @@ impl TerminalEngine for CountingEngine {
 
     fn take_replies(&mut self) -> Vec<u8> {
         std::mem::take(&mut self.replies)
+    }
+
+    fn take_events(&mut self) -> Vec<EngineEvent> {
+        std::mem::take(&mut self.titles)
     }
 
     fn update(&mut self) -> holzwave_core::Result<Update> {
@@ -1653,5 +1666,51 @@ fn a_new_size_of_a_session_waits_for_the_acknowledgement_of_the_frame_on_its_way
     assert!(next.full);
     assert_eq!((next.cols, next.rows), (120, 30));
     pane.close();
+    assert!(pane.join(Duration::from_secs(3)));
+}
+
+// ---- what a program can send the page without end ------------------------------------------------------------
+
+impl Probe {
+    fn titles(&self) -> Vec<String> {
+        self.events()
+            .into_iter()
+            .filter_map(|e| match e {
+                PaneEvent::Title(title) => Some(title),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+#[test]
+fn a_program_that_sets_titles_without_end_reaches_the_page_at_a_bounded_pace() {
+    let probe = Probe::default();
+    let script = Script { titles: 64, ..Script::default() };
+    let spec = spec_sh("i=0; while [ $i -lt 100 ]; do printf x; sleep 0.005; i=$((i+1)); done; sleep 30");
+    let started = Instant::now();
+    let (pane, spy) = spawn_scripted(spec, &probe, script);
+    assert!(wait_until(WAIT, || spy.fed.load(Ordering::Relaxed) == 100), "the program did not finish writing");
+    let newest = format!("title {}", spy.titles.load(Ordering::Relaxed));
+    assert!(wait_until(WAIT, || probe.titles().last() == Some(&newest)), "the newest title never arrived");
+
+    let most = usize::try_from(started.elapsed().as_millis() / TITLE_GAP.as_millis()).unwrap() + 2;
+    let told = probe.titles().len();
+    assert!(told <= most, "{told} titles in {:?}, at most {most} expected", started.elapsed());
+    pane.close();
+    assert!(pane.join(Duration::from_secs(3)));
+}
+
+#[test]
+fn the_last_title_of_a_program_arrives_before_the_pane_ends() {
+    let probe = Probe::default();
+    let script = Script { titles: 1, ..Script::default() };
+    let (pane, spy) = spawn_scripted(spec_sh("printf x; sleep 0.01; printf x"), &probe, script);
+    assert!(wait_until(WAIT, || probe.exited()), "the pane did not end");
+    let newest = format!("title {}", spy.titles.load(Ordering::Relaxed));
+    let events = probe.events();
+    let at = events.iter().position(|e| *e == PaneEvent::Title(newest.clone()));
+    let exit = events.iter().position(|e| matches!(e, PaneEvent::Exited { .. }));
+    assert!(at.is_some() && at < exit, "{newest} is missing or late: {:?}", probe.titles());
     assert!(pane.join(Duration::from_secs(3)));
 }
