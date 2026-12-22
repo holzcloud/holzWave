@@ -16,6 +16,8 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 
+use crate::safetext;
+
 use super::gate::ApprovedContext;
 use super::types::{
     Capabilities, Message, MessageStatus, Opaque, Part, Role, Size, StopReason, ToolCall, ToolSpec, Usage, json_size,
@@ -439,16 +441,7 @@ impl Detail {
 
 /// Characters that never belong in a message shown to the user.
 fn is_unsafe(c: char) -> bool {
-    c.is_control()
-        || matches!(
-            c,
-            '\u{202A}'..='\u{202E}'
-                | '\u{2066}'..='\u{2069}'
-                | '\u{200B}'..='\u{200F}'
-                | '\u{2060}'..='\u{2064}'
-                | '\u{FEFF}'
-                | '\u{E0000}'..='\u{E007F}'
-        )
+    c.is_control() || safetext::is_invisible(c)
 }
 
 /// Why a turn did not end cleanly.

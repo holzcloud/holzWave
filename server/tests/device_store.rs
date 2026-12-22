@@ -1446,3 +1446,45 @@ fn deleting_an_account_removes_its_blobs_and_no_other_persons() {
         assert_eq!(hits, 0, "{file} still holds the deleted person's blob");
     }
 }
+
+// ---- names that are shown ----
+
+#[test]
+fn a_device_name_is_kept_without_what_hides_or_reorders_it() {
+    let (scratch, store) = open("device-names");
+    let alice = make(&store, "alice", Role::Admin);
+    let (_, device) = enrol(&store, &alice, "Lap\u{202E}top\u{200B}\u{1} of \u{1F468}\u{200D}\u{1F469}", NOW);
+    assert_eq!(device.name, "Laptop of \u{1F468}\u{200D}\u{1F469}");
+
+    // Nothing left is no name, as before.
+    let refused = store.write(|tx| {
+        tx.device_create(&NewDevice {
+            token_hash: DeviceToken::generate().expect("a token").hash(),
+            account_id: alice.id,
+            name: "\u{200B}\u{202E}\u{2066}",
+            platform: "macos",
+            now: NOW,
+            expires_at: NOW + IDLE,
+            addr: addr(),
+            install_hash: None,
+        })
+    });
+    assert!(matches!(refused, Err(StoreError::Invalid(_))), "{:?}", refused.map(|d| d.name));
+
+    store
+        .write(|tx| {
+            tx.session_create(&NewSession {
+                id_hash: [9; 32],
+                account_id: alice.id,
+                method: SignInMethod::PasswordTotp,
+                now: NOW,
+                absolute_expires: NOW + DAY,
+                device: "a brow\u{202E}ser",
+                addr: addr(),
+            })
+        })
+        .expect("a session");
+    let sessions = store.read(|tx| tx.session_list(alice.id)).expect("sessions");
+    assert_eq!(sessions[0].device, "a browser");
+    assert_eq!(count(&scratch, "devices"), 1);
+}

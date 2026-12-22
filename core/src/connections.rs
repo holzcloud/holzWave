@@ -338,6 +338,8 @@ impl Connections {
     /// An agent login has no secret: a password or passphrase for it is refused before anything is written, and the
     /// keychain entry an earlier login of the connection left is removed once the file is saved (the keychain is not read).
     pub fn save(&self, mut profile: Profile, secret: SecretChange) -> Result<ProfileView> {
+        // Before the id is made from the name and before the view goes back to the page.
+        profile.clean_name();
         let mut profiles = self.profiles();
         if profile.id.trim().is_empty() {
             profile.id = profiles.fresh_id(&profile.name);
@@ -521,6 +523,16 @@ mod tests {
         let secrets = Arc::new(MemoryStore::default());
         let (c, _) = Connections::load(d, secrets.clone(), Some(PathBuf::from("/home/holz")), live);
         (c, secrets)
+    }
+
+    #[test]
+    fn a_new_connection_is_saved_under_its_cleaned_name_and_an_id_made_from_it() {
+        let d = dir("clean-name");
+        let (c, _) = manager(&d, &[]);
+        let view = c.save(profile("My\u{200B}Server\u{202E}"), SecretChange::Keep).unwrap();
+        assert_eq!((view.profile.name.as_str(), view.profile.id.as_str()), ("MyServer", "myserver"));
+        assert_eq!(c.list()[0].profile.name, "MyServer");
+        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]

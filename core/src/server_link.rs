@@ -19,6 +19,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
+use crate::engine::sanitize_program_text;
 use crate::persist::{read_limited, write_atomic};
 use crate::remote::ws::{UrlError, WsUrl};
 use crate::secrets::SecretStore;
@@ -348,11 +349,14 @@ impl ServerLinkFile {
         if !id_ok {
             return Err(LinkFileError::DeviceId);
         }
-        let name_ok = !name.is_empty() && name.chars().count() <= MAX_NAME && !name.chars().any(char::is_control);
+        // A control character is refused; what merely hides or reorders text is removed, and then the name must not be empty.
+        let control = name.chars().any(char::is_control);
+        let name = sanitize_program_text(name);
+        let name_ok = !control && !name.is_empty() && name.chars().count() <= MAX_NAME;
         if !name_ok {
             return Err(LinkFileError::Name);
         }
-        Ok(ServerLinkFile { url: origin.to_text(), device_id: device_id.to_owned(), name: name.to_owned() })
+        Ok(ServerLinkFile { url: origin.to_text(), device_id: device_id.to_owned(), name })
     }
 
     /// The format version that is written.

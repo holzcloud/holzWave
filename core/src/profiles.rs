@@ -18,6 +18,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use crate::engine::sanitize_program_text;
 use crate::layout::LoadStatus;
 use crate::persist::{backup_bad, read_limited, write_atomic};
 use crate::secrets::SecretStore;
@@ -131,6 +132,15 @@ impl Profile {
             shell: String::new(),
             wsh: false,
         }
+    }
+
+    /// Remove from the name, which is only ever shown, what hides or reorders text. Returns whether it changed. The other
+    /// fields are what a connection is made with and are never rewritten; [`Profile::problem`] refuses controls in them.
+    pub fn clean_name(&mut self) -> bool {
+        let name = sanitize_program_text(&self.name);
+        let changed = name != self.name;
+        self.name = name;
+        changed
     }
 
     /// The keychain account of this profile's password or passphrase.
@@ -253,7 +263,8 @@ impl Profiles {
     }
 
     /// Add or replace a profile. The list is left as it was when the result would not validate.
-    pub fn upsert(&mut self, profile: Profile) -> Result<()> {
+    pub fn upsert(&mut self, mut profile: Profile) -> Result<()> {
+        profile.clean_name();
         let before = self.clone();
         match self.items.iter_mut().find(|p| p.id == profile.id) {
             Some(slot) => *slot = profile,
@@ -376,6 +387,12 @@ impl Profiles {
             return (Profiles::default(), LoadStatus::Reset(format!("connections.json has version {}, this build reads {VERSION}", profiles.version)));
         }
         let mut notes = Vec::new();
+        // Before the check, so that a profile is kept under its cleaned name and only a name with nothing left is empty.
+        for p in &mut profiles.items {
+            if p.clean_name() {
+                notes.push(format!("{}: hidden characters were removed from the name", sanitize_program_text(&p.id)));
+            }
+        }
         let mut ids = HashSet::new();
         profiles.items.retain(|p| match p.problem() {
             Some(why) => {

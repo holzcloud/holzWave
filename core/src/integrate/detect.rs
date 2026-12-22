@@ -18,6 +18,7 @@ use std::time::Duration;
 
 use super::IntegrationSpec;
 use crate::platform::{self, Os, ProgramCheck};
+use crate::safetext;
 
 /// The most characters of a version that are kept.
 const VERSION_MAX_CHARS: usize = 64;
@@ -471,11 +472,11 @@ pub fn version_probe(spec: &IntegrationSpec, found: &Found) -> Probe {
     Probe { program: found.path.clone(), args: spec.version_probe.argv.iter().map(|arg| (*arg).to_string()).collect() }
 }
 
-/// The version in `stdout`, read by the spec's parser, without control characters and cut at 64 characters; `None` when
-/// the parser finds none or nothing is left.
+/// The version in `stdout`, read by the spec's parser, without control or hidden characters and cut at 64 characters;
+/// `None` when the parser finds none or nothing is left.
 pub fn read_version(spec: &IntegrationSpec, stdout: &str) -> Option<String> {
     let version = (spec.version_probe.parse)(stdout)?;
-    let clean: String = version.chars().filter(|c| !c.is_control()).take(VERSION_MAX_CHARS).collect();
+    let clean = safetext::clean_chars(&version, VERSION_MAX_CHARS);
     let clean = clean.trim().to_string();
     (!clean.is_empty()).then_some(clean)
 }

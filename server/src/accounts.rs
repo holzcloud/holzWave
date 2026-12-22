@@ -18,6 +18,8 @@ use std::ops::RangeInclusive;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 
+use holzwave_core::safetext;
+
 use crate::audit::{Action, Actor, Audit, DetailKey, DetailValue, Event, Outcome};
 use crate::auth::session::{generate_token, parse_token};
 use crate::clock::Clock;
@@ -1036,9 +1038,21 @@ fn free_username(tx: &Tx<'_>, base: &str) -> Result<Option<String>, AccountError
     Ok(None)
 }
 
-/// The name to show: the claim without control characters, cut to 128 characters, or the username when nothing is left.
+/// The name to show: the claim without control or hidden characters, cut to 128 characters, or the username when nothing
+/// is left.
 fn shown_name(claim: Option<&str>, username: &str) -> String {
-    let name: String = claim.unwrap_or("").chars().filter(|c| !c.is_control()).take(128).collect();
+    let name = safetext::clean_chars(claim.unwrap_or(""), 128);
     let name = name.trim();
     if name.is_empty() { username.to_owned() } else { name.to_owned() }
+}
+
+#[cfg(test)]
+mod shown_name_tests {
+    use super::shown_name;
+
+    #[test]
+    fn a_name_from_a_provider_loses_what_hides_or_reorders_it() {
+        assert_eq!(shown_name(Some(" Ali\u{202E}ce\u{200B} "), "alice"), "Alice");
+        assert_eq!(shown_name(Some("\u{200B}\u{202E}"), "alice"), "alice", "nothing left is the user name");
+    }
 }

@@ -177,6 +177,11 @@ pub fn clean(text: &str) -> String {
     clean_limited(text, MAX_EVENT_BYTES, usize::MAX)
 }
 
+/// [`clean`] cut to `max_chars` characters as well.
+pub fn clean_chars(text: &str, max_chars: usize) -> String {
+    clean_limited(text, MAX_EVENT_BYTES, max_chars)
+}
+
 /// [`clean`] with its own limits: at most `max_bytes` bytes and at most `max_chars` characters.
 pub fn clean_limited(text: &str, max_bytes: usize, max_chars: usize) -> String {
     let (out, cut) = pass(text, max_bytes, max_chars);

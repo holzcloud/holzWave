@@ -10,6 +10,10 @@
 mod common;
 
 use holzwave_core::engine::{MAX_EVENT_BYTES, sanitize_program_text};
+use holzwave_core::layout::{Layout, LoadStatus};
+use holzwave_core::profiles::{Profile, Profiles};
+use holzwave_core::safetext;
+use holzwave_core::server_link::{LinkFileError, ServerLinkFile};
 
 /// One case: a name, what goes in and what must come out.
 struct Case {
@@ -165,4 +169,113 @@ fn every_result_is_a_fixed_point_and_no_longer_than_its_input() {
         assert!(once.len() <= c.input.len(), "{}", c.name);
         assert!(once.len() <= MAX_EVENT_BYTES, "{}: {} bytes", c.name, once.len());
     }
+}
+
+// ---- every name sink goes through the same boundary; a saved record is cleaned, never dropped ----
+
+/// A name that shows one thing and means another: an override, a zero-width space and a short run of tags.
+const SPOOFED: &str = "Pay\u{202E}e\u{200B}xe\u{E0041}\u{E0042}.txt";
+const CLEANED: &str = "Payexe.txt";
+const FAMILY: &str = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}";
+
+#[test]
+fn layout_names_are_cleaned_when_they_are_typed() {
+    let (mut layout, pane) = Layout::new();
+    assert!(layout.rename_workspace(0, SPOOFED));
+    assert!(layout.rename_tab(0, SPOOFED));
+    assert!(layout.rename_pane(pane, SPOOFED));
+    assert_eq!(layout.workspaces[0].name, CLEANED);
+    assert_eq!(layout.workspaces[0].tabs[0].title, CLEANED);
+    assert_eq!(layout.pane_name(pane), Some(CLEANED));
+    assert!(layout.new_workspace(SPOOFED).is_some());
+    assert_eq!(layout.workspaces[1].name, CLEANED);
+    // Nothing left is the default name, as blank text always was.
+    assert!(layout.rename_workspace(1, "\u{200B}\u{202E}"));
+    assert_eq!(layout.workspaces[1].name, "ws 2");
+}
+
+#[test]
+fn a_loaded_layout_keeps_its_workspaces_and_tabs_and_cleans_their_names() {
+    let (mut layout, pane) = Layout::new();
+    layout.workspaces[0].name = SPOOFED.to_owned();
+    layout.workspaces[0].tabs[0].title = format!("\u{2066}{FAMILY}\u{2069}");
+    assert!(layout.rename_pane(pane, "x"));
+    let text = serde_json::to_string(&layout).expect("json").replace("\"x\"", &serde_json::to_string(SPOOFED).expect("json"));
+
+    let (loaded, status) = Layout::from_json(&text);
+    assert!(matches!(status, LoadStatus::Repaired(_)), "{status:?}");
+    assert_eq!(loaded.workspaces.len(), 1);
+    assert_eq!(loaded.workspaces[0].tabs.len(), 1);
+    assert_eq!(loaded.workspaces[0].name, CLEANED);
+    assert_eq!(loaded.workspaces[0].tabs[0].title, FAMILY);
+    assert_eq!(loaded.pane_name(pane), Some(CLEANED));
+
+    // What was written back loads clean: no repair on every start.
+    let (again, status) = Layout::from_json(&serde_json::to_string(&loaded).expect("json"));
+    assert_eq!(status, LoadStatus::Clean);
+    assert_eq!(again, loaded);
+}
+
+#[test]
+fn a_long_layout_name_cut_in_an_emoji_family_stays_clean() {
+    // 128 characters are kept; the cut falls after a joiner, which goes too, so the next load repairs nothing.
+    let name = format!("{}{FAMILY}", "a".repeat(126));
+    let (mut layout, _) = Layout::new();
+    assert!(layout.rename_workspace(0, &name));
+    assert_eq!(layout.workspaces[0].name, format!("{}\u{1F468}", "a".repeat(126)));
+    let (_, status) = Layout::from_json(&serde_json::to_string(&layout).expect("json"));
+    assert_eq!(status, LoadStatus::Clean);
+}
+
+#[test]
+fn a_server_link_name_is_cleaned_and_refused_only_when_nothing_is_left() {
+    let link = ServerLinkFile::new("https://holz.example", "7", "Home\u{200B} Server\u{202E}").expect("a link");
+    assert_eq!(link.name(), "Home Server");
+    let read = ServerLinkFile::from_json(&link.to_json().replace("Home Server", "Home\u{200B} Server\u{2066}")).expect("read");
+    assert_eq!(read.name(), "Home Server");
+    assert_eq!(ServerLinkFile::new("https://holz.example", "7", "\u{200B}\u{202E}"), Err(LinkFileError::Name));
+    assert_eq!(ServerLinkFile::new("https://holz.example", "7", ""), Err(LinkFileError::Name));
+    assert_eq!(ServerLinkFile::new("https://holz.example", "7", "a\u{1}b"), Err(LinkFileError::Name));
+}
+
+fn profile(id: &str, name: &str) -> Profile {
+    let mut profile = Profile::new(id, name, "host.example.org");
+    profile.user = "holz".to_owned();
+    profile.key_path = "~/.ssh/id_ed25519".to_owned();
+    profile
+}
+
+#[test]
+fn a_saved_connection_with_hidden_characters_in_its_name_is_kept_with_the_cleaned_name() {
+    let list = Profiles { version: 1, items: vec![profile("a", SPOOFED), profile("b", FAMILY)] };
+    let (loaded, status) = Profiles::from_json(&list.to_json());
+    assert_eq!(loaded.items.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), [CLEANED, FAMILY]);
+    let LoadStatus::Repaired(notes) = status else { panic!("the change is noted: {status:?}") };
+    assert_eq!(notes.len(), 1, "{notes:?}");
+
+    let mut list = Profiles::default();
+    list.upsert(profile("c", SPOOFED)).expect("saved");
+    assert_eq!(list.items[0].name, CLEANED);
+}
+
+#[test]
+fn a_connection_still_loses_nothing_it_did_not_lose_before() {
+    // A name of which nothing is left is an empty name; a control character in another field is refused as before; and
+    // no other field is rewritten.
+    assert!(Profiles::default().upsert(profile("a", "\u{200B}\u{202E}")).is_err());
+    let mut bad = profile("b", "B");
+    bad.user = "ho\u{1}lz".to_owned();
+    assert!(Profiles::default().upsert(bad).is_err());
+    let mut list = Profiles::default();
+    let mut odd = profile("c", "C");
+    odd.startup = "printf '\u{200B}'".to_owned();
+    odd.key_path = "~/a\u{200D}b".to_owned();
+    list.upsert(odd.clone()).expect("saved");
+    assert_eq!(list.items[0], odd);
+}
+
+#[test]
+fn a_notice_line_shows_controls_as_gaps_and_nothing_hidden() {
+    assert_eq!(safetext::clean_line("a\r\nb\u{202E}c\u{1B}[31m", MAX_EVENT_BYTES), "a  bc [31m");
+    assert_eq!(safetext::clean_line(&"\u{00E9}".repeat(10), 5), "\u{00E9}\u{00E9}");
 }

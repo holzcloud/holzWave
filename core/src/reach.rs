@@ -21,6 +21,8 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, ToSocketAddrs};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
+use crate::safetext;
+
 /// What the platform answered.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Access {
@@ -84,7 +86,7 @@ pub fn is_local_name(host: &str) -> bool {
 
 /// The sentence a refused connection shows. It names the host and what to do, and nothing the system said.
 pub fn refusal_text(host: &str, access: Access) -> String {
-    let host: String = host.chars().filter(|c| !c.is_control()).take(100).collect();
+    let host = safetext::clean_chars(host, 100);
     match access {
         Access::Background => format!(
             "{host} is on your local network, and holzWave can only ask for the permission to reach it while it is on screen. \

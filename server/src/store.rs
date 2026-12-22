@@ -22,6 +22,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
+use holzwave_core::engine::sanitize_program_text;
+use holzwave_core::safetext;
 use rusqlite::{Connection, OpenFlags, TransactionBehavior, params};
 use sha2::{Digest, Sha256};
 
@@ -1757,7 +1759,7 @@ impl Tx<'_> {
     /// Stores a session by the hash of its cookie value.
     pub fn session_create(&self, new: &NewSession<'_>) -> Result<Session> {
         self.live_account(new.account_id)?;
-        let device: String = new.device.chars().filter(|c| !c.is_control()).take(MAX_DEVICE).collect();
+        let device = clean_text(new.device, MAX_DEVICE);
         let addr = new.addr.to_string();
         self.conn
             .prepare_cached(
@@ -1973,9 +1975,10 @@ impl Tx<'_> {
 
 // ---- devices ----
 
-/// A device name or platform as it is kept: control characters dropped, cut to `max` characters.
+/// A device name or platform as it is kept: control characters and what hides or reorders text dropped, cut to `max`
+/// characters.
 fn clean_text(text: &str, max: usize) -> String {
-    text.chars().filter(|c| !c.is_control()).take(max).collect()
+    safetext::clean_chars(&sanitize_program_text(text), max)
 }
 
 /// What a device is made from.

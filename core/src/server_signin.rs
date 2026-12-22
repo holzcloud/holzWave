@@ -34,6 +34,7 @@ use ureq::Agent;
 use ureq::http::{HeaderValue, Request};
 use zeroize::Zeroizing;
 
+use crate::engine::sanitize_program_text;
 use crate::remote::ws::UrlError;
 use crate::server_install::InstallValue;
 use crate::server_link::{Fault, MAX_DEVICE_ID, MAX_NAME, Origin, TOKEN_BODY_LEN, Token, transport_fault};
@@ -504,14 +505,16 @@ impl Client {
         }
         let raw: MeAnswer = serde_json::from_slice(&answer.body).map_err(|_| Fault::Protocol)?;
         let device_id = raw.device.id.text()?;
-        let name_ok = !raw.device.name.is_empty() && raw.device.name.chars().count() <= MAX_NAME && !raw.device.name.chars().any(char::is_control);
+        // The name is shown: a control character is refused, what hides or reorders text is removed.
+        let name = sanitize_program_text(&raw.device.name);
+        let name_ok = !name.is_empty() && raw.device.name.chars().count() <= MAX_NAME && !raw.device.name.chars().any(char::is_control);
         let platform_ok = raw.device.platform.len() <= 32 && raw.device.platform.bytes().all(|b| b.is_ascii_lowercase());
         if !name_ok || !platform_ok || !plain_text(&raw.device.expires_at) {
             return Err(Fault::Protocol.into());
         }
         Ok(Me {
             device_id,
-            name: raw.device.name,
+            name,
             platform: raw.device.platform,
             expires_at: raw.device.expires_at,
             sync: raw.switches.sync,
@@ -1150,11 +1153,14 @@ mod tests {
             ("a switch that is not a bool", me_body.replace("true", "\"yes\"")),
             ("no name", me_body.replace("\"name\":\"Holz's laptop\",", "")),
             ("a name with a control character", me_body.replace("Holz's laptop", "a\\u0007b")),
+            ("a name of which nothing is left", me_body.replace("Holz's laptop", "\\u200b\\u202e")),
             ("a platform in capitals", me_body.replace("macos", "MACOS")),
         ] {
             let peer = Peer::answering(http("200 OK", "", &body));
             assert_eq!(quick(&peer.origin()).me(&token()).expect_err(what), SignInError::Fault(Fault::Protocol), "{what}");
         }
+        let peer = Peer::answering(http("200 OK", "", &me_body.replace("Holz's laptop", "Ho\\u202elz\\u200b")));
+        assert_eq!(quick(&peer.origin()).me(&token()).expect("me").name, "Holz", "hidden characters are removed");
         // A token the server refuses is a sign-in that ended, on both calls.
         let peer = Peer::answering(http("401 Unauthorized", "", "server-words-that-must-not-be-echoed"));
         assert_eq!(quick(&peer.origin()).me(&token()).expect_err("401"), SignInError::Fault(Fault::SignedOut));

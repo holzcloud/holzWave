@@ -69,6 +69,7 @@ use holzwave_core::pane::{
 };
 
 use holzwave_core::remote::proto::ResumeToken;
+use holzwave_core::safetext;
 use rustix::fs::{Mode, OFlags};
 use serde::{Deserialize, Serialize};
 use subtle::ConstantTimeEq;
@@ -1101,7 +1102,8 @@ impl Shared {
             let meta = meta.clone();
             let events = self.events.clone();
             move |event: PaneEvent| match event {
-                PaneEvent::Title(title) => meta.lock().title = clean(&title, MAX_TITLE_BYTES),
+                // Cleaned by the engine already; this is the same rule with the list's shorter cut.
+                PaneEvent::Title(title) => meta.lock().title = safetext::clean_limited(&title, MAX_TITLE_BYTES, usize::MAX),
                 PaneEvent::Cwd(cwd) => meta.lock().cwd = clean(&cwd, MAX_CWD_BYTES),
                 PaneEvent::Exited { code } => {
                     meta.lock().exit = Some(code);

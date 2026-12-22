@@ -63,6 +63,7 @@ use crate::engine::{
     PasteOutcome, SearchOp, SearchState, SelectOp, TerminalEngine, WheelEvent, WheelOutcome, parse_osc7,
 };
 use crate::layout::PaneId;
+use crate::safetext;
 use crate::platform::{self, Os, ShellLaunch};
 use crate::conn::{ConnState, Link, RemoteControl, RemoteView, SharedState};
 use crate::remote::proto::WriterView;
@@ -622,16 +623,10 @@ impl EditAction {
 pub const MAX_NOTICE_BYTES: usize = 512;
 
 /// The bytes that show `text` as one warn-colour line of its own: control characters become spaces, so the text can never be
-/// an escape sequence, and the line is cut at [`MAX_NOTICE_BYTES`] on a character boundary.
+/// an escape sequence, what hides or reorders text is removed, and the line is cut at [`MAX_NOTICE_BYTES`] on a character
+/// boundary.
 fn notice_line(text: &str) -> Vec<u8> {
-    let mut clean = String::with_capacity(text.len().min(MAX_NOTICE_BYTES));
-    for c in text.chars() {
-        let c = if c.is_control() { ' ' } else { c };
-        if clean.len() + c.len_utf8() > MAX_NOTICE_BYTES {
-            break;
-        }
-        clean.push(c);
-    }
+    let clean = safetext::clean_line(text, MAX_NOTICE_BYTES);
     format!("\r\n\x1b[33m{clean}\x1b[0m\r\n").into_bytes()
 }
 
@@ -2070,7 +2065,7 @@ where
         // text, never an escape sequence. It is drawn in the warn colour, as the line of `PaneHandle::notice` is (the
         // design record 6.32 says so for the line that tells a Flatpak pane runs in the sandbox); the colour is reset
         // before the shell's own output.
-        let line: String = notice.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+        let line = safetext::clean_line(notice, crate::engine::MAX_EVENT_BYTES);
         engine.feed(format!("\x1b[33m{line}\x1b[0m\r\n").as_bytes());
     }
     if spec.blank {

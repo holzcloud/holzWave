@@ -17,6 +17,7 @@ use super::{MIN_INTERVAL, Reading};
 use super::procfs::{self, Parsed, Raw, derive};
 use crate::connections::Connections;
 use crate::pool::Connection;
+use crate::safetext;
 use crate::ssh::{ExecCancel, ExecEnd, ExecLimits, MAX_EXEC_OUTPUT, SshExec, SshTarget};
 
 /// The longest a sample may take on the host.
@@ -74,13 +75,14 @@ impl Probe for ExecProbe {
 /// The longest reason shown.
 const FAULT_MAX: usize = 200;
 
-/// A failure in plain words: without the prefixes of the core's errors, without control characters, trimmed and short.
+/// A failure in plain words: without the prefixes of the core's errors, without control or hidden characters, trimmed and
+/// short.
 /// A host key that is not known yet becomes the sentence that says what to do; a key that changed stays as the core says
 /// it, because that warning must stay loud.
 pub(super) fn fault_text(raw: &str) -> String {
     let text = raw.strip_prefix("unsupported: ").unwrap_or(raw);
     let text = text.strip_prefix("ssh exec: ").unwrap_or(text);
-    let text: String = text.chars().filter(|c| !c.is_control()).collect();
+    let text = safetext::clean(text);
     let text = text.trim();
     if text.is_empty() {
         return "unknown reason".into();

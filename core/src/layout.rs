@@ -10,6 +10,9 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::engine::sanitize_program_text;
+use crate::safetext;
+
 mod windows;
 
 pub use windows::{
@@ -98,9 +101,10 @@ const MAX_SPLIT_DEPTH: usize = 32;
 /// Longest workspace name or tab title, in characters.
 const MAX_TEXT_CHARS: usize = 128;
 
-/// Drop control characters (terminal escapes, newlines) and cut to `MAX_TEXT_CHARS` characters.
+/// Remove control characters (terminal escapes, newlines) and what hides or reorders text, and cut to `MAX_TEXT_CHARS`
+/// characters.
 fn clean_text(text: &str) -> String {
-    text.chars().filter(|c| !c.is_control()).take(MAX_TEXT_CHARS).collect()
+    safetext::clean_chars(&sanitize_program_text(text), MAX_TEXT_CHARS)
 }
 
 /// A name typed by the user: cleaned, cut, and without the blanks at both ends. Blank text is the empty name.
@@ -483,7 +487,7 @@ impl Layout {
     }
 
     /// Add a workspace with one tab and switch to it. Returns its pane, or `None` at the pane limit. The name
-    /// is cut and stripped of control characters the same way a loaded one is.
+    /// is cut and cleaned the same way a loaded one is.
     pub fn new_workspace(&mut self, name: &str) -> Option<PaneId> {
         if self.all_panes().len() >= MAX_PANES {
             return None;
@@ -640,13 +644,13 @@ impl Layout {
         for (wi, w) in self.workspaces.iter_mut().enumerate() {
             let name = clean_text(&w.name);
             if name != w.name {
-                repairs.push(format!("workspace {wi}: name shortened or stripped of control characters"));
+                repairs.push(format!("workspace {wi}: name shortened or stripped of control or hidden characters"));
                 w.name = name;
             }
             for (ti, tab) in w.tabs.iter_mut().enumerate() {
                 let title = clean_text(&tab.title);
                 if title != tab.title {
-                    repairs.push(format!("workspace {wi} tab {ti}: title shortened or stripped of control characters"));
+                    repairs.push(format!("workspace {wi} tab {ti}: title shortened or stripped of control or hidden characters"));
                     tab.title = title;
                 }
                 let panes = tab.panes();
@@ -674,7 +678,7 @@ impl Layout {
         for (pane, name) in &mut names {
             let clean = clean_name(name);
             if clean != *name {
-                repairs.push(format!("pane {pane}: name shortened or stripped of control characters"));
+                repairs.push(format!("pane {pane}: name shortened or stripped of control or hidden characters"));
                 *name = clean;
             }
         }

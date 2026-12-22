@@ -40,6 +40,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use zeroize::Zeroizing;
 
+use crate::engine::sanitize_program_text;
 use crate::pane::{MAX_DIM, MIN_COLS, MIN_ROWS};
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -853,7 +854,14 @@ impl Reply {
         if map.contains_key("ok") {
             let ok: OkText = serde_json::from_value(value).map_err(|_| ParseError::WrongType)?;
             let answer = match ok.ok {
-                OkBody::List(body) if body.sessions.len() <= MAX_LISTED => Answer::List(body.sessions),
+                OkBody::List(mut body) if body.sessions.len() <= MAX_LISTED => {
+                    // A title is a program's text, told by a server: it is cleaned here, whatever the server did. The
+                    // working directory is a path and stays as it is.
+                    for session in &mut body.sessions {
+                        session.title = sanitize_program_text(&session.title);
+                    }
+                    Answer::List(body.sessions)
+                }
                 OkBody::List(_) => return Err(ParseError::TooLarge),
                 OkBody::Attached(b) => {
                     // The epoch of a lease is never 0, the first number of input is 1, and the token is exactly its text: a
@@ -1195,6 +1203,17 @@ mod tests {
             attached: 2,
             writer_held: true,
         }
+    }
+
+    #[test]
+    fn a_title_in_the_session_list_is_cleaned_whatever_the_server_sent() {
+        let mut spoofed = entry(1);
+        spoofed.title = "report\u{202E}fdp\u{200B}.exe".into();
+        spoofed.cwd = "/home/a\u{200D}b".into();
+        let text = Reply::Answer { id: 1, result: Ok(Answer::List(vec![spoofed])) }.encode();
+        let Ok(Reply::Answer { result: Ok(Answer::List(list)), .. }) = Reply::parse(&text) else { panic!("a list") };
+        assert_eq!(list[0].title, "reportfdp.exe");
+        assert_eq!(list[0].cwd, "/home/a\u{200D}b", "a path stays as it is");
     }
 
     fn replies() -> Vec<Reply> {

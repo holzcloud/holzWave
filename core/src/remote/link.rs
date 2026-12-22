@@ -43,6 +43,8 @@ use std::time::{Duration, Instant};
 use super::hub::{Cause, Hub, HubError, KEEP_AGE, SubEvent, SubHandle, Subscription};
 use super::proto::{MAX_TAIL, WriterView};
 use crate::Result;
+use crate::engine::MAX_EVENT_BYTES;
+use crate::safetext;
 use crate::server_link::Fault;
 use crate::conn::{ConnState, Link, RemoteControl, RemoteState, RemoteView, SharedState};
 use crate::pane::{PaneSink, RemoteAttach};
@@ -93,9 +95,9 @@ const FIRST_KEEP_BYTES: usize = 4096;
 const READ_WAIT: Duration = Duration::from_secs(1);
 
 /// The text a pane shows for something the connection has to say: warn colour, on a line of its own, and never an escape
-/// sequence (control characters become spaces).
+/// sequence (control characters become spaces, and what hides or reorders text is removed).
 pub fn notice(text: &str) -> Vec<u8> {
-    let clean: String = text.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    let clean = safetext::clean_line(text, MAX_EVENT_BYTES);
     format!("\r\n\x1b[33m{clean}\x1b[0m\r\n").into_bytes()
 }
 

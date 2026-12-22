@@ -14,6 +14,8 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use sysinfo::{MemoryRefreshKind, Networks, ProcessRefreshKind, ProcessesToUpdate, RefreshKind, System};
 
+use crate::safetext;
+
 mod procfs;
 pub mod remote;
 
@@ -81,9 +83,9 @@ impl Default for Monitor {
     }
 }
 
-/// A name that is safe to show: no control characters, and short.
+/// A name that is safe to show: nothing that hides or reorders text, and short. A program chooses its own name.
 fn clean(name: &str) -> String {
-    name.chars().filter(|c| !c.is_control()).take(NAME_MAX).collect()
+    safetext::clean_chars(name, NAME_MAX)
 }
 
 /// The busiest `top` of `procs`, by CPU and then memory.
@@ -180,6 +182,7 @@ mod tests {
     #[test]
     fn names_lose_control_characters_and_are_short() {
         assert_eq!(clean("a\x1b[31mb\n"), "a[31mb");
+        assert_eq!(clean("init\u{202E}d\u{200B}"), "initd", "nothing that hides or reorders");
         assert_eq!(clean(&"x".repeat(100)).len(), NAME_MAX);
     }
 

@@ -60,6 +60,8 @@ use russh::{Channel, ChannelMsg, ChannelOpenFailure, ChannelReadHalf, ChannelWri
 use tokio::sync::{Notify, mpsc as tmpsc, watch};
 
 use crate::conn::{ConnState, Link, SharedState};
+use crate::engine::MAX_EVENT_BYTES;
+use crate::safetext;
 use crate::pool::{
     Admitted, Back, CLOSE_TIMEOUT, Connection, ForwardError, ForwardGuard, ForwardLimits, ForwardSink, ForwardedStream, Forwards, Open,
     Place, Session, ThreadCount, valid_forward_path,
@@ -290,8 +292,7 @@ pub fn clean_server_text(text: &str, max_chars: usize) -> String {
             '\r' | '\n' | '\u{2028}' | '\u{2029}' | '\u{85}' => '\n',
             c if c.is_control() => ' ',
             // Bidi controls, zero-width and invisible format characters, soft hyphen, tag characters: nothing to show.
-            '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}'
-            | '\u{feff}' | '\u{fff9}'..='\u{fffb}' | '\u{e0000}'..='\u{e007f}' => continue,
+            c if safetext::is_invisible(c) => continue,
             c if c.is_whitespace() => ' ',
             c => c,
         };
@@ -890,7 +891,7 @@ impl Link for SshLink {
 /// The text a pane shows for something the connection has to say: dim, on a line of its own, never an escape
 /// sequence from the network.
 fn notice(text: &str) -> Vec<u8> {
-    let clean: String = text.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    let clean = safetext::clean_line(text, MAX_EVENT_BYTES);
     format!("\r\n\x1b[33m{clean}\x1b[0m\r\n").into_bytes()
 }
 
@@ -1753,7 +1754,7 @@ async fn start_shell(
             return Ok(None);
         }
         Err(ForwardError::Failed(why)) => {
-            let why: String = why.chars().filter(|c| !c.is_control()).take(120).collect();
+            let why = safetext::clean_chars(&why, 120);
             say(&format!("the forward could not be set up: {why}"));
             plain_shell(channel).await?;
             return Ok(None);
