@@ -339,9 +339,14 @@ What the cap bounds is the pictures a pane keeps. It does not bound everything:
   terminal engine refuses a request, the pane drops every picture it keeps, on both screens, and goes on; the small
   allocations that the engine never refuses have a budget of twice the cap plus 32 MiB (160 MiB at the default) with the same
   effect. A program that floods loses its pictures; an ordinary one never reaches either number.
-- The sum over a server is bounded, but it is large: that number times the panes of everybody. A person may have 64 panes by
-  default, so one person whose every pane is hit at once is bounded by 64 times 192 MiB, about 12 GiB counted at the default
-  cap. Lower `workers.max_image_mib` and `workers.max_panes` for a server that many people share.
+- All panes of one person's worker share one bound: five times the largest number any of them was started with, plus
+  64 MiB, which is 384 MiB at the default cap, however many of the `workers.max_panes` (64 by default) are open. A picture
+  that would pass it is refused with an error to the program and that pane drops its pictures; while the bound is reached,
+  a pane that holds more than its share (the bound divided by the number of panes) drops its pictures when its program
+  next writes something. Pictures under 64 KiB are never refused, so panes full of small ones can go past the bound until
+  each is checked; past the bound plus one more pane's bound (576 MiB at the default), every pane that writes drops its
+  pictures. A server holds one such bound for each person whose worker runs, so lower `workers.max_image_mib` for a server
+  that many people share.
 - The cap says nothing about the memory of the shells and programs, the scrollback or the connections.
 - The spawn helper sets no memory limit on a worker, and this build adds none. An operator who needs a hard limit sets the
   memory limit of the container or of the service (`--memory` of Docker, `resources.limits.memory` of Kubernetes, `MemoryMax=` of

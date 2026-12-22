@@ -135,11 +135,20 @@ the engine never refuses, has a budget of its own, twice the setting plus 32 MiB
 has the same effect. An ordinary program never gets there: 100 000 pictures of one pixel, 2 000 pictures of 64 by 64
 pixels with 300 placements, and a picture of the size of the setting were kept whole in the engine's tests.
 
-The page keeps the decoded pictures of one pane within `image_memory_mib` and those of all its panes together within four
-times that, so a page that shows fifty panes with pictures does not hold fifty times the setting. A picture that no
-placement asks for any more is let go of after five seconds, and a picture that did not fit or whose pull failed is asked
-for again when memory is freed or the connection opens again. The count is of decoded bytes; the copy that WebGL keeps on the
-GPU is not in it.
+All panes of one running app (on a server: of one person's worker) also share one bound: five times the largest
+setting any of them was started with, plus 64 MiB, which is 384 MiB at the default. Four panes can each keep a picture of
+the size of the setting; a fifth such picture does not fit. A picture that would pass the bound is refused with an error to
+the program that sent it, and that pane drops the pictures it keeps, as above. While the bound is reached, a pane that
+holds more than its share (the bound divided by the number of panes) also drops its pictures the next time its program
+writes something; a pane under its share keeps them, and a pane that writes nothing is left alone. A picture under 64 KiB
+is never refused, so many panes full of small pictures can go past the bound until each is checked. Past the bound plus
+the bound of one more pane (576 MiB at the default), every pane that writes drops its pictures, whatever its share.
+
+Apart from that, the page keeps the decoded pictures of one pane within `image_memory_mib` and those of all its panes
+together within four times that, so a page that shows fifty panes with pictures does not hold fifty times the setting. A
+picture that no placement asks for any more is let go of after five seconds, and a picture that did not fit or whose pull
+failed is asked for again when memory is freed or the connection opens again. The count is of decoded bytes; the copy that
+WebGL keeps on the GPU is not in it.
 
 `option_as_alt` is off by default so that a Swiss layout types `|`, `[` and `{` with Option.
 `confirm_multiline_paste` asks before a multi-line paste into a program that did not turn on bracketed paste.
