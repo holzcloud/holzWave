@@ -283,6 +283,21 @@ notices in every package, and was the first release built by a workflow on GitHu
 earlier device of that installation. `0.0.2` moves the terminal engine to `libghostty-vt` 1.1.0, built from a checked source release,
 fixes defects in moving panes between tabs and windows, and updates the dependencies.
 
+On main after 0.0.2, in no release yet, and not run for real:
+
+- The status line ends with a `Settings…` button that opens the Settings dialog, the same on every platform and in the browser
+  (the dialog had no visible way in on Windows and Linux before). A phone draws no status line, so it still has none. The
+  pictures in `docs/design` show the button; they are drawings of the design, not screenshots of the app.
+- `Cmd+Left` and `Cmd+Right` (and any chord you bind to the line start and line end actions) send Home and End to a program
+  that reads its keys, that is on the alternate screen or with the Kitty keyboard flags set. Elsewhere they still move in the
+  line the shell is editing.
+- The Linux packages carry the publisher `holzcloud.ch`, a description and the project page in their headers. KDE Discover
+  names a package opened from a file after its file name (`holzWave_0`) and shows an unknown author; that was read in
+  Discover's source and not seen on a Fedora KDE screen after the change, so that look is still to be checked.
+
+All of it was tested in WebKit and Chromium against a mock core and with drawn pictures. It was not run in the built app on
+Windows or Linux, not on a real Fedora KDE Discover screen, and not with a real vim or Claude Code.
+
 Built: the desktop app (the Windows and Linux versions were run by the author up to `0.0.1-beta1`), SSH, WSL, Docker and
 the connection manager, the file browser, previews and the editor, the encrypted sync and the `wsh` CLI, the system
 monitor, the history search and the sidebar with widgets, the AI chat and the on-device model, the native integrations

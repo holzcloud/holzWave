@@ -409,6 +409,10 @@ GNOME's input method takes for emoji.
 | `tab.next` | `Ctrl+Tab` | `Ctrl+Tab` | `Ctrl+Tab` |
 | `tab.prev` | `Ctrl+Shift+Tab` | `Ctrl+Shift+Tab` | `Ctrl+Shift+Tab` |
 
+**The Settings button.** The `Settings…` button at the end of the status line runs the same action as `settings.open`, so the
+dialog opens on a platform with no menu too, and its tooltip shows the chord bound to the action (or only `Settings` when none
+is). It was tested in WebKit and Chromium against a mock core and was not run in the built app on Windows or Linux.
+
 **The browser build.** A browser keeps some chords for itself and never hands them to a page: `Ctrl+W`, `Ctrl+T`, `Ctrl+N`,
 `Ctrl+Tab`, `Ctrl+PageUp` and `Ctrl+PageDown`, and the same with `Shift` for `W`, `T`, `N` (close window, reopen tab,
 private window) and `Tab`. The browser build therefore has its own column, which is the Linux column except for five rows.
