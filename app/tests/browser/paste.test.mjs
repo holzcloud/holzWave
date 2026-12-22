@@ -47,6 +47,7 @@ export default async function ({ page, url }) {
   await writtenCase(page, url);
   await overlayCase(page, url);
   await confirmCase(page, url);
+  await heldKeyCase(page, url);
   await cancelCase(page, url);
   await preferenceCase(page, url);
   await markupCase(page, url);
@@ -156,6 +157,24 @@ async function confirmCase(page, url) {
     await focusBack(page);
     assert.deepEqual(await callsOf(page, "key"), [], `${how}: the key that confirmed did not reach the pane`);
   }
+}
+
+/** A key that was already down when the question appeared, and repeats, answers nothing. */
+async function heldKeyCase(page, url) {
+  await open(page, url);
+  await rejectUnsafe(page);
+  await paste(page, SEVEN);
+  await dialog(page).waitFor({ state: "visible" });
+  for (const key of ["Enter", " ", "Escape"]) {
+    await page.evaluate((k) => {
+      document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: k, repeat: true, bubbles: true, cancelable: true }));
+    }, key);
+    await settle(page);
+    assert.equal(await dialog(page).count(), 1, `a repeated ${JSON.stringify(key)} leaves the question open`);
+    assert.equal((await pastes(page)).length, 1, `a repeated ${JSON.stringify(key)} sends nothing`);
+  }
+  await page.keyboard.press("Escape");
+  await dialog(page).waitFor({ state: "detached" });
 }
 
 /** Escape, the Cancel button and Enter on Cancel send nothing; Tab stays inside the dialog. */

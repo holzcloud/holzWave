@@ -158,6 +158,11 @@ export async function confirmPaste(text: string): Promise<boolean> {
       // A Cmd chord belongs to the system menu (quit, hide): not the terminal's, so it is consumed, and its
       // default is left alone.
       if (e.metaKey) return true;
+      // A held key is not an answer: it was pressed before the question was there.
+      if (e.repeat) {
+        e.preventDefault();
+        return true;
+      }
       const focused = document.activeElement;
       if (e.key === "Escape") finish(false);
       else if (e.key === "Enter") finish(focused !== cancel);
