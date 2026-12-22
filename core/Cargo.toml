@@ -72,3 +72,9 @@ sha1 = { version = "=0.11.0", default-features = false }
 [dev-dependencies]
 rand = { version = "0.10", features = ["thread_rng"] }
 futures-core = "0.3"
+# Property-based tests of the input path (core/tests/input_path.rs): generated hostile terminal streams are fed to a real
+# engine and everything it writes back is checked against a closed set of reply shapes, and a failing case shrinks to a
+# minimal stream. Test code only, it reaches no shipped build. Pinned to the exact release for security, after its
+# crates.io record, owners, licence files and dependencies were read; `std` only (no fork, no timeout, no file
+# persistence of failures). By the proptest-rs contributors (MIT OR Apache-2.0).
+proptest = { version = "=1.12.0", default-features = false, features = ["std"] }

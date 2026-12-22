@@ -96,6 +96,12 @@ const WORKSPACE_ALLOWLIST: &[(&str, &[Dependency])] = &[
             ),
             ("nucleo-matcher", "fuzzy matcher of the history search (history.rs)"),
             ("portable-pty", "PTY and child process of local panes (pty.rs)"),
+            (
+                "proptest",
+                "dev dependency only: generates and shrinks hostile terminal streams for the input-path test \
+                 (tests/input_path.rs), which the hand-rolled generator of the other tests cannot shrink; exact version, \
+                 std feature only, reaches no shipped build",
+            ),
             ("pulldown-cmark", "Markdown parser of previews (preview.rs)"),
             ("quick-xml", "parser of the WebDAV multistatus answers (sync/webdav.rs)"),
             ("rand", "dev dependency only: random SSH host keys for the in-process test servers (ssh.rs, files.rs tests)"),
