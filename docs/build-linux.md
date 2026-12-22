@@ -160,6 +160,14 @@ Look in the folder: the bundler chooses the names. The package's `Depends` (deb)
 WebKitGTK 4.1 and GTK 3; nothing else, and no package runs an install script (the container build checked both, and
 `app/src-tauri/tests/bundle.rs` pins that no script is configured).
 
+The headers say who publishes the package and what it is. In `app/src-tauri/tauri.linux.conf.json` the publisher
+`holzcloud.ch` becomes the deb `Maintainer`, and the short description, the long description and the project page become
+the summary, the description and the URL of both packages (`dpkg-deb -I` and `rpm -qip` show them). A software centre that
+opens a package from a file shows what these headers say and no more. KDE Discover, for one, names a package it opens from a
+file after the file's name up to the first dot (so `holzWave_0.0.2_aarch64.rpm` reads `holzWave_0`) and shows no author for a
+package of this kind; the summary, the description, the homepage and the licence it reads from the headers. None of that
+was looked at on a Fedora KDE screen after the change.
+
 What the bundler downloads at build time: the AppImage tools (linuxdeploy and its plugins). That is a network step of
 `tauri build`. If the AppImage step fails with a FUSE message, build again with
 `APPIMAGE_EXTRACT_AND_RUN=1 npm --prefix app run tauri -- build --bundles appimage` (that is what the container run did).
