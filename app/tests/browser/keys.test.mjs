@@ -338,6 +338,12 @@ async function lineKeysCase(page, url) {
   }
   const fieldCalls = (await sent(page)).slice(fieldBefore).map(([c]) => c);
   assert.equal(fieldCalls.includes("key") || fieldCalls.includes("send_edit"), false, `a text field keeps its own line editing, got ${JSON.stringify(fieldCalls)}`);
+
+  // The positive control, in the same mode and the same flow: with the field closed, the same Cmd+Left on the terminal's input is Home,
+  // so the silence above came from the field check and not from a listener that never ran.
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") !== "Search scrollback");
+  assert.deepEqual(await hold(page, arrow("ArrowLeft", { metaKey: true }), 0), homeEnd("Home", focus), "with the field closed, Cmd+Left is Home in the same mode");
 }
 
 /**
