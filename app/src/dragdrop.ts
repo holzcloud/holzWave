@@ -7,7 +7,8 @@
 // Where the view says the core would refuse a pane at the pane or depth limits, nothing is a target: no outline, no move.
 //
 // Pointer events, not the HTML5 drag API (WKWebView handles that badly). A press on a header or a tab becomes a drag
-// after 4 px; before that it is an ordinary click. Escape and a drop on nothing cancel. The terminal gets nothing
+// after 4 px; before that it is an ordinary click. Escape and a drop on nothing cancel, and so does a window that loses
+// the focus or a release that never arrives. The terminal gets nothing
 // of it: the header presses on the canvas are stopped here, and the outline is a box of the page.
 //
 // Between windows: a drag released at least 24 px outside the window sends only the pane's id
@@ -250,6 +251,7 @@ function end(): void {
   window.removeEventListener("pointerup", onUp, true);
   window.removeEventListener("pointercancel", onCancel, true);
   window.removeEventListener("keydown", onKey, true);
+  window.removeEventListener("blur", end);
   press = null;
 }
 
@@ -283,6 +285,8 @@ function onView(): void {
 
 function onMove(e: PointerEvent): void {
   if (!press || e.pointerId !== press.pointer) return;
+  // No button is down although no release came: it went somewhere this page did not see.
+  if (e.buttons === 0) return end();
   if (!press.active) {
     if (!beyondSlop(press, { x: e.clientX, y: e.clientY })) return;
     press.active = true;
@@ -374,6 +378,7 @@ function onDown(e: PointerEvent): void {
   window.addEventListener("pointerup", onUp, true);
   window.addEventListener("pointercancel", onCancel, true);
   window.addEventListener("keydown", onKey, true);
+  window.addEventListener("blur", end); // the window's own: without the focus the release may never come
 }
 
 // ---- actions without the mouse -------------------------------------------------------------------------------

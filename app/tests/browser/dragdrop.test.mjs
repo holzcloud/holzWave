@@ -406,8 +406,35 @@ async function switchedWorkspacePaneCase(page, url) {
   assert.deepEqual(await onto.moves(), [["move_pane", { pane: 1, target: 5, edge: "right" }]]);
 }
 
+/** The window loses the keyboard, or the release never arrives: no drag stays behind and the next press is a clean one. */
+async function lostPointerCase(page, url) {
+  const losses = [
+    ["the window loses focus", () => page.evaluate(() => window.dispatchEvent(new Event("blur")))],
+    [
+      "a move without a button: the release was lost",
+      () => page.evaluate(() => window.dispatchEvent(new PointerEvent("pointermove", { pointerId: window.__PID__, buttons: 0, clientX: 10, clientY: 300 }))),
+    ],
+    ["the pointer is cancelled", () => page.evaluate(() => window.dispatchEvent(new PointerEvent("pointercancel", { pointerId: window.__PID__ })))],
+  ];
+  for (const [why, lose] of losses) {
+    const h = await held(page, url);
+    await page.evaluate(() => window.addEventListener("pointerdown", (e) => (window.__PID__ = e.pointerId), true));
+    await h.pick(h.grip);
+    assert.equal(await h.over(h.bottom), 1);
+    await lose();
+    assert.equal(await h.outlines(), 0, `${why}: the outline goes`);
+    assert.equal(await page.evaluate(() => document.documentElement.classList.contains("dragging")), false, `${why}: the page is not dragging`);
+    await page.mouse.up();
+    assert.deepEqual(await h.moves(), [], `${why}: nothing is sent`);
+    await h.pick(h.grip);
+    assert.equal(await h.over(h.bottom), 1, `${why}: the next drag works`);
+    await page.mouse.up();
+    assert.deepEqual(await h.moves(), [["move_pane", { pane: 1, target: 2, edge: "bottom" }]], `${why}: and sends its own move`);
+  }
+}
+
 async function interruptedCases(page, url) {
-  for (const one of [closedTabCase, switchedWorkspaceTabCase, exitedPaneCase, switchedWorkspacePaneCase]) await one(page, url);
+  for (const one of [closedTabCase, switchedWorkspaceTabCase, exitedPaneCase, switchedWorkspacePaneCase, lostPointerCase]) await one(page, url);
 }
 
 /**
