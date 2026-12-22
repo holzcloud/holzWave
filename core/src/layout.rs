@@ -2351,6 +2351,85 @@ mod tests {
         assert!(seen.contains(&("from outside, on a side", false)) && !seen.contains(&("from outside, on a side", true)));
     }
 
+    /// Every kind of source on every kind of target, with the tabs at ordinary sizes and at their limits. A move that is
+    /// made keeps the invariants, loses no pane, doubles none and leaves a name with its pane; a refused one changes
+    /// nothing.
+    #[test]
+    fn every_move_keeps_every_pane_once_at_ordinary_sizes_and_at_the_limits() {
+        // Workspace 0: a pair, a pane alone in its tab, a full tab, a tab as deep as one may nest with a pair in it.
+        // Workspace 1: its only tab holds one pane. Workspace 2: its only tab is full.
+        let (mut l, named) = Layout::new();
+        l.split_focused(Axis::Column).unwrap();
+        l.rename_pane(named, "build");
+        l.new_tab().unwrap();
+        l.new_tab().unwrap();
+        fill_tab(&mut l, 64);
+        let a = l.new_tab().unwrap();
+        let b = l.split_focused(Axis::Row).unwrap();
+        l.focus_pane(a);
+        l.split_focused(Axis::Column).unwrap();
+        l.focus_pane(b);
+        while l.split_focused(Axis::Row).is_some() {}
+        l.new_workspace("lone").unwrap();
+        l.new_workspace("full").unwrap();
+        fill_tab(&mut l, 64);
+        l.select_workspace(0);
+        let panes = sorted(l.all_panes());
+
+        // Of every tab: its first pane, its focus and its last pane in the order of the tree.
+        let mut picks = Vec::new();
+        for tab in l.workspaces.iter().flat_map(|w| &w.tabs) {
+            let all = tab.panes();
+            picks.extend([all[0], tab.focus, all[all.len() - 1]]);
+        }
+        picks.sort_unstable();
+        picks.dedup();
+
+        let mut seen = std::collections::BTreeSet::new();
+        let mut check = |before: &Layout, what: &'static str, context: String, run: &dyn Fn(&mut Layout) -> bool| {
+            let mut after = before.clone();
+            let made = run(&mut after);
+            seen.insert((what, made));
+            if !made {
+                assert_eq!(&after, before, "{context}: a refused move changes nothing");
+                return;
+            }
+            assert_invariants(&after, &context, true);
+            assert_eq!(sorted(after.all_panes()), panes, "{context}");
+            assert_eq!(after.pane_name(named), Some("build"), "{context}: a name stays with its pane");
+        };
+        for &pane in &picks {
+            for &target in &picks {
+                for (what, edge) in [("a side", Edge::Left), ("a side", Edge::Right), ("a side", Edge::Top), ("a side", Edge::Bottom), ("a middle", Edge::Center)] {
+                    check(&l, what, format!("pane {pane} {edge:?} of {target}"), &|m| {
+                        let made = m.move_pane(pane, target, edge);
+                        assert!(!made || m.tab().focus == pane, "the moved pane is shown and has the focus");
+                        made
+                    });
+                }
+            }
+            for workspace in 0..l.workspaces.len() {
+                check(&l, "a pane on a chip", format!("pane {pane} on the chip {workspace}"), &|m| m.move_pane_to_workspace(pane, workspace));
+            }
+        }
+        for shown in 0..l.workspaces.len() {
+            let mut from = l.clone();
+            from.select_workspace(shown);
+            for tab in 0..from.workspace().tabs.len() {
+                for to in 0..from.workspace().tabs.len() {
+                    check(&from, "a tab in the strip", format!("tab {tab} of {shown} to {to}"), &|m| m.move_tab(tab, to));
+                }
+                for workspace in 0..from.workspaces.len() {
+                    check(&from, "a tab on a chip", format!("tab {tab} of {shown} on the chip {workspace}"), &|m| m.move_tab_to_workspace(tab, workspace));
+                }
+            }
+        }
+        for kind in ["a side", "a middle", "a pane on a chip", "a tab on a chip"] {
+            assert!(seen.contains(&(kind, true)) && seen.contains(&(kind, false)), "{kind}: {seen:?}");
+        }
+        assert!(seen.contains(&("a tab in the strip", true)), "{seen:?}");
+    }
+
     #[test]
     fn moves_never_lose_or_double_a_pane() {
         let (mut l, a) = Layout::new();
