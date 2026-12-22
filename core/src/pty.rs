@@ -30,7 +30,7 @@ fn pty<E: std::fmt::Display>(e: E) -> Error {
 /// ```ignore
 /// let options = SpawnOptions::new("/bin/zsh", 80, 24).args(["-l"]).cwd("/Users/me/project").cell_px(9, 18);
 /// ```
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct SpawnOptions {
     program: String,
     args: Vec<String>,
@@ -40,6 +40,33 @@ pub struct SpawnOptions {
     cell_px: (u32, u32),
     env: Vec<(String, String)>,
     env_remove: Vec<String>,
+}
+
+/// The variables of an environment as a debug print shows them: the names. A value can be a secret of a tool or the
+/// token by which `wsh` reaches the app.
+pub(crate) struct EnvNames<'a>(pub(crate) &'a [(String, String)]);
+
+impl std::fmt::Debug for EnvNames<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_list().entries(self.0.iter().map(|(name, _)| name)).finish()
+    }
+}
+
+impl std::fmt::Debug for SpawnOptions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // Taken apart, so that a new field cannot be left out unseen.
+        let Self { program, args, cwd, cols, rows, cell_px, env, env_remove } = self;
+        f.debug_struct("SpawnOptions")
+            .field("program", program)
+            .field("args", args)
+            .field("cwd", cwd)
+            .field("cols", cols)
+            .field("rows", rows)
+            .field("cell_px", cell_px)
+            .field("env", &EnvNames(env))
+            .field("env_remove", env_remove)
+            .finish()
+    }
 }
 
 impl SpawnOptions {

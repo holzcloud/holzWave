@@ -68,7 +68,7 @@ use crate::safetext;
 use crate::platform::{self, Os, ShellLaunch};
 use crate::conn::{ConnState, Link, RemoteControl, RemoteView, SharedState};
 use crate::remote::proto::WriterView;
-use crate::pty::{Pty, SpawnOptions, process_cwd};
+use crate::pty::{EnvNames, Pty, SpawnOptions, process_cwd};
 use crate::pool::Connection;
 use crate::ssh::{SshLink, SshTarget, Tunnel};
 use crate::queue::{PaneQueue, Popped};
@@ -168,8 +168,8 @@ const HELD_MODES_RESET: &[u8] = b"\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1004l\x
 /// looks frozen for good.
 pub const ACK_WATCHDOG: Duration = Duration::from_secs(2);
 
-/// How a pane is started.
-#[derive(Clone, Debug)]
+/// How a pane is started. A debug print names the variables of [`PaneSpec::env`] and never shows their values.
+#[derive(Clone)]
 pub struct PaneSpec {
     pub program: String,
     pub args: Vec<String>,
@@ -255,6 +255,44 @@ pub struct PaneSpec {
     /// server sends ([`RemoteTarget`]). `program`, `args`, `cwd`, `ssh` and `host_spawn` are then not used, as for SSH.
     /// `None` by default.
     pub remote: Option<RemoteTarget>,
+}
+
+impl std::fmt::Debug for PaneSpec {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // Taken apart, so that a new field cannot be left out unseen.
+        let Self {
+            program, args, cwd, cols, rows, cell_px, scrollback, image_bytes, image_animation, option_as_alt, theme, frame_interval, frame_credit, ack_watchdog, exit_poll, notice, host_spawn, cwd_lookup, ssh, ssh_connection, tunnel, blank, env, linger, env_remove, headless, remote,
+        } = self;
+        f.debug_struct("PaneSpec")
+            .field("program", program)
+            .field("args", args)
+            .field("cwd", cwd)
+            .field("cols", cols)
+            .field("rows", rows)
+            .field("cell_px", cell_px)
+            .field("scrollback", scrollback)
+            .field("image_bytes", image_bytes)
+            .field("image_animation", image_animation)
+            .field("option_as_alt", option_as_alt)
+            .field("theme", theme)
+            .field("frame_interval", frame_interval)
+            .field("frame_credit", frame_credit)
+            .field("ack_watchdog", ack_watchdog)
+            .field("exit_poll", exit_poll)
+            .field("notice", notice)
+            .field("host_spawn", host_spawn)
+            .field("cwd_lookup", cwd_lookup)
+            .field("ssh", ssh)
+            .field("ssh_connection", ssh_connection)
+            .field("tunnel", tunnel)
+            .field("blank", blank)
+            .field("env", &EnvNames(env))
+            .field("linger", linger)
+            .field("env_remove", env_remove)
+            .field("headless", headless)
+            .field("remote", remote)
+            .finish()
+    }
 }
 
 /// What builds the link of a pane that shows a session on a server. The hub of a device ([`crate::remote::hub::Hub`]) is the

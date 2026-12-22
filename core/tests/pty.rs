@@ -18,7 +18,7 @@ use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
 use common::wait_until;
-use holzwave_core::pty::Pty;
+use holzwave_core::pty::{Pty, SpawnOptions};
 
 /// A shell that ignores SIGHUP, announces that it does and then becomes a `sleep` that inherits the ignored signal.
 /// Waiting for `ready` makes sure the trap is installed before the test signals the process.
@@ -416,4 +416,12 @@ mod spawn_options {
         gone.wait().expect("wait");
         assert_eq!(process_cwd(pid), None, "a reaped pid has no working directory");
     }
+}
+
+#[test]
+fn a_debug_print_of_spawn_options_names_the_variables_and_never_their_values() {
+    let options = SpawnOptions::new("/bin/sh", 80, 24).env("SERVICE_KEY", "value-4c9e");
+    let shown = format!("{options:?} {options:#?}");
+    assert!(shown.contains("SERVICE_KEY"), "{shown}");
+    assert!(!shown.contains("value-4c9e"), "{shown}");
 }

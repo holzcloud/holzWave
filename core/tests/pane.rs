@@ -1885,3 +1885,12 @@ fn a_panic_of_the_writer_ends_the_pane() {
     assert!(wait_until(WAIT, || probe.exited()), "the pane still looks alive and drops what is typed");
     assert!(pane.join(Duration::from_secs(3)));
 }
+
+#[test]
+fn a_debug_print_of_a_spec_names_the_variables_and_never_their_values() {
+    // A launch copies the secrets of a tool into the environment of the spec.
+    let spec = PaneSpec { env: vec![("SERVICE_KEY".into(), "value-4c9e".into())], ..PaneSpec::new("sh", 80, 24) };
+    let shown = format!("{spec:?} {spec:#?}");
+    assert!(shown.contains("SERVICE_KEY"), "{shown}");
+    assert!(!shown.contains("value-4c9e"), "{shown}");
+}
