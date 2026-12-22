@@ -678,7 +678,7 @@ hidden at first and remembers whether it was shown. Every row and button of the 
   beside two values, and the mark and the value tell the tools apart. The values come from the core, which resolves them for the focused pane: the
   pane's own selection when it has one, else the pick of the tool, else what the tool itself is set to. The page formats them
   and decides nothing.
-  - **The words.** The page adds only these, and each has a second cue besides its colour. A word is **one dim line under the row and appears only while the row is in that state**; a row in no state has no line. `production` (warn, underlined, with
+  - **The words.** The page adds only these, and each has a second cue besides its colour. A word is **one dim line under the row and appears only while the row is in that state**; a row in no state has no line (a row whose tool has a path set by hand has one for its button, below). `production` (warn, underlined, with
     the mark `!`; the flag is the core's, never a guess from a name), `not found` (warn, underlined, `!`) with the button
     `Set path` on the line under it, `signed out` (warn, underlined, `!`) for Azure, and `stale` with the value dimmed, which says the value is the
     one the tool had when it was last read; `↻` in the head reads again. A tool that cannot be used shows the core's reason in
@@ -702,6 +702,14 @@ hidden at first and remembers whether it was shown. Every row and button of the 
     file can replace this.`, because a startup file of the shell runs after holzWave set the context.
   - **Not found.** `Set path` opens the path field of the block (6.25) under the row: the field `Absolute path of the program`,
     `Set path` and `Check again`; the core checks the path and its sentence, when it refuses one, is the line under the section.
+  - **A path set by hand.** While the person has set the path of the tool themselves (the core says so in the tool's entry),
+    the line under the row has the hairline button `Find automatically`, at least `--hw-hit` high and wide, with the `title`
+    `Forget <path> and search for the program again`. It is what takes `Set path` back. For a tool that is found it is the only
+    button of that line, so the row has the line although it is in no state; for a tool that is missing or cannot be used it
+    stands after `Set path`. A press forgets the path and nothing else: the normal search applies again, the row is drawn
+    from the core's answer and the button goes with it. When the button had the keyboard, the focus moves to the row's first
+    button that is left. A refusal is the core's sentence in the line under the section, and the path stays. A tool found by
+    the normal search has no such button.
   - **Asking.** The page asks the core for the rows when it starts, when the core says that a selection, the tools or a held
     pane changed, when the focus or the layout changes, on `↻` and every 30 seconds while the window is visible; a window that
     is hidden asks nothing, and nothing asks from a draw. If the core cannot be reached the last rows stay, dimmed.
@@ -2024,6 +2032,13 @@ or in the body where it replaces the rows.
 The path field is a text field of the page: it keeps its own keys and `Escape` gives the keyboard back to the terminal. A
 path the core refuses is shown as the core's sentence on the status line. The field sends the path to the core and to nothing
 else.
+
+**A path set by hand.** While the block shows the path field and the person has set the tool's path themselves, the row of
+the field ends with a third button, `Find automatically` (`title` `Forget <path> and search for the program again`), in the
+style and size of the two beside it. A press forgets the path, the core searches as it normally does and the block reads
+again; when the button had the keyboard, the keyboard goes back to the terminal. A refusal is the core's sentence on the
+status line, and the path stays. A tool that works shows no path field, so its block has no such button: the Context section
+(6.11) has it.
 
 **Refresh.** A view that the core says refreshes by itself (the Kubernetes pods, every 10 s) is read again on that interval
 **only while the window is visible and the block is shown**, never with two reads on the way at once, and not after the pane
