@@ -113,8 +113,10 @@ by a workflow, on a pull request (`.github/workflows/checks.yml`). A known vulne
 outside the list, a `*` version requirement or a source other than crates.io and the pinned `libghostty-rs` repository
 fails it. Duplicate versions of a crate are only reported. One advisory is ignored,
 [RUSTSEC-2023-0071](https://rustsec.org/advisories/RUSTSEC-2023-0071) (a timing attack on private-key operations in
-`rsa` 0.9): the crate comes in only through `openidconnect`, which has no release without it yet, and the server uses it
-only to verify the signatures of ID tokens, which needs a public key.
+`rsa` 0.9): the crate comes in only through `openidconnect` 4.1.0, the newest release (2026-10-31), which requires `rsa` 0.9
+(checked on 2026-12-22; its main branch uses `rsa` 0.10 but is not released), and the server uses it only to verify the
+signatures of ID tokens, which needs a public key and no private-key operation. The ignore ends with the first `openidconnect`
+release that depends on `rsa` 0.10.
 
 Windows and Linux are built from source as described in [build-windows.md](build-windows.md) and [build-linux.md](build-linux.md), and have been run by the author; Android is built for arm64 only and was run on arm64 emulators, never on a phone or a tablet (the pins, the one ABI, the checks and what each run showed are in [build-android.md](build-android.md); nothing else is built: no x86_64, no 32-bit ARM and no iOS); iOS is not planned.
 

@@ -12,7 +12,7 @@ all-features = true
 [advisories]
 yanked = "deny"
 ignore = [
-    { id = "RUSTSEC-2023-0071", reason = "rsa 0.9.10 only through openidconnect 4.1.0 in the server, used to verify the RSA signatures of ID tokens (public-key operations); the Marvin attack needs private-key operations; openidconnect has no release without rsa 0.9" },
+    { id = "RUSTSEC-2023-0071", reason = "rsa 0.9.10 only through openidconnect 4.1.0 in the server, used only to verify the RSA signatures of ID tokens (public-key operations, no private-key operation, so the timing attack does not apply); openidconnect 4.1.0 (2026-10-31) is the newest release and requires rsa 0.9, checked 2026-12-22 (its main branch uses rsa 0.10 but is not released); the ignore ends with the first openidconnect release that depends on rsa 0.10" },
 ]
 
 # Duplicate versions are reported, not refused; a `*` requirement is refused (own path and git dependencies excepted).
