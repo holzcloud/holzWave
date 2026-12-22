@@ -388,8 +388,26 @@ async function exitedPaneCase(page, url) {
   }
 }
 
+/** A pane is held while the workspace is switched: its own workspace's chip is no target, the panes shown now are. */
+async function switchedWorkspacePaneCase(page, url) {
+  const h = await held(page, url);
+  await h.pick(h.grip);
+  await h.change(BETA);
+  assert.equal(await h.over(await h.chip(0)), 0, "the chip of the pane's own workspace is no target, shown or not");
+  await page.mouse.up();
+  assert.deepEqual(await h.moves(), [], "and nothing is sent");
+
+  const onto = await held(page, url);
+  await onto.pick(onto.grip);
+  await onto.change(BETA);
+  const five = await paneBox(page, BETA.panes[0][1]);
+  assert.equal(await onto.over({ x: five.x + five.w - 10, y: five.y + five.h / 2 }), 1, "a pane of the workspace shown now is a target");
+  await page.mouse.up();
+  assert.deepEqual(await onto.moves(), [["move_pane", { pane: 1, target: 5, edge: "right" }]]);
+}
+
 async function interruptedCases(page, url) {
-  for (const one of [closedTabCase, switchedWorkspaceTabCase, exitedPaneCase]) await one(page, url);
+  for (const one of [closedTabCase, switchedWorkspaceTabCase, exitedPaneCase, switchedWorkspacePaneCase]) await one(page, url);
 }
 
 /**

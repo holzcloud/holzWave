@@ -68,9 +68,15 @@ export function tabTakes(view: { tabs: readonly { room?: unknown }[] }, index: n
   return view.tabs[index]?.room !== false;
 }
 
-/** Whether the chip of workspace `index` takes a pane of another workspace of the same window. */
-export function chipTakes(view: { workspaces: readonly { room?: unknown }[] }, index: number): boolean {
-  return view.workspaces[index]?.room !== false;
+/**
+ * Whether the chip of workspace `index` takes the pane `mover` of the same window: not when the workspace holds it
+ * already (the core moves nothing then, and after a switch that workspace is not the shown one), nor when the core says
+ * there is no room.
+ */
+export function chipTakes(view: { workspaces: readonly { room?: unknown; pane_ids?: unknown }[] }, index: number, mover?: number): boolean {
+  const workspace = view.workspaces[index];
+  if (mover !== undefined && listed(workspace?.pane_ids)?.includes(mover)) return false;
+  return workspace?.room !== false;
 }
 
 /**

@@ -281,3 +281,10 @@ test("a pane is held by the window while a tab or a workspace lists it", () => {
   assert.equal(windowHolds(view, 3), false, "no tab holds it any more");
   assert.equal(windowHolds({ panes: [[1, R]], workspaces: [{}, { pane_ids: "1" }] }, 3), true, "a view without the lists refuses nothing");
 });
+
+test("the chip of the workspace that holds the pane takes it nowhere", () => {
+  const view = { workspaces: [{ pane_ids: [1, 2], room: true }, { pane_ids: [5], room: true }] };
+  assert.equal(chipTakes(view, 0, 1), false, "its own workspace");
+  assert.equal(chipTakes(view, 1, 1), true);
+  assert.equal(chipTakes({ workspaces: [{}] }, 0, 1), true, "a view without the lists refuses nothing");
+});

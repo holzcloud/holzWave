@@ -160,7 +160,7 @@ function dropAt(picked: Source, x: number, y: number): Drop | null {
     return { box, send: () => call("move_pane", { pane: source.pane, target: into.focus, edge: "right" }) };
   }
   if (chip >= 0 && under) {
-    if (view.workspaces[chip]?.active || (source.kind === "pane" && !chipTakes(view, chip))) return null;
+    if (view.workspaces[chip]?.active || (source.kind === "pane" && !chipTakes(view, chip, source.pane))) return null;
     const r = (under.closest(".ws-item") as HTMLElement).getBoundingClientRect();
     const box = { x: r.left, y: r.top, w: r.width, h: r.height };
     // A tab goes to the end of that workspace; a pane next to the focus pane of its shown tab.
