@@ -11,11 +11,24 @@
 
 use std::collections::HashSet;
 
-use pulldown_cmark::{Options, Parser, html};
+use pulldown_cmark::{Event, Options, Parser, html};
 use serde::Serialize;
 
 /// The most Markdown source that is rendered; a larger file is shown as text.
 pub const MAX_MARKDOWN: usize = 2 * 1024 * 1024;
+/// The deepest nesting of Markdown blocks and spans that is rendered; a deeper document is shown as text.
+const MAX_NESTING: usize = 128;
+/// The most HTML of its own a document may carry and still have it read as HTML (bytes). This also bounds the
+/// attributes of one tag, which the HTML parser compares pairwise.
+const MAX_RAW_HTML: usize = 256 * 1024;
+/// The most tags of a whole document that carries HTML of its own.
+const MAX_TAGS_WITH_HTML: usize = 100_000;
+/// The most copies of formatting elements the parser may have to open again: their number times the tags.
+const MAX_REOPENED: usize = 500_000;
+/// The most steps over the stack of open elements: the opening tags of the document's own HTML times the tags.
+const MAX_STACK_STEPS: usize = 100_000_000;
+/// The elements that an HTML parser opens again when a block closes them early (`a` and `nobr` are apart: one each).
+const FORMATTING: [&str; 12] = ["b", "big", "code", "em", "font", "i", "s", "small", "strike", "strong", "tt", "u"];
 /// How many bytes at the start of a file decide whether it is text.
 pub const SNIFF: usize = 8 * 1024;
 
@@ -116,15 +129,105 @@ pub fn classify(name: &str, head: &[u8]) -> Classified {
     }
 }
 
-/// Markdown as HTML that is safe to put in the page. `None` when the source is larger than [`MAX_MARKDOWN`].
+/// Markdown as HTML that is safe to put in the page. `None` when the source is larger than [`MAX_MARKDOWN`] or nested
+/// deeper than a document is. HTML inside the document that would make the parser's work grow far faster than the
+/// source is not read as HTML: it is shown as the text it is.
 pub fn render_markdown(source: &str) -> Option<String> {
     if source.len() > MAX_MARKDOWN {
         return None;
     }
-    let options = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS | Options::ENABLE_FOOTNOTES;
-    let mut raw = String::with_capacity(source.len() * 3 / 2);
-    html::push_html(&mut raw, Parser::new_ext(source, options));
+    let (mut raw, cost) = markdown_to_html(source, false);
+    if cost.depth > MAX_NESTING {
+        return None;
+    }
+    if cost.too_much_for(&raw) {
+        raw = markdown_to_html(source, true).0;
+    }
     Some(sanitize(&raw))
+}
+
+/// What a document asks of the HTML parser.
+#[derive(Default)]
+struct Cost {
+    /// The deepest nesting of the Markdown itself.
+    depth: usize,
+    /// The bytes of the document's own HTML.
+    bytes: usize,
+    /// Its opening tags.
+    opens: usize,
+    /// Its formatting tags with no attribute, by [`FORMATTING`]: the parser keeps at most three alike of each.
+    bare: [usize; FORMATTING.len()],
+    /// Its formatting tags with attributes, and its `a` and `nobr`.
+    formatting: usize,
+}
+
+impl Cost {
+    /// Counts the tags of one piece of the document's own HTML. A tag in a comment counts too: the bound is an upper one.
+    fn count(&mut self, piece: &str) {
+        self.bytes += piece.len();
+        let mut anchors = 0;
+        for tail in piece.split('<').skip(1) {
+            if !tail.starts_with(|c: char| c.is_ascii_alphabetic()) {
+                continue;
+            }
+            self.opens += 1;
+            let name = tail.split(|c: char| c.is_ascii_whitespace() || c == '/' || c == '>').next().unwrap_or_default();
+            if name.eq_ignore_ascii_case("a") || name.eq_ignore_ascii_case("nobr") {
+                anchors = 1;
+            } else if let Some(at) = FORMATTING.iter().position(|f| name.eq_ignore_ascii_case(f)) {
+                let after = &tail[name.len()..];
+                if after.starts_with('>') || after.starts_with("/>") {
+                    self.bare[at] += 1;
+                } else {
+                    self.formatting += 1;
+                }
+            }
+        }
+        self.formatting += anchors;
+    }
+
+    /// Whether reading the document's HTML could cost far more than its size, with `raw` as the whole of its HTML.
+    fn too_much_for(&self, raw: &str) -> bool {
+        if self.bytes == 0 {
+            return false;
+        }
+        let tags = raw.bytes().filter(|&b| b == b'<').count();
+        let alike: usize = self.bare.iter().map(|&n| n.min(3)).sum();
+        self.bytes > MAX_RAW_HTML
+            || tags > MAX_TAGS_WITH_HTML
+            || (self.formatting + alike).saturating_mul(tags) > MAX_REOPENED
+            || self.opens.saturating_mul(tags) > MAX_STACK_STEPS
+    }
+}
+
+/// The parser's HTML of `source` and what it costs; with `html_as_text` the document's own HTML is written as text.
+fn markdown_to_html(source: &str, html_as_text: bool) -> (String, Cost) {
+    let options = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS | Options::ENABLE_FOOTNOTES;
+    let mut cost = Cost::default();
+    let mut depth = 0usize;
+    let events = Parser::new_ext(source, options).map(|event| match event {
+        Event::Start(_) => {
+            depth += 1;
+            cost.depth = cost.depth.max(depth);
+            event
+        }
+        Event::End(_) => {
+            depth = depth.saturating_sub(1);
+            event
+        }
+        Event::Html(piece) => {
+            cost.count(&piece);
+            if html_as_text { Event::Text(piece) } else { Event::Html(piece) }
+        }
+        Event::InlineHtml(piece) => {
+            cost.count(&piece);
+            if html_as_text { Event::Text(piece) } else { Event::InlineHtml(piece) }
+        }
+        other => other,
+    });
+    let mut raw = String::with_capacity(source.len() * 3 / 2);
+    html::push_html(&mut raw, events);
+    (raw, cost)
 }
 
 /// The allow-list sanitiser: the tags a document needs, the schemes a link may use, no images, no styles, no scripts.
