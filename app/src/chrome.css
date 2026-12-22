@@ -172,9 +172,11 @@
   background: var(--hw-ground-2); border-top: 1px solid var(--hw-line); color: var(--hw-dim);
   user-select: none; -webkit-user-select: none; cursor: default;
 }
+/* A segment gives way before the `Settings…` button does (docs/design.md 6.40): when the segments are wider than the strip they shrink
+   together, each cut with an ellipsis at its end, and the button, which is `flex: none`, keeps its place at the right edge. */
 #status .seg {
-  display: block; flex: none; padding: 0 .833rem; line-height: var(--hw-hit); white-space: nowrap;
-  border-right: 1px solid var(--hw-line);
+  display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; padding: 0 .833rem; line-height: var(--hw-hit);
+  white-space: nowrap; border-right: 1px solid var(--hw-line);
 }
 #status .seg:empty { display: none; }
 /* The target of the link under the pointer (docs/design.md 6.31): the label, then the scheme and host in the ink and the rest in the
@@ -336,7 +338,7 @@
 /* A segment of the Kubernetes context or the Azure subscription is a button that looks like the other segments. A name is not a
    label: it keeps its case and its spacing. The word PRODUCTION has an underline and the mark `!` besides the warn colour. */
 #status button.ctx-seg {
-  flex: none; font: inherit; letter-spacing: inherit; text-transform: uppercase; color: inherit; background: none; border: 0;
+  font: inherit; letter-spacing: inherit; text-transform: uppercase; color: inherit; background: none; border: 0;
   border-right: 1px solid var(--hw-line); border-radius: 0; cursor: pointer; padding: 0 .833rem; line-height: var(--hw-hit);
   white-space: nowrap;
 }

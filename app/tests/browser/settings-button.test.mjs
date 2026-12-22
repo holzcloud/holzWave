@@ -3,7 +3,7 @@
 // The `Settings…` button at the end of the status line (docs/design.md 6.40): the visible way into the Settings dialog on
 // Windows, Linux, macOS and in a browser. It pins what the page does in headless WebKit and Chromium on both backends: the
 // button is the last segment, a press opens the one dialog the chord and the palette open, its title names the chord the
-// palette shows, it takes the keyboard, it is never dropped in a narrow strip, the hit floors, the cues of the states and the
+// palette shows, it takes the keyboard, it is never dropped or clipped in a narrow or a crowded strip, the hit floors, the cues of the states and the
 // accessibility modes. Nothing here was run on a real window, a real Fedora KDE or GNOME session, a real tablet or a real
 // phone, and nothing was tried with a screen reader.
 import assert from "node:assert/strict";
@@ -11,6 +11,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { APP_DIR, callsOf } from "./lib.mjs";
 import { boxesBelow, hitPx, open as openScaled } from "./hit-lib.mjs";
+import { layout, openContext, row } from "./integrate-context-lib.mjs";
 
 export default async function ({ engine, page, url, errors }) {
   page.setDefaultTimeout(5000); // a dialog that never appears fails here, not at the runner's 30 s limit
@@ -19,6 +20,7 @@ export default async function ({ engine, page, url, errors }) {
   await keyboardCase(page, url);
   await stateCase(page, url);
   await narrowCase(page, url);
+  await crowdedCase(page, url);
   await tabletCase(page, url);
   await floorCase(page, url);
   await modesCase(engine, page, url);
@@ -266,10 +268,72 @@ async function narrowCase(page, url) {
     assert.ok(now.box[0] >= now.strip[0] - 0.5 && now.box[1] <= now.strip[1] + 0.5, `${width} px: it lies inside the strip ${JSON.stringify(now)}`);
     assert.ok(Math.abs(now.box[1] - now.strip[1]) <= 0.5, `${width} px: it ends the strip at the right ${JSON.stringify(now)}`);
   }
-  // At 200 % the strip is narrower in rem and the button stays.
+  // At 200 % the strip is narrower in rem and the button stays, inside the strip.
   await page.setViewportSize({ width: 900, height: 640 });
   await page.evaluate(() => (document.documentElement.style.fontSize = "24px"));
   assert.equal(await button(page).evaluate((n) => getComputedStyle(n).display !== "none" && n === n.parentElement.lastElementChild), true, "at 200 % the button is still the last segment");
+  assert.deepEqual(await outside(page), [], "at 200 % the button lies inside the strip");
+  await page.setViewportSize({ width: 1280, height: 800 });
+}
+
+/** How far the button's box lies outside the strip, as the words of the edges that it passes (empty: fully inside, and at the right end). */
+const outside = (page) =>
+  page.evaluate(() => {
+    const strip = document.getElementById("status").getBoundingClientRect();
+    const r = document.querySelector("#status button.settings-seg").getBoundingClientRect();
+    const out = [];
+    if (r.left < strip.left - 0.5) out.push(`left by ${(strip.left - r.left).toFixed(1)}`);
+    if (r.right > strip.right + 0.5) out.push(`right by ${(r.right - strip.right).toFixed(1)}`);
+    if (r.right < strip.right - 0.5) out.push(`short of the right edge by ${(strip.right - r.right).toFixed(1)}`);
+    if (r.top < strip.top - 0.5 || r.bottom > strip.bottom + 0.5) out.push("above or below");
+    return out;
+  });
+
+const NOTICE = "A notice that says something long enough to need room of its own in the strip";
+
+/**
+ * A strip with more than the bare segments: the Kubernetes chip with the word PRODUCTION and the Azure chip, a notice and the target of a
+ * link (docs/design.md 6.40, "Where it stays"). They are wider than the strip at 340 px and at UI scale 200 %, and the segments before the
+ * button give way (they shrink and end in an ellipsis), so the button is whole, last and at the right edge, and at the floor in size.
+ */
+async function crowdedCase(page, url) {
+  const rows = [row("kube", { context: "talos-production-cluster-eu-west", namespace: "payments-backend", production: "Production" }), row("azure", { subscription: "holzcloud-production-subscription" })];
+  await openContext(page, url, { rows, sidebar: false, os: "linux" }, layout(1, [1, 2]));
+  await page.waitForSelector('#status .ctx-seg[data-tool="azure"]');
+  await page.evaluate(async (note) => {
+    const status = await import(new URL("status.js", location.href).href);
+    status.showNotice(note);
+    status.setLinkTarget("https://example.com/a/long/path/with/many/parts?and=a&query=string#fragment");
+  }, NOTICE);
+  assert.ok((await page.locator("#status .notice").textContent()).length > 20 && (await page.locator("#status .link").count()) === 1, "the notice and the link target are in the strip");
+
+  // [viewport width, UI scale in percent]
+  for (const [width, scale] of [[1280, 100], [480, 100], [340, 100], [900, 200], [600, 200], [480, 200]]) {
+    await page.setViewportSize({ width, height: 640 });
+    await page.evaluate((px) => (document.documentElement.style.fontSize = `${px}px`), (12 * scale) / 100);
+    const where = `${width} px at ${scale} %`;
+    await page.evaluate(async (t) => (await import(new URL("status.js", location.href).href)).showNotice(t), NOTICE); // restarts its 5 s
+    const now = await page.evaluate(() => {
+      const wanted = [...document.querySelectorAll("#status > .seg")].filter((n) => getComputedStyle(n).display !== "none");
+      // What the segments need when none of them gives way: let each keep its content width for a moment and add the boxes up.
+      const held = wanted.map((n) => [n, n.style.flexShrink]);
+      for (const [n] of held) n.style.flexShrink = "0";
+      const need = wanted.reduce((sum, n) => sum + n.getBoundingClientRect().width, 0);
+      for (const [n, was] of held) n.style.flexShrink = was;
+      const bar = document.getElementById("status");
+      const cut = wanted.filter((n) => n.scrollWidth > n.clientWidth + 1).map((n) => n.className.replace("seg label ", ""));
+      const btn = document.querySelector("#status button.settings-seg").getBoundingClientRect();
+      return { need, have: bar.getBoundingClientRect().width, cut, size: [btn.width, btn.height], last: bar.lastElementChild.classList.contains("settings-seg") };
+    });
+    assert.equal(now.last, true, `${where}: the button is the last segment`);
+    assert.deepEqual(await outside(page), [], `${where}: the button lies fully inside the strip and ends it at the right ${JSON.stringify(now)}`);
+    if (width <= 600 || scale === 200) {
+      assert.ok(now.need > now.have, `${where}: the segments need ${now.need.toFixed(0)} px and the strip has ${now.have.toFixed(0)}, so the case is crowded`);
+      assert.ok(now.cut.length > 0, `${where}: a segment before the button was cut to make room ${JSON.stringify(now)}`);
+    }
+    const hit = await hitPx(page);
+    assert.ok(now.size[0] >= hit - 0.5 && now.size[1] >= hit - 0.5, `${where}: the button keeps the floor, ${now.size.join(" by ")} and ${hit} wanted`);
+  }
   await page.setViewportSize({ width: 1280, height: 800 });
 }
 
