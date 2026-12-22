@@ -1047,6 +1047,12 @@ struct EngineEffects {
 
 impl OnPtyWrite for EngineEffects {
     fn on_pty_write<'t>(&mut self, _terminal: &'t Terminal<'_>, data: &'t [u8]) {
+        // The engine refuses the Kitty clipboard protocol (OSC 5522) by itself, and the refusal repeats the request's
+        // `id` key: about 500 characters of the program's own text would come back as input. The clipboard is inert (see
+        // above), so the program gets no answer, exactly as for an OSC 52 read.
+        if data.starts_with(b"\x1b]5522;") {
+            return;
+        }
         let mut buf = self.replies.borrow_mut();
         match self.reply_cap.get() {
             // Whole replies only: a truncated sequence would corrupt what the program reads next.

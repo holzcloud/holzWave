@@ -171,6 +171,40 @@ fn the_clipboard_cannot_be_read_by_the_program() {
     assert_eq!(reply_to(&mut e, b"\x1b]52;c;aGVsbG8=\x1b\\"), "");
 }
 
+/// The program can neither read the clipboard of the person nor write to it: OSC 52 and the Kitty clipboard protocol
+/// (OSC 5522) get no reply and raise no event, for every selection, payload and terminator.
+#[test]
+fn the_clipboard_is_inert_for_every_selection_payload_and_terminator() {
+    let selections = ["c", "p", "s", "q", "0", "1", "2", "3", "4", "5", "6", "7", "", "cp", "c0s1", "x"];
+    let payloads = ["?", "aGVsbG8=", "", "!!not base64!!", "Q0FOQVJZLTRjOWU="];
+    let terminators = ["\x07", "\x1b\\", "\u{9c}"];
+    let mut e = engine(80, 24);
+    for selection in selections {
+        for payload in payloads {
+            for end in terminators {
+                let reply = reply_to(&mut e, format!("\x1b]52;{selection};{payload}{end}").as_bytes());
+                assert_eq!(reply, "", "OSC 52 selection {selection:?} payload {payload:?} was answered");
+            }
+        }
+    }
+    for request in [
+        "\x1b]5522;type=read;\x1b\\",
+        "\x1b]5522;type=read:id=1;dGV4dC9wbGFpbg==\x1b\\",
+        "\x1b]5522;type=write;dGV4dC9wbGFpbg==\x1b\\",
+        "\x1b]5522;type=write:mime=dGV4dC9wbGFpbg==;aGk=\x07",
+        "\x1b]5522;type=wdata:id=1;aGk=\x1b\\",
+        "\x1b]5522;type=walias:id=1;\x1b\\",
+    ] {
+        assert_eq!(reply_to(&mut e, request.as_bytes()), "", "{request:?} was answered");
+    }
+    assert!(e.take_events().is_empty(), "the clipboard raised an event");
+
+    // The reading side is not there, so mode 5522 changes nothing about what a paste sends.
+    e.feed(b"\x1b[?5522h\x1b[?2004h");
+    assert_eq!(e.paste("hello", false).unwrap(), PasteOutcome::Written);
+    assert_eq!(ascii(&e.take_replies()), r"\x1b[200~hello\x1b[201~");
+}
+
 #[test]
 fn the_window_title_is_never_reported_back_into_the_input() {
     let mut e = engine(80, 24);
