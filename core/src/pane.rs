@@ -1887,7 +1887,9 @@ impl<E: TerminalEngine, S: FnMut(PaneEvent)> Actor<E, S> {
             return;
         }
         if self.engine.size().ok() != before {
-            self.restart_frames();
+            // A full frame, but not ahead of the one on its way: the server decides how often a size comes, and the
+            // page decides how fast frames do.
+            self.encoder.request_full();
         }
         self.dirty = true;
     }

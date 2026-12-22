@@ -1630,3 +1630,28 @@ fn only_the_newest_size_of_a_session_waits_for_a_busy_pane() {
     pane.close();
     assert!(pane.join(Duration::from_secs(3)));
 }
+
+#[test]
+fn a_new_size_of_a_session_waits_for_the_acknowledgement_of_the_frame_on_its_way() {
+    let probe = Probe::default();
+    let session = Held::default();
+    let spec = PaneSpec { ack_watchdog: Duration::from_secs(60), ..crediting(session.spec()) };
+    let (pane, spy) = spawn_scripted(spec, &probe, Script::default());
+    let sink = session.sink();
+    assert!(wait_until(WAIT, || probe.frames().len() == 1), "no first frame");
+
+    for (n, cols) in [90, 100, 110, 120].into_iter().enumerate() {
+        sink.grid(cols, 30);
+        assert!(wait_until(WAIT, || spy.resizes.lock().unwrap().len() == n + 1), "size {cols} was not applied");
+        thread::sleep(Duration::from_millis(30));
+    }
+    assert_eq!(probe.frames().len(), 1, "a server that names sizes does not set the pace of the frames");
+
+    pane.frame_ack(1).expect("ack");
+    assert!(wait_until(WAIT, || probe.frames().len() == 2), "the acknowledgement releases the next frame");
+    let next = probe.frames().remove(1);
+    assert!(next.full);
+    assert_eq!((next.cols, next.rows), (120, 30));
+    pane.close();
+    assert!(pane.join(Duration::from_secs(3)));
+}
