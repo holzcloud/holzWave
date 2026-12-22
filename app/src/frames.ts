@@ -466,6 +466,7 @@ export interface PaneStores {
   sizes: { delete(pane: number): boolean };
   titles: { delete(pane: number): boolean };
   cwds: { delete(pane: number): boolean };
+  cwdPaths?: { delete(pane: number): boolean };
   exited: { add(pane: number): unknown };
 }
 
@@ -479,6 +480,7 @@ export function forgetPane(stores: PaneStores, pane: number): void {
   stores.sizes.delete(pane);
   stores.titles.delete(pane);
   stores.cwds.delete(pane);
+  stores.cwdPaths?.delete(pane);
   stores.exited.add(pane);
 }
 
@@ -499,6 +501,7 @@ export function leavePane(stores: LeaveStores, pane: number): void {
   stores.sizes.delete(pane);
   stores.titles.delete(pane);
   stores.cwds.delete(pane);
+  stores.cwdPaths?.delete(pane);
   stores.exited.delete(pane);
   stores.away.add(pane);
 }

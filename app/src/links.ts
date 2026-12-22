@@ -520,7 +520,7 @@ export function activateLink(pane: number, target: Target): void {
   // A refusal of the host is answered in the status line; the click itself stays what it was, a call started from the gesture.
   const refused = (reason: unknown): void => d.say(refusalSentence(reason), "warn");
   if (target.source !== "osc8") {
-    const action = linkAction(target, state.cwds.get(pane) ?? null, canRevealPaths());
+    const action = linkAction(target, state.cwdPaths.get(pane) ?? null, canRevealPaths());
     if (action?.command === "open_url") {
       const { url } = action.args;
       openUrl(url, () => void d.call("open_url", { url }).catch(refused));

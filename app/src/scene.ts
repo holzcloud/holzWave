@@ -8,7 +8,7 @@ import { blinkSetting, cursorTrailOn, effectiveBlink, motionReduced, onPreferenc
 import { attention, idsOf } from "./attentionstate.js";
 import { backend, call, listen } from "./bridge.js";
 import { Canvas2DRenderer } from "./canvas2d.js";
-import { renderBar } from "./chrome.js";
+import { AUTO_TAB, renderBar } from "./chrome.js";
 import { BOLD, ITALIC, Metrics, Renderer, font, getFontPx } from "./frame.js";
 import type { Frame, PaneFx } from "./frame.js";
 import { RateMeter, applyFrame, decorationSignature, forgetPane, leavePane, toRenderFrame } from "./frames.js";
@@ -26,6 +26,7 @@ import { layoutNow, renderPhone } from "./phone.js";
 import { phoneView } from "./phoneview.js";
 import { Motion } from "./scroll.js";
 import { initSettings } from "./settings.js";
+import { cleanText } from "./safetext.js";
 import { forgetSelection, onSelectionSpans } from "./selection.js";
 import { state } from "./state.js";
 import { renderStatus } from "./status.js";
@@ -203,6 +204,23 @@ export function rawViewNow(): View | null {
 }
 
 /**
+ * The view with every name in it cleaned, so that nothing that draws a name has to. A name of which nothing is left reads as the
+ * automatic one, as in the core's rename.
+ */
+function cleanNames(v: View): View {
+  const named = v.pane_names?.flatMap(([id, name]): [number, string][] => {
+    const clean = cleanText(name);
+    return clean === "" ? [] : [[id, clean]];
+  });
+  return {
+    ...v,
+    workspaces: v.workspaces.map((w, i) => ({ ...w, name: cleanText(w.name) || `ws ${i + 1}` })),
+    tabs: v.tabs.map((t) => ({ ...t, title: cleanText(t.title) || AUTO_TAB })),
+    ...(named ? { pane_names: named } : {}),
+  };
+}
+
+/**
  * Take a new layout: the one place every answer and event of the core with a view ends up.
  *
  * The answer of a command and the `layout` event of another take different paths, so one that was built earlier can
@@ -216,7 +234,9 @@ export function applyView(v: View): void {
     if (v.rev < shownRev) return;
     shownRev = v.rev;
   }
-  // The one place a view enters the page: on a phone it becomes the focused pane at the full rectangle before any module sees it.
+  // The one place a view enters the page: its names are cleaned, and on a phone it becomes the focused pane at the full
+  // rectangle before any module sees it.
+  v = cleanNames(v);
   rawView = v;
   if (layoutNow() === "phone") v = phoneView(v);
   state.view = v;
@@ -453,11 +473,11 @@ function renderLabels(): void {
   renderPaneHeads();
 }
 
-/** A program set a pane's title. The string was sanitised by the core and is only ever rendered as text. */
+/** A program set a pane's title. The core sanitised it; it is cleaned again here and only ever rendered as text. */
 function onTitle(p: { pane: number; title: string }): void {
   if (typeof p !== "object" || p === null || !isPane(p.pane) || typeof p.title !== "string") return;
   if (state.exited.has(p.pane) || state.away.has(p.pane)) return;
-  state.titles.set(p.pane, p.title);
+  state.titles.set(p.pane, cleanText(p.title));
   renderLabels();
 }
 
@@ -465,7 +485,8 @@ function onTitle(p: { pane: number; title: string }): void {
 function onCwd(p: { pane: number; cwd: string }): void {
   if (typeof p !== "object" || p === null || !isPane(p.pane) || typeof p.cwd !== "string") return;
   if (state.exited.has(p.pane) || state.away.has(p.pane)) return;
-  state.cwds.set(p.pane, p.cwd);
+  state.cwds.set(p.pane, cleanText(p.cwd));
+  state.cwdPaths.set(p.pane, p.cwd);
   renderLabels();
 }
 

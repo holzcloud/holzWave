@@ -124,6 +124,13 @@ async function clickCase(page, url) {
   await modClick(page, "Meta", g.pt(1, 8, 1));
   assert.deepEqual(await callsOf(page, "reveal_path"), [{ path: "./src/main.rs", base: null }]);
 
+  // A directory with a character that is not shown is used as it is: a cleaned path could name another folder.
+  await emit(page, "cwd", { pane: 2, cwd: "/home/u/pro\u200bj" });
+  await reset(page);
+  await page.waitForTimeout(450);
+  await modClick(page, "Meta", g.pt(2, 8, 1));
+  assert.deepEqual(await callsOf(page, "reveal_path"), [{ path: "./src/main.rs", base: "/home/u/pro\u200bj" }]);
+
   // A hash and plain text are not links: Cmd+click there is an ordinary press.
   await reset(page);
   await modClick(page, "Meta", g.pt(2, 10, 2));

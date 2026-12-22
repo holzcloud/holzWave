@@ -139,7 +139,7 @@ export async function initHints(): Promise<void> {
       end();
       if (item) {
         const t = item.target;
-        const cwd = state.cwds.get(pane) ?? null;
+        const cwd = state.cwdPaths.get(pane) ?? null;
         // Shift opens what opens (a marked link asks first when its text and address differ, as a click does) or reveals a
         // path; the plain letter copies the text as printed, and for a marked link its address.
         if (open && t.kind !== "hash" && (t.source === "osc8" || linkAction(t, cwd, canRevealPaths()) !== null)) activateLink(pane, t);

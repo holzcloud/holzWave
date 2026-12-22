@@ -13,10 +13,15 @@ export interface State {
   frames: Map<number, PaneMirror>;
   /** The size in cells and the cell size the core was told for every pane. */
   sizes: Map<number, PaneSize>;
-  /** The title each pane's program set, as the core sanitised it. Render with `textContent` only. */
+  /** The title each pane's program set, cleaned again where it enters the page (`safetext.ts`). Render with `textContent` only. */
   titles: Map<number, string>;
-  /** The working directory each pane reported, as the core sanitised it. Render with `textContent` only. */
+  /** The working directory each pane reported, as it is shown: cleaned. Render with `textContent` only. */
   cwds: Map<number, string>;
+  /**
+   * The same directory as the core sent it. A path is data: what opens or reveals a file relative to it takes this one, since a
+   * cleaned path could name another folder. Never shown.
+   */
+  cwdPaths: Map<number, string>;
   /** The panes that exited. Their mirror, size, title and cwd are gone; late events about them are dropped. */
   exited: Set<number>;
   /**
@@ -62,6 +67,7 @@ export const state: State = {
   sizes: new Map(),
   titles: new Map(),
   cwds: new Map(),
+  cwdPaths: new Map(),
   exited: new Set(),
   away: new Set(),
   // Replaced by the first measurement at start-up; a unit-size cell keeps divisions finite until then.

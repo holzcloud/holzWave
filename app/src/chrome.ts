@@ -26,7 +26,7 @@ import { initWindowFrame } from "./windowframe.js";
 const bar = document.getElementById("bar") as HTMLDivElement;
 
 /** The title a tab has until the user names it (core/src/layout.rs). */
-const AUTO_TAB = "shell";
+export const AUTO_TAB = "shell";
 
 /** Mark an element of the bar as part of the window's drag region (Tauri reads the attribute of the target only). */
 function draggable<T extends HTMLElement>(node: T): T {
