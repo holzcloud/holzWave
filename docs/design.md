@@ -3452,7 +3452,7 @@ After an update, the first start of the main window shows what changed in the ve
 
 ![What's new on a phone: the sheet with the group About and its row What's new…, the window as a full-screen sheet with two tabs, and the list after All versions](design/phone-whats-new.png)
 
-**Accessibility.** `contrast-high` takes the hairlines and the dim text of that mode from the tokens (`--hw-ink-3` for the hairline). `forced-colors`: the chosen tab has `outline: 2px solid Highlight`, as the chosen row of the Settings rail does, and every hairline is `CanvasText`. The dialog has no motion, so `motion-reduce` has nothing to stop. Sizes are in `rem`, so the UI scale moves the box and the tabs.
+**Accessibility.** `contrast-high` takes the hairlines and the dim text of that mode from the tokens (`--hw-ink-3` for the hairline). `forced-colors`: the chosen tab has a 3 px `Highlight` bottom border in place of the underline, and not an outline, because the chosen tab is always the focused one and the outline is the 2 px keyboard focus ring (`Highlight`); every hairline is `CanvasText`. The dialog has no motion, so `motion-reduce` has nothing to stop. Sizes are in `rem`, so the UI scale moves the box and the tabs.
 
 **Credit.** The behaviour (the first start after an update, a tab for each version, the bounds of the notes) follows the What's New window of holzBar (https://github.com/holzcloud/holzBar). Nothing of its code is used.
 

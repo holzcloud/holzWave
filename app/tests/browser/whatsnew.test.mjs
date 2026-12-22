@@ -265,11 +265,13 @@ async function accessibilityCase(engine, page, url) {
   assert.notEqual(cue.line, "rgba(0, 0, 0, 0)");
   if (engine === "chromium") {
     await page.emulateMedia({ forcedColors: "active" });
-    const outline = await page.evaluate(() => {
-      const style = getComputedStyle(document.querySelector(".wn-tab[aria-selected=true]"));
-      return [style.outlineStyle, style.outlineWidth];
+    const cueBox = await page.evaluate(() => {
+      const tab = document.querySelector(".wn-tab[aria-selected=true]");
+      const style = getComputedStyle(tab);
+      return { bottom: [style.borderBottomStyle, style.borderBottomWidth], ring: tab.matches(":focus-visible") ? [style.outlineStyle, style.outlineWidth] : null };
     });
-    assert.deepEqual(outline, ["solid", "2px"], "forced colours draw the chosen tab with an outline");
+    assert.deepEqual(cueBox.bottom, ["solid", "3px"], "forced colours draw the chosen tab with a bottom border, not the outline");
+    if (cueBox.ring) assert.deepEqual(cueBox.ring, ["solid", "2px"], "the chosen tab keeps the 2 px keyboard focus ring");
     await page.emulateMedia({ forcedColors: "none" });
   }
   await page.keyboard.press("Escape");
