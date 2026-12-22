@@ -140,6 +140,8 @@ export default async function ({ page, url }) {
   await hiddenTabCase(page, url);
   await limitsCase(page, url);
   await ownTabCase(page, url);
+  await loneOutsideCase(page, url);
+  await exitedOutsideCase(page, url);
   await interruptedCases(page, url);
   await noticeCase(page, url); // last: it installs a fake clock that stays on the page
 }
@@ -481,6 +483,79 @@ async function lostPointerCase(page, url) {
 
 async function interruptedCases(page, url) {
   for (const one of [closedTabCase, switchedWorkspaceTabCase, exitedPaneCase, switchedWorkspacePaneCase, switchedTabPaneCase, escapeCase, lostPointerCase]) await one(page, url);
+}
+
+/**
+ * A pane that is alone in its tab and the only tab of its workspace are named to the shell like any other when they are
+ * over another window or released outside: the core decides whether the window goes with them or they stay.
+ */
+async function loneOutsideCase(page, url) {
+  const lone = {
+    ...HELD,
+    workspaces: [{ ...HELD.workspaces[0], pane_ids: [1] }, HELD.workspaces[1]],
+    tabs: [{ title: "one", active: true, focus: 1, pane_ids: [1] }],
+    focus: 1,
+    panes: [[1, { x: 0, y: 0, w: 1, h: 1 }]],
+    dividers: [],
+  };
+  for (const kind of ["pane", "tab"]) {
+    for (const [outcome, said] of [
+      [{ outcome: "handed", to: "window-2" }, ""],
+      [{ outcome: "cancelled" }, `${kind === "pane" ? "Pane" : "Tab"} stays here: it cannot get a window of its own`],
+    ]) {
+      await page.mouse.up();
+      await open(page, url);
+      await reset(page, lone);
+      await emit(page, "layout", lone);
+      await page.waitForFunction(() => document.querySelectorAll("#bar .tab-item").length === 1);
+      await page.evaluate((o) => window.__MOCK__.on("release_outside", () => o), outcome);
+      const box = await paneBox(page, lone.panes[0][1]);
+      const from = kind === "pane" ? { x: box.x + box.w - 100, y: box.y + 8 } : middleOf(await page.locator("#bar .tab").first().boundingBox());
+      const width = await page.evaluate(() => window.innerWidth);
+
+      await drag(page, from, { x: width + 50, y: 200 }, { release: false });
+      await page.waitForFunction(() => window.__MOCK__.callsOf("drag_over").length >= 1);
+      assert.deepEqual((await sent(page, "drag_over"))[0], { pane: 1, kind }, `a lone ${kind} over another window`);
+      await page.mouse.up();
+      await page.waitForFunction(() => window.__MOCK__.callsOf("release_outside").length === 1);
+      assert.deepEqual(await sent(page, "release_outside"), [{ pane: 1, kind }], `a lone ${kind} released outside`);
+      await page.waitForFunction((t) => document.querySelector("#status .seg.notice").textContent === t, said);
+      assert.deepEqual(await sent(page, "start_pane"), [], `a lone ${kind}: nothing is forgotten before a layout says so`);
+      assert.deepEqual(await sent(page, "move_pane"), []);
+      assert.deepEqual(await sent(page, "move_tab"), []);
+    }
+  }
+}
+
+/** The source pane exits, or its tab goes, while the drag is over another window: that window is told it is over. */
+async function exitedOutsideCase(page, url) {
+  const without = {
+    ...HELD,
+    workspaces: [{ ...HELD.workspaces[0], pane_ids: [2, 4] }, HELD.workspaces[1]],
+    tabs: [{ ...HELD.tabs[0], focus: 2, pane_ids: [2] }, HELD.tabs[2]],
+    focus: 2,
+    panes: [[2, { x: 0, y: 0, w: 1, h: 1 }]],
+    dividers: [],
+  };
+  for (const [what, from] of [
+    ["a pane", (h) => h.grip],
+    ["a tab", (h) => h.tab(1)],
+  ]) {
+    const h = await held(page, url);
+    await h.pick(await from(h));
+    await page.mouse.move(h.width + 50, 200, { steps: 6 });
+    await page.waitForFunction(() => window.__MOCK__.callsOf("drag_over").length >= 1);
+    assert.deepEqual(await sent(page, "drag_end"), [], `${what}: the drag goes on`);
+    await h.change(without);
+    await page.waitForFunction(() => window.__MOCK__.callsOf("drag_end").length === 1);
+    const polls = (await sent(page, "drag_over")).length;
+    await page.waitForTimeout(200);
+    assert.equal((await sent(page, "drag_over")).length, polls, `${what} that is gone: the shell is not asked again`);
+    await page.mouse.up();
+    await page.waitForTimeout(100);
+    assert.deepEqual(await sent(page, "release_outside"), [], `${what} that is gone: nothing is released`);
+    assert.equal((await sent(page, "drag_end")).length, 1, `${what}: the end is sent once`);
+  }
 }
 
 /**
