@@ -16,7 +16,7 @@ import {
 } from "./integratestate.js";
 import type { ChipText, ContextRow, ContextSummary, SegmentText, SelectKind, ToolEntry, ToolId } from "./integratestate.js";
 import { openIntegrationProfiles } from "./integrateprofiles.js";
-import { openPicker, pathRow } from "./integratepick.js";
+import { FIND_AGAIN, findAgainTitle, handSetPath, openPicker, pathRow } from "./integratepick.js";
 import type { Picker } from "./integratepick.js";
 import { requestAction } from "./integrateconfirm.js";
 import { loadTools, onHint, onTools, setTools, toolOf } from "./integratetools.js";
@@ -328,20 +328,34 @@ function canShell(row: ContextRow, entry: ToolEntry | null): boolean {
   return row.tool === "kube" && row.state === "found" && (entry?.verbs.some((v) => v.id === SHELL_VERB && v.effect === "read" && v.output === "terminal") ?? false);
 }
 
-/** The button of the line under the row: `Set path` for a tool that is not there. (`Shell` is an entry of the list of the context button.) */
+/**
+ * The buttons of the line under the row: `Set path` for a tool that is not there, and `Find automatically` while its path was set by
+ * hand. (`Shell` is an entry of the list of the context button.)
+ */
 function drawActs(node: HTMLElement, row: ContextRow, entry: ToolEntry | null): void {
   const acts = node.querySelector(".cx-acts") as HTMLElement;
   const wantPath = needsPath(row, entry);
-  const shape = wantPath ? "p" : "";
-  if (acts.dataset.shape === shape) return;
-  acts.dataset.shape = shape;
-  acts.replaceChildren();
-  if (wantPath) {
-    const b = button(acts, "cx-act", "Set path");
-    b.dataset.act = "path";
-    b.setAttribute("aria-expanded", String(pathOpen.has(row.tool)));
-    b.addEventListener("click", () => togglePath(row.tool));
+  const hand = handSetPath(entry);
+  const shape = `${wantPath ? "p" : ""}${hand === null ? "" : "c"}`;
+  if (acts.dataset.shape !== shape) {
+    const active = document.activeElement instanceof HTMLElement && acts.contains(document.activeElement) ? document.activeElement.dataset.act : undefined;
+    acts.dataset.shape = shape;
+    acts.replaceChildren();
+    if (wantPath) {
+      const b = button(acts, "cx-act", "Set path");
+      b.dataset.act = "path";
+      b.setAttribute("aria-expanded", String(pathOpen.has(row.tool)));
+      b.addEventListener("click", () => togglePath(row.tool));
+    }
+    if (hand !== null) {
+      const b = button(acts, "cx-act", FIND_AGAIN);
+      b.dataset.act = "clear";
+      b.addEventListener("click", () => void clearPath(row.tool));
+    }
+    if (active !== undefined) acts.querySelector<HTMLElement>(`[data-act="${active}"]`)?.focus({ preventScroll: true });
   }
+  const clear = acts.querySelector<HTMLElement>("[data-act=clear]");
+  if (clear && hand !== null) clear.title = findAgainTitle(hand);
 }
 
 /** The path field under a row, while the person has it open and the tool still needs a path. */
@@ -585,6 +599,30 @@ async function setPath(tool: ToolId): Promise<void> {
   try {
     setTools(await call<unknown>("integration_binary_set", { tool, path }));
     pathText.delete(tool);
+    say("", false);
+    void ask(true);
+  } catch (e) {
+    say(readFault(e).text, true);
+  } finally {
+    working = false;
+  }
+}
+
+/** Take a path set by hand back: the core forgets it and searches as it normally does. */
+async function clearPath(tool: ToolId): Promise<void> {
+  if (working) return;
+  working = true;
+  try {
+    const answer = await call<unknown>("integration_binary_clear", { tool });
+    const node = rowEls.get(tool);
+    const held = node?.querySelector("[data-act=clear]") === document.activeElement;
+    setTools(answer);
+    // The button had the keyboard and went with the answer: the first button left in the row takes it.
+    if (held && node && node.querySelector("[data-act=clear]") === null) {
+      const next = node.querySelector<HTMLElement>("button");
+      if (next) next.focus({ preventScroll: true });
+      else focusInput();
+    }
     say("", false);
     void ask(true);
   } catch (e) {

@@ -7,7 +7,7 @@
 import { call } from "./bridge.js";
 import { el } from "./dom.js";
 import { PICK_VERBS, pickerEntries, readFault, readRunAnswer, stateWords } from "./integratestate.js";
-import type { SelectKind, ToolId } from "./integratestate.js";
+import type { SelectKind, ToolEntry, ToolId } from "./integratestate.js";
 
 export interface PickerAction {
   label: string;
@@ -159,6 +159,19 @@ export interface PathRowOptions {
   again(): void;
   /** `Escape` in the field: the keyboard goes back to the terminal. */
   escape(): void;
+  /** The path that was set by hand and what `Find automatically` does with it; absent without such a path. */
+  clear?: { path: string; press(): void };
+}
+
+/** The button that takes a path set by hand back (design 6.11 and 6.25). */
+export const FIND_AGAIN = "Find automatically";
+
+/** Its `title`: what a press forgets. */
+export const findAgainTitle = (path: string): string => `Forget ${path} and search for the program again`;
+
+/** The path the person set for a tool, while the core can take it back: a build that runs no integration refuses that. */
+export function handSetPath(entry: ToolEntry | null): string | null {
+  return entry !== null && entry.state !== "unsupported" && entry.binary ? entry.binary : null;
 }
 
 /** The field for the absolute path of a program, `Set path` and `Check again`. The core checks the path; the page only sends it. */
@@ -193,5 +206,15 @@ export function pathRow(parent: HTMLElement, o: PathRowOptions): HTMLInputElemen
   again.dataset.field = "";
   again.textContent = "Check again";
   again.addEventListener("click", () => o.again());
+  if (o.clear) {
+    const { path, press } = o.clear;
+    const clear = el("button", "ig-pathbtn", row);
+    clear.type = "button";
+    clear.dataset.field = "";
+    clear.dataset.act = "clear";
+    clear.textContent = FIND_AGAIN;
+    clear.title = findAgainTitle(path);
+    clear.addEventListener("click", () => press());
+  }
   return input;
 }

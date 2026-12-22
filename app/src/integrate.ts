@@ -16,7 +16,7 @@ import {
 } from "./integratestate.js";
 import type { Fault, RowAction, Sel, SelectKind, ToolEntry, ToolId, ViewModel } from "./integratestate.js";
 import { requestAction } from "./integrateconfirm.js";
-import { openPicker, pathRow } from "./integratepick.js";
+import { handSetPath, openPicker, pathRow } from "./integratepick.js";
 import type { Picker } from "./integratepick.js";
 import { listedTools, loadTools, onHint, onTools, setTools, toolOf } from "./integratetools.js";
 import type { Hint } from "./integratetools.js";
@@ -207,7 +207,7 @@ export function integrationBlock(info: BlockInfo, root: HTMLElement, deps: Deps)
     p.textContent = text;
   };
 
-  /** The tool is not there: the places that were looked in, a field for a path, and the two buttons. */
+  /** The tool is not there: the places that were looked in, a field for a path and its buttons. */
   const drawMissing = (): void => {
     body.replaceChildren();
     const box = el("div", "ig-missing", body);
@@ -217,6 +217,7 @@ export function integrationBlock(info: BlockInfo, root: HTMLElement, deps: Deps)
       const list = el("ul", "ig-places", box);
       for (const place of entry.searched) el("li", "", list).textContent = place;
     }
+    const hand = handSetPath(entry);
     pathRow(box, {
       value: pathText,
       input: (v) => {
@@ -225,6 +226,7 @@ export function integrationBlock(info: BlockInfo, root: HTMLElement, deps: Deps)
       set: () => void setPath(),
       again: () => void checkAgain(),
       escape: () => focusInput(),
+      clear: hand === null ? undefined : { path: hand, press: () => void clearPath() },
     });
   };
 
@@ -264,6 +266,8 @@ export function integrationBlock(info: BlockInfo, root: HTMLElement, deps: Deps)
   const focusedAction = (): (() => void) | null => {
     const active = document.activeElement;
     if (!(active instanceof HTMLElement) || !body.contains(active) || active.dataset.act === undefined) return null;
+    // The button of a hand-set path is in no row.
+    if (active.dataset.act === "clear") return () => body.querySelector<HTMLElement>('[data-act="clear"]')?.focus({ preventScroll: true });
     const row = active.closest("tr");
     const key = model?.kind === "table" ? model.rows[Number(row?.dataset.i)]?.key : undefined;
     const at = active.dataset.act;
@@ -338,6 +342,28 @@ export function integrationBlock(info: BlockInfo, root: HTMLElement, deps: Deps)
       pathText = "";
       await run();
     } catch (e) {
+      refusal = readFault(e);
+      draw();
+    } finally {
+      working = false;
+    }
+  };
+
+  /** Take a path set by hand back: the core forgets it, searches as it normally does, and the block reads again. */
+  const clearPath = async (): Promise<void> => {
+    if (working) return;
+    working = true;
+    try {
+      const answer = await call<unknown>("integration_binary_clear", { tool: tool() });
+      const held = body.contains(document.activeElement);
+      refusal = null;
+      setTools(answer);
+      if (!alive) return;
+      // The button goes with the answer, so the keyboard goes back to the terminal.
+      if (held) focusInput();
+      await run();
+    } catch (e) {
+      if (!alive) return;
       refusal = readFault(e);
       draw();
     } finally {

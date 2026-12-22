@@ -80,5 +80,102 @@ export default async function ({ page, url, errors }) {
   assert.equal(await page.locator(`${kube} .cx-word[data-kind=missing]`).count(), 0, "no word of the page's own for it");
   assert.equal(await page.locator(`${kube} .cx-act[data-act=path]`).count(), 1);
   assert.equal(await page.locator(`${kube} .cx-state .cx-reason`).count(), 1, "the reason is on the line under the row, beside Set path");
+  assert.equal(await page.locator(".cx-act[data-act=clear]").count(), 0, "no path was set by hand: nothing to take back");
+
+  await handSetPath(page);
   assert.deepEqual(errors, [], "the page reported errors");
+}
+
+// ---- a path set by hand (design.md 6.11): the line under the row takes it back ----------------------------------------
+
+const HAND = "/opt/bin/kubectl";
+const talos = '.cx-row[data-tool="talos"]';
+const clear = `${kube} .cx-act[data-act=clear]`;
+let seq = 3;
+
+/** The core lists these tools and rows now. */
+async function listed(page, tools, rows) {
+  seq += 1;
+  await page.evaluate(([tools, rows, seq]) => {
+    window.__CX__.tools = tools;
+    window.__CX__.rows = rows;
+    window.__MOCK__.emit("integration", { seq, kind: "tools", tool: null, pane: null, code: null });
+    window.__MOCK__.emit("integration", { seq: seq + 1, kind: "context", tool: null, pane: null, code: null });
+  }, [tools, rows, seq]);
+  seq += 1;
+}
+
+async function handSetPath(page) {
+  const hand = [{ ...KUBE_FULL, path: HAND, place: "override", binary: HAND }, ...ALL_TOOLS.slice(1)];
+  const rows = [KUBE_ROW, row("talos", { context: "talos-prod", node: "node-1" })];
+  await listed(page, hand, rows);
+  await page.waitForSelector(clear);
+  await page.waitForFunction(() => document.querySelector('.cx-row[data-tool="kube"] .cx-sel')?.textContent === "prod-eu · payments");
+
+  // A found tool with a path set by hand has the line for this one button; a tool the search found has none.
+  assert.equal(await page.locator(clear).textContent(), "Find automatically");
+  assert.equal(await page.locator(clear).getAttribute("title"), `Forget ${HAND} and search for the program again`);
+  assert.equal(await page.locator(`${kube} .cx-state`).isVisible(), true);
+  assert.deepEqual(await page.locator(`${kube} .cx-state button`).allTextContents(), ["Find automatically"]);
+  assert.equal(await page.locator(`${talos} .cx-act`).count(), 0);
+  assert.equal(await page.locator(`${talos} .cx-state`).isHidden(), true);
+
+  // The size follows the hit floor: 28 px with a mouse, 44 px on a touch screen (`--hw-hit`).
+  assert.ok((await page.locator(clear).boundingBox()).height >= 28 - 0.5);
+  await page.evaluate(() => document.documentElement.style.setProperty("--hw-hit", "44px"));
+  const touch = await page.locator(clear).boundingBox();
+  assert.ok(touch.height >= 44 - 0.5 && touch.width >= 44 - 0.5, "the target follows the floor");
+  await page.evaluate(() => document.documentElement.style.removeProperty("--hw-hit"));
+
+  // A refusal is the core's sentence in the line under the section; the path and the button stay, the keyboard too.
+  await page.evaluate(() => {
+    window.__MOCK__.on("integration_binary_clear", () => {
+      throw { code: "failed", reason: "save", text: "The setting could not be saved." };
+    });
+  });
+  await page.keyboard.press("Shift");
+  await page.locator(clear).focus();
+  assert.equal(await page.locator(clear).evaluate((n) => n.matches(":focus-visible")), true);
+  const ring = await page.locator(clear).evaluate((n) => [getComputedStyle(n).outlineStyle, getComputedStyle(n).outlineWidth]);
+  assert.deepEqual(ring, ["solid", "2px"], "the keyboard focus draws the ring");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => document.querySelector(".cx-line")?.textContent === "The setting could not be saved.");
+  assert.equal(await page.locator(".cx-line").getAttribute("data-tone"), "warn");
+  assert.equal(await page.locator(clear).count(), 1, "the path stays");
+  assert.equal(await page.locator(clear).evaluate((n) => n === document.activeElement), true);
+
+  // Pressed again while the core is on it, also across a redraw: one call. The answer is drawn and the button goes.
+  await page.evaluate((found) => {
+    window.__MOCK__.on("integration_binary_clear", () => new Promise((resolve) => {
+      window.__CX__.release = () => {
+        window.__CX__.tools = found;
+        resolve(found);
+      };
+    }));
+  }, ALL_TOOLS);
+  const before = (await callsOf(page, "integration_binary_clear")).length;
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  const asked = (await callsOf(page, "integration_context")).length;
+  await listed(page, hand, rows);
+  await page.waitForFunction((n) => window.__MOCK__.callsOf("integration_context").length > n, asked);
+  await page.locator(clear).click();
+  assert.deepEqual((await callsOf(page, "integration_binary_clear")).slice(before), [{ tool: "kube" }], "one call, with the tool and nothing else");
+  await page.locator(clear).focus();
+  await page.evaluate(() => window.__CX__.release());
+  await page.waitForFunction(() => document.querySelector(".cx-act[data-act=clear]") === null);
+  assert.equal(await page.locator(`${kube} .cx-state`).isHidden(), true);
+  assert.equal(await page.locator(".cx-line").textContent(), "", "the old refusal is gone");
+  assert.equal(await page.evaluate(() => document.activeElement?.closest(".cx-row")?.getAttribute("data-tool")), "kube", "the keyboard stays in the row");
+  assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("cx-value")), true);
+
+  // A hand-set path that no longer works has both buttons: set another one, or search as usual.
+  await listed(page, [{ ...MISSING, binary: HAND }, ...ALL_TOOLS.slice(1)], [row("kube", { state: "not_found" })]);
+  await page.waitForSelector(`${kube} .cx-act[data-act=path]`);
+  await page.waitForSelector(clear);
+  assert.deepEqual(await page.locator(`${kube} .cx-acts button`).allTextContents(), ["Set path", "Find automatically"]);
+
+  // A build that runs no integration refuses the command, so it offers none.
+  await listed(page, [{ ...MISSING, state: "unsupported", binary: HAND }, ...ALL_TOOLS.slice(1)], [row("kube", { state: "not_found" })]);
+  await page.waitForFunction(() => document.querySelector(".cx-act[data-act=clear]") === null);
 }
