@@ -310,6 +310,7 @@ const PAIRS: &[Pair] = &[
     pair("answers.server", Side::Answer, "holzwave_host::server::ServerView", true),
     pair("answers.sign_in", Side::Answer, "holzwave_host::server::SignInView", true),
     pair("answers.sign_in_poll", Side::Answer, "holzwave_host::server::SignInPoll", true),
+    pair("answers.whats_new", Side::Answer, "WhatsNewView", true),
     pair("answers.sessions", Side::Answer, "Vec<SessionRow>", false),
     pair("answers.pane_connections", Side::Answer, "Vec<ConnView>", false),
     pair("answers.monitor", Side::Answer, "holzwave_core::monitor::Reading", true),
