@@ -38,6 +38,18 @@ export const MAX_NODES = 200_000;
  */
 export const MAX_BLOCK_NODES = 5_000;
 
+/** The text below `root` without what stands in a dropped element. A walker, not recursion: any depth is fine. */
+function textBelow(root: Element): string {
+  const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, (node) =>
+    node.nodeType === Node.ELEMENT_NODE && DROPPED.has((node as Element).localName) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
+  );
+  let out = "";
+  for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+    if (node.nodeType === Node.TEXT_NODE) out += node.textContent ?? "";
+  }
+  return out;
+}
+
 /** Whether `href` is a link the page may show: `http`, `https` or `mailto`, written out. */
 export function safeHref(href: string): boolean {
   const trimmed = href.trim();
@@ -49,14 +61,19 @@ export function appendSafe(html: string, into: Element): number {
   const doc = new DOMParser().parseFromString(`<!doctype html><body>${html}`, "text/html");
   let count = 0;
 
+  /** One text node, when the copy and the block still have room for it. */
+  const text = (value: string, to: Element, block: { n: number }): void => {
+    if (value === "" || count >= MAX_NODES || block.n >= MAX_BLOCK_NODES) return;
+    to.append(document.createTextNode(value));
+    count += 1;
+    block.n += 1;
+  };
+
   const copy = (from: Node, to: Element, depth: number, block: { n: number }): void => {
     for (const child of Array.from(from.childNodes)) {
       if (count >= MAX_NODES) return;
       if (child.nodeType === Node.TEXT_NODE) {
-        if (block.n >= MAX_BLOCK_NODES) continue;
-        to.append(document.createTextNode(child.textContent ?? ""));
-        count += 1;
-        block.n += 1;
+        text(child.textContent ?? "", to, block);
         continue;
       }
       if (child.nodeType !== Node.ELEMENT_NODE) continue;
@@ -66,7 +83,7 @@ export function appendSafe(html: string, into: Element): number {
       if (!ELEMENTS.has(tag) || depth >= MAX_DEPTH) {
         // Unwrapped: its text and its allowed children stay, the element itself does not; they count for the block around.
         if (depth < MAX_DEPTH) copy(src, to, depth + 1, block);
-        else to.append(document.createTextNode(src.textContent ?? ""));
+        else text(textBelow(src), to, block);
         continue;
       }
       // A block is never refused for the nodes of the block around it: it has its own count.
