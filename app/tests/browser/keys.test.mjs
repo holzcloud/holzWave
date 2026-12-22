@@ -229,14 +229,26 @@ async function editCase(page, url) {
   await modesFrame(page, focus, 2, { kitty_keyboard: true });
   assert.deepEqual(await commands(arrow("ArrowLeft", { altKey: true })), ["key"], "with Kitty keyboard flags Option+Left is a key for the program");
   // The other chords of the six step aside the same way.
-  // A Cmd chord nobody owns is neither a command nor a key on this page (as on the alternate screen), so Cmd+Left only stops being a step.
-  assert.deepEqual(await commands(arrow("ArrowLeft", { metaKey: true })), [], "with Kitty keyboard flags Cmd+Left is no edit step");
   assert.deepEqual(await commands(arrow("Backspace", { altKey: true })), ["key"], "with Kitty keyboard flags Option+Backspace is a key for the program");
+  // Cmd+Left and Cmd+Right are the exception: a program that reads its keys gets Home and End, pressed and released.
+  const homeEnd = (code, pane) => [
+    ["key", { pane, code, key: code, mods: 0, repeat: false, release: false, composing: false }],
+    ["key", { pane, code, key: code, mods: 0, repeat: false, release: true, composing: false }],
+  ];
+  assert.deepEqual(await hold(page, arrow("ArrowLeft", { metaKey: true }), 0), homeEnd("Home", focus), "with Kitty keyboard flags Cmd+Left is Home");
+  assert.deepEqual(await hold(page, arrow("ArrowRight", { metaKey: true }), 0), homeEnd("End", focus), "with Kitty keyboard flags Cmd+Right is End");
   // Both modes at once still go to the encoder.
   await modesFrame(page, focus, 3, { alt: true, kitty_keyboard: true });
   assert.deepEqual(await commands(arrow("ArrowLeft", { altKey: true })), ["key"], "on the alternate screen with the flags Option+Left is a key");
+  assert.deepEqual(await hold(page, arrow("ArrowLeft", { metaKey: true }), 0), homeEnd("Home", focus), "with both modes Cmd+Left is Home");
+  assert.deepEqual(await hold(page, arrow("ArrowRight", { metaKey: true }), 0), homeEnd("End", focus), "with both modes Cmd+Right is End");
+  // The alternate screen alone.
+  await modesFrame(page, focus, 5, { alt: true });
+  assert.deepEqual(await hold(page, arrow("ArrowLeft", { metaKey: true }), 0), homeEnd("Home", focus), "on the alternate screen Cmd+Left is Home");
+  assert.deepEqual(await hold(page, arrow("ArrowRight", { metaKey: true }), 0), homeEnd("End", focus), "on the alternate screen Cmd+Right is End");
+  await modesFrame(page, focus, 6, { alt: true, kitty_keyboard: true });
   // Popping the flags gives the chords back to the shell's line editor.
-  await modesFrame(page, focus, 4, {});
+  await modesFrame(page, focus, 7, {});
   assert.deepEqual(await steps(arrow("ArrowLeft", { altKey: true })), [["send_edit", "word_back"]], "Option+Left steps again without the flags");
   assert.deepEqual(await steps(arrow("ArrowLeft", { metaKey: true })), [["send_edit", "line_start"]], "Cmd+Left steps again without the flags");
   assert.deepEqual(await steps(arrow("Backspace", { altKey: true })), [["send_edit", "delete_word_back"]], "Option+Backspace steps again without the flags");

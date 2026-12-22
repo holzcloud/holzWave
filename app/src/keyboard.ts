@@ -280,7 +280,8 @@ function onKeyDown(e: KeyboardEvent): void {
     // A program that reads its keys itself (one on the alternate screen such as vim, less or htop, or one that pushed Kitty
     // keyboard flags on the normal screen such as fish 4) gets the encoded key, and a text field of the page (the name
     // editor, the search bar) edits its own line: neither gets the shell's line-editing bytes.
-    if (id !== undefined && EDIT_STEPS.has(id) && (programReadsKeys() || inOtherField(e.target))) continue;
+    // The two line actions are the exception for a program: they send Home and End as keys (see LINE_KEYS).
+    if (id !== undefined && EDIT_STEPS.has(id) && (inOtherField(e.target) || (programReadsKeys() && !LINE_KEYS.has(id)))) continue;
     // Copy and paste in a text field of the page are the field's own, with the browser's default.
     if (id !== undefined && CLIPBOARD_ACTIONS.has(id) && inOtherField(e.target)) continue;
     // A function key alone (or with Shift) is what a program such as htop or mc reads for itself: while one is on the alternate
@@ -758,6 +759,15 @@ const EDIT_STEPS: ReadonlyMap<string, string> = new Map([
   ["edit.delete_to_line_start", "delete_to_line_start"],
 ]);
 
+/**
+ * The key a program that reads its keys gets for the two line actions: a chord that means "go to the start or the end of the line"
+ * (Cmd+Left, Cmd+Right, or whatever the person bound) is Home or End for a program that understands keys, with no modifier.
+ */
+const LINE_KEYS: ReadonlyMap<string, string> = new Map([
+  ["edit.line_start", "Home"],
+  ["edit.line_end", "End"],
+]);
+
 const EDIT_TITLES: ReadonlyMap<string, string> = new Map([
   ["edit.word_back", "Move one word back"],
   ["edit.word_forward", "Move one word forward"],
@@ -793,7 +803,16 @@ function registerEditActions(): void {
       title: EDIT_TITLES.get(id) ?? id,
       run: () => {
         const pane = state.view?.focus;
-        if (pane !== undefined) inOrder(pane, () => void call("send_edit", { pane, action: step }).catch(() => {}));
+        if (pane === undefined) return;
+        const key = LINE_KEYS.get(id);
+        if (key !== undefined && programReadsKeys()) {
+          // Both halves go out here, so the key is not in `pressed` and the later keyup of the chord sends nothing.
+          const press: KeyPayload = { code: key, key, mods: 0, repeat: false, release: false, composing: false };
+          sendKeyPayload(pane, press);
+          sendKeyPayload(pane, { ...press, release: true });
+          return;
+        }
+        inOrder(pane, () => void call("send_edit", { pane, action: step }).catch(() => {}));
       },
     });
   }
