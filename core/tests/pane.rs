@@ -15,6 +15,7 @@ mod common;
 
 use std::process::Command;
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, ThreadId};
 use std::time::{Duration, Instant};
@@ -24,7 +25,10 @@ use holzwave_core::engine::{
     CopyOp, CopyState, DomKey, EngineTheme, KeyEvent, Mods, PasteOutcome, Screen, SearchOp, SearchState, SelectMode,
     SelectOp, TerminalEngine, Update,
 };
-use holzwave_core::pane::{EditAction, PaneEvent, PaneHandle, PaneSpec, REPLY_BACKLOG};
+use holzwave_core::conn::{Link, NullLink};
+use holzwave_core::pane::{
+    EditAction, PaneEvent, PaneHandle, PaneSink, PaneSpec, REPLY_BACKLOG, RemoteAttach, RemoteTarget,
+};
 use holzwave_core::queue::OUTPUT_LIMIT;
 use holzwave_core::wire::{FrameMsg, RowMsg};
 use holzwave_core::Color;
@@ -587,6 +591,8 @@ struct CountingEngine {
 struct Script {
     /// The answer to every chunk of output, as if each had held a query.
     reply: Vec<u8>,
+    /// The first resize waits until something arrives here: an engine thread that is busy.
+    first_resize: Option<Receiver<()>>,
 }
 
 impl CountingEngine {
@@ -611,6 +617,9 @@ impl TerminalEngine for CountingEngine {
 
     fn resize(&mut self, cols: u16, rows: u16, _cell_px: (u32, u32)) -> holzwave_core::Result<()> {
         self.spy.resizes.lock().unwrap().push((cols, rows));
+        if let Some(release) = self.script.first_resize.take() {
+            let _ = release.recv_timeout(WAIT);
+        }
         self.size = (cols, rows);
         self.reset = true;
         Ok(())
@@ -1565,6 +1574,59 @@ fn the_notice_of_a_held_pane_arrives_although_no_frame_is_acknowledged() {
     let pane = spawn(spec, &probe);
 
     assert!(wait_until(WAIT, || probe.has_text("exited with status 1")), "the notice never arrived: {:?}", probe.events());
+    pane.close();
+    assert!(pane.join(Duration::from_secs(3)));
+}
+
+// ---- a session on a server: the size it names comes from the network --------------------------------------
+
+/// A session on a server with nothing behind it, whose sink the test keeps and calls as the link would.
+#[derive(Clone, Default)]
+struct Held(Arc<Mutex<Option<PaneSink>>>);
+
+impl RemoteAttach for Held {
+    fn link(&self, _: u32, _: Option<u32>, _: (u16, u16), sink: PaneSink) -> holzwave_core::Result<Box<dyn Link>> {
+        *self.0.lock().unwrap() = Some(sink);
+        Ok(Box::new(NullLink::new()))
+    }
+
+    fn host(&self) -> String {
+        "server.example".into()
+    }
+}
+
+impl Held {
+    fn sink(&self) -> PaneSink {
+        self.0.lock().unwrap().clone().expect("the pane asked for its link")
+    }
+
+    /// The spec of a pane that shows a session of this server.
+    fn spec(&self) -> PaneSpec {
+        let target = RemoteTarget { session: 1, tail: None, attach: Arc::new(self.clone()) };
+        PaneSpec { remote: Some(target), ..PaneSpec::new("unused", 80, 24) }
+    }
+}
+
+#[test]
+fn only_the_newest_size_of_a_session_waits_for_a_busy_pane() {
+    let probe = Probe::default();
+    let session = Held::default();
+    let (release, first_resize) = mpsc::channel();
+    let script = Script { first_resize: Some(first_resize), ..Script::default() };
+    let (pane, spy) = spawn_scripted(session.spec(), &probe, script);
+    let sink = session.sink();
+    sink.grid(90, 30);
+    assert!(wait_until(WAIT, || !spy.resizes.lock().unwrap().is_empty()), "the engine never got the size");
+
+    // The engine thread is inside that resize while the server goes on naming sizes.
+    for n in 0..10_000u16 {
+        sink.grid(100 + n % 2, 30);
+    }
+    release.send(()).expect("the engine waits");
+    pane.selection_text().expect("answered after every size before it");
+
+    let resizes = spy.resizes.lock().unwrap().clone();
+    assert_eq!(resizes, [(90, 30), (101, 30)], "{} sizes were queued", resizes.len());
     pane.close();
     assert!(pane.join(Duration::from_secs(3)));
 }

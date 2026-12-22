@@ -304,8 +304,11 @@ impl PaneSink {
     /// The grid of the session is `cols` by `rows`: the engine takes that size (clamped), without telling the link, so that a
     /// watcher follows the session and a writer's own resize is not sent back. Handled before output that is still queued,
     /// which is what a size that comes before the snapshot needs.
+    ///
+    /// The server decides how often this is called, so a size that is still waiting is replaced, never queued behind.
     pub fn grid(&self, cols: u16, rows: u16) {
-        self.queue.push_control(Control::Grid { cols: cols.clamp(MIN_COLS, MAX_DIM), rows: rows.clamp(MIN_ROWS, MAX_DIM) });
+        let grid = Control::Grid { cols: cols.clamp(MIN_COLS, MAX_DIM), rows: rows.clamp(MIN_ROWS, MAX_DIM) };
+        self.queue.push_control_over(grid, |last| matches!(last, Control::Grid { .. }));
     }
 
     /// [`PaneSink::grid`] for a size that changes in the middle of the stream: handled once every byte queued so far has been

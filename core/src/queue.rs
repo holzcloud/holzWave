@@ -11,7 +11,8 @@
 //!   then stops reading, the kernel's PTY buffer fills and the child blocks in its own `write`. That is the
 //!   intended backpressure; the queue never grows past the limit plus one chunk.
 //! - **Control**: small messages from the shell (keys, resize, close). They are unbounded and never block, and
-//!   [`PaneQueue::pop`] hands them out before any output, so input is never stuck behind a flood.
+//!   [`PaneQueue::pop`] hands them out before any output, so input is never stuck behind a flood. A sender that is
+//!   not held to a person's pace uses [`PaneQueue::push_control_over`], so that its messages cannot pile up.
 //!
 //! The end of the output is part of the queue's state and not a control message, because control messages are
 //! delivered first: [`PaneQueue::finish`] must stay ordered after every chunk that is already queued.
@@ -100,6 +101,22 @@ impl<C> PaneQueue<C> {
             return false;
         }
         inner.control.push_back(control);
+        self.consumer.notify_one();
+        true
+    }
+
+    /// [`push_control`](Self::push_control) for a message of which only the newest matters: it takes the place of the
+    /// last waiting control message when `replaces` says so of that one. Only the last one is looked at, so the order
+    /// against every other message stays.
+    pub fn push_control_over(&self, control: C, replaces: impl FnOnce(&C) -> bool) -> bool {
+        let mut inner = self.lock();
+        if inner.closed {
+            return false;
+        }
+        match inner.control.back_mut() {
+            Some(last) if replaces(last) => *last = control,
+            _ => inner.control.push_back(control),
+        }
         self.consumer.notify_one();
         true
     }

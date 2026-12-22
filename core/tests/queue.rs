@@ -320,3 +320,16 @@ fn a_huge_timeout_does_not_overflow() {
     assert!(q.push_control(1));
     assert_eq!(consumer.join().unwrap(), Popped::Control(1));
 }
+
+#[test]
+fn a_message_of_which_only_the_newest_matters_replaces_the_one_waiting_last() {
+    let q: PaneQueue<u32> = PaneQueue::new();
+    let odd = |last: &u32| last % 2 == 1;
+    assert!(q.push_control_over(1, odd), "nothing waits: it is queued");
+    assert!(q.push_control_over(3, odd), "the last one is odd: it is replaced");
+    assert!(q.push_control(4));
+    assert!(q.push_control_over(5, odd), "the last one is even: it stays, and so does the order");
+    assert_eq!(pop_all_ready(&q), ["control 3", "control 4", "control 5", "timeout"]);
+    q.close();
+    assert!(!q.push_control_over(7, odd), "a closed queue takes nothing");
+}
