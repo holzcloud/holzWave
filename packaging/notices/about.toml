@@ -608,35 +608,35 @@ license = "MIT"
 path = "@VENDOR@/rustls-rustls-platform-verifier-252e25161a91af476cbea620e29d277592d27ec7/LICENSE-MIT"
 checksum = "1c7cf76689c837a68ed8d704994e52a0f2940c087958f860d17f3186afbdcc0c"
 
-# github.com/kanidm/webauthn-rs at ed367d0316a9 (webauthn-attestation-ca 0.6.2, webauthn-authenticator-rs 0.6.2, webauthn-rs 0.6.2, webauthn-rs-core 0.6.2, webauthn-rs-proto 0.6.2).
+# github.com/kanidm/webauthn-rs at 39b46e4a632b (webauthn-attestation-ca 0.6.3, webauthn-authenticator-rs 0.6.3, webauthn-rs 0.6.3, webauthn-rs-core 0.6.3, webauthn-rs-proto 0.6.3).
 [webauthn-attestation-ca.clarify]
 license = "MPL-2.0"
 [[webauthn-attestation-ca.clarify.files]]
-path = "@VENDOR@/kanidm-webauthn-rs-ed367d0316a946c86dd402404a9abbafbcc2165d/LICENSE.md"
+path = "@VENDOR@/kanidm-webauthn-rs-39b46e4a632bccd29b45b12e3aaa28cecbd85c01/LICENSE.md"
 checksum = "32ee9dbf6196874fc9d406c54a888a6c4cbb9aa4a7f35b46befeaff43a78fe85"
 
 [webauthn-authenticator-rs.clarify]
 license = "MPL-2.0"
 [[webauthn-authenticator-rs.clarify.files]]
-path = "@VENDOR@/kanidm-webauthn-rs-ed367d0316a946c86dd402404a9abbafbcc2165d/LICENSE.md"
+path = "@VENDOR@/kanidm-webauthn-rs-39b46e4a632bccd29b45b12e3aaa28cecbd85c01/LICENSE.md"
 checksum = "32ee9dbf6196874fc9d406c54a888a6c4cbb9aa4a7f35b46befeaff43a78fe85"
 
 [webauthn-rs.clarify]
 license = "MPL-2.0"
 [[webauthn-rs.clarify.files]]
-path = "@VENDOR@/kanidm-webauthn-rs-ed367d0316a946c86dd402404a9abbafbcc2165d/LICENSE.md"
+path = "@VENDOR@/kanidm-webauthn-rs-39b46e4a632bccd29b45b12e3aaa28cecbd85c01/LICENSE.md"
 checksum = "32ee9dbf6196874fc9d406c54a888a6c4cbb9aa4a7f35b46befeaff43a78fe85"
 
 [webauthn-rs-core.clarify]
 license = "MPL-2.0"
 [[webauthn-rs-core.clarify.files]]
-path = "@VENDOR@/kanidm-webauthn-rs-ed367d0316a946c86dd402404a9abbafbcc2165d/LICENSE.md"
+path = "@VENDOR@/kanidm-webauthn-rs-39b46e4a632bccd29b45b12e3aaa28cecbd85c01/LICENSE.md"
 checksum = "32ee9dbf6196874fc9d406c54a888a6c4cbb9aa4a7f35b46befeaff43a78fe85"
 
 [webauthn-rs-proto.clarify]
 license = "MPL-2.0"
 [[webauthn-rs-proto.clarify.files]]
-path = "@VENDOR@/kanidm-webauthn-rs-ed367d0316a946c86dd402404a9abbafbcc2165d/LICENSE.md"
+path = "@VENDOR@/kanidm-webauthn-rs-39b46e4a632bccd29b45b12e3aaa28cecbd85c01/LICENSE.md"
 checksum = "32ee9dbf6196874fc9d406c54a888a6c4cbb9aa4a7f35b46befeaff43a78fe85"
 
 # github.com/wravery/webview2-rs at edc2caf88617 (webview2-com 0.39.1, webview2-com-sys 0.39.1).
