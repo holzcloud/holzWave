@@ -54,6 +54,8 @@
 :root.layout-phone .dlg.whatsnew .dlg-actions { margin-top: 0; padding: .5rem .833rem calc(.5rem + var(--hw-inset-bottom, 0px)); }
 
 @media (forced-colors: active) {
-  .dlg.whatsnew .wn-tab[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  /* The chosen tab is always the focused one (roving tabindex), so its cue must not use the outline: that is the keyboard focus ring. */
+  .dlg.whatsnew .wn-tab[aria-selected="true"] { border-bottom: 3px solid Highlight; }
+  .dlg.whatsnew .wn-tab:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
   .dlg.whatsnew .wn-tab, .whatsnew .wn-release + .wn-release, .dlg.whatsnew .dlg-actions, :root.layout-phone .dlg.whatsnew .dlg-title { border-color: CanvasText; }
 }
