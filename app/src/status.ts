@@ -5,6 +5,7 @@
 // title bar. The mode segment names copy mode (`COPY`, or `SELECT` while a selection is being extended) and is empty,
 // so not shown, otherwise: the word is the cue, not a colour. A notice (a refused tear-off) takes the segment after
 // it for a few seconds and goes by itself. It is rendered from `state`; every text is put in with `textContent`.
+import { runAction } from "./actions.js";
 import { getCopyMode } from "./copymode.js";
 import { connSummary, paneConns } from "./connstate.js";
 import { el, setAttr, setText, stageTop } from "./dom.js";
@@ -37,14 +38,26 @@ const panes = seg("panes");
 const renderer = seg("renderer");
 const encoding = seg("encoding");
 const version = seg("version");
-strip.append(modeSeg, noticeSeg, conns, panes, renderer, encoding, version);
+// The visible way into the Settings dialog (docs/design.md 6.40): a button, the last segment at every width. It runs the action the
+// chord and the palette entry run, so the dialog opens the one way.
+const settingsSeg = el("button", "seg label settings-seg");
+settingsSeg.type = "button";
+settingsSeg.textContent = "Settings…";
+settingsSeg.setAttribute("aria-label", "Settings");
+settingsSeg.addEventListener("click", () => {
+  runAction("settings.open");
+});
+strip.append(modeSeg, noticeSeg, conns, panes, renderer, encoding, version, settingsSeg);
 
-/** The place of the vault's chip on a tablet (docs/design.md 6.6): one segment at the end of the strip, made when it is first asked for. */
+/**
+ * The place of the vault's chip on a tablet (docs/design.md 6.6): one segment at the end of the strip, made when it is first asked for.
+ * The `Settings…` button stays the last segment (6.40), so the chip is put before it.
+ */
 let chipSeg: HTMLElement | null = null;
 export function chipSlot(): HTMLElement {
   if (!chipSeg) {
     chipSeg = seg("vault-seg");
-    strip.append(chipSeg);
+    settingsSeg.before(chipSeg);
   }
   return chipSeg;
 }

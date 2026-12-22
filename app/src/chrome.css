@@ -187,6 +187,12 @@
 #status .seg.notice { color: var(--hw-ink); font-weight: 700; }
 #status .seg.encoding { margin-left: auto; border-left: 1px solid var(--hw-line); }
 #status .seg:last-child { border-right: 0; }
+/* The `Settings…` button, the last segment (docs/design.md 6.40): a button that looks like the other segments. Its hairline at the left
+   is the right border of the segment before it, so it has no border of its own (two would be 2 px). */
+#status button.settings-seg {
+  flex: none; font: inherit; letter-spacing: inherit; text-transform: uppercase; color: inherit; background: none; border: 0;
+  border-radius: 0; cursor: pointer; padding: 0 .833rem; line-height: calc(var(--hw-hit) - 1px); white-space: nowrap;
+}
 /* The strip gives way from the right: under 40 rem the renderer is not drawn, under 30 rem the encoding goes too and the version
    starts the right group. The pane count, the connections, the context segments, the mode word and a notice stay. */
 @container (max-width: 40rem) {
