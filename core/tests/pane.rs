@@ -27,8 +27,10 @@ use holzwave_core::engine::{
 };
 use holzwave_core::conn::{Link, NullLink};
 use holzwave_core::pane::{
-    EditAction, PaneEvent, PaneHandle, PaneSink, PaneSpec, REPLY_BACKLOG, RemoteAttach, RemoteTarget, TITLE_GAP,
+    EditAction, MIN_TAP_QUEUE_BYTES, PaneEvent, PaneHandle, PaneSink, PaneSpec, REPLY_BACKLOG, RemoteAttach,
+    RemoteTarget, TITLE_GAP, TapMsg,
 };
+use holzwave_core::textread::TextRegion;
 use holzwave_core::queue::OUTPUT_LIMIT;
 use holzwave_core::wire::{FrameMsg, RowMsg};
 use holzwave_core::Color;
@@ -1712,5 +1714,28 @@ fn the_last_title_of_a_program_arrives_before_the_pane_ends() {
     let at = events.iter().position(|e| *e == PaneEvent::Title(newest.clone()));
     let exit = events.iter().position(|e| matches!(e, PaneEvent::Exited { .. }));
     assert!(at.is_some() && at < exit, "{newest} is missing or late: {:?}", probe.titles());
+    assert!(pane.join(Duration::from_secs(3)));
+}
+
+#[test]
+fn a_tap_that_is_not_read_keeps_small_pieces_of_output_together() {
+    let probe = Probe::default();
+    let pane = spawn(PaneSpec { headless: true, ..spec_sh("sleep 30") }, &probe);
+    let tap = pane.attach_tap(0, 1 << 20, MIN_TAP_QUEUE_BYTES).expect("tap");
+    // Each notice is fed on its own, like a program that writes a few bytes at a time.
+    for _ in 0..1000 {
+        pane.notice("x").expect("notice");
+    }
+    pane.read_text(TextRegion::LastRows(1), 100).expect("answered after every notice before it");
+
+    let mut pieces = Vec::new();
+    while let Some(TapMsg::Bytes(bytes)) = tap.rx.recv(Duration::ZERO) {
+        pieces.push(bytes);
+    }
+    let bytes: usize = pieces.iter().map(Vec::len).sum();
+    assert!(bytes >= 1000 * 10, "every byte is there: {bytes}");
+    assert!(pieces.iter().all(|piece| piece.len() <= MIN_TAP_QUEUE_BYTES), "a piece is at most one read");
+    assert!(pieces.len() <= 2, "{bytes} bytes wait in {} pieces", pieces.len());
+    pane.close();
     assert!(pane.join(Duration::from_secs(3)));
 }

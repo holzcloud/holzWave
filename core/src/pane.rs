@@ -469,7 +469,7 @@ pub enum TapEnd {
 /// What a tap yields.
 #[derive(Debug, PartialEq, Eq)]
 pub enum TapMsg {
-    /// Bytes the engine was fed, in order, as the reader of the PTY handed them over (at most 64 KiB each).
+    /// Bytes the engine was fed, in order, at most 64 KiB each: what a reader has not taken yet is joined.
     Bytes(Vec<u8>),
     /// The end. Yielded once the queue is empty and again on every later call.
     End(TapEnd),
@@ -519,7 +519,11 @@ impl TapSink {
             state.end = Some(TapEnd::Overflow);
         } else {
             state.bytes += chunk.len();
-            state.chunks.push_back(chunk.to_vec());
+            // Small pieces are joined: a queue of pieces of a few bytes each would take many times its bound in memory.
+            match state.chunks.back_mut() {
+                Some(last) if last.len() + chunk.len() <= READ_CHUNK => last.extend_from_slice(chunk),
+                _ => state.chunks.push_back(chunk.to_vec()),
+            }
         }
         self.shared.ready.notify_one();
         state.end.is_none()
