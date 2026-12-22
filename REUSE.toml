@@ -30,6 +30,15 @@ precedence = "override"
 SPDX-FileCopyrightText = "2026 holzcloud.ch"
 SPDX-License-Identifier = "GPL-3.0-only"
 
+# The golden file of the text cleaner: its tables are derived from the Unicode data files.
+[[annotations]]
+path = [
+    "app/tests/fixtures/safetext.json",
+]
+precedence = "override"
+SPDX-FileCopyrightText = ["2026 holzcloud.ch", "1991-2026 Unicode, Inc."]
+SPDX-License-Identifier = "GPL-3.0-only AND Unicode-3.0"
+
 # Notices: they quote the licence texts of other authors, which keep their own terms.
 [[annotations]]
 path = [

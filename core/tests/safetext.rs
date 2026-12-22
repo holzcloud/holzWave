@@ -9,6 +9,9 @@
 
 mod common;
 
+use std::fmt::Write as _;
+
+use common::{Xorshift64, fixtures_dir, update_fixtures};
 use holzwave_core::engine::{MAX_EVENT_BYTES, sanitize_program_text};
 use holzwave_core::layout::{Layout, LoadStatus};
 use holzwave_core::profiles::{Profile, Profiles};
@@ -278,4 +281,267 @@ fn a_connection_still_loses_nothing_it_did_not_lose_before() {
 fn a_notice_line_shows_controls_as_gaps_and_nothing_hidden() {
     assert_eq!(safetext::clean_line("a\r\nb\u{202E}c\u{1B}[31m", MAX_EVENT_BYTES), "a  bc [31m");
     assert_eq!(safetext::clean_line(&"\u{00E9}".repeat(10), 5), "\u{00E9}\u{00E9}");
+}
+
+// ---- the property: generated strings ----
+
+const ZWNJ: char = '\u{200C}';
+const ZWJ: char = '\u{200D}';
+const BLACK_FLAG: char = '\u{1F3F4}';
+
+fn joiner(c: char) -> bool {
+    c == ZWNJ || c == ZWJ
+}
+
+fn tag(c: char) -> bool {
+    matches!(c, '\u{E0020}'..='\u{E007F}')
+}
+
+fn selector(c: char) -> bool {
+    safetext::in_ranges(c, safetext::VARIATION_SELECTORS)
+}
+
+fn base(c: char) -> bool {
+    !c.is_ascii() && !c.is_whitespace()
+}
+
+/// What is wrong with an output, or `None`: the rules of the module read once more, from the outside and on the result.
+fn stray(text: &str) -> Option<String> {
+    let chars: Vec<char> = text.chars().collect();
+    let at = |i: usize| chars.get(i).copied();
+    let before = |i: usize, back: usize| i.checked_sub(back).and_then(at);
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        let wrong = |why: &str| Some(format!("U+{:04X} at {i}: {why}", u32::from(c)));
+        if c.is_control() {
+            return wrong("a control character");
+        }
+        if joiner(c) {
+            let joins = |n: char| base(n) && !joiner(n) && !tag(n);
+            let between = before(i, 1).is_some_and(joins) && at(i + 1).is_some_and(|n| joins(n) && !selector(n));
+            let chillu = c == ZWJ
+                && before(i, 1) == Some('\u{0D4D}')
+                && before(i, 2).is_some_and(|p| safetext::in_ranges(p, safetext::CHILLU_CONSONANTS))
+                && !at(i + 1).is_some_and(|n| joiner(n) || tag(n) || selector(n));
+            if !between && !chillu {
+                return wrong("a joiner that joins nothing");
+            }
+        } else if selector(c) {
+            let Some(p) = before(i, 1) else { return wrong("a selector at the start") };
+            let fits = !selector(p)
+                && !joiner(p)
+                && !tag(p)
+                && if c == '\u{FE0E}' || c == '\u{FE0F}' {
+                    safetext::in_ranges(p, safetext::EMOJI) && (!p.is_ascii() || at(i + 1) == Some('\u{20E3}'))
+                } else {
+                    base(p)
+                };
+            if !fits {
+                return wrong("a selector without its base");
+            }
+        } else if tag(c) {
+            let rest: String = chars[i..].iter().collect();
+            let Some(sequence) = safetext::TAG_SEQUENCES.iter().find(|s| rest.starts_with(**s)) else {
+                return wrong("a tag outside a flag");
+            };
+            if before(i, 1) != Some(BLACK_FLAG) {
+                return wrong("a tag sequence without its flag");
+            }
+            i += sequence.chars().count();
+            continue;
+        } else if safetext::is_invisible(c) {
+            return wrong("a character with nothing to show");
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Pieces that must survive next to each other.
+const WHOLE: &[&str] = &[
+    "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}",
+    "\u{1F3F3}\u{FE0F}\u{200D}\u{1F308}",
+    "\u{1F1E8}\u{1F1ED}",
+    "\u{1F3F4}\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}",
+    "1\u{FE0F}\u{20E3}",
+    "\u{0645}\u{06CC}\u{200C}\u{0631}\u{0648}\u{0645}",
+    "\u{0915}\u{094D}\u{200D}\u{0937}",
+    "\u{0D28}\u{0D4D}\u{200D}",
+    "\u{05E9}\u{05B8}\u{05C1}\u{05DC}",
+    "\u{0627}\u{0644}\u{0652}\u{0639}\u{064E}",
+    "e\u{0301}",
+    "\u{845B}\u{E0100}",
+    "vim",
+];
+
+/// Single characters and fragments, to be put together at random.
+const PARTS: &[&str] = &[
+    "a", "b", " ", "1", "#", ".", "\u{00A9}", "\u{00A0}", "\u{3000}", "\u{1F468}", "\u{1F469}", "\u{2764}", "\u{1F3F3}",
+    "\u{1F3FD}", "\u{1F1E8}", "\u{1F3F4}", "\u{0645}", "\u{06CC}", "\u{0915}", "\u{0937}", "\u{094D}", "\u{05E9}",
+    "\u{05B8}", "\u{0639}", "\u{064E}", "\u{0D15}", "\u{0D28}", "\u{0D4D}", "\u{845B}", "\u{1820}", "\u{0301}", "\u{20E3}",
+    "\u{200C}", "\u{200D}", "\u{200D}", "\u{200D}", "\u{FE0E}", "\u{FE0F}", "\u{FE0F}", "\u{FE00}", "\u{E0100}",
+    "\u{180B}", "\u{E0067}", "\u{E0062}", "\u{E0065}", "\u{E006E}", "\u{E007F}", "\u{E0001}", "\u{E0041}",
+    "\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}", "\u{0}", "\u{7}", "\u{1B}", "\u{7F}", "\u{85}", "\u{9B}",
+    "\n",
+];
+
+/// One character of a table, any of them: every stripped character is drawn, not only the well known ones.
+fn any_of(random: &mut Xorshift64, ranges: &[(u32, u32)]) -> char {
+    loop {
+        let (first, last) = ranges[random.below(ranges.len())];
+        let span = usize::try_from(last - first).expect("a range") + 1;
+        let code = first + u32::try_from(random.below(span)).expect("inside the range");
+        if let Some(c) = char::from_u32(code) {
+            return c;
+        }
+    }
+}
+
+fn generate(random: &mut Xorshift64) -> String {
+    let mut text = String::new();
+    for _ in 0..random.below(24) {
+        match random.below(10) {
+            0 => text.push_str(WHOLE[random.below(WHOLE.len())]),
+            1 => text.push(any_of(random, safetext::INVISIBLE)),
+            2 => text.push(any_of(random, safetext::VARIATION_SELECTORS)),
+            _ => text.push_str(PARTS[random.below(PARTS.len())]),
+        }
+    }
+    // Now and then a long one, so that the cut falls somewhere inside the pieces.
+    if random.chance(4) && !text.is_empty() {
+        let times = 4500 / text.len() + 2 + random.below(3);
+        text = format!("{}{}", "x".repeat(random.below(64)), text.repeat(times));
+    }
+    text
+}
+
+fn is_subsequence(part: &str, whole: &str) -> bool {
+    let mut rest = whole.chars();
+    part.chars().all(|c| rest.any(|w| w == c))
+}
+
+#[test]
+fn generated_text_comes_out_clean_shorter_and_stable() {
+    const SEED: u64 = 0x5AFE_7E87;
+    let mut random = Xorshift64::new(SEED);
+    let (mut joiners, mut selectors, mut tags, mut cuts) = (0, 0, 0, 0);
+    for case in 0..20_000 {
+        let input = generate(&mut random);
+        let out = sanitize_program_text(&input);
+        let context = || format!("seed {SEED:#x}, case {case}: {:?} gave {:?}", short(&input), short(&out));
+        assert!(out.len() <= input.len() && out.len() <= MAX_EVENT_BYTES, "{}", context());
+        assert_eq!(sanitize_program_text(&out), out, "not a fixed point: {}", context());
+        assert_eq!(stray(&out), None, "{}", context());
+        assert!(is_subsequence(&out, &input), "a character appeared: {}", context());
+        // Cutting while cleaning and cutting what was cleaned give the same text.
+        let whole = safetext::clean_limited(&input, usize::MAX, usize::MAX);
+        assert_eq!(safetext::clean_limited(&whole, MAX_EVENT_BYTES, usize::MAX), out, "{}", context());
+        let few = safetext::clean_chars(&input, 12);
+        assert!(few.chars().count() <= 12 && stray(&few).is_none(), "{}: {few:?}", context());
+        assert_eq!(safetext::clean_chars(&few, 12), few, "{}", context());
+
+        joiners += usize::from(out.chars().any(joiner));
+        selectors += usize::from(out.chars().any(selector));
+        tags += usize::from(out.chars().any(tag));
+        cuts += usize::from(whole.len() > MAX_EVENT_BYTES);
+    }
+    // The generator reaches what is being judged.
+    assert!(joiners > 500 && selectors > 500 && tags > 50 && cuts > 50, "{joiners} {selectors} {tags} {cuts}");
+}
+
+#[test]
+fn whole_pieces_side_by_side_are_unchanged() {
+    const SEED: u64 = 0x0E_1071;
+    let mut random = Xorshift64::new(SEED);
+    for case in 0..2_000 {
+        let text: Vec<&str> = (0..random.below(20)).map(|_| WHOLE[random.below(WHOLE.len())]).collect();
+        let text = text.join(if random.chance(50) { " " } else { "" });
+        assert_eq!(sanitize_program_text(&text), text, "seed {SEED:#x}, case {case}");
+    }
+}
+
+// ---- the golden file the page is held to ----
+
+/// The cases of the golden file: every case above, and the names as the sinks see them.
+fn golden_cases() -> Vec<Case> {
+    let mut all = survivors();
+    all.extend(hidden());
+    all.extend([
+        case("name-spoofing-an-extension", SPOOFED, CLEANED),
+        case("server-link-name", "Home\u{200B} Server\u{202E}", "Home Server"),
+        case("zero-width-run", "a\u{200B}\u{200B}\u{2060}\u{FEFF}\u{200B}b", "ab"),
+        case("joiner-next-to-a-no-break-space", "\u{1F468}\u{200D}\u{00A0}\u{200D}\u{1F469}", "\u{1F468}\u{00A0}\u{1F469}"),
+        case("name-that-is-an-emoji-family", FAMILY, FAMILY),
+    ]);
+    all
+}
+
+/// `text` as a JSON string in which everything outside printable ASCII is a `\u` escape, so that a diff shows exactly
+/// which code point changed.
+fn json_string(text: &str) -> String {
+    let mut out = String::new();
+    for c in serde_json::to_string(text).expect("a string").chars() {
+        if (' '..='~').contains(&c) {
+            out.push(c);
+        } else {
+            for unit in c.encode_utf16(&mut [0; 2]) {
+                write!(out, "\\u{unit:04x}").expect("a string takes text");
+            }
+        }
+    }
+    out
+}
+
+fn json_ranges(ranges: &[(u32, u32)]) -> String {
+    let pairs: Vec<String> = ranges.iter().map(|(first, last)| format!("[{first},{last}]")).collect();
+    format!("[{}]", pairs.join(","))
+}
+
+fn golden() -> String {
+    let tables = [
+        ("invisible", json_ranges(safetext::INVISIBLE)),
+        ("visible_format", json_ranges(safetext::VISIBLE_FORMAT)),
+        ("variation_selectors", json_ranges(safetext::VARIATION_SELECTORS)),
+        ("emoji", json_ranges(safetext::EMOJI)),
+        ("chillu_consonants", json_ranges(safetext::CHILLU_CONSONANTS)),
+        ("tag_sequences", format!("[{}]", safetext::TAG_SEQUENCES.iter().map(|s| json_string(s)).collect::<Vec<_>>().join(","))),
+    ];
+    let tables: Vec<String> = tables.iter().map(|(name, value)| format!("    \"{name}\": {value}")).collect();
+    let cases: Vec<String> = golden_cases()
+        .iter()
+        .map(|c| {
+            format!("    {{\"name\": {}, \"input\": {}, \"expected\": {}}}", json_string(&c.name), json_string(&c.input), json_string(&c.expected))
+        })
+        .collect();
+    format!(
+        "{{\n  \"unicode_version\": {},\n  \"source\": {},\n  \"tables\": {{\n{}\n  }},\n  \"cases\": [\n{}\n  ]\n}}\n",
+        json_string(safetext::UNICODE_VERSION),
+        json_string("core/tests/safetext.rs (UPDATE_FIXTURES=1); tables derived from the Unicode data files, see core/src/safetext.rs"),
+        tables.join(",\n"),
+        cases.join(",\n"),
+    )
+}
+
+#[test]
+fn the_golden_file_is_what_the_core_does() {
+    let cases = golden_cases();
+    assert!(cases.len() >= 60, "{} cases", cases.len());
+    let mut names: Vec<&str> = cases.iter().map(|c| c.name.as_str()).collect();
+    names.sort_unstable();
+    names.dedup();
+    assert_eq!(names.len(), cases.len(), "a name is used twice");
+    check(golden_cases());
+
+    let path = fixtures_dir().join("safetext.json");
+    let wanted = golden();
+    let parsed: serde_json::Value = serde_json::from_str(&wanted).expect("the golden file is JSON");
+    for (case, read) in golden_cases().iter().zip(parsed["cases"].as_array().expect("cases")) {
+        assert_eq!((read["input"].as_str(), read["expected"].as_str()), (Some(case.input.as_str()), Some(case.expected.as_str())));
+    }
+    if update_fixtures() {
+        std::fs::write(&path, &wanted).expect("write the golden file");
+    }
+    let stored = std::fs::read_to_string(&path).expect("app/tests/fixtures/safetext.json (UPDATE_FIXTURES=1 writes it)");
+    assert!(stored == wanted, "app/tests/fixtures/safetext.json differs: run this test with UPDATE_FIXTURES=1 and read the diff");
 }
