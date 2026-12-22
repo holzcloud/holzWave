@@ -556,12 +556,12 @@ async function statusCase(page, url) {
   assert.deepEqual(await texts(page, "#status .seg.version"), ["0.0.1-alpha1"]);
 
   // The order is the contract of the design: panes, renderer, encoding, version, with the mode, the notice and the
-  // connections segment before them.
+  // connections segment before them, and the `Settings…` button after them (6.40).
   const order = () =>
     page.evaluate(() =>
       [...document.querySelectorAll("#status .seg")].map((n) => [...n.classList].filter((c) => !["seg", "label"].includes(c))[0]),
     );
-  const ORDER = ["mode", "notice", "conns", "panes", "renderer", "encoding", "version"];
+  const ORDER = ["mode", "notice", "conns", "panes", "renderer", "encoding", "version", "settings-seg"];
   // The mode segment (copy mode) and the notice (a refused tear-off) are both empty, so not shown, outside
   // copy mode and when nothing was refused. The connections segment (docs/design.md section 6.3) is empty while no
   // pane runs a connection.

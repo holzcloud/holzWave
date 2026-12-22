@@ -193,6 +193,9 @@
   flex: none; font: inherit; letter-spacing: inherit; text-transform: uppercase; color: inherit; background: none; border: 0;
   border-radius: 0; cursor: pointer; padding: 0 .833rem; line-height: calc(var(--hw-hit) - 1px); white-space: nowrap;
 }
+/* Under the pointer: the wash, and the text underlined as the second cue. The keyboard gets the 2 px ring, inside the segment. */
+#status button.settings-seg:hover { background: var(--hw-rose-wash); color: var(--hw-ink); text-decoration: underline; }
+#status button.settings-seg:focus-visible { outline: 2px solid var(--hw-ink); outline-offset: -2px; }
 /* The strip gives way from the right: under 40 rem the renderer is not drawn, under 30 rem the encoding goes too and the version
    starts the right group. The pane count, the connections, the context segments, the mode word and a notice stay. */
 @container (max-width: 40rem) {
@@ -360,6 +363,7 @@
 
 @media (forced-colors: active) {
   :root #status button.ctx-seg:focus-visible { outline-color: Highlight; }
+  :root #status button.settings-seg:focus-visible { outline-color: Highlight; }
   :root .ctx-prod, :root .ph-chip-prod { outline: 2px solid Highlight; outline-offset: 2px; }
   :root .ph-chip { border-color: CanvasText; }
 }

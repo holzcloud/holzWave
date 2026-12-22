@@ -14,6 +14,11 @@ import { APP_DIR, callsOf } from "./lib.mjs";
 export default async function ({ page, url, errors }) {
   page.setDefaultTimeout(5000); // a dialog that never appears fails here, not at the runner's 30 s limit
   await openCase(page, url);
+  await titleCase(page, url);
+  await keyboardCase(page, url);
+  await stateCase(page, url);
+  await narrowCase(page, url);
+  await tabletCase(page, url);
   assert.deepEqual(errors, [], "the page reported errors");
 }
 
@@ -78,4 +83,200 @@ async function openCase(page, url) {
     await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
     assert.equal(await page.getByRole("dialog").count(), 1, `${where}: a second press opens no second dialog`);
   }
+}
+
+/** The chord the palette shows for the row `Open settings`, read from the palette itself, or "" when the row shows none. */
+async function paletteChord(page) {
+  await page.evaluate(async () => (await import(new URL("actions.js", location.href).href)).runAction("palette.open"));
+  await page.waitForFunction(() => document.activeElement?.classList.contains("palette-input") === true);
+  await page.locator(".palette-input").fill("Open settings");
+  const row = page.locator(".palette-row").filter({ has: page.locator(".palette-title", { hasText: /^Open settings$/ }) });
+  const chord = await row.locator(".palette-chord").textContent();
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => document.querySelector(".palette-backdrop")?.hidden !== false);
+  return chord;
+}
+
+/** Hover the button, which is what makes the page read the chord again, and answer its `title`. */
+async function titleOf(page) {
+  await page.mouse.move(0, 0);
+  await button(page).hover();
+  return button(page).getAttribute("title");
+}
+
+/** The view with the chord of `settings.open` changed (`null`: unbound), as the core sends it after a rebinding. */
+function withChord(chord) {
+  const view = AUBERGINE();
+  const row = view.keybindings.find((r) => r.action === "settings.open");
+  row.chord = chord;
+  row.is_default = false;
+  return view;
+}
+
+/** The title names the chord the palette shows, on every platform, follows a rebinding and says only `Settings` when unbound. */
+async function titleCase(page, url) {
+  for (const os of ["linux", "windows", "macos", ""]) {
+    const where = os === "" ? "the browser" : os;
+    await open(page, url, { os });
+    const chord = await paletteChord(page);
+    assert.notEqual(chord, "", `${where}: the palette shows a chord for Open settings`);
+    assert.equal(await titleOf(page), `Settings (${chord})`, `${where}: the title names the chord of the palette`);
+
+    // A rebinding reaches the page as a new view; the title follows after the next hover, with no restart.
+    await page.evaluate((v) => window.__MOCK__.emit("settings", v), withChord("Cmd+Alt+S"));
+    assert.equal(await paletteChord(page), "Cmd+Alt+S", `${where}: the palette shows the new chord`);
+    assert.equal(await titleOf(page), "Settings (Cmd+Alt+S)", `${where}: the title shows the new chord`);
+
+    // Unbound: the palette row shows no chord and the title is the word alone.
+    await page.evaluate((v) => window.__MOCK__.emit("settings", v), withChord(null));
+    assert.equal(await paletteChord(page), "", `${where}: unbound, the palette shows no chord`);
+    assert.equal(await titleOf(page), "Settings", `${where}: unbound, the title is the word alone`);
+
+    // The focus asks as well as the pointer does.
+    await page.evaluate((v) => window.__MOCK__.emit("settings", v), withChord("Cmd+Alt+T"));
+    await button(page).focus();
+    assert.equal(await button(page).getAttribute("title"), "Settings (Cmd+Alt+T)", `${where}: a focus reads the chord too`);
+  }
+}
+
+/** The element that has the keyboard, as a name: `settings` for the button, `dialog`, `terminal` for the input of the pane, or its tag. */
+const holder = (page) =>
+  page.evaluate(() => {
+    const a = document.activeElement;
+    if (!a) return "none";
+    if (a.classList.contains("settings-seg")) return "settings";
+    if (a.closest('[role="dialog"]')) return "dialog";
+    return a.closest("#status") ? "status" : a.tagName.toLowerCase();
+  });
+
+/**
+ * Give the keyboard to the button as a keyboard focus (`:focus-visible`): a key was pressed last, then the button takes the focus. The
+ * page has no key that walks from the terminal into the status line (the regions are the terminal and the bar, 6.1; the context
+ * segments are in the same case), so the walk is not part of what this file pins; the chord and the palette are the keyboard's way to
+ * the dialog, and the button is a native button in the tab order for the engine's own Tab and for assistive technology.
+ */
+async function keyboardTo(page) {
+  await page.keyboard.press("Shift");
+  await button(page).focus();
+  assert.equal(await button(page).evaluate((n) => n.matches(":focus-visible")), true, "a focus after a key is a keyboard focus");
+}
+
+/** Enter and Space open the dialog; Escape closes it and the keyboard goes back to the terminal (docs/design.md 6.38). */
+async function keyboardCase(page, url) {
+  await open(page, url, { os: "linux" });
+  assert.equal(await button(page).evaluate((n) => n.tabIndex), 0, "the button is a tab stop");
+  await keyboardTo(page);
+  assert.equal(await holder(page), "settings", "the button takes the keyboard");
+
+  for (const key of ["Enter", "Space"]) {
+    await keyboardTo(page);
+    await page.keyboard.press(key);
+    await dialog(page).waitFor();
+    assert.equal(await page.getByRole("dialog").count(), 1, `${key}: one dialog`);
+    await page.keyboard.press("Escape");
+    await dialog(page).waitFor({ state: "detached" });
+    const back = await holder(page);
+    assert.notEqual(back, "dialog", `${key}: the keyboard left the closed dialog`);
+    assert.notEqual(back, "none", `${key}: the keyboard is somewhere`);
+    // The terminal has it, as 6.38 says (the input of the pane is a text field outside the strip).
+    assert.ok(["textarea", "input"].includes(back), `${key}: after Escape the keyboard is back in the terminal, not ${back}`);
+  }
+  assert.equal((await callsOf(page, "set_setting")).length, 0, "opening and closing sent no set_setting");
+}
+
+/** A computed value of the button now. */
+const css = (page, prop) => button(page).evaluate((n, p) => getComputedStyle(n)[p], prop);
+/** What a colour token resolves to, read through a probe so the test names the token and never a value. */
+const token = (page, name, prop = "backgroundColor") =>
+  page.evaluate(
+    ([n, p]) => {
+      const probe = document.createElement("div");
+      probe.style[p === "backgroundColor" ? "background" : "color"] = `var(${n})`;
+      document.body.append(probe);
+      const v = getComputedStyle(probe)[p];
+      probe.remove();
+      return v;
+    },
+    [name, prop],
+  );
+const box = (page) => button(page).evaluate((n) => {
+  const r = n.getBoundingClientRect();
+  return [r.x, r.y, r.width, r.height].map((v) => Math.round(v * 100) / 100);
+});
+
+/** Rest, pointer and keyboard: the wash and the underline, the 2 px ring, and none of them moves the box. */
+async function stateCase(page, url) {
+  await open(page, url, { os: "linux" });
+  await page.mouse.move(0, 300);
+  const rest = await box(page);
+  assert.equal(await css(page, "backgroundColor"), "rgba(0, 0, 0, 0)", "at rest: no wash");
+  assert.ok(!(await css(page, "textDecorationLine")).includes("underline"), "at rest: no underline");
+  assert.equal(await css(page, "outlineStyle"), "none", "at rest: no ring");
+  const dim = await css(page, "color");
+
+  await button(page).hover();
+  assert.equal(await css(page, "backgroundColor"), await token(page, "--hw-rose-wash"), "under the pointer: the rose wash");
+  assert.ok((await css(page, "textDecorationLine")).includes("underline"), "under the pointer: the underline is the second cue");
+  assert.equal(await css(page, "color"), await token(page, "--hw-ink", "color"), "under the pointer: the ink of the chrome");
+  assert.notEqual(await css(page, "color"), dim, "the ink is not the dim ink of the strip");
+  assert.deepEqual(await box(page), rest, "the pointer does not move the box");
+
+  // The keyboard: the ring shows for a focus that came by Tab (focus-visible), 2 px, inside the segment.
+  await page.mouse.move(0, 300);
+  await keyboardTo(page);
+  assert.equal(await holder(page), "settings", "the button has the keyboard");
+  assert.equal(await css(page, "outlineStyle"), "solid", "the keyboard focus draws a ring");
+  assert.equal(await css(page, "outlineWidth"), "2px", "the ring is 2 px");
+  assert.equal(await css(page, "outlineOffset"), "-2px", "and lies inside the segment");
+  assert.equal(await css(page, "outlineColor"), await token(page, "--hw-ink", "color"), "in the ink of the chrome");
+  assert.deepEqual(await box(page), rest, "the ring does not move the box");
+  assert.equal(await css(page, "transitionDuration"), "0s", "no transition: nothing for reduced motion to stop");
+  assert.equal(await css(page, "animationName"), "none", "no animation");
+}
+
+/** In a narrow strip the segments before it give way and the button never does: it is the last one and fits inside the strip. */
+async function narrowCase(page, url) {
+  await open(page, url, { os: "linux" });
+  for (const width of [1000, 480, 450, 340]) {
+    await page.setViewportSize({ width, height: 640 });
+    const now = await page.evaluate(() => {
+      const strip = document.getElementById("status").getBoundingClientRect();
+      const node = document.querySelector("#status button.settings-seg");
+      const r = node.getBoundingClientRect();
+      const shown = getComputedStyle(node).display !== "none";
+      const last = document.getElementById("status").lastElementChild === node;
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+      return { strip: [strip.left, strip.right, strip.width / rem], box: [r.left, r.right, r.width, r.height], shown, last };
+    });
+    assert.ok(now.shown && now.last, `${width} px: the button is drawn and is the last segment`);
+    assert.ok(now.box[2] > 0 && now.box[3] > 0, `${width} px: it has a box`);
+    assert.ok(now.box[0] >= now.strip[0] - 0.5 && now.box[1] <= now.strip[1] + 0.5, `${width} px: it lies inside the strip ${JSON.stringify(now)}`);
+    assert.ok(Math.abs(now.box[1] - now.strip[1]) <= 0.5, `${width} px: it ends the strip at the right ${JSON.stringify(now)}`);
+  }
+  // At 200 % the strip is narrower in rem and the button stays.
+  await page.setViewportSize({ width: 900, height: 640 });
+  await page.evaluate(() => (document.documentElement.style.fontSize = "24px"));
+  assert.equal(await button(page).evaluate((n) => getComputedStyle(n).display !== "none" && n === n.parentElement.lastElementChild), true, "at 200 % the button is still the last segment");
+  await page.setViewportSize({ width: 1280, height: 800 });
+}
+
+/** On a tablet the vault's chip is before the button, and the button is still the last child. */
+async function tabletCase(page, url) {
+  await open(page, url, { os: "linux" });
+  const order = await page.evaluate(async () => {
+    document.documentElement.classList.add("layout-tablet");
+    const { chipSlot } = await import(new URL("status.js", location.href).href);
+    const chip = chipSlot();
+    chip.textContent = "Vault";
+    const kids = [...document.getElementById("status").children];
+    return kids.map((n) => (n === chip ? "vault" : n.classList.contains("settings-seg") ? "settings" : "other")).filter((n) => n !== "other");
+  });
+  assert.deepEqual(order, ["vault", "settings"], "the vault chip is before the button");
+  assert.equal(await button(page).evaluate((n) => n === n.parentElement.lastElementChild), true, "the button is still the last child");
+  // Asking for the chip again keeps the one place and the order.
+  const again = await page.evaluate(async () => {
+    const { chipSlot } = await import(new URL("status.js", location.href).href);
+    return chipSlot() === chipSlot() && document.querySelectorAll("#status .vault-seg").length;
+  });
+  assert.equal(again, 1, "one place for the chip");
 }

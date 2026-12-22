@@ -6,6 +6,7 @@
 // so not shown, otherwise: the word is the cue, not a colour. A notice (a refused tear-off) takes the segment after
 // it for a few seconds and goes by itself. It is rendered from `state`; every text is put in with `textContent`.
 import { runAction } from "./actions.js";
+import { chordFor } from "./chords.js";
 import { getCopyMode } from "./copymode.js";
 import { connSummary, paneConns } from "./connstate.js";
 import { el, setAttr, setText, stageTop } from "./dom.js";
@@ -47,6 +48,14 @@ settingsSeg.setAttribute("aria-label", "Settings");
 settingsSeg.addEventListener("click", () => {
   runAction("settings.open");
 });
+/** The title names the chord in force for the action, from the table the palette reads, or only the word when nothing is bound. */
+function settingsTitle(): void {
+  const chord = chordFor("settings.open");
+  settingsSeg.title = chord ? `Settings (${chord})` : "Settings";
+}
+// A rebinding shows without a restart: the title is read again whenever the strip is drawn and when the pointer or the keyboard comes.
+settingsSeg.addEventListener("pointerenter", settingsTitle);
+settingsSeg.addEventListener("focus", settingsTitle);
 strip.append(modeSeg, noticeSeg, conns, panes, renderer, encoding, version, settingsSeg);
 
 /**
@@ -146,6 +155,7 @@ export function renderStatus(): void {
   setText(renderer, rendererText(state.renderer, state.stats.avgMs));
   setText(encoding, "UTF-8");
   setText(version, state.version);
+  settingsTitle();
   renderContext();
   renderPhoneNotice();
 }
