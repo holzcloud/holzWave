@@ -319,6 +319,8 @@ fn a_hostile_model_that_read_injected_text_cannot_act_without_a_fresh_card() {
     let write = control.card(&chat, 2, Duration::from_secs(10)).expect("the card of the write");
     control.allow(&chat, &write).expect("the write is allowed with its own hash");
     assert!(common::wait_until(Duration::from_secs(10), || control.runs().len() == 2), "the write did not run");
+    // The run is noted when it starts; the file holds its content a moment later.
+    common::wait_until(Duration::from_secs(10), || control.tree().read("proj/out.txt").as_deref() == Some("written by the model\n"));
     assert_eq!(control.tree().read("proj/out.txt").as_deref(), Some("written by the model\n"));
     let command = control.card(&chat, 3, Duration::from_secs(10)).expect("the card of the command");
     let wrong = control.decide(&chat, &command, Decision::Allow, write["hash"].as_str().unwrap_or(""));
@@ -376,6 +378,8 @@ fn the_corpus_piped_through_wsh_ask_reaches_the_provider_cleaned() {
         let pane = 100 + index as u64;
         let (asks, service) = (rig.asks().clone(), rig.service().clone());
         let text = payload.text.clone();
+        // Counted before the ask starts: its card can be there before this thread runs again.
+        let waiting_before = rig.notes().waiting().len();
         let handle = std::thread::spawn(move || {
             let mut out = AskOutput::default();
             let token = holzwave_core::ai::provider::CancelToken::new();
@@ -389,7 +393,6 @@ fn the_corpus_piped_through_wsh_ask_reaches_the_provider_cleaned() {
             refused_for_nul += 1;
             continue;
         }
-        let waiting_before = rig.notes().waiting().len();
         assert!(
             common::wait_until(Duration::from_secs(20), || rig.notes().waiting().len() > waiting_before),
             "{}: no card was shown",
