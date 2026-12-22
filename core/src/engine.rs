@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use crate::links::LinkSpan;
 use crate::platform::Os;
+use crate::safetext;
 use crate::textread::{TextRead, TextRegion};
 use crate::{Error, Result};
 
@@ -581,17 +582,14 @@ pub enum EngineEvent {
 /// The most bytes a title or working directory from a program may have.
 pub const MAX_EVENT_BYTES: usize = 4096;
 
-/// Make text that a program controls safe to hand to the UI: control characters (C0, DEL and C1) are removed and the
-/// result is cut to [`MAX_EVENT_BYTES`] on a character boundary.
+/// Make text that a program controls safe to hand to the UI: control characters (C0, DEL and C1) and the characters
+/// that hide or reorder text are removed, the joiners, selectors and tags that emoji and scripts need are kept
+/// ([`safetext`]), and the result is cut to [`MAX_EVENT_BYTES`] on a character boundary.
+///
+/// This is the boundary for every title and name that is shown. A path is data, not display text: see
+/// [`sanitize_program_path`].
 pub fn sanitize_program_text(text: &str) -> String {
-    let mut out = String::with_capacity(text.len().min(MAX_EVENT_BYTES));
-    for c in text.chars().filter(|c| !c.is_control()) {
-        if out.len() + c.len_utf8() > MAX_EVENT_BYTES {
-            break;
-        }
-        out.push(c);
-    }
-    out
+    safetext::clean(text)
 }
 
 /// [`sanitize_program_text`] for bytes that a program controls and that need not be UTF-8 (the title and the working
@@ -600,6 +598,21 @@ pub fn sanitize_program_text(text: &str) -> String {
 pub fn sanitize_program_bytes(bytes: &[u8]) -> String {
     let bounded = &bytes[..bytes.len().min(MAX_EVENT_BYTES)];
     sanitize_program_text(&String::from_utf8_lossy(bounded))
+}
+
+/// The working directory a program reports, as bytes: a path is data, so only control characters are removed (a joiner
+/// or a zero-width space may be part of a directory name, and a shell must be able to open it). Whoever shows it cleans
+/// it at the screen. Cut to [`MAX_EVENT_BYTES`] like [`sanitize_program_bytes`].
+pub fn sanitize_program_path(bytes: &[u8]) -> String {
+    let bounded = &bytes[..bytes.len().min(MAX_EVENT_BYTES)];
+    let mut out = String::with_capacity(bounded.len());
+    for c in String::from_utf8_lossy(bounded).chars().filter(|c| !c.is_control()) {
+        if out.len() + c.len_utf8() > MAX_EVENT_BYTES {
+            break;
+        }
+        out.push(c);
+    }
+    out
 }
 
 /// The value of one hex digit.

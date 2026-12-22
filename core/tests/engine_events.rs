@@ -11,7 +11,7 @@ use std::path::PathBuf;
 
 use common::{ascii, engine};
 use holzwave_core::TerminalEngine;
-use holzwave_core::engine::{EngineEvent, MAX_EVENT_BYTES, parse_osc7, sanitize_program_bytes, sanitize_program_text};
+use holzwave_core::engine::{EngineEvent, MAX_EVENT_BYTES, parse_osc7, sanitize_program_bytes, sanitize_program_path, sanitize_program_text};
 
 fn title(s: &str) -> EngineEvent {
     EngineEvent::Title(s.to_owned())
@@ -222,4 +222,21 @@ fn a_flood_of_titles_keeps_the_newest_64_events() {
         e.feed(format!("\x1b]2;again {n}\x07\x1b]7;file:///tmp/{n}\x07\x07").as_bytes());
     }
     assert!(e.take_events().len() <= 64);
+}
+
+#[test]
+fn a_title_loses_what_reorders_it_and_keeps_an_emoji_family() {
+    let mut e = engine(20, 3);
+    e.feed("\x1b]2;report\u{202E}fdp \u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\x07".as_bytes());
+    assert_eq!(e.take_events(), vec![title("reportfdp \u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}")]);
+}
+
+#[test]
+fn a_working_directory_is_a_path_and_arrives_as_it_was_sent() {
+    let mut e = engine(40, 3);
+    let pwd = "file://localhost/Users/me/a\u{200D}b\u{200B}\u{202E}c";
+    e.feed(format!("\x1b]7;{pwd}\x07").as_bytes());
+    assert_eq!(e.take_events(), vec![EngineEvent::Pwd(pwd.to_owned())]);
+    // Control characters still go.
+    assert_eq!(sanitize_program_path(b"/a\x1bb\x00c"), "/abc");
 }

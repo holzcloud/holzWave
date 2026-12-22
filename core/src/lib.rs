@@ -18,6 +18,7 @@
 //! - [`links`]: hyperlinks (OSC 8) as bounded, cleaned spans, and the one function that decides what an address may be.
 //! - [`platform`]: the per-OS decisions (default shell, locale, polling) as pure functions of an `Os`.
 //! - [`pty`]: spawning a shell on a pseudo terminal.
+//! - [`safetext`]: the table of characters that hide or reorder text, and the one function that removes them.
 //! - [`blocks`]: panes that show a file browser or a preview instead of a terminal.
 //! - [`conn`]: the [`conn::Link`] trait a pane talks to, and the state of a connection.
 //! - [`profiles`]: `connections.json`, the saved SSH, WSL and Docker connections.
@@ -77,6 +78,7 @@ pub mod pty;
 pub mod queue;
 pub mod reach;
 pub mod remote;
+pub mod safetext;
 pub mod secrets;
 pub mod server_install;
 pub mod server_link;

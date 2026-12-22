@@ -32,7 +32,7 @@ use crate::engine::{
     Cell, Color, CopyMotion, CopyOp, CopyState, Cursor, CursorStyle, EngineEvent, EngineTheme, ImageChunk, ImageLayer,
     ImagePlacement, KeyAction, KeyEvent, MAX_IMAGE_CHUNK_BYTES, MAX_PLACEMENTS, MAX_SEARCH_BYTES, MatchSpan, Modes, Mods,
     MouseAction, MouseButton, MouseEvent, PasteOutcome, RowUpdate, Screen, Scrollbar, SearchOp, SearchState, SelectMode,
-    SelectOp, Span, TerminalEngine, Update, WheelEvent, WheelOutcome, Width, sanitize_program_bytes,
+    SelectOp, Span, TerminalEngine, Update, WheelEvent, WheelOutcome, Width, sanitize_program_bytes, sanitize_program_path,
 };
 use crate::links::{LinkSpan, MAX_URI_BYTES, SpanBuilder, clean_uri};
 use crate::images::{self, BoundedAlloc, DEFAULT_IMAGE_BYTES, ImageMemory, KITTY_APC_MAX_BYTES};
@@ -1082,8 +1082,8 @@ impl OnSize for EngineEffects {
     }
 }
 
-/// Title (OSC 0 and 2): a program-controlled string, sanitised here at the boundary (length cap, no control characters)
-/// before anything else sees it.
+/// Title (OSC 0 and 2): a program-controlled string, sanitised here at the boundary (length cap, nothing that hides or
+/// reorders text) before anything else sees it.
 impl OnTitleChanged for EngineEffects {
     fn on_title_changed(&mut self, t: &Terminal<'_>) {
         if let Ok(title) = t.title() {
@@ -1092,11 +1092,11 @@ impl OnTitleChanged for EngineEffects {
     }
 }
 
-/// Working directory (OSC 7): sanitised like the title.
+/// Working directory (OSC 7): a path, so only control characters are removed, with the same length cap as the title.
 impl OnPwdChanged for EngineEffects {
     fn on_pwd_changed(&mut self, t: &Terminal<'_>) {
         if let Ok(pwd) = t.pwd() {
-            push_event(&self.events, EngineEvent::Pwd(sanitize_program_bytes(pwd)));
+            push_event(&self.events, EngineEvent::Pwd(sanitize_program_path(pwd)));
         }
     }
 }
