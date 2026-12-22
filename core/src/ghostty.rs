@@ -21,7 +21,7 @@ use libghostty_vt::render::{
 };
 use libghostty_vt::report::SizeReportSize;
 use libghostty_vt::screen::{CellSemanticContent, CellWide, RowSemanticPrompt, Screen as VtScreen};
-use libghostty_vt::search::{MatchBuffer, Scroll, Search};
+use libghostty_vt::search::{MatchBuffer, Scroll, Search, Status};
 use libghostty_vt::selection::{Order, Selection};
 use libghostty_vt::style::{StyleColor, Underline};
 use libghostty_vt::terminal::{CursorStyle as VtCursorStyle, ScrollViewport};
@@ -30,7 +30,7 @@ use libghostty_vt::{Error as VtError, RenderState, Terminal};
 use crate::attention::CommandMarks;
 use crate::engine::{
     Cell, Color, CopyMotion, CopyOp, CopyState, Cursor, CursorStyle, EngineEvent, EngineTheme, ImageChunk, ImageLayer,
-    ImagePlacement, KeyAction, KeyEvent, MAX_IMAGE_CHUNK_BYTES, MAX_PLACEMENTS, MAX_SEARCH_BYTES, MatchSpan, Modes, Mods,
+    ImagePlacement, KeyAction, KeyEvent, MAX_IMAGE_CHUNK_BYTES, MAX_PLACEMENTS, MAX_SEARCH_BYTES, MAX_SEARCH_MATCHES, MatchSpan, Modes, Mods,
     MouseAction, MouseButton, MouseEvent, PasteOutcome, RowUpdate, Screen, Scrollbar, SearchOp, SearchState, SelectMode,
     SelectOp, Span, TerminalEngine, Update, WheelEvent, WheelOutcome, Width, sanitize_program_bytes, sanitize_program_path,
 };
@@ -799,14 +799,16 @@ const MAX_RESTORE_STEPS: usize = 4096;
 /// keeps track of whether the library holds one, because the same steps from no selection would select something else.
 struct ActiveSearch {
     search: Search<'static>,
-    /// The place in reading order (0 the oldest) of the current match as last seen, so that it can be put back when the
-    /// library drops its selection (a resize does).
-    memo: Option<usize>,
+    /// The place in reading order (0 the oldest) of the current match as last seen, and the number of matches then, so
+    /// that it can be put back when the library drops its selection (a resize does).
+    memo: Option<(usize, usize)>,
     /// Per screen (main, alternate): the grid size at which the library was last seen holding a selected match there,
     /// `None` while it holds none. The library drops the match when the size it searched at changes.
     held: [Option<(u16, u16)>; 2],
     /// The selected match as the last step read it, so that a frame it still holds for makes no step.
     anchor: Option<Anchor>,
+    /// How many matches the search held when it was last started: what output adds on top is measured from here.
+    started_with: usize,
 }
 
 /// The selected match as a step last read it.
@@ -878,18 +880,31 @@ fn screen_index(terminal: &Terminal<'_>) -> Result<usize> {
 ///
 /// A resize clears the library's selected match although the matches themselves survive, and a find bar that shows
 /// "- of 10" while the window is dragged is not what a search should do. `memo` is the place in reading order the
-/// engine last saw; it is re-selected by stepping from whichever end of the list is nearer (`select_prev` from no
+/// engine last saw and the number of matches then. A list at [`MAX_SEARCH_MATCHES`] has no fixed oldest end, so there
+/// the place is counted from the newest match instead. The match is re-selected by stepping from whichever end of the list is nearer (`select_prev` from no
 /// selection lands on the oldest match, `select_next` on the newest). A match list so long that this would take more
 /// than [`MAX_RESTORE_STEPS`] steps is left alone: the current match stays unset until the user moves.
 ///
 /// Only called while the library holds no selection.
-fn restore_selection(search: &mut Search<'static>, terminal: &Terminal<'static>, memo: Option<usize>) -> Result<bool> {
-    let Some(place) = memo else { return Ok(false) };
+fn restore_selection(
+    search: &mut Search<'static>,
+    terminal: &Terminal<'static>,
+    memo: Option<(usize, usize)>,
+) -> Result<bool> {
+    let Some((place, then)) = memo else { return Ok(false) };
     let total = search.total_matches().map_err(eng)?;
     if total == 0 {
         return Ok(false);
     }
-    let place = place.min(total - 1);
+    let place = if total.max(then) < MAX_SEARCH_MATCHES {
+        place.min(total - 1)
+    } else {
+        // `None` when the match is older than every match the search holds now.
+        match total.checked_sub(then.saturating_sub(place)) {
+            Some(place) => place.min(total - 1),
+            None => return Ok(false),
+        }
+    };
     let (from_oldest, from_newest) = (place + 1, total - place);
     if from_oldest.min(from_newest) > MAX_RESTORE_STEPS {
         return Ok(false);
@@ -904,6 +919,20 @@ fn restore_selection(search: &mut Search<'static>, terminal: &Terminal<'static>,
         }
     }
     Ok(true)
+}
+
+/// Catch `search` up with the terminal, as the library's `run` does, but read no further into the history once it
+/// holds [`MAX_SEARCH_MATCHES`]. The first feed always happens: it brings the screen and the new output in.
+fn catch_up(search: &mut Search<'static>, terminal: &Terminal<'static>) -> Result<()> {
+    search.feed(terminal).map_err(eng)?;
+    while search.total_matches().map_err(eng)? < MAX_SEARCH_MATCHES {
+        match search.tick().map_err(eng)? {
+            Status::Complete => break,
+            Status::FeedRequired => search.feed(terminal).map_err(eng)?,
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 /// Make one step of the search and give the match it selected: its place in reading order (the library counts from the
@@ -924,6 +953,27 @@ fn step<'t>(
 }
 
 impl ActiveSearch {
+    /// Catch up with the terminal, and start over once output has added [`MAX_SEARCH_MATCHES`] to the list: the library
+    /// keeps every match it was fed, so this is what bounds the list while a program goes on writing.
+    fn catch_up(&mut self, terminal: &mut Terminal<'static>) -> Result<()> {
+        catch_up(&mut self.search, terminal)?;
+        let total = self.search.total_matches().map_err(eng)?;
+        if total <= self.started_with.max(MAX_SEARCH_MATCHES) + MAX_SEARCH_MATCHES {
+            return Ok(());
+        }
+        let needle = self.search.needle().map_err(eng)?.unwrap_or_default().to_vec();
+        // An equal needle keeps the results: the empty one in between is what drops them.
+        self.search.set_needle(terminal, b"").map_err(eng)?;
+        self.search.set_needle(terminal, &needle).map_err(eng)?;
+        catch_up(&mut self.search, terminal)?;
+        self.started_with = self.search.total_matches().map_err(eng)?;
+        // The selection went with the results; `recover` puts it back, counted from the newest match as of now.
+        self.memo = self.memo.map(|(place, _)| (place, total));
+        self.held = [None; 2];
+        self.anchor = None;
+        Ok(())
+    }
+
     /// Put a dropped selection back before it is read or stepped from.
     fn recover(&mut self, terminal: &Terminal<'static>, screen: usize, size: (u16, u16)) -> Result<()> {
         if self.held[screen] != Some(size) {
@@ -946,7 +996,7 @@ impl ActiveSearch {
         self.anchor = None;
         let found = step(&mut self.search, terminal, newer)?;
         if let Some((place, _)) = &found {
-            self.memo = Some(*place);
+            self.memo = Some((*place, self.search.total_matches().map_err(eng)?));
         }
         self.held[screen] = found.is_some().then_some(size);
         Ok(found)
@@ -989,7 +1039,8 @@ impl ActiveSearch {
             }
             if anchor.is_still_first(&self.search, terminal, buf)? {
                 // The first entry is the newest in reading order: matches listed after it raise its place.
-                self.memo = self.search.total_matches().map_err(eng)?.checked_sub(1);
+                let total = self.search.total_matches().map_err(eng)?;
+                self.memo = total.checked_sub(1).map(|newest| (newest, total));
                 anchor.fed = false;
                 return Ok(Some((anchor.start, anchor.end)));
             }
@@ -1584,7 +1635,8 @@ impl GhosttyEngine {
         let total = active.search.total_matches().map_err(eng)?;
         let size = self.size()?;
         let held = active.held[screen_index(&self.terminal)?] == Some(size);
-        Ok(Some(SearchState { total, current: active.memo.filter(|place| held && *place < total) }))
+        let current = active.memo.map(|(place, _)| place).filter(|place| held && *place < total);
+        Ok(Some(SearchState { total, current }))
     }
 
     /// Catch the search up with the terminal and read the matches that are on the viewport.
@@ -1596,9 +1648,9 @@ impl GhosttyEngine {
         let (cols, rows) = size;
         let screen = screen_index(&self.terminal)?;
         let Some(active) = self.search.as_mut() else { return Ok((Vec::new(), None)) };
-        // Output, resizes and screen switches reach the search only through a feed; `run` feeds and ticks until the
-        // search has caught up with the terminal.
-        active.search.run(&self.terminal).map_err(eng)?;
+        // Output, resizes and screen switches reach the search only through a feed; this feeds and ticks until the
+        // search has caught up with the terminal or holds as many matches as it keeps.
+        active.catch_up(&mut self.terminal)?;
         let selected = match active.selected_cells(&self.terminal, screen, size, &mut self.match_buf)? {
             Some((start, end)) => {
                 let edge = |(x, y): ScreenCell| {
@@ -2512,8 +2564,9 @@ impl TerminalEngine for GhosttyEngine {
                 // The engine scrolls itself (centred); the library would put the match on the nearest edge.
                 search.set_scroll(Scroll::None).map_err(eng)?;
                 search.set_needle(&mut self.terminal, needle.as_bytes()).map_err(eng)?;
-                search.run(&self.terminal).map_err(eng)?;
-                let mut fresh = ActiveSearch { search, memo: None, held: [None; 2], anchor: None };
+                catch_up(&mut search, &self.terminal)?;
+                let started_with = search.total_matches().map_err(eng)?;
+                let mut fresh = ActiveSearch { search, memo: None, held: [None; 2], anchor: None, started_with };
                 // The first step goes to the newest match, the one nearest the prompt.
                 let top = match fresh.select(&self.terminal, screen, size, false)? {
                     Some((place, found)) => {
@@ -2533,7 +2586,7 @@ impl TerminalEngine for GhosttyEngine {
                 let Some(active) = self.search.as_mut() else { return Ok(SearchState::default()) };
                 // The selection may have been dropped by a resize since the last update; the step must count from
                 // where the user was.
-                active.search.run(&self.terminal).map_err(eng)?;
+                active.catch_up(&mut self.terminal)?;
                 active.recover(&self.terminal, screen, size)?;
                 // The library orders from the newest match: its "next" is older, which is the engine's `Prev`.
                 let top = match active.select(&self.terminal, screen, size, op == SearchOp::Next)? {

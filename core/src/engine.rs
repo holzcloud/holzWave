@@ -701,10 +701,18 @@ pub enum SearchOp {
 /// The most bytes a search needle may have: a longer one is refused and an earlier search stays.
 pub const MAX_SEARCH_BYTES: usize = 1024;
 
+/// The number of matches at which a search stops reading further into the history, so that it holds the newest ones
+/// only. The engine library keeps about 440 bytes for every match it has found, so a common letter in a long history
+/// would otherwise take gigabytes. Matches arrive a page of the history at a time, so [`SearchState::total`] can be
+/// somewhat more than this; it stays below twice this unless the screen alone holds that many, and output that arrives
+/// while the search is open starts it over before it can reach three times this.
+pub const MAX_SEARCH_MATCHES: usize = 100_000;
+
 /// The result of a search.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SearchState {
-    /// Matches in the whole scrollback.
+    /// Matches in the scrollback and on the screen; in a history with very many matches the newest ones only (see
+    /// [`MAX_SEARCH_MATCHES`]).
     pub total: usize,
     /// The place of the current match in reading order, when there is one: 0 is the oldest match and `total - 1`
     /// the newest, so a find bar shows `current + 1` of `total`. A search starts on the newest match, `Prev` goes up

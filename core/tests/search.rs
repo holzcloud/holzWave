@@ -11,7 +11,7 @@
 mod common;
 
 use common::engine;
-use holzwave_core::engine::{MatchSpan, SearchOp, SearchState};
+use holzwave_core::engine::{MAX_SEARCH_MATCHES, MatchSpan, SearchOp, SearchState};
 use holzwave_core::{GhosttyEngine, TerminalEngine};
 
 /// Run a search operation and assert that the engine accepted it.
@@ -493,4 +493,56 @@ fn a_match_cut_by_the_viewport_edge_is_clipped_to_the_rows_on_screen() {
     // At the very top the last row of the match is below the viewport: only `hel` is left, on the last row.
     e.scroll(-3);
     assert_eq!(matches(&mut e), vec![span(2, 17, 19, true)]);
+}
+
+/// An engine 200 columns wide that keeps a long history.
+fn wide_engine() -> GhosttyEngine {
+    GhosttyEngine::new(200, 50, 5_000).expect("engine")
+}
+
+/// `count` rows of 199 letters `a`, so 199 matches of `a` a row.
+fn rows_of_a(e: &mut GhosttyEngine, count: usize) {
+    let line = format!("{}\r\n", "a".repeat(199));
+    for _ in 0..count {
+        e.feed(line.as_bytes());
+    }
+}
+
+#[test]
+fn a_search_for_a_common_letter_keeps_a_bounded_number_of_the_newest_matches() {
+    let mut e = wide_engine();
+    e.feed(b"zebra\r\n");
+    rows_of_a(&mut e, 3_000);
+    let state = set(&mut e, "a");
+    assert!(state.total >= MAX_SEARCH_MATCHES, "{state:?}");
+    assert!(state.total < 2 * MAX_SEARCH_MATCHES, "{state:?}");
+    assert_eq!(state.current, Some(state.total - 1), "the search starts on the newest match");
+    // The bound is on matches, not on rows: a rare word at the far end of the same history is found.
+    assert_eq!(set(&mut e, "zebra"), SearchState { total: 1, current: Some(0) });
+    set(&mut e, "a");
+
+    // A resize reads the history again, and the current match stays as far from the newest one as it was.
+    for _ in 0..3 {
+        run(&mut e, SearchOp::Prev);
+    }
+    e.resize(190, 50, (0, 0)).expect("resize");
+    let resized = e.update().expect("update").search.expect("a search");
+    assert!(resized.total < 2 * MAX_SEARCH_MATCHES, "{resized:?}");
+    assert_eq!(resized.current.map(|current| resized.total - current), Some(4), "{resized:?}");
+}
+
+#[test]
+fn output_while_a_search_is_open_does_not_let_its_matches_grow_without_end() {
+    let mut e = wide_engine();
+    rows_of_a(&mut e, 1_000);
+    set(&mut e, "a");
+    for _ in 0..30 {
+        rows_of_a(&mut e, 100);
+        let state = e.update().expect("update").search.expect("a search");
+        assert!(state.total >= MAX_SEARCH_MATCHES, "{state:?}");
+        assert!(state.total < 3 * MAX_SEARCH_MATCHES, "{state:?}");
+    }
+    // The search still works after it was started over.
+    let selected = run(&mut e, SearchOp::Prev).current.expect("a current match");
+    assert_eq!(run(&mut e, SearchOp::Prev).current, Some(selected - 1), "one match older");
 }
