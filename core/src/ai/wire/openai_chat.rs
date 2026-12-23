@@ -631,6 +631,8 @@ pub struct ChatTurn {
     usage: Usage,
     stop: Option<StopReason>,
     finish_seen: bool,
+    /// A finish reason said the reply was cut short, by the output limit or by a filter.
+    cut: bool,
     done_seen: bool,
     tools: ToolAssembler,
     slots: Vec<Slot>,
@@ -651,6 +653,7 @@ impl ChatTurn {
             usage: Usage::default(),
             stop: None,
             finish_seen: false,
+            cut: false,
             done_seen: false,
             tools: ToolAssembler::new(),
             slots: Vec::new(),
@@ -769,6 +772,7 @@ impl WireTurn for ChatTurn {
                 }
                 self.stop = Some(stop_reason_of(reason));
                 self.finish_seen = true;
+                self.cut |= matches!(reason, "length" | "content_filter");
                 // Only a finish that says the model is done completes the calls it started; a cut by the length
                 // limit or a filter leaves them open, and the end of the turn discards them.
                 if matches!(reason, "tool_calls" | "stop") {
@@ -799,6 +803,10 @@ impl WireTurn for ChatTurn {
         }
         // The calls leave only here, after a clean end; any other end, an open call or a fault is an error.
         let calls = turn.tools.finish(end, true).map_err(AiError::from)?;
+        // A reply that was cut runs nothing, also when the server had called its calls complete before.
+        if turn.cut && !calls.is_empty() {
+            return Err(protocol("the reply was cut short, so its tool calls were dropped"));
+        }
         let mut stop = turn.stop.unwrap_or(StopReason::Other);
         if stop == StopReason::ToolUse && calls.is_empty() {
             return Err(protocol("the server announced a tool call and sent none"));

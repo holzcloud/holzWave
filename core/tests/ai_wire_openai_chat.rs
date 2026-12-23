@@ -876,6 +876,18 @@ fn invalid_tool_json_a_length_cut_and_conflicting_fragments_fail_the_turn_withou
         ("a cut by the length limit", stream_of(&[&named(r#"{"path":"a"}"#), &finish("length")])),
         ("a cut by a filter", stream_of(&[&named(r#"{"path":"a"}"#), &finish("content_filter")])),
         (
+            "a length cut after the finish for the calls",
+            stream_of(&[&named(r#"{"path":"a"}"#), &finish("tool_calls"), &finish("length")]),
+        ),
+        (
+            "a filter after the finish for the calls",
+            stream_of(&[&named(r#"{"path":"a"}"#), &finish("tool_calls"), &finish("content_filter")]),
+        ),
+        (
+            "a stop after a length cut",
+            stream_of(&[&named(r#"{"path":"a"}"#), &finish("length"), &finish("stop")]),
+        ),
+        (
             "a name with a line feed",
             stream_of(&[
                 &tool_chunk(&format!(

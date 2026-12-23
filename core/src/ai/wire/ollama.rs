@@ -370,6 +370,10 @@ impl WireTurn for OllamaTurn {
         // The calls leave only here, after a clean end; any other end or a fault is an error.
         let calls = turn.tools.finish(end, true).map_err(AiError::from)?;
         let mut stop = turn.stop;
+        // Ollama sends a call whole, so a reply that was cut short can hold one that looks complete. It runs nothing.
+        if stop != StopReason::EndTurn && !calls.is_empty() {
+            return Err(protocol("the reply was cut short, so its tool calls were dropped"));
+        }
         if stop == StopReason::EndTurn && !calls.is_empty() {
             stop = StopReason::ToolUse;
         }

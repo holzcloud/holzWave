@@ -899,3 +899,17 @@ fn adapter_and_turn_debug_never_show_stream_or_request_text() {
         assert!(!shown.contains(CANARY), "{shown}");
     }
 }
+
+#[test]
+fn a_turn_that_did_not_finish_releases_none_of_its_whole_calls() {
+    // Ollama sends a call whole, so a reply cut at the output limit can hold one that looks complete.
+    let call = calls_line(r#"{"function":{"name":"read_file","arguments":{"path":"a"}}}"#);
+    for reason in ["length", "load", "something_new"] {
+        let run = play(&lines_of(&[&call, &done_line(reason, 5, 1)]));
+        assert!(run.calls().is_empty(), "{reason}: a call was released: {:?}", run.events);
+        assert_eq!(run.error().class(), ErrorClass::Protocol, "{reason}: {:?}", run.result);
+    }
+    let run = play(&lines_of(&[&call, &done_line("stop", 5, 1)]));
+    assert_eq!(run.completion().stop_reason, StopReason::ToolUse);
+    assert_eq!(run.calls().len(), 1);
+}
