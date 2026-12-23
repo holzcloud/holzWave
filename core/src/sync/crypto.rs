@@ -48,9 +48,11 @@ impl Default for Kdf {
 }
 
 impl Kdf {
-    /// The parameters a server may ask for are bounded, so a hostile `meta.json` cannot make a device allocate gigabytes.
+    /// The parameters a server may ask for are bounded: they are used before the passphrase is checked, at every run, so
+    /// a hostile `meta.json` must not make a device allocate more than a phone can give. Every folder holzWave makes has
+    /// the defaults.
     pub fn check(&self) -> Result<()> {
-        if !(8 * 1024..=1024 * 1024).contains(&self.m_kib) || !(1..=10).contains(&self.t) || !(1..=8).contains(&self.p) {
+        if !(8 * 1024..=256 * 1024).contains(&self.m_kib) || !(1..=10).contains(&self.t) || !(1..=8).contains(&self.p) {
             return Err(err("the key derivation parameters of the sync folder are out of range"));
         }
         Ok(())
@@ -221,6 +223,14 @@ mod tests {
         assert!(Key::derive("p", &[0; 16], Kdf { m_kib: 64, t: 3, p: 1 }).is_err());
         assert!(Key::derive("p", &[0; 4], Kdf::default()).is_err());
         assert!(Kdf::default().check().is_ok());
+    }
+
+    #[test]
+    fn a_folder_may_ask_for_at_most_256_mib_of_memory() {
+        let at = |m_kib| Kdf { m_kib, ..Kdf::default() }.check();
+        assert!(at(256 * 1024).is_ok());
+        assert!(at(256 * 1024 + 1).is_err());
+        assert!(at(1024 * 1024).is_err());
     }
 
     #[test]

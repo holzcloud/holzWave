@@ -66,7 +66,7 @@ you typed it, so enter it again on another one). The three AI settings (`ai_loca
   `sync.json` names others, the run stops and the popover asks to set the sync up again. Where the password belongs is
   kept in the keychain beside it (a set-up of an earlier version takes its account file at its next run).
 - **Encryption:** end to end. Key: Argon2id (64 MiB, 3 passes, 1 lane by default; the parameters and a random 16 byte
-  salt are in the plain `meta.json` of the folder, and bounded on reading) from the user's passphrase. Cipher:
+  salt are in the plain `meta.json` of the folder, and bounded on reading: at most 256 MiB, 10 passes and 8 lanes) from the user's passphrase. Cipher:
   XChaCha20-Poly1305 with a random 24 byte nonce per write. Both from the audited RustCrypto crates. A lost passphrase
   cannot be recovered; `meta.json` carries a sealed check text so a wrong passphrase is told at once.
 - **Granularity:** one blob per file: `files/<name>.hwx` (`themes/dark.json` is `files/themes.dark.json.hwx`).
