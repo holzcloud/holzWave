@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::engine::sanitize_program_text;
 use crate::layout::LoadStatus;
-use crate::persist::{backup_bad, read_limited, write_atomic};
+use crate::persist::{backup_bad, bad_path, read_error_words, read_limited, write_atomic};
 use crate::secret_targets::{MOVED_SECRET, SecretTargets};
 use crate::secrets::SecretStore;
 use crate::ssh::{HostKeyPolicy, Reconnect, SshAuth, SshTarget};
@@ -495,13 +495,28 @@ impl Profiles {
         serde_json::to_string_pretty(self).unwrap_or_else(|_| "{\"version\":1,\"items\":[]}".into())
     }
 
-    /// Read `<dir>/connections.json`. A file that cannot be used is kept as `.bad` and the list is empty.
+    /// Read `<dir>/connections.json`. A file that cannot be used is kept as `.bad` and the list is empty; an oversized one
+    /// is moved there without being read.
     pub fn load(dir: &Path) -> (Profiles, LoadStatus) {
         let path = dir.join(FILE);
         let bytes = match read_limited(&path, MAX_BYTES) {
             Ok(Some(bytes)) => bytes,
             Ok(None) => return (Profiles::default(), LoadStatus::Clean),
-            Err(e) => return (Profiles::default(), LoadStatus::Reset(format!("cannot read {FILE}: {e}"))),
+            Err(e) => {
+                let mut reason = read_error_words(FILE, MAX_BYTES, &e);
+                // Kept before the next save can write over it. Anything but a regular file holds nothing of the person's.
+                if path.is_file() {
+                    let moved = || fs::rename(&path, bad_path(&path));
+                    let kept = match e.kind() {
+                        io::ErrorKind::InvalidData => moved(),
+                        _ => backup_bad(&path).map(drop).or_else(|_| moved()),
+                    };
+                    if let Err(e) = kept {
+                        reason.push_str(&format!("; and it could not be kept: {e}"));
+                    }
+                }
+                return (Profiles::default(), LoadStatus::Reset(reason));
+            }
         };
         let (profiles, status) = match String::from_utf8(bytes) {
             Ok(text) => Profiles::from_json(&text),
@@ -903,5 +918,39 @@ mod tests {
         for text in [file("docker", "--privileged", ""), file("wsl", "--exec", ""), file("docker", "web", "--privileged"), file("docker", "web", "-c")] {
             assert_eq!(command(&text), None, "{text}");
         }
+    }
+
+    #[test]
+    fn a_list_that_cannot_be_read_is_kept_before_anything_is_saved_over_it() {
+        let big = vec![b' '; usize::try_from(MAX_BYTES).unwrap() + 1];
+        let dir = std::env::temp_dir().join(format!("holzwave-profiles-big-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(FILE), &big).unwrap();
+        let (list, status) = Profiles::load(&dir);
+        let LoadStatus::Reset(reason) = status else { panic!("not reset: {status:?}") };
+        assert!(list.items.is_empty());
+        assert!(!reason.contains(&dir.to_string_lossy().into_owned()), "no path in the reason: {reason}");
+        list.save(&dir).unwrap();
+        assert!(fs::read(dir.join("connections.json.bad")).unwrap() == big, "the original is kept");
+
+        // A file the system does not let us read is kept as well.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let text = br#"{"version":1,"items":[]}"#;
+            fs::write(dir.join(FILE), text).unwrap();
+            fs::set_permissions(dir.join(FILE), fs::Permissions::from_mode(0o000)).unwrap();
+            // A test that runs as root reads it all the same.
+            if fs::read(dir.join(FILE)).is_err() {
+                let (list, status) = Profiles::load(&dir);
+                assert!(matches!(status, LoadStatus::Reset(_)), "{status:?}");
+                list.save(&dir).unwrap();
+                let kept = dir.join("connections.json.bad");
+                fs::set_permissions(&kept, fs::Permissions::from_mode(0o600)).unwrap();
+                assert_eq!(fs::read(kept).unwrap(), text);
+            }
+        }
+        let _ = fs::remove_dir_all(&dir);
     }
 }
