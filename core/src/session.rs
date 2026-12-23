@@ -34,7 +34,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::layout::{LoadStatus, MAIN_WINDOW, MAX_WINDOWS, PaneId, valid_window_label};
-use crate::persist::{backup_bad, bad_path, read_error_words, read_limited, write_atomic};
+use crate::persist::{backup_bad, bad_path, keep_unreadable, read_error_words, read_limited, write_atomic};
 use crate::whats_new::Version;
 
 /// The file name inside the app data directory.
@@ -301,7 +301,9 @@ impl Session {
 
     /// Write `<dir>/session.json` atomically.
     pub fn save(&self, dir: &Path) -> io::Result<()> {
-        write_atomic(&dir.join(SESSION_FILE), self.to_json().as_bytes())
+        let path = dir.join(SESSION_FILE);
+        keep_unreadable(&path)?;
+        write_atomic(&path, self.to_json().as_bytes())
     }
 
     /// Bring the session into shape for the panes that are alive now, and say what changed.

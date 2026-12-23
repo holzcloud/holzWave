@@ -39,7 +39,7 @@ use serde_json::Value;
 
 use crate::layout::LoadStatus;
 use crate::links::{hard_denied, valid_scheme};
-use crate::persist::{backup_bad, bad_path, read_limited, write_atomic};
+use crate::persist::{backup_bad, bad_path, keep_unreadable, read_limited, write_atomic};
 use crate::theme::{DEFAULT_THEME, ThemeRegistry, valid_theme_name};
 
 /// The settings format version that this build writes and reads.
@@ -478,7 +478,9 @@ impl Settings {
 
     /// Write `<dir>/settings.json` atomically.
     pub fn save(&self, dir: &Path) -> io::Result<()> {
-        write_atomic(&dir.join(SETTINGS_FILE), self.to_json().as_bytes())
+        let path = dir.join(SETTINGS_FILE);
+        keep_unreadable(&path)?;
+        write_atomic(&path, self.to_json().as_bytes())
     }
 }
 

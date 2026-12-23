@@ -336,6 +336,17 @@ pub fn backup_bad(path: &Path) -> io::Result<PathBuf> {
     Ok(bad)
 }
 
+/// Before a document is written anew: a file that is there and cannot be read (another account's after an elevated run,
+/// a mode or a lock that keeps it closed) is moved to its `.bad` name, so that the write does not destroy what nobody
+/// saw. An error means it could not be kept, and then nothing must be written.
+pub fn keep_unreadable(path: &Path) -> io::Result<()> {
+    // Only a regular file holds something, and opening anything else could wait.
+    if !fs::metadata(path).is_ok_and(|m| m.is_file()) || File::open(path).is_ok() {
+        return Ok(());
+    }
+    fs::rename(path, bad_path(path))
+}
+
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }

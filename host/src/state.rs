@@ -1298,7 +1298,7 @@ impl AppCore {
             match snapshot.to_json() {
                 Ok(json) => {
                     job_writes.fetch_add(1, Ordering::SeqCst);
-                    if let Err(e) = persist::write_atomic(&path, json.as_bytes()) {
+                    if let Err(e) = persist::keep_unreadable(&path).and_then(|()| persist::write_atomic(&path, json.as_bytes())) {
                         eprintln!("{}", cannot_save_line(&path, &e));
                     }
                 }
@@ -5168,7 +5168,7 @@ fn write_session(
         session.sanitise_windows(&labels);
         session.clone()
     };
-    if let Err(e) = persist::write_atomic(path, snapshot.to_json().as_bytes()) {
+    if let Err(e) = persist::keep_unreadable(path).and_then(|()| persist::write_atomic(path, snapshot.to_json().as_bytes())) {
         eprintln!("{}", cannot_save_line(path, &e));
     }
 }
@@ -6692,6 +6692,31 @@ mod tests {
             "loading alone does not rewrite the file"
         );
     }
+    #[cfg(unix)]
+    #[test]
+    fn a_layout_and_a_session_that_cannot_be_read_are_kept_when_they_are_written_anew() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = Scratch::new("unreadable");
+        let files = [("layout.json", "the layout of before"), (SESSION_FILE, "the session of before")];
+        for (name, text) in files {
+            std::fs::write(dir.0.join(name), text).unwrap();
+            std::fs::set_permissions(dir.0.join(name), std::fs::Permissions::from_mode(0o000)).unwrap();
+        }
+        // Root reads anything: there is nothing to show then.
+        if std::fs::read(dir.layout_file()).is_ok() {
+            return;
+        }
+        let (core, _rec) = core_in(&dir, "/bin/cat", &[]);
+        core.new_tab();
+        core.session_saver.touch();
+        core.shutdown();
+        for (name, text) in files {
+            let bad = dir.0.join(format!("{name}.bad"));
+            std::fs::set_permissions(&bad, std::fs::Permissions::from_mode(0o600)).unwrap_or_else(|e| panic!("no copy of {name} was kept: {e}"));
+            assert_eq!(std::fs::read_to_string(&bad).unwrap(), text, "{name}");
+        }
+    }
+
     // ---- settings, themes and key bindings -----------------------------------------------------
 
     use holzwave_core::keybindings::actions;

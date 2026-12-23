@@ -722,3 +722,21 @@ fn a_seen_version_is_saved_and_loaded_from_the_file() {
     let (back, status) = Session::load(&dir);
     assert_eq!((back, status), (session, LoadStatus::Clean));
 }
+
+#[cfg(unix)]
+#[test]
+fn a_file_that_cannot_be_read_is_kept_when_the_session_is_saved() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = scratch_dir("session-unreadable");
+    let file = dir.join(SESSION_FILE);
+    fs::write(&file, "the session of before").unwrap();
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o000)).unwrap();
+    // Root reads anything: there is nothing to show then.
+    if fs::read(&file).is_err() {
+        Session::default().save(&dir).unwrap();
+        let bad = dir.join(format!("{SESSION_FILE}.bad"));
+        fs::set_permissions(&bad, fs::Permissions::from_mode(0o600)).expect("a copy that was kept");
+        assert_eq!(fs::read_to_string(&bad).unwrap(), "the session of before");
+    }
+    fs::remove_dir_all(dir).unwrap();
+}

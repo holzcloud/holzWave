@@ -112,3 +112,4 @@ These are fixed in the source and are not in a release yet. 0.0.2 and earlier do
 - Every file of `widgets/` was read at each opening of the sidebar, however many there were.
 - A layout file edited by hand could give two windows the same label.
 - A layout file of another version was taken as it was and written back without what this build does not know.
+- A settings, session or layout file that could not be read was replaced by the next save.

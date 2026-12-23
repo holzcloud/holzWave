@@ -964,3 +964,24 @@ fn a_file_of_many_unknown_keys_loads_in_the_time_of_its_size() {
     assert_eq!(s.font_size, 15);
     assert!(matches!(status, LoadStatus::Repaired(_)), "{status:?}");
 }
+
+#[cfg(unix)]
+#[test]
+fn a_file_that_cannot_be_read_is_kept_when_the_settings_are_saved() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = scratch_dir("settings-unreadable");
+    let file = dir.join(SETTINGS_FILE);
+    std::fs::write(&file, r#"{"font_size": 22}"#).unwrap();
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o000)).unwrap();
+    // Root reads anything: there is nothing to show then.
+    if std::fs::read(&file).is_err() {
+        let (settings, status) = Settings::load(&dir);
+        assert!(matches!(status, LoadStatus::Reset(_)), "{status:?}");
+        settings.save(&dir).unwrap();
+        let bad = dir.join(format!("{SETTINGS_FILE}.bad"));
+        std::fs::set_permissions(&bad, std::fs::Permissions::from_mode(0o600)).expect("a copy that was kept");
+        assert_eq!(std::fs::read_to_string(&bad).unwrap(), r#"{"font_size": 22}"#);
+        assert_eq!(Settings::load(&dir).1, LoadStatus::Clean);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
