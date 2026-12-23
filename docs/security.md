@@ -30,6 +30,7 @@ These are fixed in the source and are not in a release yet. 0.0.2 and earlier do
 - A resize during a search in a large history could freeze a pane.
 - A connection list that was changed outside the connection form could send a saved password or passphrase to
   another host.
+- A key path that named a pipe or an endless file could hang a login or use up the memory of the app.
 - The sizes named by a holzWave server queued without bound and could bypass the pacing of frames.
 - Titles from a program reached the window without a pace.
 - A slow reader of a pane's output could hold many times its bound.

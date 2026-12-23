@@ -59,12 +59,14 @@ use std::time::Duration;
 use russh::client::{self, Handle};
 use russh::keys::agent::AgentIdentity;
 use russh::keys::agent::client::{AgentClient, AgentStream};
-use russh::keys::{Algorithm, HashAlg, PrivateKeyWithHashAlg, PublicKey, PublicKeyOrCertificate, known_hosts, load_secret_key};
+use russh::keys::{Algorithm, HashAlg, PrivateKeyWithHashAlg, PrivateKey, PublicKey, PublicKeyOrCertificate, decode_secret_key, known_hosts};
 use russh::{Channel, ChannelMsg, ChannelOpenFailure, ChannelReadHalf, ChannelWriteHalf, Sig};
 use tokio::sync::{Notify, mpsc as tmpsc, watch};
+use zeroize::Zeroizing;
 
 use crate::conn::{ConnState, Link, SharedState};
 use crate::engine::MAX_EVENT_BYTES;
+use crate::persist::read_limited;
 use crate::safetext;
 use crate::pool::{
     Admitted, Back, CLOSE_TIMEOUT, Connection, ForwardError, ForwardGuard, ForwardLimits, ForwardSink, ForwardedStream, Forwards, Open,
@@ -1381,11 +1383,8 @@ pub(crate) async fn open_waiting(
             .map_err(|e| lost(&e))?
             .success(),
         SshAuth::Key { path, passphrase } => {
-            let key = load_secret_key(path, passphrase.as_deref())
-                .map_err(|e| {
-                    let why = key_error_text(passphrase.is_some(), &e);
-                    Outcome::Fatal(format!("the key {} cannot be used: {why}", path.display()))
-                })?;
+            let key = read_key(path, passphrase.as_deref())
+                .map_err(|why| Outcome::Fatal(format!("the key {} cannot be used: {why}", path.display())))?;
             let hash = session.best_supported_rsa_hash().await.map_err(|e| lost(&e))?.flatten();
             session
                 .authenticate_publickey(target.user.clone(), PrivateKeyWithHashAlg::new(Arc::new(key), hash))
@@ -1628,6 +1627,31 @@ async fn agent_login(
         }
     }
     Err(fatal(AGENT_NO_ACCEPTED_KEY))
+}
+
+/// The most a private key file may hold; an RSA key of 16384 bits is below 16 KiB.
+const MAX_KEY_FILE: u64 = 64 * 1024;
+
+const KEY_NOT_A_FILE: &str = "it is not a regular file";
+const KEY_TOO_LARGE: &str = "it is larger than 64 KiB";
+
+/// The private key in the file at `path`, or the words for why it cannot be used. Only a regular file of at most
+/// [`MAX_KEY_FILE`] bytes is read (a link to one is followed): a pipe or a device would hold up the login or never end.
+/// The bytes are wiped when the key is decoded, and no error holds any of them.
+fn read_key(path: &Path, passphrase: Option<&str>) -> std::result::Result<PrivateKey, String> {
+    use russh::keys::Error as KeyError;
+    let unreadable = |e: io::Error| key_error_text(passphrase.is_some(), &KeyError::IO(e));
+    let bytes = match read_limited(path, MAX_KEY_FILE) {
+        Ok(Some(bytes)) => Zeroizing::new(bytes),
+        Ok(None) => return Err(unreadable(io::Error::new(io::ErrorKind::NotFound, "there is no such file"))),
+        // The two refusals of the bounded read; their own words name the path, which the line already does.
+        Err(e) if e.kind() == io::ErrorKind::InvalidInput => return Err(KEY_NOT_A_FILE.into()),
+        Err(e) if e.kind() == io::ErrorKind::InvalidData => return Err(KEY_TOO_LARGE.into()),
+        Err(e) => return Err(unreadable(e)),
+    };
+    let text = std::str::from_utf8(&bytes)
+        .map_err(|_| unreadable(io::Error::new(io::ErrorKind::InvalidData, "the file is not text")))?;
+    decode_secret_key(text, passphrase).map_err(|e| key_error_text(passphrase.is_some(), &e))
 }
 
 /// What the pane says when a key file cannot be used, in words that tell the person what to do.

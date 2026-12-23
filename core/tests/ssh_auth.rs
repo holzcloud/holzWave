@@ -482,3 +482,75 @@ fn a_password_an_earlier_version_saved_still_logs_in_without_being_typed_again()
     assert_eq!((second.seen.logins.load(SeqCst), second.seen.refused_logins.load(SeqCst)), (0, 0), "the other server saw no login");
     assert!(refusal.is_some_and(|r| r.contains("save it again in the connection")));
 }
+
+// ---- what the key path names -----------------------------------------------------------------------------------
+
+/// The reason a key login with `path` fails, with a server that would accept a login.
+fn refused_key(server: &ssh_server::Server, path: PathBuf) -> String {
+    let (link, mut out) = pane(server, key_auth(path.clone(), None));
+    let line = failure_line(&mut out);
+    assert!(line.contains(&format!("the key {} cannot be used: ", path.display())), "{line:?}");
+    assert_eq!(link.state(), ConnState::Failed);
+    Box::new(link).close().unwrap();
+    line
+}
+
+#[cfg(unix)]
+#[test]
+fn a_pipe_as_the_key_file_fails_the_login_instead_of_waiting_for_a_writer() {
+    let scratch = Scratch::new("auth-pipe");
+    let server = ssh_server::start(Options::key(ssh_server::ed25519().public_key().clone()));
+    let pipe = scratch.path().join("pipe");
+    assert!(std::process::Command::new("mkfifo").arg(&pipe).status().unwrap().success());
+    // Should the login wait on the pipe after all, a writer ends the wait so that the test fails and does not hang.
+    let writer = pipe.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(15));
+        let _ = std::fs::OpenOptions::new().write(true).open(writer);
+    });
+
+    let line = refused_key(&server, pipe);
+    assert!(line.contains("it is not a regular file"), "{line:?}");
+    assert_no_login(&server);
+}
+
+#[test]
+fn a_folder_as_the_key_file_is_refused_as_no_regular_file() {
+    let scratch = Scratch::new("auth-folder");
+    let server = ssh_server::start(Options::key(ssh_server::ed25519().public_key().clone()));
+    let folder = scratch.path().join("folder");
+    std::fs::create_dir(&folder).unwrap();
+    let line = refused_key(&server, folder);
+    assert!(line.contains("it is not a regular file"), "{line:?}");
+    assert_no_login(&server);
+}
+
+#[test]
+fn an_oversized_key_file_is_not_read() {
+    let scratch = Scratch::new("auth-oversized");
+    let key = ssh_server::ed25519();
+    let server = ssh_server::start(Options::key(key.public_key().clone()));
+    // A key the server knows, followed by more than the bound: it is not read, so it cannot log in.
+    let padded = ssh_server::write_key(scratch.path(), "id_padded", &key, None);
+    let mut text = std::fs::read(&padded).unwrap();
+    text.resize(64 * 1024 + 1, b'\n');
+    std::fs::write(&padded, text).unwrap();
+    let line = refused_key(&server, padded);
+    assert!(line.contains("it is larger than 64 KiB"), "{line:?}");
+    assert_no_login(&server);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_to_a_key_file_logs_in() {
+    let scratch = Scratch::new("auth-link");
+    let key = ssh_server::ed25519();
+    let path = ssh_server::write_key(scratch.path(), "id_ed25519", &key, None);
+    let link_path = scratch.path().join("linked");
+    std::os::unix::fs::symlink(&path, &link_path).unwrap();
+    let server = ssh_server::start(Options::key(key.public_key().clone()));
+
+    let (link, mut out) = pane(&server, key_auth(link_path, None));
+    out.until("welcome 0", 10);
+    Box::new(link).close().unwrap();
+}
