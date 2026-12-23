@@ -233,7 +233,7 @@ impl History {
                 if let Some(score) = pattern.indices(hay, &mut matcher, &mut marks) {
                     marks.sort_unstable();
                     marks.dedup();
-                    let age_days = ((now - d.last).max(0) / 86_400) as u64;
+                    let age_days = (now.saturating_sub(d.last).max(0) / 86_400) as u64;
                     // The match decides; use and recency order what matches about equally.
                     let rank = u64::from(score) * 4 + 40u64.saturating_sub(age_days) + u64::from(d.count.min(10)) * 2;
                     scored.push((rank, d, marks));
@@ -461,5 +461,14 @@ mod tests {
         }
         drop(h);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_time_at_the_edge_of_the_number_does_not_overflow_the_ranking() {
+        let h = h();
+        add(&h, "make early", i64::MIN);
+        add(&h, "make late", i64::MAX);
+        let hits = h.search("make", None, 10);
+        assert_eq!(hits.iter().map(|x| x.cmd.as_str()).collect::<Vec<_>>(), vec!["make late", "make early"]);
     }
 }
