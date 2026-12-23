@@ -177,8 +177,12 @@ fn app_env() -> Result<(Endpoint, String, Option<u64>), (u8, String)> {
 /// What `wsh` says outside a holzWave terminal.
 const NOT_HOLZWAVE: &str = "wsh: this is not a holzWave terminal (HOLZWAVE_IPC or HOLZWAVE_SOCKET, and HOLZWAVE_TOKEN, are not set)";
 
-fn run() -> Result<String, (u8, String)> {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+/// The arguments after the name of the program, or `None` when one is not text: `std::env::args` would stop with a panic.
+fn arguments() -> Option<Vec<String>> {
+    std::env::args_os().skip(1).map(|argument| argument.into_string().ok()).collect()
+}
+
+fn run(args: &[String]) -> Result<String, (u8, String)> {
     if args.is_empty() || args[0] == "help" || args[0] == "--help" || args[0] == "-h" {
         return Err((2, USAGE.into()));
     }
@@ -190,7 +194,7 @@ fn run() -> Result<String, (u8, String)> {
         return if args.len() == 1 { Ok(version_text()) } else { Err((2, USAGE.into())) };
     }
     let cwd = std::env::current_dir().map_err(|e| (1, format!("wsh: no current directory: {e}")))?;
-    let cmd = if args == ["hist", "add", "--stdin"] { hist_record(&mut std::io::stdin().lock()) } else { parse(&args, &cwd) };
+    let cmd = if args == ["hist", "add", "--stdin"] { hist_record(&mut std::io::stdin().lock()) } else { parse(args, &cwd) };
     let cmd = cmd.map_err(|e| (2, e))?;
     let (endpoint, token, pane) = app_env()?;
     let answer = holzwave_ipc::request_at(&endpoint, &Request { token, pane, cmd })
@@ -218,11 +222,14 @@ fn printable(answer: Response) -> Result<String, (u8, String)> {
 }
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let Some(args) = arguments() else {
+        eprintln!("wsh: an argument is not valid text");
+        return ExitCode::from(2);
+    };
     if args.first().is_some_and(|a| a == "ai") {
         return ai::run(&args[1..]);
     }
-    match run() {
+    match run(&args) {
         Ok(message) => {
             if !message.is_empty() {
                 println!("{message}");

@@ -232,3 +232,20 @@ fn wsh_hist_add_refuses_a_record_that_is_not_three_texts_of_the_allowed_size() {
     }
     assert!(rig.rec.seen().is_empty(), "nothing was sent");
 }
+
+#[cfg(unix)]
+#[test]
+fn an_argument_that_is_not_text_is_refused_with_a_sentence() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    for args in [&["view"][..], &["ai"], &["setmeta", "title"]] {
+        let out = Command::new(env!("CARGO_BIN_EXE_wsh"))
+            .args(args)
+            .arg(OsStr::from_bytes(b"caf\xe9"))
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        assert_eq!(String::from_utf8_lossy(&out.stderr), "wsh: an argument is not valid text\n", "{args:?}");
+    }
+}
