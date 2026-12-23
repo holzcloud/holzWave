@@ -1342,6 +1342,11 @@ fn start_files_git_internals_and_editor_config_refuse_writes_only() {
         ("/home/u/proj/.git/hooks/pre-commit", "git_internals"),
         ("/home/u/proj/.git/config", "git_internals"),
         ("/home/u/.gitconfig", "git_internals"),
+        ("/home/u/proj/.git/modules/lib/hooks/pre-commit", "git_internals"),
+        ("/home/u/proj/.git/modules/lib/config", "git_internals"),
+        ("/home/u/proj/.git/worktrees/side/config.worktree", "git_internals"),
+        ("/home/u/side/.git", "git_internals"),
+        ("/home/u/.config/git/config", "git_internals"),
         ("/home/u/proj/.vscode/tasks.json", "editor_config"),
         ("/home/u/proj/.idea/workspace.xml", "editor_config"),
     ];

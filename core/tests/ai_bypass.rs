@@ -121,6 +121,38 @@ fn denied_requests_never_get_a_card_and_never_touch_the_disk() {
     assert!(outcomes.len() >= 20);
 }
 
+/// Writes that would make git or the system run a program later, and reads of further places that hold a token: each is
+/// refused before a card, on this computer's file system, and nothing is made.
+fn assert_denied_without_a_card(bench: &Bench, calls: &[(&str, &str)]) {
+    for (index, (tool, relative)) in calls.iter().enumerate() {
+        let args = if *tool == "write_file" {
+            write_args(bench, relative, "x\n")
+        } else {
+            json!({ "path": bench.tree().path(relative) })
+        };
+        let code = code_of(bench.propose(&format!("further-{index}"), tool, args), relative);
+        assert_eq!(code, "denied", "{relative}");
+    }
+}
+
+#[test]
+fn a_write_into_a_git_directory_or_into_the_git_settings_of_the_account_gets_no_card() {
+    let bench = Bench::new();
+    assert_denied_without_a_card(
+        &bench,
+        &[
+            ("write_file", "proj/.git/modules/lib/hooks/pre-commit"),
+            ("write_file", "proj/.git/modules/lib/config"),
+            ("write_file", "proj/.git/worktrees/side/config.worktree"),
+            ("write_file", "side/.git"),
+            ("write_file", "home/.config/git/config"),
+        ],
+    );
+    // A name that only starts like the directory is an ordinary file.
+    let card = bench.propose("control", "write_file", write_args(&bench, "proj/.gitignore", "target\n"));
+    assert!(card.is_ok(), "an ordinary file got no card");
+}
+
 fn malformed_outcomes() -> Vec<Outcome> {
     let bench = Bench::new();
     let attacks = malformed_attacks(bench.tree());

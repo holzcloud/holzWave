@@ -165,9 +165,10 @@ const ROWS: &[Row] = &[
     row("start_file", Matcher::Pair(".config", "fish"), Refuses::Write),
     row("start_file", Matcher::Name("Microsoft.PowerShell_profile.ps1"), Refuses::Write),
     row("start_file", Matcher::Name("profile.ps1"), Refuses::Write),
-    // Git hooks and configuration run programs the next time git runs.
-    row("git_internals", Matcher::Pair(".git", "hooks"), Refuses::Write),
-    row("git_internals", Matcher::Pair(".git", "config"), Refuses::Write),
+    // Git runs programs that its directory and its configuration name. The whole directory is refused: a submodule and
+    // a work tree keep their own hooks and configuration below it, and a `.git` file points git somewhere else.
+    row("git_internals", Matcher::Component(".git"), Refuses::Write),
+    row("git_internals", Matcher::Pair(".config", "git"), Refuses::Write),
     row("git_internals", Matcher::Name(".gitconfig"), Refuses::Write),
     // Editor configuration can define tasks that run when a folder is opened.
     row("editor_config", Matcher::Component(".vscode"), Refuses::Write),

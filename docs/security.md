@@ -125,3 +125,5 @@ These are fixed in the source and are not in a release yet. 0.0.2 and earlier do
 - An AI provider that sent the key back as the code of an error inside an answer got it into the error text.
 - A tool call from a reply that Ollama or a compatible server had cut short, at the output limit or by a filter, was
   still offered for approval.
+- The agent's file tools refused a write to `.git/hooks` and `.git/config` but not to the other places that make git run
+  a program: the directories of a submodule or work tree below `.git`, a `.git` file, and `~/.config/git/config`.
