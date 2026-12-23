@@ -107,6 +107,8 @@ pub struct Options {
     pub sftp_made_up: Option<(usize, usize)>,
     /// Opening a file for writing is refused.
     pub sftp_deny_upload: bool,
+    /// Every write fails with a status reply that carries this message.
+    pub sftp_write_says: Option<String>,
     /// A forward request for a socket path that is still bound is refused, as `sshd` does without `StreamLocalBindUnlink`:
     /// a path stays bound until its forward is cancelled, also after a login that ended without a goodbye.
     pub stale_sockets: bool,
@@ -162,6 +164,7 @@ impl Options {
             sftp_fail_writes: false,
             sftp_made_up: None,
             sftp_deny_upload: false,
+            sftp_write_says: None,
             stale_sockets: false,
             kbd: Vec::new(),
             more_host_keys: Vec::new(),
@@ -1146,6 +1149,9 @@ impl russh_sftp::server::Handler for Files {
     async fn write(&mut self, id: u32, handle: russh_sftp::protocol::SftpHandle, offset: u64, data: Vec<u8>) -> Result<Status, Self::Error> {
         if self.options.sftp_fail_writes {
             return Err(StatusCode::Failure);
+        }
+        if let Some(said) = &self.options.sftp_write_says {
+            return Ok(Status { error_message: said.clone(), ..status(id, StatusCode::Failure) });
         }
         let Some(Open::File(file)) = self.handles.get_mut(&handle) else { return Err(StatusCode::Failure) };
         file.seek(SeekFrom::Start(offset)).map_err(|e| io_status(&e))?;

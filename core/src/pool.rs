@@ -52,6 +52,7 @@ use russh::Disconnect;
 use russh_sftp::client::{RawSftpSession, SftpSession};
 use tokio::sync::mpsc as tmpsc;
 
+use crate::files::sftp_said;
 use crate::ssh::{
     Client, HOST_KEY_NOT_TRUSTED, HostKeyAsking, Outcome, PROMPT_BACKGROUND, PROMPT_ROUNDS, PROMPT_WAIT, SshTarget, channel_text,
     host_key_unknown, open_waiting, pin_hosts, within,
@@ -492,7 +493,7 @@ impl Connection {
                 }
                 let opened = tokio::time::timeout(OPEN_TIMEOUT, async {
                     let channel = on.sftp_channel(Other::Lister).await?;
-                    SftpSession::new(channel.into_stream()).await.map_err(|e| e.to_string())
+                    SftpSession::new(channel.into_stream()).await.map_err(|e| sftp_said(&e))
                 })
                 .await;
                 match opened {
@@ -525,7 +526,7 @@ impl Connection {
                 let opened = tokio::time::timeout(OPEN_TIMEOUT, async {
                     let channel = on.sftp_channel(Other::Files).await?;
                     let raw = RawSftpSession::new(channel.into_stream());
-                    raw.init().await.map_err(|e| e.to_string())?;
+                    raw.init().await.map_err(|e| sftp_said(&e))?;
                     Ok::<_, String>(raw)
                 })
                 .await;

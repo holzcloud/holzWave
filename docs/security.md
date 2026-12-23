@@ -65,3 +65,5 @@ These are fixed in the source and are not in a release yet. 0.0.2 and earlier do
   that can do nothing else is refused.
 - holzWave's own known hosts file was read with no bound on its size or kind, and a host written in another case
   met a changed key as a first contact. It is now read like the person's own.
+- The file browser showed the message of an SFTP server's error as the server wrote it, of any length and with
+  characters that reorder text. It is now cleaned and cut.

@@ -187,6 +187,22 @@ fn a_channel_the_client_never_asked_for_is_refused() {
 }
 
 #[test]
+fn what_an_sftp_server_says_about_a_failure_is_cleaned_and_bounded() {
+    let dir = Scratch::new("sftp-says");
+    let root = dir.path().canonicalize().unwrap();
+    let mut options = Options::password().sftp(root.clone());
+    options.sftp_write_says = Some(format!("\u{202e}gpj.exe\r\nholzWave: saved\u{1b}[31m {}", "x".repeat(100_000)));
+    let server = ssh_server::start(options);
+    let conn = Connection::standalone("Test host", server.target(SshAuth::Password("pw".into()))).unwrap();
+
+    let file = root.join("a.txt");
+    let error = SftpSource::on(conn).write(file.to_str().unwrap(), b"new").unwrap_err().to_string();
+    assert!(error.contains("sftp: ") && error.contains("holzWave: saved"), "the server's words are still there: {error:.300}");
+    assert!(error.chars().count() <= 300, "{} characters", error.chars().count());
+    assert!(!error.chars().any(|c| c.is_control() || c == '\u{202e}'), "{error:?}");
+}
+
+#[test]
 fn one_login_serves_files_and_commands() {
     let rig = Rig::new("one-login");
     let files = rig.files();

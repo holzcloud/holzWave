@@ -305,7 +305,7 @@ impl SftpSource {
             match outcome {
                 Ok(Ok(value)) => return Ok(value),
                 Ok(Err(e)) if attempt == 0 && is_connection_error(&e) => self.forget(&session, &sftp),
-                Ok(Err(e)) => return Err(Error::Unsupported(format!("sftp: {e}"))),
+                Ok(Err(e)) => return Err(Error::Unsupported(format!("sftp: {}", sftp_said(&e)))),
                 Err(_) => {
                     self.forget(&session, &sftp);
                     return Err(Error::Unsupported("sftp: the request timed out".into()));
@@ -324,8 +324,8 @@ impl SftpSource {
             let outcome = self.conn.block_on(async { tokio::time::timeout(REQUEST_TIMEOUT, listing(&lister, path)).await });
             let (error, again) = match outcome {
                 Ok(Ok(value)) => return Ok(value),
-                Ok(Err(e)) if is_connection_error(&e) => (format!("sftp: {e}"), attempt == 0),
-                Ok(Err(e)) => return Err(Error::Unsupported(format!("sftp: {e}"))),
+                Ok(Err(e)) if is_connection_error(&e) => (format!("sftp: {}", sftp_said(&e)), attempt == 0),
+                Ok(Err(e)) => return Err(Error::Unsupported(format!("sftp: {}", sftp_said(&e)))),
                 Err(_) => ("sftp: the request timed out".into(), false),
             };
             self.conn.block_on(async {
@@ -403,6 +403,14 @@ async fn read_names(lister: &RawSftpSession, dir: &str) -> std::result::Result<(
 fn under(dir: &str, name: &str) -> String {
     let separator = if dir.is_empty() || dir.ends_with('/') { "" } else { "/" };
     format!("{dir}{separator}{name}")
+}
+
+/// The most characters of an SFTP failure that are shown: the message of a status reply is in the server's own words.
+const MAX_SFTP_ERROR: usize = 200;
+
+/// An SFTP failure as it may be shown: cleaned like every text a server wrote, on one line and bounded.
+pub(crate) fn sftp_said(error: &russh_sftp::client::error::Error) -> String {
+    crate::ssh::clean_server_text(&error.to_string(), MAX_SFTP_ERROR).replace('\n', " ")
 }
 
 fn is_connection_error(e: &russh_sftp::client::error::Error) -> bool {
@@ -585,7 +593,7 @@ impl SftpSource {
                         let _ = c.remove_file(aside).await;
                         return Err(e);
                     }
-                    return Ok(Err(format!("the file could not be replaced ({e}); the new text is in {aside} and the old file is in {old}")));
+                    return Ok(Err(format!("the file could not be replaced ({}); the new text is in {aside} and the old file is in {old}", sftp_said(&e))));
                 }
                 let _ = c.remove_file(old).await; // the new file is in place: a copy that stays is harmless
                 Ok(Ok(()))
