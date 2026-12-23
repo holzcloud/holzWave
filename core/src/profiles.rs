@@ -35,6 +35,12 @@ pub const MAX_JUMPS: usize = 3;
 const MAX_TEXT: usize = 256;
 const VERSION: u32 = 1;
 
+/// The embeddings, overrides and isolates of the text direction, and the line and paragraph separators: no command and no
+/// file name needs one, and with one a field reads as another text than it holds.
+fn reorders(c: char) -> bool {
+    matches!(u32::from(c), 0x2028..=0x202E | 0x2066..=0x2069)
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
@@ -137,7 +143,8 @@ impl Profile {
     }
 
     /// Remove from the name, which is only ever shown, what hides or reorders text. Returns whether it changed. The other
-    /// fields are what a connection is made with and are never rewritten; [`Profile::problem`] refuses controls in them.
+    /// fields are what a connection is made with and are never rewritten; [`Profile::problem`] refuses controls in them,
+    /// and what hides or reorders text where a person has to read it.
     pub fn clean_name(&mut self) -> bool {
         let name = sanitize_program_text(&self.name);
         let changed = name != self.name;
@@ -179,6 +186,17 @@ impl Profile {
         for (label, value) in [("the user", &self.user), ("the key path", &self.key_path), ("the startup line", &self.startup), ("the shell", &self.shell)] {
             if let Some(p) = text(label, value, false) {
                 return Some(p);
+            }
+        }
+        // The person is asked about the host and the user by these very words, so they must read as what they are.
+        for (label, value) in [("the host", &self.host), ("the user", &self.user)] {
+            if sanitize_program_text(value) != *value {
+                return Some(format!("{label} holds a character that hides or reorders text"));
+            }
+        }
+        for (label, value) in [("the startup line", &self.startup), ("the shell", &self.shell), ("the key path", &self.key_path)] {
+            if value.chars().any(reorders) {
+                return Some(format!("{label} holds a character that reorders text"));
             }
         }
         if self.wsh && self.kind != Kind::Ssh {
@@ -821,5 +839,45 @@ mod tests {
         }
         let refused = target_of(&list, "a").unwrap_err().to_string();
         assert!(refused.contains("jump hosts, or a loop"), "{refused}");
+    }
+
+    #[test]
+    fn a_host_or_user_that_hides_or_reorders_text_is_refused() {
+        // A right-to-left override, a zero-width space, a soft hyphen, an isolate and a mark: each made at run time.
+        for code in [0x202e, 0x200b, 0xad, 0x2066, 0x200e] {
+            let hidden = char::from_u32(code).unwrap();
+            let text = format!("web{hidden}example");
+            let mut host = ssh("a");
+            host.host = text.clone();
+            assert!(host.problem().is_some_and(|why| why.starts_with("the host holds")), "{code:x}: {:?}", host.problem());
+            let mut user = ssh("a");
+            user.user = text;
+            assert!(user.problem().is_some_and(|why| why.starts_with("the user holds")), "{code:x}: {:?}", user.problem());
+        }
+        // Letters of other scripts, and a joiner that real text needs, stay.
+        for name in ["b\u{fc}cher.example", "\u{645}\u{6cc}\u{200c}\u{62e}\u{648}.example"] {
+            let mut p = ssh("a");
+            p.host = name.into();
+            assert_eq!(p.problem(), None, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_direction_override_is_refused_in_the_startup_line_the_shell_and_the_key_path() {
+        for code in [0x202a, 0x202e, 0x2066, 0x2069] {
+            let text = format!("ls {}txt", char::from_u32(code).unwrap());
+            type Field = fn(&mut Profile) -> &mut String;
+            let fields: [(&str, Field); 3] =
+                [("the startup line", |p| &mut p.startup), ("the shell", |p| &mut p.shell), ("the key path", |p| &mut p.key_path)];
+            for (label, field) in fields {
+                let mut p = ssh("a");
+                field(&mut p).clone_from(&text);
+                assert!(p.problem().is_some_and(|why| why.starts_with(label)), "{code:x} {label}: {:?}", p.problem());
+            }
+        }
+        // An emoji family keeps its joiners, and a mark of direction is part of real text.
+        let mut p = ssh("a");
+        p.startup = "tmux attach -t \u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467} \u{200f}".into();
+        assert_eq!(p.problem(), None);
     }
 }

@@ -37,6 +37,8 @@ These are fixed in the source and are not in a release yet. 0.0.2 and earlier do
 - A resize during a search in a large history could freeze a pane.
 - A connection list that was changed outside the connection form could send a saved password or passphrase to
   another host.
+- A connection list file could carry characters that hide or reorder text in a host or a user name, so the question
+  about a new host key could read as another host. Such a connection is now refused.
 - A connection list file with more than 256 connections was not checked for jump hosts that lead back to
   themselves, and connecting through such a loop ended the app.
 - A key path that named a pipe or an endless file could hang a login or use up the memory of the app.
