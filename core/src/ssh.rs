@@ -669,6 +669,15 @@ impl Unsent {
         Some(Held { unsent: self.clone(), weight })
     }
 
+    /// Take room for `len` bytes without waiting for it: for the startup line and the kept input, which are bounded
+    /// already and are queued by the connection thread, which must never wait here.
+    fn take(self: &Arc<Self>, len: usize) -> Held {
+        let weight = len.max(MIN_UNSENT_WEIGHT);
+        let mut state = self.state();
+        state.waiting = state.waiting.saturating_add(weight);
+        Held { unsent: self.clone(), weight }
+    }
+
     /// Say that a shell ended. Called before what was queued for it is dropped, so no waiting write takes that room.
     fn shell_ended(&self) {
         self.state().ended += 1;
@@ -979,7 +988,7 @@ async fn run(
     size: (u16, u16),
     mut cmd: tmpsc::UnboundedReceiver<Cmd>,
     out: Backlog,
-    unsent: &Unsent,
+    unsent: &Arc<Unsent>,
     state: SharedState,
     tunnel: Option<&Tunnel>,
 ) -> u32 {
@@ -1717,7 +1726,7 @@ async fn session(
     size: &mut (u16, u16, u32, u32),
     cmd: &mut tmpsc::UnboundedReceiver<Cmd>,
     out: &Backlog,
-    unsent: &Unsent,
+    unsent: &Arc<Unsent>,
     state: &SharedState,
     buffered: &mut Vec<u8>,
     attempt: &mut u32,
@@ -1882,6 +1891,9 @@ async fn start_shell(
 }
 
 /// The shell itself, on a login that is already made.
+///
+/// Every wait for the server is beside the reading of commands, so that no server can hold up a close: the set-up of the
+/// channel first, then the writes, which start with the startup line and the kept input.
 #[allow(clippy::too_many_arguments)]
 async fn shell(
     connection: &Arc<Connection>,
@@ -1889,7 +1901,7 @@ async fn shell(
     size: &mut (u16, u16, u32, u32),
     cmd: &mut tmpsc::UnboundedReceiver<Cmd>,
     out: &Backlog,
-    unsent: &Unsent,
+    unsent: &Arc<Unsent>,
     state: &SharedState,
     buffered: &mut Vec<u8>,
     attempt: &mut u32,
@@ -1897,32 +1909,59 @@ async fn shell(
     retry: bool,
 ) -> Outcome {
     let target = connection.target();
-    let mut channel = match session.handle().channel_open_session().await {
-        Ok(channel) => channel,
-        Err(e) => return Outcome::Lost(channel_text(&e)),
-    };
-    let (cols, rows, px_w, px_h) = *size;
-    if let Err(e) = channel.request_pty(false, &target.term, cols as u32, rows as u32, px_w, px_h, &[]).await {
-        close_channel(&channel).await;
-        return Outcome::Lost(channel_text(&e));
-    }
-    let guard = match start_shell(&mut channel, connection, session, tunnel, retry, out).await {
-        Ok(guard) => guard,
-        Err(outcome) => {
+    let asked = *size;
+    let setup = async {
+        let mut channel = session.handle().channel_open_session().await.map_err(|e| Outcome::Lost(channel_text(&e)))?;
+        let (cols, rows, px_w, px_h) = asked;
+        if let Err(e) = channel.request_pty(false, &target.term, cols as u32, rows as u32, px_w, px_h, &[]).await {
             close_channel(&channel).await;
+            return Err(Outcome::Lost(channel_text(&e)));
+        }
+        match start_shell(&mut channel, connection, session, tunnel, retry, out).await {
+            Ok(guard) => Ok((channel, guard)),
+            Err(outcome) => {
+                close_channel(&channel).await;
+                Err(outcome)
+            }
+        }
+    };
+    tokio::pin!(setup);
+    // What is typed while the channel is set up, in order and each write with its room.
+    let mut early: Vec<Cmd> = Vec::new();
+    let ready = loop {
+        tokio::select! {
+            ready = &mut setup => break ready,
+            msg = cmd.recv() => match msg {
+                None | Some(Cmd::Close) => {
+                    // A set-up that is about to finish is let finish, so its channel is closed and not left on the login.
+                    if let Ok(Ok((channel, guard))) = tokio::time::timeout(CHANNEL_CLOSE_TIMEOUT, &mut setup).await {
+                        if let Some(guard) = guard {
+                            guard.cancel().await;
+                        }
+                        close_channel(&channel).await;
+                    }
+                    return Outcome::Closed;
+                }
+                Some(Cmd::Resize { cols, rows, px_w, px_h }) => *size = (cols, rows, px_w, px_h),
+                Some(typed) => early.push(typed),
+            },
+        }
+    };
+    let (channel, guard) = match ready {
+        Ok(ready) => ready,
+        Err(outcome) => {
+            // No shell got it: it is kept for the next one.
+            for typed in early {
+                if let Cmd::Data(bytes, _) = typed {
+                    keep(buffered, &bytes);
+                }
+            }
             return outcome;
         }
     };
     // From here on the connection works: the count of failed attempts starts again.
     *attempt = 0;
     state.set(ConnState::Connected);
-    if let Some(line) = &target.startup {
-        let _ = channel.data_bytes(format!("{line}\n").into_bytes()).await;
-    }
-    if !buffered.is_empty() {
-        let kept = std::mem::take(buffered);
-        let _ = channel.data_bytes(kept).await;
-    }
 
     // Reading and writing are apart, because either may wait for the other: a write waits when the session task is
     // behind, and the session task waits while this channel is not read. One loop for both could stand still for good.
@@ -1930,6 +1969,21 @@ async fn shell(
     let sent = Notify::new();
     let outcome = {
         let (queue, mut queued) = tmpsc::unbounded_channel::<Cmd>();
+        // Ahead of anything typed, and through the same queue: a size that changed during the set-up, the startup line,
+        // the kept input, then what was typed during the set-up.
+        if *size != asked {
+            let (cols, rows, px_w, px_h) = *size;
+            let _ = queue.send(Cmd::Resize { cols, rows, px_w, px_h });
+        }
+        let startup = target.startup.as_ref().map(|line| format!("{line}\n").into_bytes());
+        let kept = (!buffered.is_empty()).then(|| std::mem::take(buffered));
+        for bytes in startup.into_iter().chain(kept) {
+            let held = unsent.take(bytes.len());
+            let _ = queue.send(Cmd::Data(bytes, held));
+        }
+        for typed in early {
+            let _ = queue.send(typed);
+        }
         let commands = async move {
             loop {
                 match cmd.recv().await {
@@ -2464,6 +2518,11 @@ mod tests {
         /// After the shell line `hold` the server takes nothing more, and opens no window, until this is set.
         open: Arc<std::sync::atomic::AtomicBool>,
         holding: bool,
+        /// From this connection on the server holds from the first input, until `open` is set.
+        hold_from: usize,
+        /// Leave the request for a session channel without an answer, and count it.
+        silent: bool,
+        unanswered: Arc<Mutex<Vec<server::ChannelOpenHandle>>>,
         index: usize,
     }
 
@@ -2495,6 +2554,10 @@ mod tests {
             reply: server::ChannelOpenHandle,
             _session: &mut Session,
         ) -> std::result::Result<(), Self::Error> {
+            if self.silent {
+                self.unanswered.lock().unwrap().push(reply);
+                return Ok(());
+            }
             reply.accept().await;
             Ok(())
         }
@@ -2543,7 +2606,7 @@ mod tests {
 
         async fn data(&mut self, channel: ChannelId, data: &[u8], session: &mut Session) -> std::result::Result<(), Self::Error> {
             // The handler runs inside the session's loop: while it waits here, nothing more is read from the client.
-            while self.holding && !self.open.load(Ordering::SeqCst) {
+            while (self.holding || self.index >= self.hold_from) && !self.open.load(Ordering::SeqCst) {
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
             self.inputs.lock().unwrap().extend_from_slice(data);
@@ -2586,6 +2649,7 @@ mod tests {
         connections: Arc<AtomicUsize>,
         inputs: Arc<Mutex<Vec<u8>>>,
         open: Arc<std::sync::atomic::AtomicBool>,
+        unanswered: Arc<Mutex<Vec<server::ChannelOpenHandle>>>,
     }
 
     /// Start the fake server on a thread of its own; it runs until the process ends.
@@ -2598,6 +2662,10 @@ mod tests {
     }
 
     fn serve_windowed(drop_first: bool, flood: usize, window_size: u32) -> Running {
+        serve_tuned(drop_first, flood, window_size, |_| {})
+    }
+
+    fn serve_tuned(drop_first: bool, flood: usize, window_size: u32, tune: impl FnOnce(&mut Fake)) -> Running {
         let key = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap();
         let config = Arc::new(server::Config {
             keys: vec![key.clone()],
@@ -2610,6 +2678,7 @@ mod tests {
         let resizes = Arc::new(Mutex::new(Vec::new()));
         let connections = Arc::new(AtomicUsize::new(0));
         let inputs = Arc::new(Mutex::new(Vec::new()));
+        let unanswered = Arc::new(Mutex::new(Vec::new()));
         let mut fake = Fake {
             connections: connections.clone(),
             drop_first,
@@ -2618,8 +2687,12 @@ mod tests {
             inputs: inputs.clone(),
             open: open.clone(),
             holding: false,
+            hold_from: usize::MAX,
+            silent: false,
+            unanswered: unanswered.clone(),
             index: 0,
         };
+        tune(&mut fake);
         let (tx, rx) = mpsc::channel();
         thread::spawn(move || {
             let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
@@ -2631,7 +2704,7 @@ mod tests {
         });
         let addr = rx.recv().unwrap();
         let hosts = pin_server(addr, &key);
-        Running { addr, key, hosts, resizes, connections, inputs, open }
+        Running { addr, key, hosts, resizes, connections, inputs, open, unanswered }
     }
 
     /// A known hosts file that holds `key` for the server at `addr`, in a folder of its own.
@@ -3365,6 +3438,72 @@ mod tests {
         assert!(closed.recv_timeout(Duration::from_secs(20)).expect("the close never returned"));
         // Either it is refused because the connection is gone, or the rest was discarded with the shell.
         let _ = done.recv_timeout(Duration::from_secs(10)).expect("the writer is still waiting");
+    }
+
+    /// Close `link` and fail when that takes longer than any of the bounds of a close together.
+    fn close_within_bounds(link: SshLink) {
+        let (tx, closed) = mpsc::channel();
+        thread::spawn(move || {
+            let _ = tx.send(Box::new(link).close().is_ok());
+        });
+        assert!(closed.recv_timeout(Duration::from_secs(20)).expect("the close never returned"));
+    }
+
+    #[test]
+    fn a_close_is_read_while_the_startup_line_waits_for_the_server() {
+        // A window of nothing: the server never lets one byte of input in.
+        let server = serve_windowed(false, 0, 0);
+        let mut target = pinned(&server);
+        target.startup = Some("tmux attach".into());
+        let mut link = SshLink::connect(target, 80, 24).unwrap();
+        let _reader = link.take_reader().unwrap();
+        wait_for("the shell", 10, || link.state() == ConnState::Connected);
+        thread::sleep(Duration::from_millis(200));
+        close_within_bounds(link);
+        assert!(server.inputs.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_close_is_read_while_the_kept_input_waits_for_the_server() {
+        let server = serve_windowed(true, 0, 0);
+        let mut link = SshLink::connect(pinned(&server), 80, 24).unwrap();
+        let mut out = Out::new(link.take_reader().unwrap());
+        let mut writer = link.take_writer().unwrap();
+        out.until("Retrying 1/3", 10);
+        writer.write_all(b"kept").unwrap();
+        wait_for("the second shell", 10, || server.connections.load(Ordering::SeqCst) == 2 && link.state() == ConnState::Connected);
+        thread::sleep(Duration::from_millis(200));
+        close_within_bounds(link);
+        assert!(server.inputs.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_first_writes_of_a_shell_arrive_in_order_and_whole_once_the_window_opens() {
+        const STARTUP: &str = "a startup line that is longer than the window of the server";
+        let server = serve_tuned(true, 0, 8, |fake| fake.hold_from = 1);
+        let mut target = pinned(&server);
+        target.startup = Some(STARTUP.into());
+        let mut link = SshLink::connect(target, 80, 24).unwrap();
+        let mut out = Out::new(link.take_reader().unwrap());
+        let mut writer = link.take_writer().unwrap();
+        out.until("Retrying 1/3", 10);
+        writer.write_all(b"kept while down;").unwrap();
+        wait_for("the second shell", 10, || server.connections.load(Ordering::SeqCst) == 2 && link.state() == ConnState::Connected);
+        writer.write_all(b"typed afterwards").unwrap();
+        thread::sleep(Duration::from_millis(200));
+        let expected = format!("{STARTUP}\nkept while down;typed afterwards").into_bytes();
+        assert!(!server.inputs.lock().unwrap().ends_with(b"typed afterwards"), "the server holds");
+        server.open.store(true, Ordering::SeqCst);
+        wait_for("all of it, in order", 10, || server.inputs.lock().unwrap().ends_with(&expected));
+        Box::new(link).close().unwrap();
+    }
+
+    #[test]
+    fn a_close_is_read_while_the_server_leaves_the_channel_unanswered() {
+        let server = serve_tuned(false, 0, 64 * 1024, |fake| fake.silent = true);
+        let link = SshLink::connect(pinned(&server), 80, 24).unwrap();
+        wait_for("the request for a channel", 10, || !server.unanswered.lock().unwrap().is_empty());
+        close_within_bounds(link);
     }
 
     #[test]
