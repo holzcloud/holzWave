@@ -584,3 +584,43 @@ fn backup_bad_replaces_what_is_at_the_name_of_the_copy_and_never_writes_through_
     assert!(backup_bad(&dir).is_err());
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+// ---- a pipe where a data file is expected ----------------------------------------------------------
+
+/// Opening a pipe waits for the other end. Every loader of the data files looks at the type first, so a pipe in the
+/// place of a file holds up no start and no reload.
+#[cfg(unix)]
+#[test]
+fn a_pipe_where_a_data_file_is_expected_holds_up_no_load() {
+    use holzwave_core::history::History;
+    use holzwave_core::session::{SESSION_FILE, Session};
+    use holzwave_core::settings::{SETTINGS_FILE, Settings};
+    use holzwave_core::theme::ThemeRegistry;
+    use holzwave_core::widgets;
+
+    let dir = scratch_dir("pipes");
+    std::fs::create_dir(dir.join("themes")).unwrap();
+    std::fs::create_dir(dir.join(widgets::DIR)).unwrap();
+    let pipes = [SETTINGS_FILE, SESSION_FILE, "layout.json", widgets::NOTES_FILE, "themes/x.json", "widgets/x.json", "history.db"];
+    for name in pipes {
+        assert!(std::process::Command::new("mkfifo").arg(dir.join(name)).status().unwrap().success());
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    let at = dir.clone();
+    thread::spawn(move || {
+        assert!(read_limited(&at.join("layout.json"), 1024).is_err());
+        let _ = Settings::load(&at);
+        let _ = Session::load(&at);
+        assert_eq!(ThemeRegistry::load(&at).1.len(), 1);
+        assert_eq!(widgets::load(&at).1.len(), 1);
+        assert!(widgets::load_notes(&at).is_empty());
+        assert!(History::open(&at.join("history.db")).is_err());
+        tx.send(()).unwrap();
+    });
+    rx.recv_timeout(Duration::from_secs(20)).expect("no load waits on a pipe");
+    // None of them was taken away.
+    for name in pipes {
+        assert!(std::fs::symlink_metadata(dir.join(name)).is_ok(), "{name}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

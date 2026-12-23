@@ -471,4 +471,25 @@ mod tests {
         let hits = h.search("make", None, 10);
         assert_eq!(hits.iter().map(|x| x.cmd.as_str()).collect::<Vec<_>>(), vec!["make late", "make early"]);
     }
+
+    #[test]
+    fn a_damaged_or_cut_history_file_is_refused_and_left_as_it_is() {
+        let dir = std::env::temp_dir().join(format!("hw-history-damaged-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("history.db");
+        let whole = History::open(&path).unwrap();
+        for i in 0..2_000 {
+            add(&whole, &format!("cmd {i}"), i);
+        }
+        drop(whole);
+        let bytes = std::fs::read(&path).unwrap();
+        assert!(bytes.len() > 16 * 1024, "several pages");
+        let cut = bytes[..bytes.len() / 2].to_vec();
+        for (what, damaged) in [("cut", cut), ("not a database", b"not a database".repeat(100))] {
+            std::fs::write(&path, &damaged).unwrap();
+            assert!(History::open(&path).is_err(), "{what}");
+            assert!(std::fs::read(&path).unwrap() == damaged, "{what}: the file is left as it is");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
