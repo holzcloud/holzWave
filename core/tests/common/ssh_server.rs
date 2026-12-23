@@ -114,6 +114,8 @@ pub struct Options {
     pub kbd: Vec<KbdRound>,
     /// Host keys of other kinds the server has beside its Ed25519 key.
     pub more_host_keys: Vec<PrivateKey>,
+    /// The algorithms the server offers instead of the library's defaults, to stand in for an old server.
+    pub prefer: Option<russh::Preferred>,
 }
 
 /// One round of a keyboard-interactive login: the name, the instructions, the prompts with their echo flag, and the answers
@@ -163,6 +165,7 @@ impl Options {
             stale_sockets: false,
             kbd: Vec::new(),
             more_host_keys: Vec::new(),
+            prefer: None,
         }
     }
 
@@ -281,6 +284,8 @@ impl Options {
 pub struct Seen {
     /// TCP connections accepted.
     pub connections: AtomicUsize,
+    /// The algorithm of every signature that logged a key in, as the request named it.
+    pub signatures: Mutex<Vec<String>>,
     /// Successful logins.
     pub logins: AtomicUsize,
     /// Refused logins.
@@ -389,6 +394,7 @@ pub fn start(options: Options) -> Server {
         // A refusal is quick, so a test of a refused login does not wait.
         auth_rejection_time: Duration::from_millis(0),
         auth_rejection_time_initial: Some(Duration::from_millis(0)),
+        preferred: options.prefer.clone().unwrap_or_default(),
         ..Default::default()
     });
     let seen = Arc::new(Seen::default());
@@ -716,6 +722,7 @@ impl server::Handler for Handler {
 
     // Called after the signature was verified: the client really holds the private key.
     async fn auth_publickey(&mut self, user: &str, key: server::VerifiedPublicKey<'_>) -> Result<Auth, Self::Error> {
+        self.seen.signatures.lock().unwrap().push(key.algorithm.to_string());
         let accepted =
             user == self.options.user && self.options.authorized.iter().any(|known| known == key.public_key);
         Ok(self.judge(accepted))

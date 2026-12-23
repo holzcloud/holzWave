@@ -17,6 +17,13 @@ a problem is in the [security policy](../SECURITY.md).
 - **Titles and names lose characters that hide or reorder text,** such as direction overrides and zero-width characters.
   Emoji sequences and right-to-left scripts stay as they are.
 
+## SSH
+
+- **Only current algorithms are offered.** No signature with SHA-1 (`ssh-rsa`), no compression. A server older than
+  OpenSSH 7.2, or a device that only signs with SHA-1, cannot be reached.
+- **A server opens no channel of its own** except the one for the socket `wsh` asked for. Agent forwarding is never
+  offered.
+
 ## Fixed on main after 0.0.2
 
 These are fixed in the source and are not in a release yet. 0.0.2 and earlier do not have the fixes.
@@ -54,3 +61,5 @@ These are fixed in the source and are not in a release yet. 0.0.2 and earlier do
 - The build used a Node.js version behind a security release.
 - An SSH server could open channels nobody had asked for, an agent channel among them, until the memory of the app
   was used up. Each one is now refused.
+- SSH logins still offered RSA signatures with SHA-1 and compression before the login. Both are gone: a server
+  that can do nothing else is refused.

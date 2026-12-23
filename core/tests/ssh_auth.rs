@@ -24,7 +24,8 @@ use holzwave_core::conn::{ConnState, Link};
 use holzwave_core::connections::{Connections, KNOWN_HOSTS_FILE, SecretChange};
 use holzwave_core::profiles::{Auth, Profile};
 use holzwave_core::secrets::{MemoryStore, SecretStore};
-use holzwave_core::ssh::{ExecCancel, ExecEnd, ExecLimits, SshAuth, SshExec, SshLink};
+use holzwave_core::ssh::{ExecCancel, ExecEnd, ExecLimits, SshAuth, SshExec, SshLink, learn_host_key};
+use russh::keys::Algorithm;
 
 /// A private folder (mode 0700 on Unix) that is removed when the test ends, also when it fails.
 struct Scratch(PathBuf);
@@ -218,6 +219,59 @@ fn an_rsa_key_in_openssh_format_logs_in() {
     assert_eq!(link.state(), ConnState::Connected);
     assert_eq!(server.seen.refused_logins.load(std::sync::atomic::Ordering::SeqCst), 0);
     Box::new(link).close().unwrap();
+}
+
+/// What an old server offers where the library's defaults are newer: the algorithms named here and nothing else of
+/// their kind.
+fn old_server(change: impl FnOnce(&mut russh::Preferred)) -> Option<russh::Preferred> {
+    let mut preferred = russh::Preferred::default();
+    change(&mut preferred);
+    Some(preferred)
+}
+
+#[test]
+fn an_rsa_key_never_signs_a_login_with_sha_1() {
+    let scratch = Scratch::new("auth-rsa-hash");
+    let key = ssh_server::rsa(2048);
+    let path = ssh_server::write_key(scratch.path(), "id_rsa", &key, None);
+    let mut options = Options::key(key.public_key().clone());
+    // The server names only the SHA-1 form among the signatures it takes for a login.
+    options.prefer = old_server(|p| p.key = vec![Algorithm::Ed25519, Algorithm::Rsa { hash: None }].into());
+    let server = ssh_server::start(options);
+
+    let (link, mut out) = pane(&server, key_auth(path, None));
+    out.until("welcome 0", 30);
+    assert_eq!(*server.seen.signatures.lock().unwrap(), ["rsa-sha2-512"]);
+    Box::new(link).close().unwrap();
+}
+
+#[test]
+fn a_host_that_can_only_sign_with_sha_1_is_refused() {
+    let scratch = Scratch::new("auth-sha1-host");
+    let key = ssh_server::rsa(2048);
+    let mut options = Options::password();
+    options.more_host_keys = vec![key.clone()];
+    options.prefer = old_server(|p| p.key = vec![Algorithm::Rsa { hash: None }].into());
+    let server = ssh_server::start(options);
+    // Its key is known, so only the signature it offers can stand in the way.
+    let known = scratch.path().join("known_hosts");
+    learn_host_key("127.0.0.1", server.addr.port(), key.public_key(), &known).unwrap();
+
+    let exec = SshExec::new("old", server.exec_target(SshAuth::Password("pw".into()), &known)).unwrap();
+    let error = exec.exec("true", &ExecLimits::default(), &ExecCancel::new()).unwrap_err().to_string();
+    assert!(error.contains("ssh-rsa"), "{error}");
+    assert_no_login(&server);
+}
+
+#[test]
+fn a_login_is_never_compressed() {
+    let mut options = Options::password();
+    options.prefer = old_server(|p| p.compression = vec![russh::compression::ZLIB].into());
+    let server = ssh_server::start(options);
+    let exec = SshExec::new("zlib", server.target(SshAuth::Password("pw".into()))).unwrap();
+    let error = exec.exec("true", &ExecLimits::default(), &ExecCancel::new()).unwrap_err().to_string();
+    assert!(error.to_lowercase().contains("compression"), "{error}");
+    assert_no_login(&server);
 }
 
 #[test]

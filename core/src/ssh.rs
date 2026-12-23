@@ -1416,6 +1416,22 @@ impl Client {
     }
 }
 
+/// What a login offers: the library's defaults without the two entries that are only there for old servers, host key
+/// signatures with SHA-1 (`ssh-rsa`) and compression, which would start before the login and cover the password.
+fn offered() -> russh::Preferred {
+    let mut preferred = russh::Preferred::default();
+    let keys: Vec<Algorithm> = preferred.key.iter().filter(|a| !matches!(a, Algorithm::Rsa { hash: None })).cloned().collect();
+    preferred.key = keys.into();
+    preferred.compression = vec![russh::compression::NONE].into();
+    preferred
+}
+
+/// The hash an RSA key signs a login with, from what the server names (see [`Handle::best_supported_rsa_hash`]): its
+/// best one, and SHA-512 when it names none or only SHA-1.
+fn rsa_hash(named: Option<Option<HashAlg>>) -> HashAlg {
+    named.flatten().unwrap_or(HashAlg::Sha512)
+}
+
 /// An error that trying again cannot cure.
 fn is_fatal(error: &russh::Error) -> bool {
     matches!(error, russh::Error::UnknownKey | russh::Error::NotAuthenticated | russh::Error::KeyChanged { .. })
@@ -1434,6 +1450,7 @@ pub(crate) async fn open_waiting(
         keepalive_interval: Some(Duration::from_secs(15)),
         keepalive_max: 3,
         nodelay: true,
+        preferred: offered(),
         ..Default::default()
     };
     config.preferred.key = known_first(&config.preferred.key, &known_algorithms(target)).into();
@@ -1487,7 +1504,8 @@ pub(crate) async fn open_waiting(
         SshAuth::Key { path, passphrase } => {
             let key = read_key(path, passphrase.as_deref())
                 .map_err(|why| Outcome::Fatal(format!("the key {} cannot be used: {why}", path.display())))?;
-            let hash = session.best_supported_rsa_hash().await.map_err(|e| lost(&e))?.flatten();
+            // An RSA key is the only one that has a choice; for every other key the hash is left aside.
+            let hash = Some(rsa_hash(session.best_supported_rsa_hash().await.map_err(|e| lost(&e))?));
             session
                 .authenticate_publickey(target.user.clone(), PrivateKeyWithHashAlg::new(Arc::new(key), hash))
                 .await
@@ -1718,7 +1736,7 @@ async fn agent_login(
     };
     for key in offered {
         let hash = if matches!(key.algorithm(), russh::keys::Algorithm::Rsa { .. }) {
-            session.best_supported_rsa_hash().await.map_err(|e| Outcome::Lost(e.to_string()))?.flatten()
+            Some(rsa_hash(session.best_supported_rsa_hash().await.map_err(|e| Outcome::Lost(e.to_string()))?))
         } else {
             None
         };
