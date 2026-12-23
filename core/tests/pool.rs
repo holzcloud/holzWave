@@ -178,6 +178,15 @@ fn a_save_over_sftp_writes_a_private_file_privately_and_follows_no_link() {
 // ---- the tracer -------------------------------------------------------------------------------------------------
 
 #[test]
+fn a_channel_the_client_never_asked_for_is_refused() {
+    let rig = Rig::new("unasked");
+    pollster(rig.conn.session(Open::Interactive)).map(drop).unwrap();
+    assert_eq!(rig.server.open_unasked(), Vec::<&str>::new(), "the client takes none of them");
+    assert_eq!(run(&rig.exec(), "echo still"), "ran:echo still", "and the login goes on");
+    assert_eq!(rig.logins(), 1);
+}
+
+#[test]
 fn one_login_serves_files_and_commands() {
     let rig = Rig::new("one-login");
     let files = rig.files();

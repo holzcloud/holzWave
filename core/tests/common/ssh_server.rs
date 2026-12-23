@@ -432,6 +432,31 @@ impl Server {
         Ok(ForwardedPeer { rt, channel, pending: Vec::new(), ended: false })
     }
 
+    /// Open one channel of each kind a client of holzWave never asks for, to the client of the newest login. The kinds
+    /// the client took.
+    pub fn open_unasked(&self) -> Vec<&'static str> {
+        let handle = self.seen.handles.lock().unwrap().last().cloned().expect("a login");
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        rt.block_on(async {
+            let answered = |kind, opened: Result<Result<Channel<Msg>, russh::Error>, _>| {
+                let opened: Result<Channel<Msg>, russh::Error> = opened.unwrap_or_else(|_: tokio::time::error::Elapsed| panic!("{kind}: no answer"));
+                opened.is_ok().then_some(kind)
+            };
+            let wait = Duration::from_secs(10);
+            [
+                answered("session", tokio::time::timeout(wait, handle.channel_open_session()).await),
+                answered("direct-tcpip", tokio::time::timeout(wait, handle.channel_open_direct_tcpip("127.0.0.1", 9, "127.0.0.1", 9)).await),
+                answered("direct-streamlocal", tokio::time::timeout(wait, handle.channel_open_direct_streamlocal("/tmp/x")).await),
+                answered("forwarded-tcpip", tokio::time::timeout(wait, handle.channel_open_forwarded_tcpip("127.0.0.1", 9, "127.0.0.1", 9)).await),
+                answered("x11", tokio::time::timeout(wait, handle.channel_open_x11("127.0.0.1", 9)).await),
+                answered("auth-agent", tokio::time::timeout(wait, handle.channel_open_agent()).await),
+            ]
+            .into_iter()
+            .flatten()
+            .collect()
+        })
+    }
+
     /// The known hosts file that holds this server's key for `127.0.0.1` and its port. It is removed with the server.
     pub fn known_hosts(&self) -> PathBuf {
         self.pinned.0.join("known_hosts")

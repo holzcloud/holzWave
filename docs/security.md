@@ -52,3 +52,5 @@ These are fixed in the source and are not in a release yet. 0.0.2 and earlier do
 - Saving a file over SFTP could write through a link and did not keep the temporary file private; saving a local private
   file widened its mode for a moment; opening a named pipe as a file held a thread.
 - The build used a Node.js version behind a security release.
+- An SSH server could open channels nobody had asked for, an agent channel among them, until the memory of the app
+  was used up. Each one is now refused.
