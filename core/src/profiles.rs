@@ -327,6 +327,20 @@ impl Profiles {
         home: Option<&Path>,
         known_hosts: &Path,
     ) -> Result<SshTarget> {
+        self.target_behind(0, id, secrets, records, home, known_hosts)
+    }
+
+    /// [`Profiles::ssh_target`] with `behind` connections before this one on the way. It counts them itself, so no list
+    /// that reaches it can recurse without end.
+    fn target_behind(
+        &self,
+        behind: usize,
+        id: &str,
+        secrets: &dyn SecretStore,
+        records: &SecretTargets,
+        home: Option<&Path>,
+        known_hosts: &Path,
+    ) -> Result<SshTarget> {
         let profile = self.get(id).ok_or_else(|| no_connection(id))?;
         if profile.kind != Kind::Ssh {
             return Err(Error::Unsupported(format!("{} is not an SSH connection", profile.name)));
@@ -372,7 +386,10 @@ impl Profiles {
         }
         if let Some(jump) = &profile.jump {
             // A jump host that fails to connect is not retried on its own: the pane's reconnect covers the chain.
-            target.jump = Some(Box::new(self.ssh_target(jump, secrets, records, home, known_hosts)?));
+            if behind == MAX_JUMPS {
+                return Err(Error::Unsupported(format!("{}: more than {MAX_JUMPS} jump hosts, or a loop", profile.name)));
+            }
+            target.jump = Some(Box::new(self.target_behind(behind + 1, jump, secrets, records, home, known_hosts)?));
         }
         Ok(target)
     }
@@ -423,6 +440,12 @@ impl Profiles {
             }
             None => true,
         });
+        // Before the jumps are looked at: a list that is too long fails `validate` as a whole, which would end the loop
+        // below before a jump chain was checked.
+        if profiles.items.len() > MAX_PROFILES {
+            notes.push(format!("more than {MAX_PROFILES} connections; only the first {MAX_PROFILES} were kept"));
+            profiles.items.truncate(MAX_PROFILES);
+        }
         // A jump that points nowhere is cleared; a chain too deep or looping is cut at the profile that starts it.
         let known: HashSet<String> = profiles.items.iter().map(|p| p.id.clone()).collect();
         for p in &mut profiles.items {
@@ -761,5 +784,42 @@ mod tests {
         assert!(empty.items.is_empty() && matches!(status, LoadStatus::Reset(_)));
         assert!(dir.join("connections.json.bad").exists(), "the damaged file is kept");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A connection of an agent login, which makes a target without the keychain, as the text of a file holds it.
+    fn entry(id: &str, jump: Option<&str>) -> String {
+        let jump = jump.map_or_else(String::new, |j| format!(r#","jump":"{j}""#));
+        format!(r#"{{"id":"{id}","name":"N","host":"h","user":"u","auth":"agent"{jump}}}"#)
+    }
+
+    fn target_of(list: &Profiles, id: &str) -> Result<SshTarget> {
+        let dir = std::env::temp_dir().join(format!("holzwave-profiles-none-{}", std::process::id()));
+        list.ssh_target(id, &MemoryStore::default(), &SecretTargets::new(&dir), None, Path::new("/tmp/known"))
+    }
+
+    #[test]
+    fn a_file_with_too_many_connections_is_cut_and_still_checked_for_jump_loops() {
+        let mut items = vec![entry("first", None), entry("loop", Some("loop")), entry("a", Some("b")), entry("b", Some("a"))];
+        items.extend((0..MAX_PROFILES).map(|n| entry(&format!("p{n}"), None)));
+        let (list, status) = Profiles::from_json(&format!(r#"{{"version":1,"items":[{}]}}"#, items.join(",")));
+        assert!(list.items.len() <= MAX_PROFILES, "{}", list.items.len());
+        assert_eq!(list.validate(), None, "what was loaded can be saved again");
+        assert!(list.get("first").is_some() && list.get("loop").is_none());
+        let LoadStatus::Repaired(notes) = status else { panic!("not repaired: {status:?}") };
+        assert!(notes.iter().any(|n| n.contains("more than 256 connections")), "{notes:?}");
+        assert!(target_of(&list, "first").is_ok());
+    }
+
+    #[test]
+    fn a_jump_chain_that_loops_gives_a_refusal_and_no_target() {
+        let mut list = Profiles::default();
+        for (id, jump) in [("a", "b"), ("b", "a")] {
+            let mut p = ssh(id);
+            p.auth = Auth::Agent;
+            p.jump = Some(jump.into());
+            list.items.push(p);
+        }
+        let refused = target_of(&list, "a").unwrap_err().to_string();
+        assert!(refused.contains("jump hosts, or a loop"), "{refused}");
     }
 }

@@ -37,6 +37,8 @@ These are fixed in the source and are not in a release yet. 0.0.2 and earlier do
 - A resize during a search in a large history could freeze a pane.
 - A connection list that was changed outside the connection form could send a saved password or passphrase to
   another host.
+- A connection list file with more than 256 connections was not checked for jump hosts that lead back to
+  themselves, and connecting through such a loop ended the app.
 - A key path that named a pipe or an endless file could hang a login or use up the memory of the app.
 - A server that took no input, or left the request for a channel unanswered, could keep an SSH pane from closing,
   and so could another login of the same connection after it was lost.

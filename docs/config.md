@@ -603,7 +603,7 @@ secret and says that the record was made, so removing the file does not make it 
 | `wsh` | SSH only. `true` allows the `wsh` tunnel on this connection: a program on the host can open files and rename the pane through it, and never use the AI or approve anything. Default `false`, and then it is left out of the file; WSL and Docker connections with it are dropped on load |
 
 A connection that does not validate is dropped when the file is loaded, with a note in the log, and the original is kept
-as `connections.json.bad`.
+as `connections.json.bad`. A file holds at most 256 connections; of a longer one the first 256 are loaded.
 
 A host key is checked against holzWave's `known_hosts` and then against your own `~/.ssh/known_hosts` (and
 `known_hosts2`), which holzWave reads and never writes, so a key you verified with `ssh` needs no question. Hashed names,
