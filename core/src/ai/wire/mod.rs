@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 
 use super::http::{Call, Frame, Framing, Header, Http, NetworkPolicy, Outcome, Rejection, SecretHeader, Target, status_error};
 use super::provider::{AiError, CancelToken, ChatRequest, Completion, Detail, Flow, Provider, StreamEvent};
-use super::redact::clean_label;
+use super::redact::{clean_label, neutralise_markers};
 use super::sse::StreamEnd;
 use super::types::{Capabilities, ContextKind, ContextNote, Locality, Message, Size};
 
@@ -104,7 +104,8 @@ fn kind_name(kind: ContextKind) -> &'static str {
 /// ...]`. The line is one line (no line end), made of the kind word, the label and the byte count of each item in note
 /// order and of nothing else: the text a note may have kept is never read. A label goes through
 /// [`clean_label`](crate::ai::redact::clean_label), so it is sanitised, redacted, on one line and cut at 120
-/// characters, and a quote in it becomes a single quote. The line has at most [`MAX_MARKER_CHARS`] characters.
+/// characters, envelope markers in it are neutralised, and a quote in it becomes a single quote. The line has at most
+/// [`MAX_MARKER_CHARS`] characters.
 pub fn marker_line(note: &ContextNote) -> String {
     const START: &str = "[terminal context from an earlier message is not sent again";
     if note.items.is_empty() {
@@ -113,7 +114,8 @@ pub fn marker_line(note: &ContextNote) -> String {
     let mut line = format!("{START}:");
     let mut length = line.chars().count();
     for (index, item) in note.items.iter().enumerate() {
-        let label = clean_label(&item.label).text.replace('"', "'");
+        // The line is outside the envelope, so a label must not be able to open or close one.
+        let label = neutralise_markers(&clean_label(&item.label).text).text.replace('"', "'");
         let piece = format!("{} \"{label}\" ({} bytes)", kind_name(item.kind), item.bytes);
         let separator = if index == 0 { " " } else { "; " };
         let left = note.items.len() - index;
