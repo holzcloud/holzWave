@@ -113,3 +113,8 @@ These are fixed in the source and are not in a release yet. 0.0.2 and earlier do
 - A layout file edited by hand could give two windows the same label.
 - A layout file of another version was taken as it was and written back without what this build does not know.
 - A settings, session or layout file that could not be read was replaced by the next save.
+- A `settings.json` from the sync could turn "Local only" off, or let terminal text go to a model on this computer
+  without being asked, on a computer that had it set otherwise. These settings now stay on each computer.
+- An AI provider address whose host name ends in a dot was looked up a second time, past the check of the address,
+  so it could be reached where "Local only" or the rule for plain `http` forbids it.
+- An AI provider that sent back part of its key, cut or split, got that part into the error text.
