@@ -837,6 +837,34 @@ fn bash_hook_does_not_report_a_line_that_starts_with_a_blank() {
     }
 }
 
+/// A shell that loads the hook from its rc file has, at its first prompt, the last line of the history file as its last
+/// line: it was typed before this shell, maybe long ago and forgotten in the app since, and is not reported. The same
+/// command typed in this shell is.
+#[test]
+fn bash_hook_does_not_report_the_line_the_history_file_ends_with() {
+    let Some(sh) = shell(Kind::Bash) else { return };
+    let scratch = common::scratch_dir("hooks-rc");
+    let history = scratch.join("history");
+    std::fs::write(&history, "echo from-long-ago\necho same-again\n").expect("history file");
+    let rc = scratch.join("rc");
+    let lines = format!("HISTFILE='{}'\nunset HISTCONTROL HISTIGNORE\nPS1='$ '\nsource '{}'\n", history.display(), sh.hook_file().display());
+    std::fs::write(&rc, lines).expect("rc file");
+    let stub = Stub::new();
+    let rc_arg = rc.to_string_lossy().into_owned();
+    let mut p = Pane::start(&sh.program, &["--noprofile", "--rcfile", &rc_arg, "-i"], true, Some(&stub), &[]);
+    p.wait_prompts(1, "the start of the shell");
+    // A report is started in the background and may trail the prompt.
+    p.pump(Duration::from_millis(1000));
+    assert_eq!(stub.log(), Vec::<String>::new(), "a line of the history file was reported at the start");
+    p.run("echo same-again");
+    stub.wait_log("the history call for the typed `echo same-again`", |log| log.iter().any(|l| l.ends_with(" echo same-again")));
+    p.pump(Duration::from_millis(500));
+    let log = stub.log();
+    assert_eq!(log.len(), 1, "only what was typed in this shell is reported: {log:?}");
+    sh.ran();
+    let _ = std::fs::remove_dir_all(&scratch);
+}
+
 #[test]
 fn zsh_hook_does_not_report_a_line_that_starts_with_a_blank() {
     if let Some(sh) = shell(Kind::Zsh) {

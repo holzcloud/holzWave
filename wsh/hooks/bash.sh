@@ -6,11 +6,16 @@ if [ -n "${HOLZWAVE_IPC-}" ] && [ -z "${__holzwave_hook-}" ]; then
   __holzwave_ran=
   __holzwave_hist() {
     local s=$? c
-    c=$(HISTTIMEFORMAT= builtin history 1 | sed 's/^ *[0-9]*[* ] //')
-    if [ -n "$c" ] && [ "$c" != "${__holzwave_last-}" ]; then
+    # The entry with its number, so that a new line is told apart from the one before even when the text is the same.
+    c=$(HISTTIMEFORMAT= builtin history 1)
+    if [ -z "${__holzwave_last+set}" ]; then
+      # The first prompt: what is last in the history then was typed before this shell.
       __holzwave_last=$c
+    elif [ -n "$c" ] && [ "$c" != "$__holzwave_last" ]; then
+      __holzwave_last=$c
+      c=$(builtin printf '%s\n' "$c" | sed 's/^ *[0-9]*[* ] //')
       case $c in
-        ' '*) ;;
+        ''|' '*) ;;
         *) ({ builtin printf '%s\0' "$s" "$PWD" "$c" | wsh hist add --stdin; } >/dev/null 2>&1 &) ;;
       esac
     fi
