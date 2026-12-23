@@ -107,6 +107,20 @@ pub trait RemoteControl: Send + Sync {
     fn tile(&self, cols: u16, rows: u16);
 }
 
+/// What the writer of a [`Link`] fails with when the shell a write waited for has ended: that write is gone, and the
+/// pane drops what had queued up behind it, because it was for the same shell. The link goes on, and takes what is
+/// written from then on.
+#[derive(Debug)]
+pub(crate) struct ShellEnded;
+
+impl std::fmt::Display for ShellEnded {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the shell this was written for has ended")
+    }
+}
+
+impl std::error::Error for ShellEnded {}
+
 /// The far side of a pane.
 pub trait Link: Send {
     /// The read end, taken once to move it to the pane's reader thread. `None` after that.

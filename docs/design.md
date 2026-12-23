@@ -491,7 +491,9 @@ context slot. The state is a shape and words, never colour alone:
 | failed | hollow with a dash | `Name · failed, Enter retries` | `ssh N · M down` |
 
 While a connection is down the pane screen says why on a line of its own, in the warn colour, and what is typed is kept
-(up to 64 KiB) and sent after the connection is back. A failure that retrying cannot cure (a refused login, a changed host
+and sent after the connection is back. It is kept up to 64 KiB in whole writes (a keystroke, a paste): a write that does
+not fit is left out, with everything typed after it, so that nothing runs with a piece missing, and the pane says "Not
+everything you typed was kept." once, on a line of the same kind. A failure that retrying cannot cure (a refused login, a changed host
 key) leaves the pane open with the reason; Enter tries again. The words on the pane (the header context above and the line in the warn colour on its screen) are written by the host onto the pane and keep their own words; they are not drawn from the reason table of 6.37, which covers the dialogs, rows, popovers and notices of the page. Every connection has an entry in the palette
 (`Connect: Name (ssh)`) and in the connection manager (`Connections…`), which is the Connections view of 6.3. The connection manager also lists the server (6.34), above the saved connections: a server is a source of sessions and not a saved connection, so it has no palette entry, and the pane of one of its sessions says its state in the same context slot, with the words of that section.
 

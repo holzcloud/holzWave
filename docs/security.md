@@ -31,6 +31,9 @@ These are fixed in the source and are not in a release yet. 0.0.2 and earlier do
 - A connection list that was changed outside the connection form could send a saved password or passphrase to
   another host.
 - A key path that named a pipe or an endless file could hang a login or use up the memory of the app.
+- A server that took no input, or left the request for a channel unanswered, could keep an SSH pane from closing.
+- Input typed while an SSH connection was down could reach the new shell cut, without a word, and so could input that
+  had queued up for the old shell.
 - The sizes named by a holzWave server queued without bound and could bypass the pacing of frames.
 - Titles from a program reached the window without a pace.
 - A slow reader of a pane's output could hold many times its bound.

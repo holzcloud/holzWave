@@ -66,7 +66,7 @@ use crate::engine::{
 use crate::layout::PaneId;
 use crate::safetext;
 use crate::platform::{self, Os, ShellLaunch};
-use crate::conn::{ConnState, Link, RemoteControl, RemoteView, SharedState};
+use crate::conn::{ConnState, Link, RemoteControl, RemoteView, SharedState, ShellEnded};
 use crate::remote::proto::WriterView;
 use crate::pty::{EnvNames, Pty, SpawnOptions, process_cwd};
 use crate::pool::Connection;
@@ -1285,7 +1285,7 @@ impl PaneHandle {
 
 /// One piece of bytes for the writer thread: what a person (or a headless pane's caller) put in, or the engine's answer
 /// to a query of the program, which is counted on its own.
-enum Chunk {
+pub(crate) enum Chunk {
     Input(Vec<u8>),
     Reply(Vec<u8>),
 }
@@ -1399,26 +1399,38 @@ impl Drop for CloseOnPanic {
 }
 
 fn writer_main(
-    mut out: Box<dyn Write + Send>,
+    out: Box<dyn Write + Send>,
     rx: Receiver<Chunk>,
     pending: Arc<AtomicUsize>,
     replies_pending: Arc<AtomicUsize>,
     queue: Arc<PaneQueue<Control>>,
 ) {
     let _guard = CloseOnPanic(queue);
-    for chunk in rx {
+    write_chunks(out, &rx, &pending, &replies_pending);
+}
+
+/// Write what the engine thread hands over to the far side until one of the two ends.
+pub(crate) fn write_chunks(mut out: Box<dyn Write + Send>, rx: &Receiver<Chunk>, pending: &AtomicUsize, replies_pending: &AtomicUsize) {
+    // A chunk leaves the counts once it is written or given up, and hands its bytes back.
+    let settle = |chunk: &Chunk| {
         let (bytes, reply) = match chunk {
             Chunk::Input(bytes) => (bytes, false),
             Chunk::Reply(bytes) => (bytes, true),
         };
-        let n = bytes.len();
-        let written = out.write_all(&bytes).and_then(|()| out.flush()).is_ok();
-        pending.fetch_sub(n, Ordering::Relaxed);
+        pending.fetch_sub(bytes.len(), Ordering::Relaxed);
         if reply {
-            replies_pending.fetch_sub(n, Ordering::Relaxed);
+            replies_pending.fetch_sub(bytes.len(), Ordering::Relaxed);
         }
-        if !written {
-            break;
+    };
+    for chunk in rx {
+        let (Chunk::Input(bytes) | Chunk::Reply(bytes)) = &chunk;
+        let written = out.write_all(bytes).and_then(|()| out.flush());
+        settle(&chunk);
+        match written {
+            Ok(()) => {}
+            // The shell this write waited for ended. What queued up behind it was for that shell, not for the next one.
+            Err(e) if e.get_ref().is_some_and(|why| why.is::<ShellEnded>()) => rx.try_iter().for_each(|queued| settle(&queued)),
+            Err(_) => break,
         }
     }
     // `out` drops here. The engine thread only drops its sender after the child was reaped, so the newline and EOF

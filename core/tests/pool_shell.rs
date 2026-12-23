@@ -245,21 +245,43 @@ fn the_typing_between_the_cut_and_the_new_shell_is_kept() {
     let mut pane = w.pane();
     pane.out.until("welcome 0", 10);
     pane.out.until("Retrying 1/3", 10);
-    // 70 KiB while the connection is down: the first 64 KiB are kept, the rest is dropped.
-    for _ in 0..70 {
-        pane.type_in(&"x".repeat(1024));
-    }
+    // 40 KiB fit. The next 30 KiB do not fit whole, so they are left out, and so is what follows, though it would fit:
+    // an Enter must not run a line with a piece missing.
+    pane.type_in(&"x".repeat(40 * 1024));
+    pane.type_in(&"y".repeat(30 * 1024));
+    pane.type_in("z\r");
     pane.out.until("welcome 1", 10);
     // The kept input arrives in the new shell, echoed in pieces; only the output after the new greeting counts.
-    let echoed = |out: &Out| out.seen.split_once("welcome 1").map_or(0, |(_, rest)| rest.matches('x').count());
+    let echoed = |out: &Out, greeting: &str, byte: char| {
+        out.seen.split_once(greeting).map_or(0, |(_, rest)| rest.matches(byte).count())
+    };
     let deadline = Instant::now() + Duration::from_secs(10);
-    while echoed(&pane.out) < 64 * 1024 && Instant::now() < deadline {
+    while echoed(&pane.out, "welcome 1", 'x') < 40 * 1024 && Instant::now() < deadline {
         pane.out.quiet(Duration::from_millis(100), Duration::from_secs(1));
     }
     pane.out.quiet(Duration::from_millis(500), Duration::from_secs(5));
-    assert_eq!(echoed(&pane.out), 64 * 1024, "what was typed while down is kept up to the bound, and no more");
+    assert_eq!(echoed(&pane.out, "welcome 1", 'x'), 40 * 1024, "the write that fitted arrives whole");
+    assert_eq!(echoed(&pane.out, "welcome 1", 'y'), 0, "a write that does not fit is left out whole");
+    assert_eq!(echoed(&pane.out, "welcome 1", 'z'), 0, "nothing is kept after a gap");
+    let not_kept = |out: &Out| out.seen.matches("Not everything you typed was kept.").count();
+    assert_eq!(not_kept(&pane.out), 1, "the pane says so, once");
     pane.type_in("later");
     pane.out.until("echo:later", 10);
+
+    // The next outage starts empty, keeps again and has nothing to say.
+    w.server.cut();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while pane.out.seen.matches("Retrying 1/3").count() < 2 && Instant::now() < deadline {
+        pane.out.quiet(Duration::from_millis(100), Duration::from_secs(1));
+    }
+    pane.type_in(&"q".repeat(40 * 1024));
+    pane.out.until("welcome 2", 10);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while echoed(&pane.out, "welcome 2", 'q') < 40 * 1024 && Instant::now() < deadline {
+        pane.out.quiet(Duration::from_millis(100), Duration::from_secs(1));
+    }
+    assert_eq!(echoed(&pane.out, "welcome 2", 'q'), 40 * 1024, "the next outage keeps again");
+    assert_eq!(not_kept(&pane.out), 1, "everything was kept, so nothing is said");
     pane.close();
 }
 

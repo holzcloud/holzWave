@@ -5,8 +5,9 @@
 //!
 //! The pane reads and writes plain bytes; this module runs the protocol on a thread of its own with a small
 //! single-threaded tokio runtime. When the connection is lost the pane stays: a line says so on its screen, what is
-//! typed meanwhile is kept (up to [`MAX_BUFFERED`] bytes) and the connection is made again, up to
-//! [`Reconnect::attempts`] times. A shell that ends on its own, a refused login and a changed host key end the pane
+//! typed meanwhile is kept and the connection is made again, up to [`Reconnect::attempts`] times. Kept input is whole
+//! writes and at most [`MAX_BUFFERED`] bytes: the first write that does not fit is left out with all that follows it,
+//! and the pane says that not everything was kept. A shell that ends on its own, a refused login and a changed host key end the pane
 //! at once, because trying again cannot change them.
 //!
 //! The shell runs on the session of a [`Connection`] (see [`crate::pool`]): a pane, a file browser and a command runner
@@ -22,7 +23,8 @@
 //!
 //! The way in is bounded too. When [`MAX_UNSENT`] bytes wait for the server to take them, the pane's writer thread waits
 //! in its write, as it does for a local program that does not read; nothing is dropped or cut to make room. A write that
-//! is still waiting when its shell ends is discarded whole, like what was already queued for that shell.
+//! is still waiting when its shell ends is discarded whole, like what was already queued for that shell, and so is what
+//! the pane had queued up behind it ([`crate::conn::ShellEnded`]).
 //!
 //! A pane may also carry a [`Tunnel`] ([`SshLink::attach_with`]): the socket of the app is forwarded back from the host over
 //! the same login ([`crate::pool::Connection::forward`]), and the shell is started by one constant exec line that sets the
@@ -64,7 +66,7 @@ use russh::{Channel, ChannelMsg, ChannelOpenFailure, ChannelReadHalf, ChannelWri
 use tokio::sync::{Notify, mpsc as tmpsc, watch};
 use zeroize::Zeroizing;
 
-use crate::conn::{ConnState, Link, SharedState};
+use crate::conn::{ConnState, Link, SharedState, ShellEnded};
 use crate::engine::MAX_EVENT_BYTES;
 use crate::persist::read_limited;
 use crate::safetext;
@@ -74,8 +76,11 @@ use crate::pool::{
 };
 use crate::{Error, Result};
 
-/// The most input kept while the connection is down. More is dropped, so a stuck key cannot fill the memory.
+/// The most input kept while the connection is down. More is left out, so a stuck key cannot fill the memory.
 pub const MAX_BUFFERED: usize = 64 * 1024;
+
+/// What the pane says, once in an outage, when typed input was left out.
+const NOT_KEPT: &str = "Not everything you typed was kept.";
 
 /// The most shell output that may wait for the pane to read it, in bytes: the last resort. The reading pauses at
 /// [`HIGH_WATER`], far below it, so only a server that keeps sending into a paused channel reaches it. Past it the
@@ -829,9 +834,9 @@ impl Write for ChanWriter {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         // This blocks, so it belongs on a thread that may wait: the pane's writer thread.
         let Some(held) = self.unsent.hold(buf.len()) else {
-            // The shell this waited for ended. It goes the way of what was already queued for that shell; keeping it for
-            // the next one could cut it at [`MAX_BUFFERED`].
-            return Ok(buf.len());
+            // The shell this waited for ended. It goes the way of what was already queued for that shell, and the pane is
+            // told so that what queued up behind it goes the same way.
+            return Err(io::Error::other(ShellEnded));
         };
         self.tx
             .send(Cmd::Data(buf.to_vec(), held))
@@ -994,7 +999,7 @@ async fn run(
 ) -> u32 {
     let target = connection.target();
     let mut size = (size.0, size.1, 0u32, 0u32);
-    let mut buffered: Vec<u8> = Vec::new();
+    let mut buffered = Kept::default();
     let mut attempt = 0u32;
     // How many times a shell was tried for. A start after the first asks for a socket path that was never asked for.
     let mut starts = 0u32;
@@ -1040,7 +1045,7 @@ async fn run(
                         () = &mut sleep => break,
                         msg = cmd.recv() => match msg {
                             None | Some(Cmd::Close) => return 0,
-                            Some(Cmd::Data(bytes, _)) => keep(&mut buffered, &bytes),
+                            Some(Cmd::Data(bytes, _)) => buffered.keep(&bytes, &out),
                             Some(Cmd::Resize { cols, rows, px_w, px_h }) => size = (cols, rows, px_w, px_h),
                         },
                     }
@@ -1058,11 +1063,11 @@ async fn wait_for_enter(
     out: &Backlog,
     state: &SharedState,
     size: &mut (u16, u16, u32, u32),
-    buffered: &mut Vec<u8>,
+    buffered: &mut Kept,
 ) -> bool {
     state.set(ConnState::Failed);
     let _ = out.notice(&format!("{text} Press Enter to try again."));
-    buffered.clear();
+    *buffered = Kept::default();
     loop {
         match cmd.recv().await {
             None | Some(Cmd::Close) => return false,
@@ -1076,9 +1081,28 @@ async fn wait_for_enter(
     }
 }
 
-fn keep(buffered: &mut Vec<u8>, bytes: &[u8]) {
-    let room = MAX_BUFFERED.saturating_sub(buffered.len());
-    buffered.extend_from_slice(&bytes[..bytes.len().min(room)]);
+/// What was typed while no shell could take it, for the next one: whole writes from the first on, without a gap, at most
+/// [`MAX_BUFFERED`] bytes. A part of a paste, or an Enter after a piece that is missing, would run what nobody typed.
+#[derive(Default)]
+struct Kept {
+    bytes: Vec<u8>,
+    /// A write was left out, so everything after it is left out too.
+    cut: bool,
+}
+
+impl Kept {
+    /// Keep one write, or leave it out and tell the pane the first time that happens.
+    fn keep(&mut self, write: &[u8], out: &Backlog) {
+        if self.cut {
+            return;
+        }
+        if write.len() > MAX_BUFFERED - self.bytes.len() {
+            self.cut = true;
+            let _ = out.notice(NOT_KEPT);
+            return;
+        }
+        self.bytes.extend_from_slice(write);
+    }
 }
 
 /// The host whose new key a login is asking the person about, while it is asking. The time bounds of a login stand still
@@ -1728,7 +1752,7 @@ async fn session(
     out: &Backlog,
     unsent: &Arc<Unsent>,
     state: &SharedState,
-    buffered: &mut Vec<u8>,
+    buffered: &mut Kept,
     attempt: &mut u32,
     tunnel: Option<&Tunnel>,
     retry: bool,
@@ -1748,7 +1772,7 @@ async fn session(
             },
             msg = cmd.recv() => match msg {
                 None | Some(Cmd::Close) => return Outcome::Closed,
-                Some(Cmd::Data(bytes, _)) => keep(buffered, &bytes),
+                Some(Cmd::Data(bytes, _)) => buffered.keep(&bytes, out),
                 Some(Cmd::Resize { cols, rows, px_w, px_h }) => *size = (cols, rows, px_w, px_h),
             },
         }
@@ -1903,7 +1927,7 @@ async fn shell(
     out: &Backlog,
     unsent: &Arc<Unsent>,
     state: &SharedState,
-    buffered: &mut Vec<u8>,
+    buffered: &mut Kept,
     attempt: &mut u32,
     tunnel: Option<&Tunnel>,
     retry: bool,
@@ -1953,7 +1977,7 @@ async fn shell(
             // No shell got it: it is kept for the next one.
             for typed in early {
                 if let Cmd::Data(bytes, _) = typed {
-                    keep(buffered, &bytes);
+                    buffered.keep(&bytes, out);
                 }
             }
             return outcome;
@@ -1976,7 +2000,8 @@ async fn shell(
             let _ = queue.send(Cmd::Resize { cols, rows, px_w, px_h });
         }
         let startup = target.startup.as_ref().map(|line| format!("{line}\n").into_bytes());
-        let kept = (!buffered.is_empty()).then(|| std::mem::take(buffered));
+        // Taking it also ends the outage: the next one starts empty.
+        let kept = Some(std::mem::take(buffered).bytes).filter(|bytes| !bytes.is_empty());
         for bytes in startup.into_iter().chain(kept) {
             let held = unsent.take(bytes.len());
             let _ = queue.send(Cmd::Data(bytes, held));
@@ -2520,6 +2545,8 @@ mod tests {
         holding: bool,
         /// From this connection on the server holds from the first input, until `open` is set.
         hold_from: usize,
+        /// Set while the server holds: the connection is ended there, as a network that failed would.
+        cut: Arc<std::sync::atomic::AtomicBool>,
         /// Leave the request for a session channel without an answer, and count it.
         silent: bool,
         unanswered: Arc<Mutex<Vec<server::ChannelOpenHandle>>>,
@@ -2607,6 +2634,9 @@ mod tests {
         async fn data(&mut self, channel: ChannelId, data: &[u8], session: &mut Session) -> std::result::Result<(), Self::Error> {
             // The handler runs inside the session's loop: while it waits here, nothing more is read from the client.
             while (self.holding || self.index >= self.hold_from) && !self.open.load(Ordering::SeqCst) {
+                if self.cut.load(Ordering::SeqCst) {
+                    return Err(russh::Error::Disconnect);
+                }
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
             self.inputs.lock().unwrap().extend_from_slice(data);
@@ -2650,6 +2680,7 @@ mod tests {
         inputs: Arc<Mutex<Vec<u8>>>,
         open: Arc<std::sync::atomic::AtomicBool>,
         unanswered: Arc<Mutex<Vec<server::ChannelOpenHandle>>>,
+        cut: Arc<std::sync::atomic::AtomicBool>,
     }
 
     /// Start the fake server on a thread of its own; it runs until the process ends.
@@ -2679,6 +2710,7 @@ mod tests {
         let connections = Arc::new(AtomicUsize::new(0));
         let inputs = Arc::new(Mutex::new(Vec::new()));
         let unanswered = Arc::new(Mutex::new(Vec::new()));
+        let cut = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let mut fake = Fake {
             connections: connections.clone(),
             drop_first,
@@ -2688,6 +2720,7 @@ mod tests {
             open: open.clone(),
             holding: false,
             hold_from: usize::MAX,
+            cut: cut.clone(),
             silent: false,
             unanswered: unanswered.clone(),
             index: 0,
@@ -2704,7 +2737,7 @@ mod tests {
         });
         let addr = rx.recv().unwrap();
         let hosts = pin_server(addr, &key);
-        Running { addr, key, hosts, resizes, connections, inputs, open, unanswered }
+        Running { addr, key, hosts, resizes, connections, inputs, open, unanswered, cut }
     }
 
     /// A known hosts file that holds `key` for the server at `addr`, in a folder of its own.
@@ -3504,6 +3537,96 @@ mod tests {
         let link = SshLink::connect(pinned(&server), 80, 24).unwrap();
         wait_for("the request for a channel", 10, || !server.unanswered.lock().unwrap().is_empty());
         close_within_bounds(link);
+    }
+
+    #[test]
+    fn what_queued_up_for_a_shell_that_ended_does_not_reach_the_next_one() {
+        use crate::pane::{Chunk, write_chunks};
+        const PIECES: usize = 1024;
+        const ALL: usize = PIECES * HELD_PIECE;
+        let server = serve_windowed(false, 0, HELD_WINDOW as u32);
+        let mut link = SshLink::connect(pinned(&server), 80, 24).unwrap();
+        let mut out = Out::new(link.take_reader().unwrap());
+        let mut writer = link.take_writer().unwrap();
+        out.until("welcome 0", 10);
+        writer.write_all(b"hold\n").unwrap();
+        wait_for("the hold at the server", 10, || server.inputs.lock().unwrap().ends_with(b"hold\n"));
+
+        // What a pane holds: typed pieces and answers to the program's queries, written by the pane's own writer loop.
+        let (tx, rx) = mpsc::channel();
+        let pending = Arc::new(AtomicUsize::new(0));
+        let replies = Arc::new(AtomicUsize::new(0));
+        for i in 0..PIECES {
+            pending.fetch_add(HELD_PIECE, Ordering::SeqCst);
+            let piece = vec![b'o'; HELD_PIECE];
+            if i % 2 == 0 {
+                tx.send(Chunk::Input(piece)).unwrap();
+            } else {
+                replies.fetch_add(HELD_PIECE, Ordering::SeqCst);
+                tx.send(Chunk::Reply(piece)).unwrap();
+            }
+        }
+        {
+            let (pending, replies) = (pending.clone(), replies.clone());
+            thread::spawn(move || write_chunks(writer, &rx, &pending, &replies));
+        }
+        wait_for("a full queue", 10, || pending.load(Ordering::SeqCst) <= ALL - MAX_UNSENT / 2);
+        thread::sleep(Duration::from_millis(200));
+        assert!(pending.load(Ordering::SeqCst) > ALL / 2, "the writer waits for the server");
+
+        let before = server.inputs.lock().unwrap().len();
+        server.cut.store(true, Ordering::SeqCst);
+        out.until("welcome 1", 10);
+        wait_for("the end of what waited", 10, || pending.load(Ordering::SeqCst) == 0);
+        assert_eq!(replies.load(Ordering::SeqCst), 0);
+
+        pending.fetch_add(3, Ordering::SeqCst);
+        tx.send(Chunk::Input(b"new".to_vec())).unwrap();
+        wait_for("what was typed for the new shell", 10, || server.inputs.lock().unwrap().ends_with(b"new"));
+        let reached = server.inputs.lock().unwrap()[before..].to_vec();
+        assert_eq!(reached.len(), 3, "bytes of the ended shell reached the new one");
+        Box::new(link).close().unwrap();
+    }
+
+    /// A person who answers the question about a new host key only when told to, with yes.
+    struct Waits(Mutex<mpsc::Receiver<()>>);
+
+    impl Prompter for Waits {
+        fn ask(&self, _round: PromptRound) -> PromptAnswer {
+            PromptAnswer::Cancelled
+        }
+        fn confirm_host_key(&self, _round: HostKeyRound) -> HostKeyAnswer {
+            let _ = self.0.lock().unwrap().recv_timeout(Duration::from_secs(30));
+            HostKeyAnswer::Trust
+        }
+    }
+
+    #[test]
+    fn typing_during_the_login_is_kept_in_whole_writes_and_the_pane_says_what_was_not() {
+        let server = serve(false);
+        let dir = scratch_dir("kept-login");
+        let (answer, question) = mpsc::channel();
+        let mut t = target(server.addr, &dir.path().join("known_hosts"));
+        t.host_key_prompter = Some(Arc::new(Waits(Mutex::new(question))));
+        let mut link = SshLink::connect(t, 80, 24).unwrap();
+        let mut out = Out::new(link.take_reader().unwrap());
+        let mut writer = link.take_writer().unwrap();
+        wait_for("the connection", 10, || server.connections.load(Ordering::SeqCst) == 1);
+        // Half the bound, then a write that does not fit, then one that would.
+        writer.write_all(&vec![b'a'; MAX_BUFFERED / 2]).unwrap();
+        writer.write_all(&vec![b'b'; MAX_BUFFERED / 2 + 1]).unwrap();
+        writer.write_all(b"c\r").unwrap();
+        out.until("Not everything you typed was kept.", 10);
+        answer.send(()).unwrap();
+        out.until("welcome 0", 10);
+        wait_for("the kept input", 10, || server.inputs.lock().unwrap().len() >= MAX_BUFFERED / 2);
+        writer.write_all(b"after").unwrap();
+        wait_for("what was typed afterwards", 10, || server.inputs.lock().unwrap().ends_with(b"after"));
+        let mut expected = vec![b'a'; MAX_BUFFERED / 2];
+        expected.extend_from_slice(b"after");
+        assert!(*server.inputs.lock().unwrap() == expected, "a write was cut, or one after a gap was kept");
+        assert_eq!(out.seen.matches("Not everything you typed was kept.").count(), 1, "said once");
+        Box::new(link).close().unwrap();
     }
 
     #[test]
