@@ -3767,6 +3767,12 @@ impl AppCore {
         Some((block, source))
     }
 
+    /// Whether `pane` shows a session that runs on another computer: one of the server this device is signed in to. The
+    /// sessions of a host that has its own (the server's worker) run beside the core and are not.
+    fn shows_another_computer(&self, pane: PaneId) -> bool {
+        self.host.sessions().is_none() && self.remote_panes.session_of(pane).is_some()
+    }
+
     /// What the files of `pane` are, for the tools that read files: whose they are, where a relative path starts and
     /// whether the machine is another one. Reads the tables only: no file system, no connection, no lock held across a
     /// call into another table. `None` for a pane that is not open, one that shows a block other than a file browser or
@@ -3792,6 +3798,7 @@ impl AppCore {
         }
         let cwd = lock(&self.last_cwd).get(&pane).cloned();
         match self.connections.profile_of(pane) {
+            None if self.shows_another_computer(pane) => None,
             None => Some(FileTarget {
                 source: LOCAL.to_owned(),
                 label: "This computer".to_owned(),
@@ -3833,6 +3840,10 @@ impl AppCore {
         }
         Some(match self.connections.profile_of(pane) {
             Some(profile) => TerminalTarget { label: profile.name, remote: true },
+            None if self.shows_another_computer(pane) => {
+                let server = self.sessions.name();
+                TerminalTarget { label: if server.is_empty() { "the server".to_owned() } else { server }, remote: true }
+            }
             None => TerminalTarget { label: "This computer".to_owned(), remote: false },
         })
     }
@@ -8293,6 +8304,22 @@ mod tests {
             assert!(core.open_url(url, None).is_err(), "{:?} must be refused", url.chars().take(40).collect::<String>());
             assert!(launches_with(url).is_empty(), "an opener was started for {:?}", url.chars().take(40).collect::<String>());
         }
+    }
+
+    #[test]
+    fn a_pane_that_shows_a_session_of_a_server_is_not_this_computer_for_the_tools() {
+        let (core, _rec, _dir) = core("/bin/cat", &[]);
+        let pane = only_pane(&core);
+        assert!(core.tool_file_target(pane).is_some_and(|target| !target.remote));
+        assert!(core.tool_terminal(pane).is_some_and(|terminal| !terminal.remote));
+
+        // The pane now shows a session that runs on the server this device is signed in to.
+        assert!(core.remote_panes.assign(pane, 7));
+
+        assert!(core.tool_file_target(pane).is_none(), "no file tool acts here for what runs there");
+        let terminal = core.tool_terminal(pane).expect("the terminal is still the one of the pane");
+        assert!(terminal.remote);
+        assert_ne!(terminal.label, "This computer");
     }
 
     /// Every character that a link must never carry, one example or the whole range each: the controls, the blanks,
