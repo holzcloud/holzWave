@@ -639,7 +639,8 @@ not belong on another machine. Everything in it is a hint: a damaged file costs 
   it is still an absolute path to an existing directory; it is only ever the working directory argument of a spawn.
   Stored paths are absolute, at most 4096 bytes and free of control characters; at most 256 are kept, and the
   directories of panes that no longer exist are dropped on save.
-- A pane made by a split or a new tab inherits the directory of the pane it came from.
+- A pane made by a split or a new tab inherits the directory of the pane it came from, unless that pane runs a saved
+  connection: its directory is one of the other computer.
 - `seen_version` is the newest version whose release notes this device has seen. It is written when the What's new window
   closes, or at the first start of a new install, which has nothing to show; it is never lowered. It lives here and not
   in `settings.json` because it is machine-local and never synced: a second computer has seen nothing, so it shows its

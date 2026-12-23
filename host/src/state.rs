@@ -1808,7 +1808,8 @@ impl AppCore {
             }
             (self.view_in_set(&set, label)?, creator, created)
         };
-        if let Some(pane) = created {
+        // What a pane of a connection reports is a directory of the far host: it is no start for a shell of this computer.
+        if let Some(pane) = created.filter(|_| self.connections.profile_of(creator).is_none()) {
             let known = lock(&self.last_cwd).get(&creator).cloned();
             let cwd = known.or_else(|| lock(&self.session).cwds.get(&creator).cloned());
             if let Some(cwd) = cwd {
@@ -12314,6 +12315,24 @@ mod tests {
 
         assert_eq!(refused.map(|view| view.focus), Err(NO_ROOM_FOR_A_PANE.to_owned()));
         assert!(core.connections.profile_of(focus).is_none(), "the pane in focus runs what it ran");
+    }
+
+    #[test]
+    fn a_new_pane_does_not_start_in_the_directory_a_connection_pane_reported() {
+        let (core, _dir, local, remote) = core_with_a_connection_pane();
+        lock(&core.last_cwd).insert(local, "/tmp".to_owned());
+        lock(&core.last_cwd).insert(remote, "/usr".to_owned());
+
+        core.focus_pane(local);
+        core.split_in(MAIN_WINDOW, false).unwrap();
+        let beside_local = core.view().focus;
+        assert_eq!(lock(&core.starts).get(&beside_local).map(String::as_str), Some("/tmp"));
+
+        // What the far host names is a directory there, not one of this computer.
+        core.focus_pane(remote);
+        core.split_in(MAIN_WINDOW, false).unwrap();
+        let beside_remote = core.view().focus;
+        assert_eq!(lock(&core.starts).get(&beside_remote), None);
     }
 
     #[test]
