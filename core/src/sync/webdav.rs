@@ -112,6 +112,9 @@ fn safe_path(path: &str) -> Result<()> {
     Ok(())
 }
 
+/// The longest address of a sync folder, in bytes: it is kept in a file and sent with every request.
+const MAX_ENDPOINT: usize = 2048;
+
 impl WebDav {
     /// `endpoint` is the folder's URL (for Nextcloud `https://host/remote.php/dav/files/<user>/holzwave`); the user and
     /// the app password are the account's.
@@ -132,7 +135,7 @@ impl WebDav {
             "http" if is_loopback(name) => {}
             _ => return Err(err("the endpoint must be an https address")),
         }
-        if endpoint.contains(['?', '#']) || user.is_empty() || user.len() > 256 || password.len() > 1024 {
+        if endpoint.len() > MAX_ENDPOINT || endpoint.contains(['?', '#']) || user.is_empty() || user.len() > 256 || password.len() > 1024 {
             return Err(err("the endpoint or the account is not valid"));
         }
         let config: Config = Config::builder()
@@ -411,6 +414,13 @@ mod tests {
         assert!(WebDav::new("https://cloud.example/dav?x=1", "u", "p").is_err());
         assert!(WebDav::new("ftp://cloud.example/dav", "u", "p").is_err());
         assert!(WebDav::new("cloud.example/dav", "u", "p").is_err());
+    }
+
+    #[test]
+    fn an_address_longer_than_its_bound_is_refused() {
+        let at = |length: usize| format!("https://cloud.example/{}", "a".repeat(length - "https://cloud.example/".len()));
+        assert!(WebDav::new(&at(MAX_ENDPOINT), "u", "p").is_ok());
+        assert!(WebDav::new(&at(MAX_ENDPOINT + 1), "u", "p").is_err());
     }
 
     #[test]
