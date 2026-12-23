@@ -1345,14 +1345,16 @@ fn request_of_length(name: &str, total: usize) -> String {
 async fn hostile_a_message_over_the_cap_of_its_command_is_refused_and_one_at_the_cap_is_not() {
     let probed = Probed::start(WsOptions::default()).await;
     let alice = probed.env.person("alice");
-    let mut caps: Vec<usize> = COMMANDS.iter().map(|c| c.cap).collect();
+    // The socket takes a message of 8 MiB at most, so a row with a larger cap (a paste, a file save) ends there.
+    let message = 8 * 1024 * 1024;
+    let mut caps: Vec<usize> = COMMANDS.iter().map(|c| c.cap.min(message)).collect();
     caps.sort_unstable();
     caps.dedup();
     let largest = *caps.last().expect("a cap");
     let mut report = Vec::new();
     let mut problems = Vec::new();
     for cap in caps {
-        let row = COMMANDS.iter().find(|c| c.cap == cap && c.web != Web::Unavailable).expect("a row of the class");
+        let row = COMMANDS.iter().find(|c| c.cap.min(message) == cap && c.web != Web::Unavailable).expect("a row of the class");
         // At the cap: the command is read and answered (an unknown member is refused by the command, not by the size).
         let mut line = fresh(&probed, &alice).await;
         line.client.send_text(&request_of_length(row.name, cap)).await;

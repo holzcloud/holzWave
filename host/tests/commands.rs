@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use holzwave_host::commands::registry::{
-    COMMANDS, CAP_DEFAULT, CAP_INPUT, CAP_PASTE, Command, ERROR_TEXT_LIMIT, Mode, NOT_IN_BROWSER, Outcome, Scope, Shell,
+    COMMANDS, CAP_DEFAULT, CAP_INPUT, CAP_LARGE, CAP_PASTE, CAP_SAVE, Command, ERROR_TEXT_LIMIT, Mode, NOT_IN_BROWSER, Outcome, Scope, Shell,
     Web, lookup,
 };
 use holzwave_host::commands::history_sync;
@@ -925,11 +925,15 @@ fn table_caps_follow_the_limits() {
     for row in COMMANDS {
         let want = match row.name {
             "key" | "mouse" | "wheel" | "resize" => 4 * 1024,
-            "paste" | "file_save" | "widget_note_save" | "markdown_render" | "ai_send" => 8 * 1024 * 1024,
+            // Six times what the core takes: the longest JSON writes a byte of text, so no paste or save the core takes
+            // is refused for its size.
+            "paste" => 96 * 1024 * 1024 + 64 * 1024,
+            "file_save" => 48 * 1024 * 1024 + 64 * 1024,
+            "widget_note_save" | "markdown_render" | "ai_send" => 8 * 1024 * 1024,
             _ => 64 * 1024,
         };
         assert_eq!(row.cap, want, "{}", row.name);
-        assert!(row.cap > 0 && row.cap <= 8 * 1024 * 1024, "{}", row.name);
+        assert!(row.cap > 0 && row.cap <= CAP_PASTE, "{}", row.name);
         assert!(row.admits(row.cap) && !row.admits(row.cap + 1), "{}", row.name);
     }
 }
@@ -2207,7 +2211,7 @@ const THE_UNAVAILABLE: [&str; 35] = [
 ];
 
 /// The four commands that carry a document or a long typed message and so take a larger argument text.
-const THE_LARGE: [&str; 4] = ["ai_send", "file_save", "markdown_render", "widget_note_save"];
+const THE_LARGE: [&str; 3] = ["ai_send", "markdown_render", "widget_note_save"];
 
 #[test]
 fn the_table_has_its_rows_and_the_unavailable_set_is_pinned_by_name() {
@@ -2226,14 +2230,17 @@ fn the_table_has_its_rows_and_the_unavailable_set_is_pinned_by_name() {
 }
 
 #[test]
-fn the_caps_are_64_kib_and_the_four_document_commands_take_8_mib() {
+fn the_caps_are_64_kib_three_text_commands_take_8_mib_and_a_save_takes_what_the_core_takes() {
     let mut large: Vec<&str> = COMMANDS.iter().filter(|row| row.cap == 8 * 1024 * 1024).map(|row| row.name).collect();
-    large.retain(|name| *name != "paste");
     large.sort_unstable();
     assert_eq!(large, THE_LARGE);
 
     for row in COMMANDS.iter().filter(|row| !matches!(row.group, "terminal" | "layout")) {
-        let want = if THE_LARGE.contains(&row.name) { 8 * 1024 * 1024 } else { 64 * 1024 };
+        let want = match row.name {
+            "file_save" => CAP_SAVE,
+            name if THE_LARGE.contains(&name) => CAP_LARGE,
+            _ => CAP_DEFAULT,
+        };
         assert_eq!(row.cap, want, "{}", row.name);
     }
     // One row of each size admits its cap and refuses one byte more.
@@ -2243,8 +2250,8 @@ fn the_caps_are_64_kib_and_the_four_document_commands_take_8_mib() {
         assert!(!row.admits(row.cap + 1), "{name}");
         assert!(row.admits(0), "{name}");
     }
-    assert!(lookup("markdown_render").expect("a row").admits(CAP_PASTE));
-    assert!(!lookup("get_settings").expect("a row").admits(CAP_PASTE));
+    assert!(lookup("markdown_render").expect("a row").admits(CAP_LARGE));
+    assert!(!lookup("get_settings").expect("a row").admits(CAP_LARGE));
 }
 
 /// What a command could change in a core and its data directory, as far as this test can see.

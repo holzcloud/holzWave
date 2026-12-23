@@ -436,7 +436,8 @@ limits! {
     max_connections_per_address, MAX_CONNECTIONS_PER_ADDRESS: u32 = 64, 1, 65_536;
     /// The largest JSON body of an API route, in bytes.
     api_body_bytes, API_BODY_BYTES: u64 = 64 * KIB, KIB, MIB;
-    /// The largest message the socket accepts from the page, in bytes: the largest command cap.
+    /// The largest message the socket accepts from the page, in bytes. The command table allows more for a paste and for a
+    /// file save (the desktop app takes what the core takes); in the browser this limit is reached first.
     ws_message_bytes, WS_MESSAGE_BYTES: u64 = 8 * MIB, 64 * KIB, 64 * MIB;
     /// The largest message of every command except the paste family, in bytes.
     ws_command_bytes, WS_COMMAND_BYTES: u64 = 64 * KIB, 4 * KIB, 8 * MIB;

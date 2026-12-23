@@ -82,7 +82,7 @@ pub mod reason {
 /// The answer to a command that is not in the table. It does not echo the name.
 pub const ANSWER_UNKNOWN: &str = "Unknown command.";
 /// The answer to a message over the cap of its command.
-pub const ANSWER_TOO_LARGE: &str = "The message is too large.";
+pub const ANSWER_TOO_LARGE: &str = holzwave_host::commands::registry::TOO_LARGE;
 /// The answer to a command over the rate of the socket.
 pub const ANSWER_TOO_MANY: &str = "Too many commands. Wait a moment.";
 /// The answer to a message that is not a command.

@@ -25,7 +25,8 @@
 //! - `group`: the plain-function module the row belongs to (`terminal`, `layout`).
 //! - `scope`: `none`, or `window` when the command works on the layout of the calling window and so takes its label.
 //! - `mode`: `sync`, or `async` when the command waits for the engine, a process or the network.
-//! - `cap`: the most bytes of argument text the command takes (`CAP_INPUT`, `CAP_PASTE` or `CAP_DEFAULT`).
+//! - `cap`: the most bytes of argument text the command takes (one of the `CAP_` constants of the registry). The desktop
+//!   handler and the server both refuse a call over it before the command runs.
 //! - `args`: the arguments as `name: Type`, in the order of the plain function. An `Option` argument may be left out.
 //! - `answers`: the type the command answers; `fails`: the error type of a command that can fail (left out for one that
 //!   cannot). The plain function returns exactly `Result<answers, fails>`, or `answers` without `fails`. A raw (binary)
@@ -537,7 +538,7 @@ macro_rules! host_commands {
                 run: files::file_open, web: same
             }
             {
-                name: file_save, shell: generated, group: files, scope: none, mode: async, cap: CAP_LARGE,
+                name: file_save, shell: generated, group: files, scope: none, mode: async, cap: CAP_SAVE,
                 args: [source: String, path: String, text: String, expected_modified: Option<i64>, expected_digest: Option<String>],
                 answers: Saved, fails: String,
                 run: files::file_save, web: same

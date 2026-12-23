@@ -23,7 +23,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, SystemTime};
 
-use holzwave_host::commands::registry::{Command, Mode, Outcome, Web, lookup, unavailable};
+use holzwave_host::commands::registry::{Command, Mode, Outcome, TOO_LARGE, Web, lookup, unavailable};
 use holzwave_host::state::{AppCore, Out, Sink, Target};
 use holzwave_host::windows::{CursorSpot, Place};
 use serde::Deserialize;
@@ -740,7 +740,7 @@ impl Dispatcher {
                     Some(_) => return Err(refuse("the arguments are not a JSON object")),
                 };
                 if !command.admits(args.len()) {
-                    return Err(refuse("the arguments are too large"));
+                    return Err(refuse(TOO_LARGE));
                 }
                 (Work::Row(command, args), command.mode, command.name == self.replay)
             }

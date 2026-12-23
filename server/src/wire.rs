@@ -146,8 +146,8 @@ use crate::worker::sessions::{
     SessionLimits,
 };
 
-/// The most bytes of payload a frame carries: the largest command message (8 MiB for a paste, doubled for the JSON
-/// escaping of a document) is below 16 MiB, plus room for the fixed head.
+/// The most bytes of payload a frame carries: the largest message the socket takes unless the administrator raises it
+/// (`limits.ws_message_bytes`, 8 MiB), doubled for a second JSON escaping of its text, plus room for the fixed head.
 pub const MAX_PAYLOAD: usize = 16 * 1024 * 1024 + 64;
 
 /// The kind byte of a command.

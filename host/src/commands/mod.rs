@@ -39,7 +39,7 @@ pub mod prelude {
     pub use super::history_sync;
     pub use super::integrations;
     pub use super::layout;
-    pub use super::registry::{CAP_DEFAULT, CAP_INPUT, CAP_LARGE, CAP_PASTE};
+    pub use super::registry::{CAP_DEFAULT, CAP_INPUT, CAP_LARGE, CAP_PASTE, CAP_SAVE};
     pub use super::server;
     pub use super::settings;
     pub use super::terminal;

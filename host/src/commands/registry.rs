@@ -14,8 +14,11 @@
 //! reading the arguments and without calling the plain function, so a browser can never make the server start a process,
 //! write the server's clipboard or show a window.
 
+use std::io;
+
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use serde_json::Value;
 
 use super::prelude::*;
 use crate::state::AppCore;
@@ -23,12 +26,18 @@ use crate::state::AppCore;
 /// The most bytes of argument text of `key`, `mouse`, `wheel` and `resize`: a hot path that carries a few numbers.
 pub const CAP_INPUT: usize = 4 * 1024;
 
-/// The most bytes of argument text of `paste`, the largest message a page may send.
-pub const CAP_PASTE: usize = 8 * 1024 * 1024;
+/// The most bytes of argument text of `paste`, the largest a page may send. The core takes 16 MiB of text and refuses more
+/// with a sentence of its own, and one byte of text is up to six in JSON (`\u001b`), so a smaller cap would refuse a paste
+/// the core takes. The browser build bounds a whole message by `limits.ws_message_bytes` as well (8 MiB unless the
+/// administrator raises it), which is reached first there.
+pub const CAP_PASTE: usize = 6 * holzwave_core::pane::MAX_PASTE_BYTES + CAP_DEFAULT;
 
-/// The most bytes of argument text of a command that carries a document: `file_save`, `widget_note_save` and
-/// `markdown_render`. The core takes a Markdown source of 2 MiB and a text of 8 MiB to save, and escaping in JSON can make
-/// either several times longer, so a smaller cap would refuse a document the core accepts, in the browser only.
+/// The most bytes of argument text of `file_save`: the 8 MiB the core takes to save, written the longest way JSON can,
+/// with room for the path and the digest. The browser build has the bound named at [`CAP_PASTE`].
+pub const CAP_SAVE: usize = 6 * holzwave_core::blocks::EDIT_LIMIT as usize + CAP_DEFAULT;
+
+/// The most bytes of argument text of the other commands that carry a text: `widget_note_save`, `markdown_render` and
+/// `ai_send`.
 pub const CAP_LARGE: usize = 8 * 1024 * 1024;
 
 /// The most bytes of argument text of every other command of this table.
@@ -37,6 +46,10 @@ pub const CAP_DEFAULT: usize = 64 * 1024;
 /// The sentence a command answers in the browser build when the browser build does not have it. It is an error value (a
 /// string), as the desktop gives for a refusal.
 pub const NOT_IN_BROWSER: &str = "Not available in the browser.";
+
+/// The sentence a command whose arguments are over its cap answers, on the desktop and over the socket. It says nothing of
+/// what was sent.
+pub const TOO_LARGE: &str = "The message is too large.";
 
 /// The most characters of an error text made from a refused argument text.
 pub const ERROR_TEXT_LIMIT: usize = 200;
@@ -124,6 +137,13 @@ impl Command {
         len <= self.cap
     }
 
+    /// [`Command::admits`] for arguments that are a JSON value, as the desktop shell holds them: their length as compact
+    /// JSON, which is what the browser build measures. Nothing is allocated or copied.
+    pub fn admits_json(&self, args: &Value) -> bool {
+        // Almost every call is decided by the lengths of its strings alone, without reading them.
+        longest(args, self.cap) <= self.cap || serde_json::to_writer(Counted(self.cap), args).is_ok()
+    }
+
     /// Run the command for the calling window `window` with the argument object `args` (JSON text). An argument text
     /// that is not exactly the object the row names is refused with a short error that says which field is wrong and
     /// never repeats a value; the plain function is not called then. The caller checks [`Command::admits`] first.
@@ -135,6 +155,54 @@ impl Command {
 impl std::fmt::Debug for Command {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Command").field("name", &self.name).field("web", &self.web).finish_non_exhaustive()
+    }
+}
+
+/// A number of bytes that `value` as compact JSON is not longer than, from the lengths of its strings alone. The count
+/// stops once it is past `cap`.
+fn longest(value: &Value, cap: usize) -> usize {
+    // A byte of a string is at most six in JSON (`\u001b`), and there are the two quotes.
+    let text = |text: &str| text.len().saturating_mul(6).saturating_add(2);
+    // No number serde_json writes is longer than this; `false` and `null` are shorter.
+    const SCALAR: usize = 32;
+    match value {
+        Value::String(string) => text(string),
+        Value::Array(items) => {
+            let mut total = 2usize;
+            for item in items {
+                total = total.saturating_add(longest(item, cap)).saturating_add(1);
+                if total > cap {
+                    break;
+                }
+            }
+            total
+        }
+        Value::Object(members) => {
+            let mut total = 2usize;
+            for (key, item) in members {
+                // The colon and the comma.
+                total = total.saturating_add(text(key)).saturating_add(longest(item, cap)).saturating_add(2);
+                if total > cap {
+                    break;
+                }
+            }
+            total
+        }
+        _ => SCALAR,
+    }
+}
+
+/// A writer that keeps nothing and counts down the bytes it may still be given; past them it fails, which ends the writing.
+struct Counted(usize);
+
+impl io::Write for Counted {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0 = self.0.checked_sub(bytes.len()).ok_or_else(|| io::Error::from(io::ErrorKind::FileTooLarge))?;
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
     }
 }
 
@@ -482,3 +550,54 @@ macro_rules! registry_rows {
 }
 
 crate::host_commands!(registry_rows);
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::{Counted, longest, lookup};
+
+    /// The shortcut must never say less than the text is, or a value over the cap would pass it.
+    #[test]
+    fn the_shortcut_is_never_shorter_than_the_text() {
+        let values = [
+            json!(null),
+            json!(false),
+            json!(u64::MAX),
+            json!(i64::MIN),
+            json!(-2.2250738585072014e-308),
+            json!(""),
+            json!("\u{1}\u{1f}\"\\\n\u{7f}\u{2028}\u{10ffff}"),
+            json!([]),
+            json!([null, null, null]),
+            json!({}),
+            json!({ "\u{1}": ["\u{2}", 1.5, { "": [] }] }),
+        ];
+        for value in values {
+            assert!(longest(&value, usize::MAX) >= value.to_string().len(), "{value}");
+        }
+    }
+
+    #[test]
+    fn a_json_value_is_admitted_exactly_up_to_the_cap() {
+        let row = lookup("key").expect("a row");
+        for unit in ["a", "\"", "\u{1}", "\u{e9}"] {
+            let each = Value::from(unit).to_string().len() - 2;
+            let mut args = json!({ "k": "" });
+            let fill = (row.cap - args.to_string().len()) / each;
+            args["k"] = Value::from(unit.repeat(fill));
+            let room = row.cap - args.to_string().len();
+            args["k"] = Value::from(format!("{}{}", unit.repeat(fill), "a".repeat(room)));
+            assert_eq!(args.to_string().len(), row.cap, "{unit:?}");
+            assert!(row.admits_json(&args), "{unit:?} at the cap");
+            args["k"] = Value::from(format!("{}{}", unit.repeat(fill), "a".repeat(room + 1)));
+            assert!(!row.admits_json(&args), "{unit:?} one over");
+        }
+    }
+
+    #[test]
+    fn the_counting_writer_stops_at_the_first_byte_too_many() {
+        assert!(serde_json::to_writer(Counted(4), &json!("ab")).is_ok());
+        assert!(serde_json::to_writer(Counted(3), &json!("ab")).is_err());
+    }
+}
