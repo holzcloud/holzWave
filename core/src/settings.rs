@@ -219,6 +219,8 @@ impl Settings {
         };
         let mut settings = Settings::default();
         let mut notes = Vec::new();
+        // Which keys are settings is asked once: applying a key serialises all of them, so a key that is none must not.
+        let known = serde_json::to_value(&settings).ok();
         for (key, value) in object {
             if key == "version" {
                 if value.as_u64() != Some(u64::from(SETTINGS_VERSION)) {
@@ -226,7 +228,11 @@ impl Settings {
                 }
                 continue;
             }
-            match settings.apply(&key, value) {
+            let applied = match known.as_ref().and_then(|known| known.get(&key)) {
+                Some(_) => settings.apply(&key, value),
+                None => Err(KeyError::Unknown),
+            };
+            match applied {
                 Ok(Some(note)) => notes.push(note),
                 Ok(None) => {}
                 // Ignored, but not silently: the next save leaves it out, so the load is `Repaired` and the file

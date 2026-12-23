@@ -950,3 +950,17 @@ mod link_schemes {
         assert_eq!((back, status), (s, LoadStatus::Clean));
     }
 }
+
+#[test]
+fn a_file_of_many_unknown_keys_loads_in_the_time_of_its_size() {
+    // Each key once cost a serialisation of all settings, the key bindings read before it among them.
+    let bindings: Vec<String> = (0..10_000).map(|i| format!(r#""a{i}":"Cmd+K""#)).collect();
+    let unknown: Vec<String> = (0..20_000).map(|i| format!(r#""z{i}":1"#)).collect();
+    let text = format!(r#"{{"keybindings":{{{}}},"font_size":15,{}}}"#, bindings.join(","), unknown.join(","));
+    assert!(text.len() < 1024 * 1024, "a file that is read: {} bytes", text.len());
+    let started = std::time::Instant::now();
+    let (s, status) = Settings::from_json(&text);
+    assert!(started.elapsed() < std::time::Duration::from_secs(20), "{:?}", started.elapsed());
+    assert_eq!(s.font_size, 15);
+    assert!(matches!(status, LoadStatus::Repaired(_)), "{status:?}");
+}
