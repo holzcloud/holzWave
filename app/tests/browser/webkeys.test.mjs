@@ -77,6 +77,9 @@ export default async function ({ page, url, errors }) {
     if (/\/web\.js(\?|$)/.test(r.url())) requests.push(r.url());
   });
   await page.goto(`${url}index.html?renderer=canvas`); // the init scripts run on a page that was navigated
+  // The page has to finish starting before a case navigates away: a module import cut off by that is a page error.
+  await page.waitForSelector(".divider");
+  await page.waitForFunction(() => window.__MOCK__.callsOf("start_pane").length >= 2);
   const backend = await page.evaluate(() => window.__HW_BACKEND__);
   if (backend !== "ws") {
     await desktopCase(page, url, requests);
