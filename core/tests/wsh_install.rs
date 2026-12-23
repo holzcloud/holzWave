@@ -214,6 +214,16 @@ fn a_system_word_with_control_characters_is_cleaned() {
 }
 
 #[test]
+fn what_the_host_says_it_is_never_becomes_part_of_a_command() {
+    for (n, uname) in ["Linux x86_64;reboot\n", "Linux $(reboot)\n", "`reboot` x86_64\n"].into_iter().enumerate() {
+        let rig = Rig::new(&format!("hostile-{n}"), uname, &[("", 127)]);
+        rig.install(&both()).unwrap_err();
+        assert_eq!(rig.server.seen.commands(), [UNAME], "{uname:?}: the one fixed question and nothing after it");
+        assert!(rig.ops().is_empty(), "{uname:?}: {:?}", rig.ops());
+    }
+}
+
+#[test]
 fn a_command_that_fails_is_not_taken_for_an_answer() {
     let dir = common::scratch_dir("uname-fails");
     let root = dir.join("root");
