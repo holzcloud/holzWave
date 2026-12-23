@@ -35,6 +35,8 @@ These are fixed in the source and are not in a release yet. 0.0.2 and earlier do
 - A search in a large history could use up the memory of the app.
 - Unstyled text in equal default colours was not reported as hidden.
 - A resize during a search in a large history could freeze a pane.
+- A WebDAV server could send version tags of any length, which grew the record of the sync past the size it is read
+  at, and no run worked from then on.
 - A sync target that went back to an older version of a file replaced the newer one here without a copy. The newer one
   is now kept in `sync-conflicts/`.
 - A sync target could ask a computer to use 1 GiB of memory to derive the key, before the passphrase was checked and

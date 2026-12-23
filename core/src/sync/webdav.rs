@@ -112,6 +112,9 @@ fn safe_path(path: &str) -> Result<()> {
     Ok(())
 }
 
+/// The longest ETag that is kept, in bytes: it goes into the record of a run, which is read within a bound.
+const MAX_ETAG: usize = 256;
+
 /// The longest address of a sync folder, in bytes: it is kept in a file and sent with every request.
 const MAX_ENDPOINT: usize = 2048;
 
@@ -182,7 +185,7 @@ impl WebDav {
         let shown = if path.is_empty() { "the sync folder" } else { path };
         let mut resp = self.agent.run(req).map_err(|e| err(format!("{method} {shown}: {e}")))?;
         let status = resp.status();
-        let etag = resp.headers().get("ETag").or_else(|| resp.headers().get("OC-ETag")).and_then(|v| v.to_str().ok()).map(clean_etag);
+        let etag = resp.headers().get("ETag").or_else(|| resp.headers().get("OC-ETag")).and_then(|v| v.to_str().ok()).map(clean_etag).filter(|e| e.len() <= MAX_ETAG);
         let mut bytes = Vec::new();
         resp.body_mut().as_reader().take(limit + 1).read_to_end(&mut bytes).map_err(|e| err(format!("{method} {shown}: {e}")))?;
         if bytes.len() as u64 > limit {
@@ -343,7 +346,7 @@ fn parse_multistatus(xml: &[u8]) -> Result<Vec<Entry>> {
                     }
                     _ => {}
                 }
-                if e.local_name().as_ref() == "response" && !collection && !etag.is_empty() {
+                if e.local_name().as_ref() == "response" && !collection && !etag.is_empty() && etag.len() <= MAX_ETAG {
                     let last = href.trim_end_matches('/').rsplit('/').next().unwrap_or("");
                     let name = percent_decode(last);
                     if safe_segment(&name) {
@@ -505,6 +508,41 @@ mod tests {
     fn sha256_hex_is_the_lowercase_digest() {
         assert_eq!(sha256_hex(b""), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
         assert_eq!(sha256_hex(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    }
+
+    /// A peer on the loopback address that answers one request with `response` and closes; the address of its folder.
+    fn answers(response: String) -> String {
+        use std::io::Write;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/dav", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let Ok((mut stream, _)) = listener.accept() else { return };
+            let mut head = Vec::new();
+            let mut byte = [0u8; 1];
+            while !head.ends_with(b"\r\n\r\n") && stream.read(&mut byte).is_ok_and(|n| n == 1) {
+                head.push(byte[0]);
+            }
+            let _ = stream.write_all(response.as_bytes());
+        });
+        url
+    }
+
+    fn client(url: &str) -> WebDav {
+        WebDav::new(url, "u", "p").unwrap_or_else(|e| panic!("{e}"))
+    }
+
+    #[test]
+    fn an_etag_longer_than_any_server_writes_is_not_kept() {
+        let long = "e".repeat(MAX_ETAG + 1);
+        let longest = "e".repeat(MAX_ETAG);
+        let listing = |etag: &str| {
+            format!(r#"<d:multistatus xmlns:d="DAV:"><d:response><d:href>/dav/files/a.hwx</d:href><d:propstat><d:prop><d:getetag>"{etag}"</d:getetag></d:prop></d:propstat></d:response></d:multistatus>"#)
+        };
+        assert_eq!(parse_multistatus(listing(&longest).as_bytes()).map(|e| e.len()).unwrap_or(0), 1);
+        assert_eq!(parse_multistatus(listing(&long).as_bytes()).map(|e| e.len()).unwrap_or(9), 0);
+        let url = answers(format!("HTTP/1.1 200 X\r\nETag: \"{long}\"\r\nContent-Length: 1\r\nConnection: close\r\n\r\nb"));
+        let got = client(&url).get("files/a.hwx").map(|g| g.map(|(_, etag)| etag.len())).map_err(|e| e.to_string());
+        assert_eq!(got, Ok(Some(0)), "read without a tag, so the listing's is used");
     }
 
     #[test]
