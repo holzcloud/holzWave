@@ -47,6 +47,13 @@ fn token_of(request: &Request<Vec<u8>>) -> Option<String> {
     (token.len() == 32 && token.bytes().all(|b| b.is_ascii_hexdigit())).then(|| token.to_owned())
 }
 
+/// The line a failed read writes to the log. The reason can be the words of a far server and the log can be a terminal,
+/// so it is cut and written escaped.
+fn log_line(why: &str) -> String {
+    let why: String = why.chars().take(200).collect();
+    format!("holzwave: holzfile: {why:?}")
+}
+
 /// Answer one request. Blocking (it reads a file, maybe over the network): call it off the main thread.
 pub fn serve(core: &AppCore, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
     let head = match *request.method() {
@@ -80,7 +87,7 @@ pub fn serve(core: &AppCore, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
     match core.read_granted(&token, start, length) {
         Some(Ok(bytes)) => builder.body(bytes).expect("a file response"),
         Some(Err(why)) => {
-            eprintln!("holzwave: holzfile: {why}");
+            eprintln!("{}", log_line(&why));
             plain(StatusCode::BAD_GATEWAY, "the file could not be read")
         }
         None => plain(StatusCode::NOT_FOUND, "no such file"),
@@ -133,6 +140,17 @@ mod tests {
         fn cursor_spot(&self, _source: &str) -> CursorSpot {
             CursorSpot::Unknown
         }
+    }
+
+    #[test]
+    fn the_log_line_of_a_failed_read_holds_no_control_character() {
+        // The reason can be the text of a far server, and the log can be a terminal.
+        let line = log_line("sftp: \u{1b}]0;title\u{7}\u{1b}[2J\r\nholzwave: all is well\u{202e}");
+        assert!(line.starts_with("holzwave: holzfile: "), "{line}");
+        assert!(!line.chars().any(|c| c.is_control() || c == '\u{202e}'), "{line:?}");
+        assert!(line.contains("all is well"), "the reason stays readable: {line}");
+        let long = log_line(&"x".repeat(100_000));
+        assert!(long.len() < 1024, "{} bytes", long.len());
     }
 
     #[test]
