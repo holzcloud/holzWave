@@ -956,8 +956,8 @@ fn load_launch_marks(dir: &Path, live: &[PaneId]) -> BTreeMap<PaneId, String> {
     marks
 }
 
-/// The panes whose launch is being put together. The pane is made first (the overlay file of a shell is named for it),
-/// and until its launch is registered a start of it waits here.
+/// The panes that are made and not yet told what they run or show (a launch, a connection, a block, a session). The
+/// pane is made first (the overlay file of a shell is named for it), and until it is recorded a start of it waits here.
 #[derive(Default)]
 struct Launching {
     panes: Mutex<HashSet<PaneId>>,
@@ -1041,7 +1041,7 @@ pub struct AppCore {
     /// The terminal launches registered for panes that have not started yet: `start_pane` takes the entry of its pane
     /// and starts that tool in place of the shell. The entry holds secrets, so it is dropped as soon as it is applied.
     launches: Mutex<HashMap<PaneId, PaneLaunch>>,
-    /// The panes made for a launch that is still being put together: `start_pane` of one waits for it.
+    /// The panes that are made and not yet recorded: `start_pane` of one waits for it.
     launching: Launching,
     /// What each pane that was started from a launch was called, kept in `pane_launches.json` while the pane lives. A
     /// pane in this table at the next start was a tool session, which is not started again (see [`LAUNCHES_FILE`]). A leaf
@@ -1819,6 +1819,33 @@ impl AppCore {
         Ok((view, created))
     }
 
+    /// Makes a pane and records what it shows before anything can start it: `add` makes the pane, `record` is given the id
+    /// the layout made (never the one in focus, which may be an old pane when a limit was reached). A start of the pane
+    /// waits until `record` returned, and a pane that could not be recorded is closed again, with the focus back where it
+    /// was. `None` when the layout was at a limit and nothing was made.
+    fn grow_recorded_in(
+        &self,
+        label: &str,
+        add: impl FnOnce(&mut WindowSet) -> Option<PaneId>,
+        record: impl FnOnce(PaneId) -> Result<(), String>,
+    ) -> Result<Option<(View, PaneId)>, String> {
+        let focused = lock(&self.windows).layout(label).map(|layout| layout.tab().focus);
+        // Held until this function returns, whichever way it does.
+        let mut pending = None;
+        let (view, made) = self.grow_made_in(label, |set| {
+            let made = add(set);
+            // Marked under the windows lock, so nobody can see the pane before the mark.
+            pending = made.map(|pane| self.launching.hold(pane));
+            made
+        })?;
+        let Some(pane) = made else { return Ok(None) };
+        if let Err(why) = record(pane) {
+            self.drop_launch_pane(label, pane, focused);
+            return Err(why);
+        }
+        Ok(Some((view, pane)))
+    }
+
     // ---- connections ------------------------------------------------------------------------------------------
 
     /// Tell new panes where `wsh` finds the app: the folder of the socket, the token and, on Windows, the name of the pipe
@@ -2224,17 +2251,12 @@ impl AppCore {
     /// A new tab in the window `label` whose pane shows `session`: the pane is in the record before the page can start
     /// it. No tab is left behind when the pane cannot be recorded, and none is made at a limit of the layout.
     fn show_session_in(&self, label: &str, session: u32) -> Result<View, String> {
-        let (view, made) = self.grow_made_in(label, |set| set.new_tab(label))?;
-        let Some(pane) = made else {
-            return Err(crate::sessions::NO_ROOM.to_owned());
-        };
-        // The pane of a session starts nothing on this computer: it has no directory to start in.
-        lock(&self.starts).remove(&pane);
-        if !self.remote_panes.assign(pane, session) {
-            self.close_pane_in(label, pane)?;
-            return Err(crate::sessions::NO_ROOM.to_owned());
-        }
-        Ok(view)
+        let made = self.grow_recorded_in(label, |set| set.new_tab(label), |pane| {
+            // The pane of a session starts nothing on this computer: it has no directory to start in.
+            lock(&self.starts).remove(&pane);
+            if self.remote_panes.assign(pane, session) { Ok(()) } else { Err(crate::sessions::NO_ROOM.to_owned()) }
+        })?;
+        made.map(|(view, _)| view).ok_or_else(|| crate::sessions::NO_ROOM.to_owned())
     }
 
     /// Make `spec` the session of the server that `pane` shows, when the record names one; `false` for every other pane.
@@ -2312,9 +2334,10 @@ impl AppCore {
         {
             return Err(crate::locked::SECRETS_LOCKED.to_owned());
         }
-        let view = self.new_tab_in(label)?;
-        self.connections.assign(view.focus, id).map_err(|e| e.to_string())?;
-        Ok(view)
+        let made = self.grow_recorded_in(label, |set| set.new_tab(label), |pane| {
+            self.connections.assign(pane, id).map_err(|e| e.to_string())
+        })?;
+        made.map(|(view, _)| view).ok_or_else(|| NO_ROOM_FOR_A_PANE.to_owned())
     }
 
     // ---- files and previews ----------------------------------------------------------------------------------
@@ -2356,28 +2379,26 @@ impl AppCore {
         // Checked before the pane is made, so a refused block leaves no empty pane behind.
         self.blocks.assign(0, block.clone()).map_err(|e| e.to_string())?;
         self.blocks.forget(0);
-        let focused = lock(&self.windows).layout(label).map(|layout| layout.tab().focus);
-        let view = match placement {
-            "right" => self.split_in(label, false)?,
-            "down" => self.split_in(label, true)?,
-            _ => self.new_tab_in(label)?,
+        let add = |set: &mut WindowSet| match placement {
+            "right" => set.split_focused(label, Axis::Row),
+            "down" => set.split_focused(label, Axis::Column),
+            _ => set.new_tab(label),
         };
-        // At a limit of the layout (panes, or how deep a split may nest) the view comes back unchanged, and its focus is
-        // still the pane that was asked to make room: it must not become the block.
-        if Some(view.focus) == focused {
-            return Err(NO_ROOM_FOR_A_PANE.into());
-        }
-        self.blocks.assign(view.focus, block).map_err(|e| e.to_string())?;
+        let made = self.grow_recorded_in(label, add, |pane| self.record_block(pane, block))?;
+        made.map(|(view, _)| view).ok_or_else(|| NO_ROOM_FOR_A_PANE.to_owned())
+    }
+
+    /// The new pane `pane` shows `block`.
+    fn record_block(&self, pane: PaneId, block: Block) -> Result<(), String> {
+        let (kind, source) = (block.kind, block.source.clone());
+        self.blocks.assign(pane, block).map_err(|e| e.to_string())?;
         if kind == BlockKind::Integration {
             // The pane starts from the pick of the tool. A pane that cannot be recorded (too many panes in the file) is
             // closed again, so that a refusal leaves nothing behind.
-            let shown = self.blocks.block_of(view.focus).map(|assigned| assigned.path).unwrap_or_default();
-            if let Err(fault) = self.integrations.pane_shows(view.focus, source, &shown) {
-                let _ = self.close_pane_in(label, view.focus);
-                return Err(fault.text);
-            }
+            let shown = self.blocks.block_of(pane).map(|assigned| assigned.path).unwrap_or_default();
+            self.integrations.pane_shows(pane, &source, &shown).map_err(|fault| fault.text)?;
         }
-        Ok(view)
+        Ok(())
     }
 
     /// Every pane that shows a file browser or a preview.
@@ -3880,7 +3901,7 @@ impl AppCore {
         if self.exiting.load(Ordering::SeqCst) {
             return Err("the app is closing".into());
         }
-        // A pane made for a tool must not start as a shell while its launch is still being put together.
+        // A pane made for something else than a shell must not start as one while that is still being recorded.
         self.launching.wait(pane);
         if self.reserve(pane)? == Reserved::Already {
             return self.resize(pane, cols, rows, cell_w, cell_h);
@@ -12186,6 +12207,26 @@ mod tests {
         assert!(core.blocks.block_of(view.focus).is_none(), "the pane in focus was not turned into the preview");
         assert!(core.blocks.views(&core.connections).is_empty());
         assert_eq!(core.view().panes.len(), panes);
+    }
+
+    #[test]
+    fn a_connection_opened_at_the_pane_limit_is_refused_and_no_pane_is_given_to_it() {
+        let (core, _dir, local, remote) = core_with_a_connection_pane();
+        // New tabs until the layout holds as many panes as it may.
+        loop {
+            let before = lock(&core.windows).all_panes().len();
+            core.new_tab_in(MAIN_WINDOW).unwrap();
+            if lock(&core.windows).all_panes().len() == before {
+                break;
+            }
+        }
+        let focus = core.view().focus;
+        assert!(focus != local && focus != remote);
+
+        let refused = core.connect_in(MAIN_WINDOW, "web-1");
+
+        assert_eq!(refused.map(|view| view.focus), Err(NO_ROOM_FOR_A_PANE.to_owned()));
+        assert!(core.connections.profile_of(focus).is_none(), "the pane in focus runs what it ran");
     }
 
     #[test]
