@@ -199,6 +199,10 @@ impl Profile {
                 return Some(format!("{label} holds a character that reorders text"));
             }
         }
+        // `docker exec` takes it as the command; refused all the same, so that does not rest on how it reads its options.
+        if self.shell.starts_with('-') {
+            return Some("the shell starts with a dash".into());
+        }
         if self.wsh && self.kind != Kind::Ssh {
             return Some("wsh only applies to SSH".into());
         }
@@ -879,5 +883,25 @@ mod tests {
         let mut p = ssh("a");
         p.startup = "tmux attach -t \u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467} \u{200f}".into();
         assert_eq!(p.problem(), None);
+    }
+
+    #[test]
+    fn a_hostile_file_starts_docker_or_wsl_and_nothing_else_on_this_machine() {
+        // Every text field names a program or looks like an option.
+        let hostile = "/usr/bin/open";
+        let file = |kind: &str, host: &str, shell: &str| {
+            format!(
+                r#"{{"version":1,"items":[{{"id":"a","name":"{hostile}","kind":"{kind}","host":"{host}","user":"{hostile}",
+                "key_path":"{hostile}","startup":"{hostile} -a Calculator","shell":"{shell}"}}]}}"#
+            )
+        };
+        let command = |text: &str| Profiles::from_json(text).0.local_command("a").map(|c| (c.program, c.args));
+        let words = |args: &[&str]| args.iter().map(|a| (*a).to_owned()).collect::<Vec<_>>();
+        assert_eq!(command(&file("docker", hostile, "x;rm")), Some(("docker".into(), words(&["exec", "-it", hostile, "x;rm"]))));
+        assert_eq!(command(&file("wsl", hostile, "x;rm")), Some(("wsl.exe".into(), words(&["-d", hostile]))));
+        // Nothing of the file can be read as an option: such a connection is not loaded.
+        for text in [file("docker", "--privileged", ""), file("wsl", "--exec", ""), file("docker", "web", "--privileged"), file("docker", "web", "-c")] {
+            assert_eq!(command(&text), None, "{text}");
+        }
     }
 }

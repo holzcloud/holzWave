@@ -599,7 +599,7 @@ secret and says that the record was made, so removing the file does not make it 
 | `jump` | the `id` of another SSH connection to go through first (at most 3 deep, no loops) |
 | `startup` | a line typed into the shell once it runs |
 | `reconnect_attempts`, `reconnect_delay_secs` | how often and how fast a lost connection is made again; 0 attempts does not reconnect |
-| `shell` | Docker only: the shell to start; empty is `sh` |
+| `shell` | Docker only: the shell to start, one program name without arguments, no leading dash; empty is `sh` |
 | `wsh` | SSH only. `true` allows the `wsh` tunnel on this connection: a program on the host can open files and rename the pane through it, and never use the AI or approve anything. Default `false`, and then it is left out of the file; WSL and Docker connections with it are dropped on load |
 
 A connection that does not validate is dropped when the file is loaded, with a note in the log, and the original is kept
