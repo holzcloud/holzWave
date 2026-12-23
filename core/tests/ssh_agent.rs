@@ -30,6 +30,7 @@ use holzwave_core::connections::{Connections, KNOWN_HOSTS_FILE};
 use holzwave_core::files::{FileSource, SftpSource};
 use holzwave_core::pool::Connection;
 use holzwave_core::profiles::{Auth, Profile, Profiles};
+use holzwave_core::secret_targets::SecretTargets;
 use holzwave_core::secrets::SecretStore;
 use holzwave_core::ssh::{ExecCancel, ExecLimits, SshAuth, SshExec, SshLink};
 use russh::keys::agent::client::AgentClient;
@@ -346,13 +347,13 @@ fn a_profile_with_the_agent_login_loads_and_maps() {
     let known = Path::new("/tmp/known");
     let home = Path::new("/home/holz");
     let mut profiles = loaded;
-    let target = profiles.ssh_target("a", &NoKeychain, Some(home), known).unwrap();
+    let target = profiles.ssh_target("a", &NoKeychain, &SecretTargets::new(home), Some(home), known).unwrap();
     assert!(matches!(target.auth, SshAuth::Agent { socket: None, identity: None }));
     assert_eq!(profiles.items[0].problem(), None);
 
     profiles.items[0].key_path = "~/.ssh/id_ed25519.pub".into();
     assert_eq!(profiles.items[0].problem(), None);
-    let target = profiles.ssh_target("a", &NoKeychain, Some(home), known).unwrap();
+    let target = profiles.ssh_target("a", &NoKeychain, &SecretTargets::new(home), Some(home), known).unwrap();
     match target.auth {
         SshAuth::Agent { socket: None, identity: Some(file) } => assert_eq!(file, home.join(".ssh/id_ed25519.pub")),
         other => panic!("{other:?}"),

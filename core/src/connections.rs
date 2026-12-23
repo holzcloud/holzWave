@@ -25,6 +25,7 @@ use crate::platform::Os;
 use crate::pool::{Connection, SessionPool};
 use crate::persist::{read_limited, write_atomic};
 use crate::profiles::{Auth, Kind, Profile, Profiles, no_connection};
+use crate::secret_targets::SecretTargets;
 use crate::secrets::SecretStore;
 use crate::ssh::{HostKeyAnswer, HostKeyRound, PromptAnswer, PromptRound, Prompter, SshAuth, SshTarget};
 use crate::sync::webdav::safe_segment;
@@ -182,6 +183,10 @@ pub struct Connections {
     home: Option<PathBuf>,
     profiles: Mutex<Profiles>,
     secrets: Arc<dyn SecretStore>,
+    /// What each saved secret was saved for.
+    records: SecretTargets,
+    /// `connections.json` could not be used at the start, so the list is not what the secrets were saved for.
+    list_was_reset: bool,
     panes: Mutex<HashMap<PaneId, String>>,
     /// Numbers the snapshots of `panes`, taken under its lock: a later one has a larger number.
     snapshots: AtomicU64,
@@ -207,7 +212,10 @@ impl Connections {
             _ => HashMap::new(),
         };
         panes.retain(|pane, id| live_panes.contains(pane) && profiles.get(id).is_some());
-        let me = Self { dir: dir.to_path_buf(), os: Os::current(), home, profiles: Mutex::new(profiles), secrets, panes: Mutex::new(panes), snapshots: AtomicU64::new(0), save_gate: Mutex::new(0), generation: AtomicU64::new(0), pool: SessionPool::new(), prompter: Mutex::new(None) };
+        let records = SecretTargets::new(dir);
+        let list_was_reset = matches!(status, LoadStatus::Reset(_));
+        let me = Self { dir: dir.to_path_buf(), os: Os::current(), home, profiles: Mutex::new(profiles), secrets, records, list_was_reset, panes: Mutex::new(panes), snapshots: AtomicU64::new(0), save_gate: Mutex::new(0), generation: AtomicU64::new(0), pool: SessionPool::new(), prompter: Mutex::new(None) };
+        me.record_earlier(&me.profiles());
         (me, status)
     }
 
@@ -241,6 +249,14 @@ impl Connections {
 
     fn profiles(&self) -> std::sync::MutexGuard<'_, Profiles> {
         self.profiles.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Have the secrets of an earlier version recorded against `list`, before anything changes it or uses one of them. It
+    /// does something once in the life of an installation, at the first call that finds the keychain open.
+    fn record_earlier(&self, list: &Profiles) {
+        if !self.list_was_reset {
+            self.records.record_earlier(list, self.secrets.as_ref());
+        }
     }
 
     fn panes(&self) -> std::sync::MutexGuard<'_, HashMap<PaneId, String>> {
@@ -277,13 +293,15 @@ impl Connections {
         self.profiles().get(id).filter(|p| p.kind == Kind::Ssh).map(|p| (p.name.clone(), p.host.clone()))
     }
 
-    fn view(&self, profile: &Profile) -> ProfileView {
+    fn view(&self, list: &Profiles, profile: &Profile) -> ProfileView {
         // An agent or interactive login has no secret and the keychain is not asked.
         if profile.kind == Kind::Ssh && matches!(profile.auth, Auth::Agent | Auth::Interactive) {
             return ProfileView { profile: profile.clone(), has_secret: false };
         }
-        // A keychain that cannot be read counts as no secret: the list must still show.
-        let has_secret = self.secrets.get(&profile.secret_account()).ok().flatten().is_some();
+        // A keychain that cannot be read counts as no secret: the list must still show. A secret that was saved for another
+        // target counts as none too, so the form offers to type one.
+        let has_secret = self.secrets.get(&profile.secret_account()).ok().flatten().is_some()
+            && (profile.kind != Kind::Ssh || self.records.matches(list, &profile.id));
         ProfileView { profile: profile.clone(), has_secret }
     }
 
@@ -310,7 +328,9 @@ impl Connections {
     /// The SSH target of connection `id`, with its login from the keychain and its jump hosts. For the file sources.
     pub fn ssh_target(&self, id: &str) -> Result<crate::ssh::SshTarget> {
         let profiles = self.profiles().clone();
-        let mut target = profiles.ssh_target(id, self.secrets.as_ref(), self.home.as_deref(), &self.dir.join(KNOWN_HOSTS_FILE))?;
+        self.record_earlier(&profiles);
+        let known = self.dir.join(KNOWN_HOSTS_FILE);
+        let mut target = profiles.ssh_target(id, self.secrets.as_ref(), &self.records, self.home.as_deref(), &known)?;
         self.stamp_prompters(&profiles, id, &mut target);
         Ok(target)
     }
@@ -327,8 +347,9 @@ impl Connections {
 
     /// Every saved connection.
     pub fn list(&self) -> Vec<ProfileView> {
-        let items = self.profiles().items.clone();
-        items.iter().map(|p| self.view(p)).collect()
+        let profiles = self.profiles().clone();
+        self.record_earlier(&profiles);
+        profiles.items.iter().map(|p| self.view(&profiles, p)).collect()
     }
 
     /// Add or change a connection and its secret. An id that is empty is made from the name. Validated as a whole;
@@ -341,6 +362,7 @@ impl Connections {
         // Before the id is made from the name and before the view goes back to the page.
         profile.clean_name();
         let mut profiles = self.profiles();
+        self.record_earlier(&profiles);
         if profile.id.trim().is_empty() {
             profile.id = profiles.fresh_id(&profile.name);
         }
@@ -357,6 +379,7 @@ impl Connections {
             next.save(&self.dir).map_err(Error::Io)?;
             // Not an error when it cannot be removed: the entry is unused and the person can clear it from the keychain.
             let _ = self.secrets.delete(&account);
+            let _ = self.records.remove(&[&profile.id]);
             *profiles = next;
             drop(profiles);
             self.generation.fetch_add(1, Ordering::SeqCst);
@@ -376,16 +399,26 @@ impl Connections {
             };
             return Err(Error::Io(e));
         }
+        // Only a new secret moves the record: with `Keep` the old one stays where it was saved for.
+        let recorded = match &secret {
+            SecretChange::Keep => Ok(()),
+            SecretChange::Set { value } if !value.is_empty() => self.records.record(&next, &[&profile.id], self.secrets.as_ref()),
+            SecretChange::Set { .. } | SecretChange::Clear => self.records.remove(&[&profile.id]),
+        };
+        let list = next.clone();
         *profiles = next;
         drop(profiles);
         self.generation.fetch_add(1, Ordering::SeqCst);
-        Ok(self.view(&profile))
+        recorded.map_err(Error::Io)?;
+        Ok(self.view(&list, &profile))
     }
 
     /// Remove a connection, its secret and the assignment of its panes (those panes keep running; they are local
     /// shells again after a restart).
     pub fn delete(&self, id: &str) -> Result<()> {
         let mut profiles = self.profiles();
+        // Before the connections that used this one as a jump host lose it: their secrets were saved for the old route.
+        self.record_earlier(&profiles);
         let mut next = profiles.clone();
         if !next.remove(id) {
             return Err(no_connection(id));
@@ -393,6 +426,7 @@ impl Connections {
         next.save(&self.dir)?;
         let account = format!("ssh:{id}");
         let _ = self.secrets.delete(&account);
+        let _ = self.records.remove(&[id]);
         *profiles = next;
         drop(profiles);
         self.generation.fetch_add(1, Ordering::SeqCst);
@@ -408,6 +442,7 @@ impl Connections {
         for id in ids {
             if id.len() <= 64 && safe_segment(id) {
                 let _ = self.secrets.delete(&format!("ssh:{id}"));
+                let _ = self.records.remove(&[id]);
             }
         }
     }
@@ -439,10 +474,11 @@ impl Connections {
         let Some(profile) = self.profile_of(pane) else { return Ok(()) };
         let profiles = self.profiles().clone();
         self.check_opens_here(&profile)?;
+        self.record_earlier(&profiles);
         match profile.kind {
             Kind::Ssh => {
                 let known = self.dir.join(KNOWN_HOSTS_FILE);
-                let mut target = profiles.ssh_target(&profile.id, self.secrets.as_ref(), self.home.as_deref(), &known)?;
+                let mut target = profiles.ssh_target(&profile.id, self.secrets.as_ref(), &self.records, self.home.as_deref(), &known)?;
                 self.stamp_prompters(&profiles, &profile.id, &mut target);
                 spec.ssh = Some(target);
                 // The pane's shell takes a channel of the profile's one login, shared with its files and commands.

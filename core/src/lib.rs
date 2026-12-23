@@ -23,6 +23,7 @@
 //! - [`conn`]: the [`conn::Link`] trait a pane talks to, and the state of a connection.
 //! - [`profiles`]: `connections.json`, the saved SSH, WSL and Docker connections.
 //! - [`secrets`]: the [`secrets::SecretStore`] trait over the OS keychain.
+//! - [`secret_targets`]: the record of the host, port, user, jump chain and login method each saved secret was saved for.
 //! - [`vault`]: the secret store of Android: one encrypted file, its data key wrapped by a device key behind the [`vault::Keystore`] trait.
 //! - [`connections`]: the connection manager the app shell holds: profiles, secrets, which pane runs which.
 //! - [`integrate`]: the person's own command-line tools (Kubernetes, Talos, Azure, GAM), with names validated by kind.
@@ -79,6 +80,7 @@ pub mod queue;
 pub mod reach;
 pub mod remote;
 pub mod safetext;
+pub mod secret_targets;
 pub mod secrets;
 pub mod server_install;
 pub mod server_link;

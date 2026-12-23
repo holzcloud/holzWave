@@ -27,6 +27,7 @@ use holzwave_core::connections::{Connections, KNOWN_HOSTS_FILE, SecretChange};
 use holzwave_core::files::{FileSource, SftpSource};
 use holzwave_core::pool::{Connection, Open, OpenError};
 use holzwave_core::profiles::{Auth, Profile, Profiles};
+use holzwave_core::secret_targets::SecretTargets;
 use holzwave_core::secrets::SecretStore;
 use holzwave_core::ssh::{
     ExecCancel, ExecLimits, PROMPT_LINES, PROMPT_ROUNDS, PromptAnswer, PromptRound, Prompter, SshAuth, SshExec, SshLink,
@@ -339,7 +340,7 @@ fn a_profile_with_the_interactive_login_loads_and_maps() {
     assert!(json.contains(r#""auth":"interactive""#), "{json}");
 
     // The target never asks the keychain.
-    let target = profiles.ssh_target("talos", &NoKeychain, None, std::path::Path::new("/nowhere/known_hosts")).unwrap();
+    let target = profiles.ssh_target("talos", &NoKeychain, &SecretTargets::new(std::path::Path::new("/nowhere")), None, std::path::Path::new("/nowhere/known_hosts")).unwrap();
     assert!(matches!(target.auth, SshAuth::Interactive { prompter: None }));
     assert_eq!(format!("{:?}", target.auth), "Interactive");
 }

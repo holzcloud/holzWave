@@ -6,6 +6,7 @@
 //! A profile holds everything that is not secret: the host, the user, the path of a key file, the jump host, the
 //! reconnect policy. The password or key passphrase is in the OS keychain ([`crate::secrets`]) under the account
 //! [`Profile::secret_account`] and is never in this file, so the file can be synced and shared without leaking a login.
+//! A stored secret is given only to the target it was saved for ([`crate::secret_targets`]).
 //!
 //! The file is read with a size limit and written atomically like the other documents ([`crate::persist`]). A
 //! profile that does not validate is dropped on load with a note, and the file is kept as `.bad` first.
@@ -21,6 +22,7 @@ use serde::{Deserialize, Serialize};
 use crate::engine::sanitize_program_text;
 use crate::layout::LoadStatus;
 use crate::persist::{backup_bad, read_limited, write_atomic};
+use crate::secret_targets::{MOVED_SECRET, SecretTargets};
 use crate::secrets::SecretStore;
 use crate::ssh::{HostKeyPolicy, Reconnect, SshAuth, SshTarget};
 use crate::{Error, Result};
@@ -314,10 +316,14 @@ impl Profiles {
     /// The SSH target of profile `id`, with its login resolved through `secrets` and its jump hosts, or the reason it
     /// cannot be made. `home` is what a `~/` at the start of a key path means and where the person's own known hosts are
     /// (read only); `known_hosts` is the file of host keys that holzWave writes.
+    ///
+    /// A stored password or passphrase is used only when `records` says that it was saved for exactly this target; a jump
+    /// host's against the jump host's own.
     pub fn ssh_target(
         &self,
         id: &str,
         secrets: &dyn SecretStore,
+        records: &SecretTargets,
         home: Option<&Path>,
         known_hosts: &Path,
     ) -> Result<SshTarget> {
@@ -325,6 +331,10 @@ impl Profiles {
         if profile.kind != Kind::Ssh {
             return Err(Error::Unsupported(format!("{} is not an SSH connection", profile.name)));
         }
+        let saved_for_this_target = || match records.matches(self, &profile.id) {
+            true => Ok(()),
+            false => Err(Error::Unsupported(format!("{}: {MOVED_SECRET}", profile.name))),
+        };
         let auth = match profile.auth {
             // The agent signs: nothing is stored for the connection, so the keychain is not asked.
             Auth::Agent => SshAuth::Agent {
@@ -334,12 +344,20 @@ impl Profiles {
             // The person answers every time: nothing is stored, the keychain is not asked, and the program that owns the
             // profiles puts the prompter in (`Connections::set_prompter`).
             Auth::Interactive => SshAuth::Interactive { prompter: None },
-            Auth::Password => SshAuth::Password(
-                secrets
+            Auth::Password => {
+                let password = secrets
                     .get(&profile.secret_account())?
-                    .ok_or_else(|| Error::Unsupported(format!("no password is saved for {}", profile.name)))?,
-            ),
-            Auth::Key => SshAuth::Key { path: expand_home(&profile.key_path, home), passphrase: secrets.get(&profile.secret_account())? },
+                    .ok_or_else(|| Error::Unsupported(format!("no password is saved for {}", profile.name)))?;
+                saved_for_this_target()?;
+                SshAuth::Password(password)
+            }
+            Auth::Key => {
+                let passphrase = secrets.get(&profile.secret_account())?;
+                if passphrase.is_some() {
+                    saved_for_this_target()?;
+                }
+                SshAuth::Key { path: expand_home(&profile.key_path, home), passphrase }
+            }
         };
         let mut target = SshTarget::new(profile.host.clone(), profile.user.clone(), auth, known_hosts);
         target.port = profile.port;
@@ -354,7 +372,7 @@ impl Profiles {
         }
         if let Some(jump) = &profile.jump {
             // A jump host that fails to connect is not retried on its own: the pane's reconnect covers the chain.
-            target.jump = Some(Box::new(self.ssh_target(jump, secrets, home, known_hosts)?));
+            target.jump = Some(Box::new(self.ssh_target(jump, secrets, records, home, known_hosts)?));
         }
         Ok(target)
     }
@@ -567,11 +585,15 @@ mod tests {
         inner.startup = "tmux attach -t main".into();
         list.upsert(inner).unwrap();
         let known = Path::new("/tmp/known");
-        let missing = list.ssh_target("inner", &secrets, None, known);
+        let dir = std::env::temp_dir().join(format!("holzwave-profiles-target-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let records = SecretTargets::new(&dir);
+        let missing = list.ssh_target("inner", &secrets, &records, None, known);
         assert!(missing.is_err(), "a password login needs a saved password");
         secrets.set("ssh:inner", "pw").unwrap();
         secrets.set("ssh:bastion", "phrase").unwrap();
-        let t = list.ssh_target("inner", &secrets, Some(Path::new("/home/holz")), known).unwrap();
+        records.record(&list, &["inner", "bastion"], &secrets).unwrap();
+        let t = list.ssh_target("inner", &secrets, &records, Some(Path::new("/home/holz")), known).unwrap();
         assert!(matches!(&t.auth, SshAuth::Password(p) if p == "pw"));
         assert_eq!(t.startup.as_deref(), Some("tmux attach -t main"));
         let theirs = [Path::new("/home/holz/.ssh/known_hosts"), Path::new("/home/holz/.ssh/known_hosts2")];
@@ -586,6 +608,7 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

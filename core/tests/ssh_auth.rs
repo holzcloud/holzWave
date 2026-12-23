@@ -17,9 +17,13 @@ mod common;
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use common::ssh_server::{self, Options, Out};
 use holzwave_core::conn::{ConnState, Link};
+use holzwave_core::connections::{Connections, KNOWN_HOSTS_FILE, SecretChange};
+use holzwave_core::profiles::{Auth, Profile};
+use holzwave_core::secrets::{MemoryStore, SecretStore};
 use holzwave_core::ssh::{ExecCancel, ExecEnd, ExecLimits, SshAuth, SshExec, SshLink};
 
 /// A private folder (mode 0700 on Unix) that is removed when the test ends, also when it fails.
@@ -377,4 +381,104 @@ fn a_jump_chain_of_two_hosts_is_followed() {
     assert_eq!(target.seen.shells.load(SeqCst), 1);
     assert_eq!((first.seen.shells.load(SeqCst), second.seen.shells.load(SeqCst)), (0, 0));
     Box::new(link).close().unwrap();
+}
+
+// ---- a saved secret stays with its target ------------------------------------------------------------------------
+
+/// A data folder whose known hosts file holds the keys of `servers`, as after the person connected to each once.
+fn data_folder(scratch: &Scratch, servers: &[&ssh_server::Server]) -> PathBuf {
+    let data = scratch.path().join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    for server in servers {
+        server.trust(&data.join(KNOWN_HOSTS_FILE));
+    }
+    data
+}
+
+/// A password connection to `server`, not saved yet.
+fn password_profile(name: &str, server: &ssh_server::Server) -> Profile {
+    let mut profile = Profile::new("", name, "127.0.0.1");
+    profile.port = server.addr.port();
+    profile.user = "holz".into();
+    profile.auth = Auth::Password;
+    profile
+}
+
+/// Change the port of the saved connection from `from`'s to `to`'s by editing the file, as an editor or another program
+/// would.
+fn move_port(data: &Path, from: &ssh_server::Server, to: &ssh_server::Server) {
+    let path = data.join("connections.json");
+    let text = std::fs::read_to_string(&path).unwrap();
+    let changed = text.replace(&format!("\"port\": {}", from.addr.port()), &format!("\"port\": {}", to.addr.port()));
+    assert_ne!(text, changed, "the port is in the file: {text}");
+    std::fs::write(path, changed).unwrap();
+}
+
+/// Build the target of connection `id` and run a command on it. The text of the refusal when no target is built.
+fn connect_and_run(connections: &Connections, id: &str) -> Option<String> {
+    match connections.ssh_target(id) {
+        Ok(target) => {
+            let exec = SshExec::new("Saved connection", target).unwrap();
+            let _ = exec.exec("echo ok", &ExecLimits::default(), &ExecCancel::new());
+            None
+        }
+        Err(e) => Some(e.to_string()),
+    }
+}
+
+#[test]
+fn a_saved_password_is_not_offered_to_a_connection_whose_port_changed_in_the_file() {
+    let scratch = Scratch::new("auth-moved");
+    let (first, second) = (ssh_server::start(Options::password()), ssh_server::start(Options::password()));
+    let data = data_folder(&scratch, &[&first, &second]);
+    let secrets = Arc::new(MemoryStore::default());
+    let (connections, _) = Connections::load(&data, secrets.clone(), None, &[]);
+    connections.save(password_profile("Moved", &first), SecretChange::Set { value: "pw".into() }).unwrap();
+
+    assert_eq!(connect_and_run(&connections, "moved"), None, "the unchanged connection logs in");
+    assert_eq!(first.seen.logins.load(SeqCst), 1);
+
+    move_port(&data, &first, &second);
+    let (again, _) = Connections::load(&data, secrets, None, &[]);
+    let refusal = connect_and_run(&again, "moved");
+    assert_eq!((second.seen.logins.load(SeqCst), second.seen.refused_logins.load(SeqCst)), (0, 0), "the other server saw no login");
+    let refusal = refusal.expect("no target is built for the changed connection");
+    assert!(refusal.contains("Moved: the saved password") && refusal.contains("save it again in the connection"), "{refusal}");
+    assert!(!again.list()[0].has_secret, "the form offers to type one");
+}
+
+#[test]
+fn a_password_an_earlier_version_saved_still_logs_in_without_being_typed_again() {
+    let scratch = Scratch::new("auth-earlier");
+    let (first, second) = (ssh_server::start(Options::password()), ssh_server::start(Options::password()));
+    let data = data_folder(&scratch, &[&first, &second]);
+    // What an earlier version left: the list and the keychain entry, and no record of the target.
+    let mut list = holzwave_core::profiles::Profiles::default();
+    let mut profile = password_profile("Earlier", &first);
+    profile.id = "earlier".into();
+    list.upsert(profile).unwrap();
+    list.save(&data).unwrap();
+    let secrets = Arc::new(MemoryStore::default());
+    secrets.set("ssh:earlier", "pw").unwrap();
+
+    let (connections, _) = Connections::load(&data, secrets.clone(), None, &[]);
+    let record = std::fs::read_to_string(data.join(holzwave_core::secret_targets::FILE)).unwrap();
+    assert!(!record.contains("\"pw\""), "the record holds no secret: {record}");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(data.join(holzwave_core::secret_targets::FILE)).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+    assert!(connections.list()[0].has_secret);
+    assert_eq!(connect_and_run(&connections, "earlier"), None);
+    assert_eq!(first.seen.logins.load(SeqCst), 1);
+
+    // Removing the record while the list is changed does not get it made again from the changed list.
+    std::fs::remove_file(data.join(holzwave_core::secret_targets::FILE)).unwrap();
+    move_port(&data, &first, &second);
+    let (again, _) = Connections::load(&data, secrets, None, &[]);
+    let refusal = connect_and_run(&again, "earlier");
+    assert_eq!((second.seen.logins.load(SeqCst), second.seen.refused_logins.load(SeqCst)), (0, 0), "the other server saw no login");
+    assert!(refusal.is_some_and(|r| r.contains("save it again in the connection")));
 }
