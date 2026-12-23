@@ -821,6 +821,11 @@ impl Default for ShellSpec {
     }
 }
 
+/// The refusal of an id that names no saved connection. What was asked for is cut, so no answer repeats all of it.
+fn no_connection(id: &str) -> String {
+    format!("no connection {}", id.chars().take(40).collect::<String>())
+}
+
 /// The folder a file path is in: the path up to its last separator, `/` for a name directly under the root, `None` for
 /// a bare name.
 fn parent_folder(path: &str) -> Option<String> {
@@ -2355,7 +2360,7 @@ impl AppCore {
     /// answer is the view with the new tab shown. The webview starts the pane when it sees the view.
     pub fn connect_in(&self, label: &str, id: &str) -> Result<View, String> {
         if !self.connections.contains(id) {
-            return Err(format!("no connection {id}"));
+            return Err(no_connection(id));
         }
         // Refused before a tab is made for it (a WSL connection off Windows).
         self.connections.ensure_opens_here(id).map_err(|e| e.to_string())?;
@@ -2394,22 +2399,24 @@ impl AppCore {
         path: &str,
         edit: bool,
     ) -> Result<View, String> {
+        // A browser, a preview and a monitor name a saved connection, a monitor of another computer an SSH one: said
+        // before the path is looked up and before any pane is made.
+        if matches!(kind, BlockKind::Files | BlockKind::Preview | BlockKind::Monitor) && source != LOCAL {
+            match self.connections.kind_of(source) {
+                None => return Err(no_connection(source)),
+                Some(ConnectionKind::Ssh) => {}
+                Some(_) if kind == BlockKind::Monitor => {
+                    let name = self.connections.label_of(source).unwrap_or_else(|| source.to_owned());
+                    return Err(format!("the system monitor needs an SSH connection, and {name} is not one"));
+                }
+                Some(_) => {}
+            }
+        }
         let path = if path.is_empty() && kind == BlockKind::Files {
             self.blocks.start_dir(&self.connections, source).map_err(|e| e.to_string())?
         } else {
             path.to_owned()
         };
-        // A monitor of another computer needs a saved SSH connection: said before any pane is made.
-        if kind == BlockKind::Monitor && source != LOCAL {
-            match self.connections.kind_of(source) {
-                Some(ConnectionKind::Ssh) => {}
-                None => return Err(format!("no connection {source}")),
-                Some(_) => {
-                    let name = self.connections.label_of(source).unwrap_or_else(|| source.to_owned());
-                    return Err(format!("the system monitor needs an SSH connection, and {name} is not one"));
-                }
-            }
-        }
         let block = Block { kind, source: source.to_owned(), path, edit };
         // Checked before the pane is made, so a refused block leaves no empty pane behind.
         self.blocks.assign(0, block.clone()).map_err(|e| e.to_string())?;
@@ -12333,6 +12340,19 @@ mod tests {
         core.split_in(MAIN_WINDOW, false).unwrap();
         let beside_remote = core.view().focus;
         assert_eq!(lock(&core.starts).get(&beside_remote), None);
+    }
+
+    #[test]
+    fn a_refusal_of_an_unknown_connection_does_not_repeat_the_whole_id() {
+        let (core, _rec, _dir) = core("/bin/cat", &[]);
+        let id = "x".repeat(10_000);
+        for refused in [
+            core.connect_in(MAIN_WINDOW, &id),
+            core.block_open_in(MAIN_WINDOW, "right", BlockKind::Files, &id, ""),
+        ] {
+            let refused = refused.map(|view| view.focus).expect_err("there is no such connection");
+            assert_eq!(refused, format!("no connection {}", "x".repeat(40)));
+        }
     }
 
     #[test]
