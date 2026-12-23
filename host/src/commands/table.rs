@@ -188,13 +188,13 @@ macro_rules! host_commands {
             }
             {
                 name: close_tab, shell: generated, group: layout, scope: window, mode: async, cap: CAP_DEFAULT,
-                args: [index: usize],
+                args: [index: usize, pane: Option<PaneId>],
                 answers: View, fails: String,
                 run: layout::close_tab, web: same
             }
             {
                 name: close_workspace, shell: generated, group: layout, scope: window, mode: async, cap: CAP_DEFAULT,
-                args: [index: usize],
+                args: [index: usize, pane: Option<PaneId>],
                 answers: View, fails: String,
                 run: layout::close_workspace, web: same
             }

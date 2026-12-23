@@ -21,8 +21,8 @@ split|window|sync|column|View|String
 new_tab|window|sync||View|String
 new_workspace|window|sync|name|View|String
 close_pane|window|async|pane|View|String
-close_tab|window|async|index|View|String
-close_workspace|window|async|index|View|String
+close_tab|window|async|index,pane|View|String
+close_workspace|window|async|index,pane|View|String
 focus_pane|window|sync|pane|View|String
 cycle_focus|window|sync|step|View|String
 cycle_tab|window|sync|step|View|String

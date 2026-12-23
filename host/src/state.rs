@@ -2775,13 +2775,28 @@ impl AppCore {
     /// as [`AppCore::close_pane_in`] lets them go, all or nothing, and the window is told once. A tab that is all of
     /// its window closes the window when there are other windows, and ends the app when there are none (the layout on
     /// disk stays what it was). An index that is no tab changes nothing.
-    pub fn close_tab_in(&self, label: &str, index: usize) -> Result<View, String> {
-        self.close_group_in(label, |set| set.close_tab(label, index))
+    ///
+    /// The tab is named by its place, which a tab that ended by itself can shift while the call is on its way. So the
+    /// caller also names a `pane` of the tab it means: when the tab at `index` does not hold it, nothing changes.
+    pub fn close_tab_in(&self, label: &str, index: usize, pane: Option<PaneId>) -> Result<View, String> {
+        self.close_group_in(label, |set| {
+            let meant = pane.is_none_or(|pane| {
+                self.view_in_set(set, label)
+                    .is_ok_and(|view| view.tabs.get(index).is_some_and(|tab| tab.pane_ids.contains(&pane)))
+            });
+            if meant { set.close_tab(label, index) } else { SetCloseGroup::Unknown }
+        })
     }
 
     /// Like [`AppCore::close_tab_in`] for the workspace at `index` (the × of a workspace chip).
-    pub fn close_workspace_in(&self, label: &str, index: usize) -> Result<View, String> {
-        self.close_group_in(label, |set| set.close_workspace(label, index))
+    pub fn close_workspace_in(&self, label: &str, index: usize, pane: Option<PaneId>) -> Result<View, String> {
+        self.close_group_in(label, |set| {
+            let meant = pane.is_none_or(|pane| {
+                self.view_in_set(set, label)
+                    .is_ok_and(|view| view.workspaces.get(index).is_some_and(|workspace| workspace.pane_ids.contains(&pane)))
+            });
+            if meant { set.close_workspace(label, index) } else { SetCloseGroup::Unknown }
+        })
     }
 
     fn close_group_in(&self, label: &str, close: impl FnOnce(&mut WindowSet) -> SetCloseGroup) -> Result<View, String> {
@@ -10427,7 +10442,7 @@ mod tests {
         assert_eq!(view.tabs.iter().map(|t| t.panes).collect::<Vec<_>>(), vec![2, 1]);
         let other = core.view_in(&label).unwrap();
         assert_eq!((other.windows, other.workspaces[0].panes, other.tabs[0].panes), (2, 1, 1));
-        core.close_tab_in(&label, 0).unwrap();
+        core.close_tab_in(&label, 0, None).unwrap();
         assert_eq!(core.view().windows, 1, "the next view knows that the other window is gone");
     }
 
@@ -10444,7 +10459,7 @@ mod tests {
         let pids: Vec<u32> = [first, split, other_tab, second].iter().map(|p| core.pid(*p).unwrap()).collect();
         let sent_before = rec.sent().len();
 
-        let view = core.close_tab_in(MAIN_WINDOW, 0).expect("main exists");
+        let view = core.close_tab_in(MAIN_WINDOW, 0, None).expect("main exists");
 
         assert_eq!(view_panes(&view), vec![other_tab], "the shown tab stays shown");
         assert!(wait_until(Duration::from_secs(3), || !process_exists(pids[0]) && !process_exists(pids[1])), "a shell survived");
@@ -10470,7 +10485,7 @@ mod tests {
         let d = core.new_tab().focus;
         core.select_workspace(1);
 
-        let view = core.close_workspace_in(MAIN_WINDOW, 1).expect("main exists");
+        let view = core.close_workspace_in(MAIN_WINDOW, 1, None).expect("main exists");
 
         assert_eq!(view_panes(&view), vec![first]);
         assert_eq!(view.workspaces.len(), 1);
@@ -10495,7 +10510,7 @@ mod tests {
         let pids: Vec<u32> = [first, second, third].iter().map(|p| core.pid(*p).unwrap()).collect();
         let sent_before = rec.sent().len();
 
-        let view = core.close_tab_in(&label, 0).expect("the window exists");
+        let view = core.close_tab_in(&label, 0, None).expect("the window exists");
 
         assert_eq!(view_panes(&view).len(), 2, "the answer is the view the window had");
         assert_eq!(rec.closed_windows(), vec![label.clone()], "the sink was asked to destroy it");
@@ -10529,13 +10544,13 @@ mod tests {
         let third = core.new_tab().focus;
         let before = core.view();
 
-        let view = core.close_workspace_in(MAIN_WINDOW, 0).expect("main exists");
+        let view = core.close_workspace_in(MAIN_WINDOW, 0, None).expect("main exists");
 
         assert_eq!(rec.exit_count(), 1, "the end of the app is asked for once");
         assert_eq!(without_rev(&view), without_rev(&before), "nothing was removed, so the next start has it all");
         assert!(rec.layouts().is_empty() && rec.pane_exits().is_empty());
         assert_eq!(on_disk(&dir).all_panes(), vec![first, second, third]);
-        assert!(core.close_tab_in(MAIN_WINDOW, 0).is_ok());
+        assert!(core.close_tab_in(MAIN_WINDOW, 0, None).is_ok());
     }
 
     #[test]
@@ -10546,15 +10561,15 @@ mod tests {
         let before = core.view();
 
         for view in [
-            core.close_tab_in(MAIN_WINDOW, 1).unwrap(),
-            core.close_tab_in(MAIN_WINDOW, usize::MAX).unwrap(),
-            core.close_workspace_in(MAIN_WINDOW, 1).unwrap(),
-            core.close_workspace_in(MAIN_WINDOW, usize::MAX).unwrap(),
+            core.close_tab_in(MAIN_WINDOW, 1, None).unwrap(),
+            core.close_tab_in(MAIN_WINDOW, usize::MAX, None).unwrap(),
+            core.close_workspace_in(MAIN_WINDOW, 1, None).unwrap(),
+            core.close_workspace_in(MAIN_WINDOW, usize::MAX, None).unwrap(),
         ] {
             assert_eq!(without_rev(&view), without_rev(&before));
         }
-        assert_eq!(core.close_tab_in("window-9", 0), Err("no such window".into()));
-        assert_eq!(core.close_workspace_in("window-9", 0), Err("no such window".into()));
+        assert_eq!(core.close_tab_in("window-9", 0, None), Err("no such window".into()));
+        assert_eq!(core.close_workspace_in("window-9", 0, None), Err("no such window".into()));
         std::thread::sleep(Duration::from_millis(100));
         assert!(rec.all().is_empty(), "{:?}", rec.all());
         assert!(!dir.layout_file().exists(), "nothing changed, nothing is written");
@@ -10568,7 +10583,7 @@ mod tests {
         core.new_tab_in(&label).unwrap();
 
         // Index 0 of `main` is the tab of `first`, whatever the other window shows at its index 0.
-        let view = core.close_tab_in(&label, 0).expect("the other window");
+        let view = core.close_tab_in(&label, 0, None).expect("the other window");
 
         assert_eq!(view_panes(&view).len(), 1, "the other window kept its second tab");
         assert!(core.view_in(MAIN_WINDOW).unwrap().panes.iter().any(|p| p.0 == first));
@@ -11970,7 +11985,7 @@ mod tests {
         let closing = core.clone();
         within("closing a pane", move || closing.close_pane_in(MAIN_WINDOW, b)).unwrap();
         let closing = core.clone();
-        within("closing a tab", move || closing.close_tab_in(MAIN_WINDOW, 1)).unwrap();
+        within("closing a tab", move || closing.close_tab_in(MAIN_WINDOW, 1, None)).unwrap();
         let closing = core.clone();
         let label = w.clone();
         within("closing a window", move || closing.window_closed(&label));
@@ -12416,6 +12431,30 @@ mod tests {
 
         assert_eq!(second.map(|view| view.focus), Err(String::from(SessionFault::AlreadyOpen)));
         assert_eq!(core.view().tabs.len(), tabs, "no pane is left behind");
+    }
+
+    #[test]
+    fn a_close_by_place_closes_only_the_group_that_holds_the_named_pane() {
+        let (core, _rec, _dir) = core("/bin/cat", &[]);
+        let first = only_pane(&core);
+        core.new_tab_in(MAIN_WINDOW).unwrap();
+        let second = core.view().focus;
+        core.new_tab_in(MAIN_WINDOW).unwrap();
+        let third = core.view().focus;
+        // The second tab was asked about. Before the call arrives the first one ends, and its place holds the third.
+        core.close_pane_in(MAIN_WINDOW, first).unwrap();
+
+        let view = core.close_tab_in(MAIN_WINDOW, 1, Some(second)).unwrap();
+        assert_eq!(view.tabs.len(), 2, "the tab now at that place is another one and stays");
+        let view = core.close_tab_in(MAIN_WINDOW, 0, Some(second)).unwrap();
+        assert_eq!((view.tabs.len(), view.focus), (1, third));
+
+        core.new_workspace_in(MAIN_WINDOW, "other").unwrap();
+        let other = core.view().focus;
+        let view = core.close_workspace_in(MAIN_WINDOW, 0, Some(other)).unwrap();
+        assert_eq!(view.workspaces.len(), 2);
+        let view = core.close_workspace_in(MAIN_WINDOW, 1, Some(other)).unwrap();
+        assert_eq!(view.workspaces.len(), 1);
     }
 
     #[test]

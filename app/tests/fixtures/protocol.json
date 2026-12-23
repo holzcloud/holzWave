@@ -1453,10 +1453,12 @@
       "pane"
     ],
     "close_tab": [
-      "index"
+      "index",
+      "pane"
     ],
     "close_workspace": [
-      "index"
+      "index",
+      "pane"
     ],
     "connect": [
       "id"

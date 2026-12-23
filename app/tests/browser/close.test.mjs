@@ -14,11 +14,14 @@ let rev = 100;
 function viewOf(over = {}) {
   return {
     rev: ++rev,
-    workspaces: [{ name: "alpha", active: true, panes: 4 }, { name: "beta", active: false, panes: 1 }],
+    workspaces: [
+      { name: "alpha", active: true, panes: 4, pane_ids: [1, 2, 3, 4] },
+      { name: "beta", active: false, panes: 1, pane_ids: [5] },
+    ],
     tabs: [
-      { title: "one", active: true, focus: 1, panes: 2 },
-      { title: "two", active: false, focus: 3, panes: 1 },
-      { title: "three", active: false, focus: 4, panes: 1 },
+      { title: "one", active: true, focus: 1, panes: 2, pane_ids: [1, 2] },
+      { title: "two", active: false, focus: 3, panes: 1, pane_ids: [3] },
+      { title: "three", active: false, focus: 4, panes: 1, pane_ids: [4] },
     ],
     focus: 1,
     panes: [[1, { x: 0, y: 0, w: 0.5, h: 1 }], [2, { x: 0.5, y: 0, w: 0.5, h: 1 }]],
@@ -165,13 +168,13 @@ async function askCase(page, url) {
   await dialog(page).waitFor();
   await page.keyboard.press("Enter");
   assert.equal(await dialog(page).count(), 0);
-  assert.deepEqual(await answered("close_tab"), [{ index: 1 }], "one close_tab with the index of the tab");
+  assert.deepEqual(await answered("close_tab"), [{ index: 1, pane: 3 }], "one close_tab with the index of the tab and a pane of it");
   assert.equal(await page.evaluate(() => document.activeElement?.id), "ime");
 
   // Tab: the Close button; the last tab is another index.
   await tabClose(page, 2).click();
   await page.getByRole("button", { name: "Close", exact: true }).click();
-  assert.deepEqual(await answered("close_tab"), [{ index: 1 }, { index: 2 }]);
+  assert.deepEqual(await answered("close_tab"), [{ index: 1, pane: 3 }, { index: 2, pane: 4 }]);
 
   // Workspace chip.
   await chipClose(page, 1).click();
@@ -182,7 +185,7 @@ async function askCase(page, url) {
   await chipClose(page, 1).click();
   await dialog(page).waitFor();
   await page.keyboard.press("Enter");
-  assert.deepEqual(await answered("close_workspace"), [{ index: 1 }]);
+  assert.deepEqual(await answered("close_workspace"), [{ index: 1, pane: 5 }]);
 
   // Pane header: close_pane with the pane id, and no focus change on the way.
   await headClose(page, 2).click();
@@ -288,7 +291,7 @@ async function keysCase(page, url) {
   await tabClose(page, 0).click();
   await dialog(page).waitFor();
   await page.keyboard.press("Space");
-  assert.deepEqual(await callsOf(page, "close_tab"), [{ index: 0 }]);
+  assert.deepEqual(await callsOf(page, "close_tab"), [{ index: 0, pane: 1 }]);
 
 }
 
@@ -422,7 +425,7 @@ async function shortcutCase(page, url) {
   await run("Close tab");
   await dialog(page).waitFor();
   await page.keyboard.press("Enter");
-  assert.deepEqual(await callsOf(page, "close_tab"), [{ index: 1 }], "the shown tab, once");
+  assert.deepEqual(await callsOf(page, "close_tab"), [{ index: 1, pane: 3 }], "the shown tab, once");
   assert.equal(await dialog(page).count(), 0);
   assert.equal(await page.evaluate(() => document.activeElement?.id), "ime");
 
@@ -437,7 +440,7 @@ async function shortcutCase(page, url) {
   await run("Close workspace");
   await dialog(page).waitFor();
   await page.getByRole("button", { name: "Close", exact: true }).click();
-  assert.deepEqual(await callsOf(page, "close_workspace"), [{ index: 0 }], "the shown workspace, once");
+  assert.deepEqual(await callsOf(page, "close_workspace"), [{ index: 0, pane: 1 }], "the shown workspace, once");
 
   // While it is open nothing reaches the terminal, and a layout that changed meanwhile closes nothing else.
   await run("Close tab");
@@ -446,7 +449,7 @@ async function shortcutCase(page, url) {
   await page.keyboard.press("Meta+w");
   await show(page, viewOf({ tabs: [{ title: "two", active: true, focus: 9, panes: 1 }, { title: "three", active: false, focus: 4, panes: 1 }] }));
   await page.keyboard.press("Enter");
-  assert.deepEqual(await callsOf(page, "close_tab"), [{ index: 1 }], "the tab that changed under the question is not closed");
+  assert.deepEqual(await callsOf(page, "close_tab"), [{ index: 1, pane: 3 }], "the tab that changed under the question is not closed");
   assert.deepEqual(await callsOf(page, "close_pane"), [{ pane: 1 }], "Cmd+W went nowhere while the question was open");
   assert.deepEqual(await callsOf(page, "key"), [], "no key reached the program");
   assert.deepEqual(await callsOf(page, "text"), [], "no text either");

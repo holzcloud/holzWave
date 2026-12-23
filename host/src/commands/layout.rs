@@ -36,13 +36,13 @@ pub fn close_pane(core: &AppCore, window: &str, pane: PaneId) -> Result<View, St
 /// Close every pane of the tab at `index` of the shown workspace of the calling window (the × of a tab) and kill their
 /// shells. A tab that is all of its window closes the window; one that is the whole layout ends the app. Async for
 /// the same reasons as `close_pane`.
-pub fn close_tab(core: &AppCore, window: &str, index: usize) -> Result<View, String> {
-    core.close_tab_in(window, index)
+pub fn close_tab(core: &AppCore, window: &str, index: usize, pane: Option<PaneId>) -> Result<View, String> {
+    core.close_tab_in(window, index, pane)
 }
 
 /// Like `close_tab` for the workspace at `index` of the calling window (the × of a workspace chip).
-pub fn close_workspace(core: &AppCore, window: &str, index: usize) -> Result<View, String> {
-    core.close_workspace_in(window, index)
+pub fn close_workspace(core: &AppCore, window: &str, index: usize, pane: Option<PaneId>) -> Result<View, String> {
+    core.close_workspace_in(window, index, pane)
 }
 
 pub fn focus_pane(core: &AppCore, window: &str, pane: PaneId) -> Result<View, String> {

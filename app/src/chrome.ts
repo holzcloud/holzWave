@@ -275,7 +275,8 @@ function closeTabAt(index: number): void {
     const now = state.view?.tabs[index];
     return now !== undefined && now.focus === t.focus && now.title === t.title && now.panes === t.panes;
   };
-  void closeAfterAsking(tabAsk(view, index, tabName(t)), same, () => call("close_tab", { index }));
+  // The pane says which tab was meant: the core closes nothing when another one has that place by then.
+  void closeAfterAsking(tabAsk(view, index, tabName(t)), same, () => call("close_tab", { index, pane: t.focus }));
 }
 
 /** The × of the workspace at `index`. */
@@ -287,7 +288,7 @@ function closeWorkspaceAt(index: number): void {
     const now = state.view?.workspaces[index];
     return now !== undefined && now.name === w.name && now.panes === w.panes;
   };
-  void closeAfterAsking(workspaceAsk(view, index, w.name), same, () => call("close_workspace", { index }));
+  void closeAfterAsking(workspaceAsk(view, index, w.name), same, () => call("close_workspace", { index, pane: w.pane_ids?.[0] }));
 }
 
 /** The × in the header of `pane`. */
