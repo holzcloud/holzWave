@@ -111,3 +111,4 @@ These are fixed in the source and are not in a release yet. 0.0.2 and earlier do
 - The `.bad` copy of a damaged file was written through a link or a pipe found at its name.
 - Every file of `widgets/` was read at each opening of the sidebar, however many there were.
 - A layout file edited by hand could give two windows the same label.
+- A layout file of another version was taken as it was and written back without what this build does not know.

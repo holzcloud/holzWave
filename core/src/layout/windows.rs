@@ -544,15 +544,29 @@ impl WindowSet {
             Ok(value) => value,
             Err(e) => return (WindowSet::new().0, LoadStatus::Reset(format!("not a layout: {e}")), None),
         };
+        // A plain layout names no version, a window list names 2. Any other is a file of another build: what is read here
+        // is kept, the note says so, and the file is kept as it was.
+        let another_version = value
+            .get("version")
+            .filter(|v| value.get("windows").is_none() || v.as_u64() != Some(2))
+            .map(|_| "the document is of another version; what this build does not know is left out".to_string());
         let Some(list) = value.get("windows") else {
             let (layout, status) = Layout::from_json(text);
+            let status = match (status, another_version) {
+                (LoadStatus::Clean, Some(note)) => LoadStatus::Repaired(vec![note]),
+                (LoadStatus::Repaired(mut notes), Some(note)) => {
+                    notes.push(note);
+                    LoadStatus::Repaired(notes)
+                }
+                (status, _) => status,
+            };
             return (WindowSet::from_layout(layout), status, None);
         };
         let Some(list) = list.as_array() else {
             return (WindowSet::new().0, LoadStatus::Reset("not a window list: windows is not a list".into()), None);
         };
 
-        let mut notes = Vec::new();
+        let mut notes: Vec<String> = another_version.into_iter().collect();
         let mut kept: Vec<(String, Layout)> = Vec::new();
         let mut seen: HashSet<PaneId> = HashSet::new();
         let mut beyond = 0usize;
@@ -1487,6 +1501,27 @@ mod tests {
         let torn = set.tear_off_tab(MAIN_WINDOW, 0).unwrap();
         ok(&set);
         assert_ne!(torn.label, "window-12");
+    }
+
+    #[test]
+    fn a_document_of_another_version_is_not_taken_for_a_clean_one() {
+        // A repaired file is kept as `.bad`; a clean one is written back without what this build does not know.
+        let newer = format!("{{\"version\": 3, \"windows\": [{}], \"extra\": 1}}", entry("main", &layout_at(1, 10)));
+        let (set, status) = WindowSet::from_json(&newer);
+        let LoadStatus::Repaired(notes) = status else { panic!("expected Repaired, got {status:?}") };
+        assert!(notes.iter().any(|n| n.contains("version")), "{notes:?}");
+        assert_eq!(set.pane_count(), 1, "what can be read is kept");
+
+        let plain = layout_json(&layout_at(1, 10)).replacen('{', "{\"version\": 3, ", 1);
+        let (_, status) = WindowSet::from_json(&plain);
+        assert!(matches!(status, LoadStatus::Repaired(_)), "{status:?}");
+
+        // What this build writes, and a document that names no version, stay clean.
+        let written = document(&format!("[{}, {}]", entry("main", &layout_at(1, 10)), entry("window-9", &layout_at(4, 10))));
+        assert_eq!(WindowSet::from_json(&written).1, LoadStatus::Clean);
+        let unnamed = format!("{{\"windows\": [{}]}}", entry("main", &layout_at(1, 10)));
+        assert_eq!(WindowSet::from_json(&unnamed).1, LoadStatus::Clean);
+        assert_eq!(WindowSet::from_json(&layout_json(&layout_at(1, 10))).1, LoadStatus::Clean);
     }
 
     #[test]

@@ -803,6 +803,8 @@ editing, but it is plain JSON and a damaged one is repaired rather than trusted:
   names and titles lose control characters and are cut to 128 characters;
 - limits: 64 panes per tab, 256 panes in all, a split nesting of 32, ids below 2^53 (the page receives them as JSON
   numbers);
+- a file of another version (a `version` other than the `2` of a list of windows) is read as far as this build can, and the
+  original is kept as `.bad`;
 - a file over 1 MiB is moved to `layout.json.bad` unread.
 
 The file itself holds the layout only. In the sync it travels as a *layout unit*, together with the part of
