@@ -118,14 +118,18 @@ pub(crate) fn ring_provider() -> std::sync::Arc<rustls::crypto::CryptoProvider> 
 }
 
 pub(crate) fn agent(secure: bool, timeout: Duration) -> Agent {
-    let config: Config = Config::builder()
+    let mut config = Config::builder()
         .http_status_as_error(false)
         .max_redirects(0)
         .https_only(secure)
         .timeout_global(Some(timeout))
         .tls_config(TlsConfig::builder().root_certs(RootCerts::PlatformVerifier).unversioned_rustls_crypto_provider(ring_provider()).build())
-        .user_agent("holzWave-sync")
-        .build();
+        .user_agent("holzWave-sync");
+    // Plain `http` is for this computer only: a proxy of the environment would be handed the token in the clear.
+    if !secure {
+        config = config.proxy(None);
+    }
+    let config: Config = config.build();
     config.into()
 }
 

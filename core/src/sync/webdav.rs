@@ -141,15 +141,19 @@ impl WebDav {
         if endpoint.len() > MAX_ENDPOINT || endpoint.contains(['?', '#']) || user.is_empty() || user.len() > 256 || password.len() > 1024 {
             return Err(err("the endpoint or the account is not valid"));
         }
-        let config: Config = Config::builder()
+        let mut config = Config::builder()
             .http_status_as_error(false)
             .max_redirects(0)
             .allow_non_standard_methods(true)
             .https_only(!is_loopback(name))
             .timeout_global(Some(Duration::from_secs(60)))
             .tls_config(TlsConfig::builder().root_certs(RootCerts::PlatformVerifier).build())
-            .user_agent("holzWave-sync")
-            .build();
+            .user_agent("holzWave-sync");
+        // Plain `http` is for this computer only: a proxy of the environment would be handed the password in the clear.
+        if is_loopback(name) {
+            config = config.proxy(None);
+        }
+        let config: Config = config.build();
         let port_text = if host_only.starts_with('[') { host_only.split_once("]:") } else { host_only.split_once(':') }.map(|(_, p)| p);
         let port = port_text.and_then(|p| p.parse().ok()).unwrap_or(if scheme == "http" { 80 } else { 443 });
         Ok(Self {
@@ -543,6 +547,49 @@ mod tests {
         let url = answers(format!("HTTP/1.1 200 X\r\nETag: \"{long}\"\r\nContent-Length: 1\r\nConnection: close\r\n\r\nb"));
         let got = client(&url).get("files/a.hwx").map(|g| g.map(|(_, etag)| etag.len())).map_err(|e| e.to_string());
         assert_eq!(got, Ok(Some(0)), "read without a tag, so the listing's is used");
+    }
+
+    /// A loopback listener that counts what connects to it and answers `404`; its port and the count.
+    fn counting() -> (u16, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        use std::io::Write;
+        use std::sync::atomic::Ordering;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let count = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = count.clone();
+        std::thread::spawn(move || {
+            for mut stream in listener.incoming().flatten() {
+                counted.fetch_add(1, Ordering::SeqCst);
+                let _ = stream.read(&mut [0u8; 4096]);
+                let _ = stream.write_all(b"HTTP/1.1 404 X\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            }
+        });
+        (port, count)
+    }
+
+    #[test]
+    fn a_plain_request_to_this_computer_never_goes_to_a_proxy() {
+        use std::sync::atomic::Ordering;
+        const TARGET: &str = "HW_TEST_DIRECT_PORT";
+        if let Ok(port) = std::env::var(TARGET) {
+            // The run below, in a process whose environment names a proxy.
+            let _ = client(&format!("http://127.0.0.1:{port}/dav")).get("meta.json");
+            let token = crate::server_link::Token::parse("hwd_canaryCANARY-0123456789_abcdefghijklmnopqrs").unwrap();
+            let server = crate::sync::server::ServerBackend::new(&format!("http://127.0.0.1:{port}"), &token).unwrap();
+            let _ = server.get("meta.json");
+            return;
+        }
+        let ((target, direct), (proxy, proxied)) = (counting(), counting());
+        let proxy = format!("http://127.0.0.1:{proxy}");
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+        child.args(["--exact", "sync::webdav::tests::a_plain_request_to_this_computer_never_goes_to_a_proxy"]).env(TARGET, target.to_string());
+        for name in ["ALL_PROXY", "all_proxy", "HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy"] {
+            child.env(name, &proxy);
+        }
+        child.env_remove("NO_PROXY").env_remove("no_proxy");
+        let out = child.output().unwrap();
+        assert!(out.status.success() && String::from_utf8_lossy(&out.stdout).contains("1 passed"), "the run did not happen");
+        assert_eq!((direct.load(Ordering::SeqCst), proxied.load(Ordering::SeqCst)), (2, 0), "(directly, through the proxy)");
     }
 
     #[test]
