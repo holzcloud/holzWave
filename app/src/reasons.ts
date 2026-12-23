@@ -10,7 +10,7 @@
 // No DOM access at import: node reads the compiled file for the unit test.
 import { STRINGS, isLockedFailure } from "./vaultstate.js";
 
-/** The closed list of codes, the same twenty-six as the table of docs/design.md 6.37. */
+/** The closed list of codes, the same twenty-seven as the table of docs/design.md 6.37. */
 export type ReasonCode =
   | "unknown"
   | "host_unreachable"
@@ -30,6 +30,7 @@ export type ReasonCode =
   | "server_limit"
   | "session_gone"
   | "signed_out"
+  | "sync_address_changed"
   | "sync_refused"
   | "sync_failed"
   | "setting_refused"
@@ -65,6 +66,10 @@ export const REASONS: Readonly<Record<ReasonCode, ReasonWords>> = Object.freeze(
   server_limit: { what: "The server has reached a limit.", todo: "End a session or a device you do not need, then try again." },
   session_gone: { what: "That session is no longer there.", todo: "Pick another one or make a new session." },
   signed_out: { what: "You are not signed in to the server.", todo: "Choose Sign in…." },
+  sync_address_changed: {
+    what: "The sync address or user changed since the password was saved.",
+    todo: "Choose Turn off, then set up the sync again.",
+  },
   sync_refused: { what: "The sync server refused the sign-in.", todo: "Check the user and the app password in Sync." },
   sync_failed: { what: "The sync did not finish.", todo: "Check the address and your network, then choose Sync now." },
   setting_refused: { what: "That value is not allowed.", todo: "Use a value inside the range shown." },
@@ -91,6 +96,7 @@ const HOST_SENTENCES: ReadonlyMap<string, ReasonCode> = new Map<string, ReasonCo
   ["Too many requests are waiting for the server.", "server_busy"],
   ["The server has as many sessions open as it allows.", "server_limit"],
   ["Too many devices or requests. Try again later.", "server_limit"],
+  ["The sync address or user changed since the password was saved.", "sync_address_changed"],
 ]);
 
 /** The longest text that is compared; a longer one is no fixed sentence of the host. */

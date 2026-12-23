@@ -43,6 +43,11 @@ fn same_server(a: &str, b: &str) -> bool {
 }
 const PASSWORD: &str = "sync:password";
 const PASSPHRASE: &str = "sync:passphrase";
+/// Where the app password was saved for (the account's [`Account::target`]). Beside the password and not in `sync.json`: what
+/// can change that file must not say where the password goes. No secret.
+const PASSWORD_TARGET: &str = "sync:password-target";
+/// What a run says when `sync.json` no longer names the address and user the app password was saved for.
+pub const ACCOUNT_CHANGED: &str = "The sync address or user changed since the password was saved.";
 /// The shortest passphrase accepted. It is stretched by Argon2id, but it is all that protects the data on the server.
 pub const MIN_PASSPHRASE: usize = 10;
 
@@ -160,6 +165,7 @@ impl From<&str> for Fault {
 struct Before {
     password: Option<String>,
     passphrase: Option<String>,
+    password_target: Option<String>,
     account: Option<Account>,
     /// The bytes of the account file as they were, written back as they were.
     account_bytes: Option<Vec<u8>>,
@@ -228,6 +234,7 @@ impl SyncRuntime {
         Before {
             password: self.secrets.get(PASSWORD).ok().flatten(),
             passphrase: self.secrets.get(PASSPHRASE).ok().flatten(),
+            password_target: self.secrets.get(PASSWORD_TARGET).ok().flatten(),
             account: Self::read_account(&self.dir),
             account_bytes: read_limited(&self.dir.join(FILE), 64 * 1024).ok().flatten(),
             parked: false,
@@ -255,6 +262,7 @@ impl SyncRuntime {
         };
         let _ = restore(PASSWORD, before.password);
         let _ = restore(PASSPHRASE, before.passphrase);
+        let _ = restore(PASSWORD_TARGET, before.password_target);
         if before.parked {
             let _ = std::fs::rename(self.dir.join(STATE_PARKED), self.dir.join(STATE_FILE));
         }
@@ -312,6 +320,11 @@ impl SyncRuntime {
             return Err(e.to_string());
         }
         let account = Account { endpoint: endpoint.to_owned(), user: user.to_owned(), transport: Transport::Webdav };
+        // The form is the one place that says where an app password goes.
+        if let Err(e) = self.secrets.set(PASSWORD_TARGET, &account.target()) {
+            self.put_back(before);
+            return Err(e.to_string());
+        }
         if let Err(e) = write_atomic(&self.dir.join(FILE), &serde_json::to_vec_pretty(&account).unwrap_or_default()) {
             self.put_back(before);
             return Err(e.to_string());
@@ -384,6 +397,7 @@ impl SyncRuntime {
                 // The app password of the old WebDAV account is of no use any more.
                 if matches!(before.account, Some(Account { transport: Transport::Webdav, .. })) {
                     let _ = self.secrets.delete(PASSWORD);
+                    let _ = self.secrets.delete(PASSWORD_TARGET);
                 }
                 self.conclude(&before);
                 Ok(view)
@@ -401,6 +415,7 @@ impl SyncRuntime {
         let _held = self.exclusive();
         let _ = self.secrets.delete(PASSWORD);
         let _ = self.secrets.delete(PASSPHRASE);
+        let _ = self.secrets.delete(PASSWORD_TARGET);
         let _ = std::fs::remove_file(self.dir.join(FILE));
         let _ = std::fs::remove_file(self.dir.join(STATE_FILE));
         let _ = std::fs::remove_file(self.dir.join(STATE_PARKED));
@@ -528,6 +543,7 @@ impl SyncRuntime {
             Transport::Webdav => {
                 let password = self.secrets.get(PASSWORD).map_err(Fault::of)?.ok_or("The app password is missing from the keychain.")?;
                 let passphrase = self.secrets.get(PASSPHRASE).map_err(Fault::of)?.ok_or("The passphrase is missing from the keychain.")?;
+                self.check_password_target(&account.target())?;
                 let backend = WebDav::new(&account.endpoint, &account.user, &password).map_err(Fault::of)?;
                 self.sync_with(backend, &passphrase, &account.target())
             }
@@ -550,6 +566,16 @@ impl SyncRuntime {
                 }
                 outcome
             }
+        }
+    }
+
+    /// The app password goes only to the address and user it was saved for. A set-up of an earlier version has no record
+    /// yet and takes the one of its account file, at its first run.
+    fn check_password_target(&self, target: &str) -> Result<(), Fault> {
+        match self.secrets.get(PASSWORD_TARGET).map_err(Fault::of)? {
+            None => self.secrets.set(PASSWORD_TARGET, target).map_err(Fault::of),
+            Some(saved) if saved == target => Ok(()),
+            Some(_) => Err(Fault::from(ACCOUNT_CHANGED)),
         }
     }
 
@@ -1185,6 +1211,7 @@ mod tests {
             assert_eq!(&std::fs::read(dir.join(name)).unwrap(), bytes, "{name} is unchanged");
         }
         assert_eq!(store.get(PASSWORD).unwrap(), None, "the app password of WebDAV is forgotten");
+        assert_eq!(store.get(PASSWORD_TARGET).unwrap(), None, "and where it belonged");
         // A later run goes to the server only.
         rt.run().expect("a run on the server");
         assert_eq!(dav.total(), before, "a run after the switch went to WebDAV");
@@ -1291,6 +1318,53 @@ mod tests {
         assert_eq!(rt.view().endpoint, old.url);
         assert_eq!(secrets.get(PASSPHRASE).unwrap().as_deref(), Some(OLD_PASSPHRASE));
         assert!(std::fs::read_to_string(dir.join(FILE)).unwrap().contains(&old.url));
+    }
+
+    // ---- the app password stays with the address it was saved for ----
+
+    #[test]
+    fn a_changed_account_file_does_not_get_the_saved_app_password() {
+        let (saved, elsewhere) = (Dav::start(), Dav::start());
+        let (rt, _secrets, dir) = runtime("moved-account");
+        rt.save(&saved.url, "holz", "pw", "long enough pass").expect("set up");
+        let asked = saved.total();
+        // The account file is changed by something else than the form: another address, or another user.
+        for (url, user) in [(&elsewhere.url, "holz"), (&saved.url, "somebody-else")] {
+            write_atomic(&dir.join(FILE), format!(r#"{{"endpoint":"{url}","user":"{user}"}}"#).as_bytes()).unwrap();
+            assert_eq!(rt.run().expect_err("refused"), ACCOUNT_CHANGED);
+            assert_eq!(rt.view().state, "error");
+        }
+        assert_eq!(elsewhere.total(), 0, "the other address saw a request: {:?}", elsewhere.all());
+        assert_eq!(saved.total(), asked, "the other user was sent the password");
+        // The form is how the password gets a new address.
+        rt.save(&elsewhere.url, "holz", "pw", "long enough pass").expect("set up again");
+        assert!(elsewhere.total() > 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_account_of_an_earlier_version_runs_and_is_bound_at_its_first_run() {
+        let dav = Dav::start();
+        let (rt, secrets, dir) = on_webdav("earlier-account", &dav.url);
+        assert_eq!(secrets.get(PASSWORD_TARGET).unwrap(), None);
+        rt.run().expect("a run");
+        assert_eq!(secrets.get(PASSWORD_TARGET).unwrap(), Some(format!("webdav:{}|holz", dav.url)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_failed_change_keeps_where_the_password_belongs_and_off_forgets_it() {
+        let dav = Dav::start();
+        let (rt, secrets, dir) = runtime("target-kept");
+        rt.save(&dav.url, "holz", "pw", "long enough pass").expect("set up");
+        let before = secrets.get(PASSWORD_TARGET).unwrap();
+        assert!(before.is_some());
+        assert!(rt.save("http://127.0.0.1:1/dav", "holz", "pw2", "long enough pass").is_err());
+        assert_eq!(secrets.get(PASSWORD_TARGET).unwrap(), before);
+        rt.run().expect("the account that was there still runs");
+        rt.off();
+        assert_eq!(secrets.get(PASSWORD_TARGET).unwrap(), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

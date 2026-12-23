@@ -59,7 +59,9 @@ you typed it, so enter it again on another one). The three AI settings (`ai_loca
   its address and the device token in the OS keychain. Both are `https` only (loopback may use `http` for tests), follow no
   redirect (a credential never goes to another host) and bound every answer. The passphrase, the encrypted files, the
   version stamps and the conflict rule below are the same for both; the server is a second place to keep the same files,
-  not a second format.
+  not a second format. The app password is sent only to the address and user it was saved for in the form: when
+  `sync.json` names others, the run stops and the popover asks to set the sync up again. Where the password belongs is
+  kept in the keychain beside it (a set-up of an earlier version takes its account file at its next run).
 - **Encryption:** end to end. Key: Argon2id (64 MiB, 3 passes, 1 lane by default; the parameters and a random 16 byte
   salt are in the plain `meta.json` of the folder, and bounded on reading) from the user's passphrase. Cipher:
   XChaCha20-Poly1305 with a random 24 byte nonce per write. Both from the audited RustCrypto crates. A lost passphrase

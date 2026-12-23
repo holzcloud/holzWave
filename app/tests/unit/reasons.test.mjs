@@ -12,7 +12,7 @@ import { REASONS, reasonOf, sameFailure, sentenceOf } from "../../dist/reasons.j
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const record = readFileSync(join(ROOT, "docs", "design.md"), "utf8");
-const table = record.slice(record.indexOf("**The table.** Twenty-six codes."), record.indexOf("**Sentences that stay outside the table.**"));
+const table = record.slice(record.indexOf("**The table.** Twenty-seven codes."), record.indexOf("**Sentences that stay outside the table.**"));
 
 /** The rows of the table of the record: code, what happened, what to do (empty when the cell says `none`). */
 function rows() {
@@ -27,9 +27,9 @@ function rows() {
   return out;
 }
 
-test("there are twenty-six codes and each is a row of the table in the record, word for word", () => {
+test("there are twenty-seven codes and each is a row of the table in the record, word for word", () => {
   const codes = Object.keys(REASONS);
-  assert.equal(codes.length, 26);
+  assert.equal(codes.length, 27);
   assert.deepEqual(rows(), Object.fromEntries(codes.map((c) => [c, { what: REASONS[c].what, todo: REASONS[c].todo }])));
   assert.ok(Object.isFrozen(REASONS), "the table cannot be changed at run time");
 });
@@ -61,6 +61,7 @@ test("each fixed sentence of the host gives its code", () => {
     "Too many requests are waiting for the server.": "server_busy",
     "The server has as many sessions open as it allows.": "server_limit",
     "Too many devices or requests. Try again later.": "server_limit",
+    "The sync address or user changed since the password was saved.": "sync_address_changed",
   };
   for (const [sentence, code] of Object.entries(known)) {
     assert.equal(reasonOf(sentence), code, sentence);
