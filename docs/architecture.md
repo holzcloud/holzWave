@@ -235,6 +235,10 @@ Every command is something a window may call, so each row of the table (`host/sr
 page or a `no page caller:` comment that says why it stays; `app/tests/unit/commandcallers.test.mjs` fails otherwise.
 Three rows carry that comment: `scroll`, `reset_setting` and `ai_has_key`.
 
+Each row has a cap in bytes on its arguments, and the desktop and the server refuse a call above it before the command runs.
+What bounds each text and list argument, and whose pane, tab or workspace a row may act on, is written by hand in
+`host/tests/bounds.rs`, which walks the table: a new row or argument fails there until it is listed.
+
 **Commands** (webview → core), addressed by `pane` where they concern one:
 
 | Group | Commands | Answer |
