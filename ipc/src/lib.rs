@@ -596,8 +596,10 @@ impl Drop for Slot {
     }
 }
 
-/// Make the directory (only its user may enter it) and listen in it, with the default [`Limits`]. On Windows the server
-/// listens on a new pipe name ([`Server::endpoint`]) and not in the directory.
+/// Make the directory (only its user may enter it) and listen in it, with the default [`Limits`]. When a server that runs
+/// listens there already (a second app of the same user), this one listens in a folder of its own inside it
+/// ([`Server::dir`] says which). On Windows the server listens on a new pipe name ([`Server::endpoint`]) and not in the
+/// directory.
 pub fn serve(dir: &Path, token: String, handler: Arc<dyn Handler>) -> io::Result<Server> {
     serve_with(dir, token, handler, Limits::default())
 }
@@ -605,10 +607,16 @@ pub fn serve(dir: &Path, token: String, handler: Arc<dyn Handler>) -> io::Result
 /// [`serve`] with other [`Limits`].
 pub fn serve_with(dir: &Path, token: String, handler: Arc<dyn Handler>, limits: Limits) -> io::Result<Server> {
     make_private_dir(dir)?;
-    let socket = dir.join("ipc.sock");
+    let mut dir = dir.to_path_buf();
+    // Removing the socket of an app that runs would cut its terminals off from it.
+    if !cfg!(windows) && connect(&dir).is_ok() {
+        dir = dir.join(std::process::id().to_string());
+        make_private_dir(&dir)?;
+    }
+    let dir = dir.as_path();
     // A socket left by a crashed run is not a reason to refuse to start.
     if !cfg!(windows) {
-        let _ = std::fs::remove_file(&socket);
+        let _ = std::fs::remove_file(dir.join("ipc.sock"));
     }
     let address = Address::listen(cfg!(windows), dir)?;
     // A named pipe turns remote clients away unless it is asked to take them, which is never done here.
@@ -873,6 +881,32 @@ mod tests {
         std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o755)).unwrap();
         let _server = serve(&d, "t".into(), Arc::new(Echo(Mutex::default()))).unwrap();
         assert_eq!(std::fs::metadata(&d).unwrap().permissions().mode() & 0o777, 0o700);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_second_server_does_not_take_the_socket_of_one_that_runs() {
+        let d = dir("2nd");
+        let first = serve(&d, "first".into(), Arc::new(Echo(Mutex::default()))).unwrap();
+        let second = serve(&d, "second".into(), Arc::new(Echo(Mutex::default()))).unwrap();
+        assert_eq!(first.dir(), d);
+        assert_eq!(second.dir(), d.join(std::process::id().to_string()), "a folder of its own inside the folder");
+        for (server, token) in [(&first, "first"), (&second, "second")] {
+            let answer = request_at(&server.client_endpoint(), &req(token, None, Cmd::Ping)).unwrap();
+            assert!(answer.ok, "{token}: {answer:?}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_socket_nothing_answers_on_is_taken_over() {
+        let d = dir("stale");
+        std::fs::create_dir_all(&d).unwrap();
+        drop(std::os::unix::net::UnixListener::bind(d.join("ipc.sock")).unwrap());
+        assert!(d.join("ipc.sock").exists(), "the file of the run before is still there");
+        let server = serve(&d, "t".into(), Arc::new(Echo(Mutex::default()))).unwrap();
+        assert_eq!(server.dir(), d);
+        assert!(request_at(&server.client_endpoint(), &req("t", None, Cmd::Ping)).unwrap().ok);
     }
 
     #[test]

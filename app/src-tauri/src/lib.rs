@@ -592,7 +592,8 @@ fn start_ipc(app: &tauri::AppHandle, core: &std::sync::Arc<AppCore>) {
     };
     match holzwave_ipc::serve(&dir, token.clone(), std::sync::Arc::new(holzwave_host::IpcHandler(core.clone()))) {
         Ok(server) => {
-            core.set_ipc(dir, token, server.endpoint().map(str::to_owned));
+            // The server's folder, which is another one when a second app of this user runs.
+            core.set_ipc(server.dir().to_path_buf(), token, server.endpoint().map(str::to_owned));
             // Lives as long as the app.
             std::mem::forget(server);
         }
