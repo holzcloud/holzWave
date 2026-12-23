@@ -975,3 +975,76 @@ fn a_file_of_the_person_linked_to_the_null_device_says_nothing() {
     open(&world.connection("talos")).unwrap();
     assert_eq!(person.rounds().len(), 1);
 }
+
+// ---- what stays refused, whatever the way in and the file ---------------------------------------------------------
+
+#[test]
+fn a_changed_or_revoked_key_is_refused_through_a_jump_host_under_each_policy() {
+    for (bad_hop, marker, sentence) in [
+        (true, "", "CHANGED"),
+        (true, "@revoked ", "is marked as revoked"),
+        (false, "", "CHANGED"),
+        (false, "@revoked ", "is marked as revoked"),
+    ] {
+        let jump = ssh_server::start(Options::password().jump());
+        let target = ssh_server::start(Options::password());
+        let person = Person::says(HostKeyAnswer::Trust);
+        let world = World::new("hostkey-jump-refused", person.clone());
+        world.save("hop", &jump, None);
+        world.save("inner", &target, Some("hop"));
+        let other = ssh_server::ed25519();
+        let entry = |server: &Server, bad: bool| {
+            let names = named(server);
+            match (bad, marker) {
+                (false, _) => line(&names, &server.host_key),
+                // A revoked key is the one the server presents; a changed one is another than the file holds.
+                (true, "") => line(&names, other.public_key()),
+                (true, _) => line(&format!("{marker}{names}"), &server.host_key),
+            }
+        };
+        std::fs::write(world.theirs(), entry(&jump, bad_hop) + &entry(&target, !bad_hop)).unwrap();
+
+        let conn = world.connection("inner");
+        // The background open first: it records its failure, and a person's own open is never held back by one.
+        for error in [open_pinned(&conn).unwrap_err(), open(&conn).unwrap_err()] {
+            assert!(error.fatal && error.why.contains(sentence), "{bad_hop} {marker:?}: {error}");
+        }
+        assert!(person.rounds().is_empty(), "nobody is asked");
+        assert_eq!(logins(&target), 0);
+        assert!(!bad_hop || logins(&jump) == 0, "no login on a jump host with a refused key");
+        assert!(!world.known().exists());
+    }
+}
+
+/// A file that is too large, holds bytes that are no text or very many patterns never turns a refused key into one that
+/// connects, and the answer comes in bounded time.
+#[test]
+fn a_hostile_known_hosts_file_never_turns_a_refused_key_into_an_accepted_one() {
+    let server = ssh_server::start(Options::password());
+    let person = Person::says(HostKeyAnswer::Trust);
+    let world = World::new("hostkey-hostile-file", person.clone());
+    world.save("talos", &server, None);
+    let trusted = line(&named(&server), &server.host_key);
+    let changed_line = line(&named(&server), ssh_server::ed25519().public_key());
+    let revoked = line(&format!("@revoked {}", "*a".repeat(5_000) + ",*"), &server.host_key);
+    let patterns = line(&"*.invalid,".repeat(50), &server.host_key).repeat(2_000);
+    let junk: &[u8] = b"\x00\xff\xfe not a line\n@revoked\n|1|short|short ssh-ed25519 x\n";
+
+    let started = std::time::Instant::now();
+    for (bytes, sentence) in [
+        ([trusted.as_bytes(), "#\n".repeat(3_000_000).as_bytes()].concat(), "the known hosts file could not be read"),
+        ([junk, patterns.as_bytes(), trusted.as_bytes(), revoked.as_bytes()].concat(), "is marked as revoked"),
+        ([junk, patterns.as_bytes(), changed_line.as_bytes()].concat(), "CHANGED"),
+    ] {
+        std::fs::write(world.theirs(), &bytes).unwrap();
+        // A new generation of the connection, so no earlier refusal answers for this file.
+        world.save("talos", &server, None);
+        let conn = world.connection("talos");
+        for error in [open_pinned(&conn).unwrap_err(), open(&conn).unwrap_err()] {
+            assert!(error.why.contains(sentence), "{sentence}: {:.300}", error.why);
+        }
+    }
+    assert!(started.elapsed() < std::time::Duration::from_secs(60), "{:?}", started.elapsed());
+    assert!(person.rounds().is_empty());
+    assert_eq!(logins(&server), 0);
+}

@@ -539,6 +539,51 @@ fn no_message_holds_an_answer_or_a_prompt_text() {
     drop(dir);
 }
 
+/// A secret that is put together at run time, so no line of this file is a secret-shaped literal.
+fn canary(kind: &str) -> String {
+    let body = format!("{:016x}", u64::from(std::process::id()).wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ kind.len() as u64);
+    [kind, "-", &body].concat()
+}
+
+/// A password, a key's passphrase and a typed answer stay out of the pane's lines, of the error and of the debug text of
+/// everything that held them, after a refused login, a key that cannot be used and a question that was cancelled.
+#[test]
+fn no_secret_of_a_failed_login_is_in_a_line_an_error_or_a_debug_text() {
+    let (password, passphrase, typed) = (canary("password"), canary("passphrase"), canary("typed-answer"));
+    let dir = Scratch::new("canaries");
+    let sealed = ssh_server::write_key(dir.path(), "id_sealed", &ssh_server::ed25519(), Some("another passphrase"));
+    let two_rounds = vec![round("", "", &[("Code:", false)], &[&typed]), round("", "", &[("More:", false)], &["never"])];
+
+    let cases: Vec<(Options, Box<dyn Fn() -> SshAuth>)> = vec![
+        // a refused password
+        (Options::password(), Box::new({ let p = password.clone(); move || SshAuth::Password(p.clone()) })),
+        // a key that its passphrase does not open
+        (Options::password(), Box::new({
+            let p = passphrase.clone();
+            move || SshAuth::Key { path: sealed.clone(), passphrase: Some(p.clone()) }
+        })),
+        // an answer given, and the next question cancelled
+        (Options::keyboard_interactive(two_rounds), Box::new({
+            let answer = typed.clone();
+            move || Scripted::typing(&[&[&answer]]).auth()
+        })),
+    ];
+    for (options, auth) in cases {
+        let server = ssh_server::start(options);
+        let (link, mut out) = pane(&server, auth());
+        out.until("Press Enter to try again", 10);
+        let target = server.target(auth());
+        let connection = Connection::standalone("t", target.clone()).unwrap();
+        let error = connection.block_on(connection.session(Open::Interactive)).unwrap_err();
+        let said = format!("{} {error} {error:?} {target:?} {connection:?} {:?}", out.seen, auth());
+        for secret in [&password, &passphrase, &typed] {
+            assert!(!said.contains(secret.as_str()), "{said}");
+        }
+        assert_eq!(count(&server, |s| &s.logins), 0);
+        Box::new(link).close().unwrap();
+    }
+}
+
 #[test]
 fn connections_hand_the_prompter_to_every_interactive_target_in_the_chain() {
     let dir = Scratch::new("kch");
