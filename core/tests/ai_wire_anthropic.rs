@@ -494,7 +494,7 @@ fn tool_message(id: &str, call_id: &str, content: &str, is_error: bool) -> Messa
 }
 
 fn with_native(mut message: Message, json: Value) -> Message {
-    message.native = Some(Opaque { wire: "anthropic".to_owned(), json });
+    message.native = Some(Opaque { origin: None, wire: "anthropic".to_owned(), json });
     message
 }
 
@@ -643,6 +643,49 @@ fn the_next_request_replays_the_native_turn_and_answers_the_tool_call() {
     assert!(!messages[2].to_string().contains("is_error"), "{}", messages[2]);
 }
 
+#[test]
+fn a_stored_turn_goes_back_only_to_the_address_it_came_from() {
+    let producer = FakeHttp::start(vec![
+        Reply::sse_bytes(vec![fixture("thinking_tool_turn.sse")]),
+        Reply::sse_bytes(vec![fixture("answer_turn.sse")]),
+    ]);
+    let other = FakeHttp::start(vec![Reply::sse_bytes(vec![fixture("answer_turn.sse")])]);
+    let (provider, _) = make_provider(&producer, Flavor::Gateway);
+    let (moved, _) = make_provider(&other, Flavor::Gateway);
+    let mut req = request("claude-opus-5-6", "Read src/main.rs");
+    req.tools.push(read_file_tool());
+    let first = stream_once(provider.as_ref(), &req, false);
+    let native = first.native().expect("a native turn");
+    let message = first.into_message("a1", "claude-opus-5-6");
+    req.messages.push(message);
+    req.messages.push(tool_message("t1", "toolu_FIXTURE0001", "fn main() {}", false));
+    let types = |seen: &[u8]| -> Vec<String> {
+        let body = json_of(seen);
+        let content = body["messages"][1]["content"].as_array().expect("the assistant turn").clone();
+        content.iter().map(|block| block["type"].as_str().expect("a type").to_owned()).collect()
+    };
+
+    assert!(stream_once(provider.as_ref(), &req, false).result.is_ok());
+    assert_eq!(json_of(&producer.seen()[1].body)["messages"][1]["content"], native, "the same address gets it back");
+
+    // The profile now points elsewhere: the calls and the text travel, the reasoning and its signature do not.
+    assert!(stream_once(moved.as_ref(), &req, false).result.is_ok());
+    let sent = types(&other.seen()[0].body);
+    assert!(sent.iter().any(|kind| kind == "tool_use"), "{sent:?}");
+    assert!(!sent.iter().any(|kind| kind.contains("thinking")), "{sent:?}");
+
+    // A turn that does not say where it came from is not replayed either.
+    let kept_earlier = Reply::sse_bytes(vec![fixture("answer_turn.sse")]);
+    let again = FakeHttp::start(vec![kept_earlier]);
+    let (provider, _) = make_provider(&again, Flavor::Gateway);
+    let unnamed = json!([{ "type": "thinking", "thinking": "T", "signature": "SIG==" }]);
+    let mut req = request("claude-opus-5-6", "go");
+    req.messages.push(with_native(assistant("a1", vec![said("visible")]), unnamed));
+    req.messages.push(Message::user_text("u2", "next", 3));
+    assert!(stream_once(provider.as_ref(), &req, false).result.is_ok());
+    assert_eq!(types(&again.seen()[0].body), ["text"]);
+}
+
 // ---- rendering the messages -------------------------------------------------------------------------------
 
 #[test]
@@ -782,7 +825,7 @@ fn a_native_turn_is_checked_and_reconciled_with_the_parts() {
 
     // A native turn of another wire, of another shape or with an unknown block is ignored: the parts are written.
     let mut other_wire = assistant("a1", parts());
-    other_wire.native = Some(Opaque { wire: "openai_chat".to_owned(), json: json!([thinking.clone()]) });
+    other_wire.native = Some(Opaque { origin: None, wire: "openai_chat".to_owned(), json: json!([thinking.clone()]) });
     let ignored = [
         other_wire,
         with_native(assistant("a1", parts()), json!({ "type": "thinking" })),

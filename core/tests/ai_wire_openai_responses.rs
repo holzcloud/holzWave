@@ -275,7 +275,9 @@ fn a_tool_turn_with_reasoning_is_replayed_verbatim_in_the_next_request() {
     assert_eq!(stored_items.len(), 2);
     assert_eq!(stored_items[0]["type"], "reasoning", "the reasoning item comes first");
     let native = turn.completion.native.clone().expect("a native turn");
-    assert_eq!(native, Opaque { wire: "openai_responses".to_owned(), json: Value::Array(stored_items.clone()) });
+    let kept = Value::Array(stored_items.clone());
+    let origin = Some(format!("{}/v1", fake.base()));
+    assert_eq!(native, Opaque { origin, wire: "openai_responses".to_owned(), json: kept }, "with its address");
 
     let assistant = turn.collector.into_message("m2", 2, "gpt-5", MessageStatus::Complete, Some(turn.completion));
     let second_request =
@@ -665,7 +667,7 @@ fn a_native_turn_is_replayed_only_when_it_is_whole_and_belongs_to_this_wire_and_
     for (case, wire, model, stored, replayed) in rows {
         let mut assistant_message = assistant("m2", vec![call("call_1")]);
         assistant_message.model = model.map(str::to_owned);
-        assistant_message.native = Some(Opaque { wire: wire.to_owned(), json: stored.clone() });
+        assistant_message.native = Some(Opaque { origin: None, wire: wire.to_owned(), json: stored.clone() });
         let messages =
             vec![user("u1", "read"), assistant_message, tool_results("m3", vec![result_part("call_1", "ok", false)])];
         let input = input_of("gpt-5", messages).unwrap_or_else(|error| panic!("{case}: {error:?}"));
@@ -689,7 +691,7 @@ fn a_native_turn_is_replayed_only_when_it_is_whole_and_belongs_to_this_wire_and_
         let mut message = assistant("m2", vec![Part::Text { text: "plain text".to_owned() }]);
         message.model = Some("gpt-5".to_owned());
         message.native =
-            Some(Opaque { wire: "openai_responses".to_owned(), json: Value::Array((0..count).map(item).collect()) });
+            Some(Opaque { origin: None, wire: "openai_responses".to_owned(), json: Value::Array((0..count).map(item).collect()) });
         input_of("gpt-5", vec![user("u1", "q"), message]).expect("a request")
     };
     assert_eq!(render(MAX_OUTPUT_ITEMS).len(), 1 + MAX_OUTPUT_ITEMS, "a stored turn at the bound is replayed");
@@ -802,6 +804,7 @@ fn tool_results_must_pair_with_earlier_tool_calls() {
     let mut replayed = assistant("m2", vec![call("call_1")]);
     replayed.model = Some("gpt-5".to_owned());
     replayed.native = Some(Opaque {
+        origin: None,
         wire: "openai_responses".to_owned(),
         json: json!([{ "id": "fc_1", "type": "function_call", "call_id": "call_1", "name": "read_file", "arguments": "{}" }]),
     });

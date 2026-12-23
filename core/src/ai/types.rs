@@ -288,13 +288,16 @@ impl fmt::Debug for ContextNote {
 ///
 /// Signed reasoning blocks, encrypted reasoning items and thought signatures only work when they are sent back
 /// unchanged, so the normalised message is not enough to continue a conversation. `wire` is the tag of the adapter that
-/// wrote the blob; only that adapter may replay it (see `Message::native_for`).
+/// wrote the blob; only that adapter may replay it (see `Message::native_for`), and only to the address in `origin`.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct Opaque {
     /// The tag of the adapter that wrote the blob, for example `anthropic`.
     pub wire: String,
     /// The turn as the provider sent it.
     pub json: Value,
+    /// The address the turn came from, origin and base path. A turn without one is not sent anywhere.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
 }
 
 impl fmt::Debug for Opaque {

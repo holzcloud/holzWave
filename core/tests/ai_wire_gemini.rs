@@ -515,7 +515,7 @@ fn call_part(id: &str, name: &str, args: Value) -> Part {
 
 fn assistant(id: &str, parts: Vec<Part>, native: Option<Value>) -> Message {
     let mut message = Message::new(id, Role::Assistant, parts, 2);
-    message.native = native.map(|json| Opaque { wire: "gemini".to_owned(), json });
+    message.native = native.map(|json| Opaque { origin: None, wire: "gemini".to_owned(), json });
     message
 }
 
@@ -808,7 +808,7 @@ fn replay_conversation(native: Option<Opaque>) -> ChatRequest {
 }
 
 fn gemini_blob(json: Value) -> Option<Opaque> {
-    Some(Opaque { wire: "gemini".to_owned(), json })
+    Some(Opaque { origin: None, wire: "gemini".to_owned(), json })
 }
 
 /// The parts of an assistant message that has no stored turn.
@@ -840,7 +840,7 @@ fn a_native_turn_is_replayed_verbatim_to_gemini_only() {
     assert_eq!(contents[1]["parts"], big["parts"], "a signature of 262144 characters is replayed");
 
     // A blob of another wire is not offered: the turn is rebuilt, with no id and no signature anywhere.
-    let foreign = Some(Opaque { wire: "anthropic".to_owned(), json: base_blob() });
+    let foreign = Some(Opaque { origin: None, wire: "anthropic".to_owned(), json: base_blob() });
     let wire = build(&replay_conversation(foreign)).expect("a request");
     let text = String::from_utf8(wire.body.clone()).expect("UTF-8");
     let contents = json_of(&wire.body)["contents"].clone();

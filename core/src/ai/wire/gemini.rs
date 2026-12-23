@@ -891,6 +891,7 @@ impl WireTurn for GeminiTurn {
             }
         };
         let native = (!parts.is_empty()).then(|| Opaque {
+            origin: None,
             wire: Wire::Gemini.tag().to_owned(),
             json: json!({
                 "role": "model",

@@ -28,7 +28,7 @@ use super::http::{Call, Frame, Framing, Header, Http, NetworkPolicy, Outcome, Re
 use super::provider::{AiError, CancelToken, ChatRequest, Completion, Detail, Flow, Provider, StreamEvent};
 use super::redact::clean_label;
 use super::sse::StreamEnd;
-use super::types::{Capabilities, ContextKind, ContextNote, Locality, Size};
+use super::types::{Capabilities, ContextKind, ContextNote, Locality, Message, Size};
 
 /// The dialects a provider can speak.
 ///
@@ -178,6 +178,11 @@ impl Endpoint {
     /// The network policy.
     pub fn policy(&self) -> NetworkPolicy {
         self.policy
+    }
+
+    /// The address as a stored turn remembers it: the origin with its port, then the base path.
+    fn address(&self) -> String {
+        format!("{}{}", self.target.origin().scope(), self.target.base_path())
     }
 
     /// Text from the provider that is going to be shown, with every key of this endpoint masked and the rest scrubbed
@@ -350,6 +355,21 @@ impl Provider for HttpProvider {
         if cancel.is_cancelled() {
             return Err(AiError::Cancelled);
         }
+        // A stored turn holds signatures and encrypted reasoning: it goes back to the address that made it and to no
+        // other, so a profile that was pointed elsewhere sends the text and the calls without it.
+        let address = self.endpoint.address();
+        let foreign = |message: &Message| {
+            message.native.as_ref().is_some_and(|native| native.origin.as_deref() != Some(address.as_str()))
+        };
+        let without;
+        let req = if req.messages.iter().any(foreign) {
+            let mut copy = req.clone();
+            copy.messages.iter_mut().filter(|message| foreign(message)).for_each(|message| message.native = None);
+            without = copy;
+            &without
+        } else {
+            req
+        };
         let caps = self.adapter.capabilities(&req.model, self.locality());
         let wire_request = self.adapter.request(req, &caps)?;
         let mut call = Call::new(
@@ -387,7 +407,13 @@ impl Provider for HttpProvider {
             Outcome::Rejected(rejection) => {
                 Err(self.adapter.rejection(&rejection, &self.endpoint).unwrap_or_else(|| status_error(&rejection)))
             }
-            Outcome::Streamed(end) => turn.finish(end, out),
+            Outcome::Streamed(end) => {
+                let mut completion = turn.finish(end, out)?;
+                if let Some(native) = &mut completion.native {
+                    native.origin = Some(self.endpoint.address());
+                }
+                Ok(completion)
+            }
         }
     }
 }

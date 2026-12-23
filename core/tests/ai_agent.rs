@@ -220,7 +220,7 @@ fn request(prefix: &str, messages: Vec<Message>) -> TurnRequest {
 }
 
 fn native_blob() -> Opaque {
-    Opaque { wire: "scripted".to_owned(), json: json!({ "blocks": ["a"] }) }
+    Opaque { origin: None, wire: "scripted".to_owned(), json: json!({ "blocks": ["a"] }) }
 }
 
 /// A script that asks for one call and stops for tool use.
@@ -1107,7 +1107,10 @@ fn trimmed_events(played: &Played) -> Vec<(u32, u32)> {
 fn a_trim_between_two_rounds_drops_the_reasoning_bound_to_the_earlier_history() {
     // A window of 3500 tokens with 500 reserved for the answer leaves 9000 bytes. The first request fits; after the
     // model read a file the old results must be replaced, so what it reasoned before belongs to another history.
-    let signed = |wire: &str| Opaque { wire: wire.to_owned(), json: json!([{ "type": "thinking", "signature": wire }]) };
+    let signed = |wire: &str| {
+        let json = json!([{ "type": "thinking", "signature": wire }]);
+        Opaque { origin: None, wire: wire.to_owned(), json }
+    };
     let run = |wire: &str, read_bytes: usize| {
         let mut history = Vec::new();
         for index in 0..3 {

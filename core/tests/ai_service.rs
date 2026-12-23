@@ -569,7 +569,7 @@ fn events_and_snapshots_have_a_pinned_json_shape_and_the_reducer_rules_are_exact
         ],
         100,
     );
-    stored.native = Some(Opaque { wire: "anthropic".to_owned(), json: json!({ "signature": "NATIVE-BLOB" }) });
+    stored.native = Some(Opaque { origin: None, wire: "anthropic".to_owned(), json: json!({ "signature": "NATIVE-BLOB" }) });
     let view = to_text(&ChatMessage::from_message(&stored));
     assert!(!view.contains("STORED-CONTEXT-TEXT") && !view.contains("NATIVE-BLOB"), "{view}");
     assert!(
@@ -2142,7 +2142,7 @@ fn no_service_type_prints_text_or_a_key_in_debug_and_no_view_carries_a_native_tu
         ],
         100,
     );
-    message.native = Some(Opaque { wire: "anthropic".to_owned(), json: json!({ "signature": "NATIVE-BLOB" }) });
+    message.native = Some(Opaque { origin: None, wire: "anthropic".to_owned(), json: json!({ "signature": "NATIVE-BLOB" }) });
     let view = ChatMessage::from_message(&message);
     let route = Route {
         profile: "local".to_owned(),
@@ -2193,7 +2193,7 @@ fn no_service_type_prints_text_or_a_key_in_debug_and_no_view_carries_a_native_tu
     let held = service.new_conversation().expect("a chat id");
     let mut stored = Conversation::new(held.clone(), 100);
     let mut reply = Message::new("m1-1", Role::Assistant, vec![Part::Text { text: "an answer".to_owned() }], 101);
-    reply.native = Some(Opaque { wire: "anthropic".to_owned(), json: json!({ "signature": "NATIVE-BLOB" }) });
+    reply.native = Some(Opaque { origin: None, wire: "anthropic".to_owned(), json: json!({ "signature": "NATIVE-BLOB" }) });
     stored.messages = vec![Message::user_text("m1-user", "hello", 100), reply];
     rig.store.save(&stored, ContextStorage::Text).expect("stored");
     let snapshot = to_text(&service.snapshot(&held).expect("a snapshot"));

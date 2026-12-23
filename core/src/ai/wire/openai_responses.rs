@@ -960,6 +960,7 @@ impl WireTurn for ResponsesTurn {
         }
         turn.items.sort_by_key(|(index, _)| *index);
         let native = (!turn.items.is_empty()).then(|| Opaque {
+            origin: None,
             wire: Wire::OpenAiResponses.tag().to_owned(),
             json: Value::Array(turn.items.into_iter().map(|(_, item)| item).collect()),
         });

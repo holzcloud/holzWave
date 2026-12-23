@@ -312,6 +312,7 @@ const CANARY_KEY: &str = "sk-canary-0123456789abcdef";
 /// A block as a provider might send it: a long signature, unicode, escapes and nested arrays.
 fn native_blob() -> Opaque {
     Opaque {
+        origin: None,
         wire: "anthropic".into(),
         json: json!({
             "role": "assistant",
@@ -337,7 +338,7 @@ fn assistant_message() -> Message {
     );
     message.model = Some("m".into());
     message.usage = Some(Usage { input_tokens: 1, output_tokens: 2 });
-    message.native = Some(Opaque { wire: "anthropic".into(), json: json!({"k": 1}) });
+    message.native = Some(Opaque { origin: None, wire: "anthropic".into(), json: json!({"k": 1}) });
     message
 }
 
@@ -471,7 +472,7 @@ fn a_canary_key_never_reaches_any_debug_output() {
         consented_to: Consent { provider: "p".into(), locality: Locality::Cloud },
     };
     let call = ToolCall { id: "c2".into(), name: "run".into(), args: json!({"command": CANARY}) };
-    let opaque = Opaque { wire: "anthropic".into(), json: json!({"thinking": CANARY}) };
+    let opaque = Opaque { origin: None, wire: "anthropic".into(), json: json!({"thinking": CANARY}) };
     let spec = ToolSpec { name: "run".into(), description: CANARY.into(), input_schema: json!({"description": CANARY}) };
     let reasoning = StreamEvent::ReasoningDelta(CANARY.into());
 

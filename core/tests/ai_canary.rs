@@ -933,7 +933,7 @@ fn no_type_prints_a_canary_in_debug() {
     };
     let call = ToolCall { id: "call_1".to_owned(), name: "read_file".to_owned(), args: json!({ "path": one_line, "note": screen }) };
     let result = ToolResult { call_id: "call_1".to_owned(), content: format!("{output} {screen}"), is_error: false };
-    let opaque = Opaque { wire: "openai_chat".to_owned(), json: json!({ "reasoning": screen, "key": key }) };
+    let opaque = Opaque { origin: None, wire: "openai_chat".to_owned(), json: json!({ "reasoning": screen, "key": key }) };
     let user = Message::new("m1", Role::User, vec![Part::Context(note.clone()), Part::Text { text: format!("{typed} {screen}") }], 1);
     let mut assistant = Message::new("m2", Role::Assistant, vec![Part::ToolCall(call.clone())], 2);
     assistant.native = Some(opaque.clone());

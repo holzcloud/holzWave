@@ -1134,7 +1134,7 @@ impl WireTurn for AnthropicTurn {
             }
         }
         let native = (!content.is_empty())
-            .then(|| Opaque { wire: Wire::Anthropic.tag().to_owned(), json: Value::Array(content) });
+            .then(|| Opaque { origin: None, wire: Wire::Anthropic.tag().to_owned(), json: Value::Array(content) });
         for call in calls {
             if out(StreamEvent::ToolCall(call)) == Flow::Stop {
                 return Err(AiError::Cancelled);

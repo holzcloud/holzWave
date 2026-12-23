@@ -135,6 +135,7 @@ fn a_chat_is_saved_reloaded_and_deleted() {
         12,
     );
     reply.native = Some(Opaque {
+        origin: None,
         wire: "anthropic".to_owned(),
         json: json!({"content": [{"type": "thinking", "thinking": "t", "signature": "s"}]}),
     });
