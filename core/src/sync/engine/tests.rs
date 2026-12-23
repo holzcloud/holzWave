@@ -7,6 +7,7 @@ use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
 
 use super::*;
+use crate::secret_targets::SecretTargets;
 use crate::secrets::MemoryStore;
 use crate::sync::webdav::WebDav;
 
@@ -2668,4 +2669,91 @@ fn the_target_is_stored_as_a_digest_and_never_as_the_address_or_the_user() {
     assert!(!raw.contains(salt), "the record says the salt: {raw}");
     assert_eq!(target, sha256_hex(format!("{identity}|{salt}").as_bytes()));
     assert!(target.len() == 64 && target.bytes().all(|b| b.is_ascii_hexdigit()), "{target}");
+}
+
+/// A password connection `web` to `host`, written as the live connection list of the device.
+fn web_list(host: &str) -> Profiles {
+    let mut p = crate::profiles::Profile::new("web", "Web", host);
+    p.user = "u".into();
+    p.auth = crate::profiles::Auth::Password;
+    let mut list = Profiles::default();
+    list.upsert(p).unwrap();
+    list
+}
+
+/// Whether the device would give the saved secret of `web` to the target its connection list names now.
+fn web_secret_goes(d: &Device) -> bool {
+    let list = Profiles::load(&d.dir).0;
+    let records = SecretTargets::new(&d.dir);
+    list.ssh_target("web", d.secrets.as_ref(), &records, None, &d.dir.join("known_hosts")).is_ok()
+}
+
+#[test]
+fn a_synced_secret_is_recorded_against_the_list_that_came_with_it() {
+    let d = device("targets-staged");
+    web_list("old.example").save(&d.dir).unwrap();
+    let source = ConfigSource::new(&d.dir, d.secrets.clone());
+    source.write(SECRETS, br#"{"ssh:web":"first-secret"}"#).unwrap();
+    assert!(web_secret_goes(&d), "a device that had no secret records it against its list");
+
+    // The list from the other computer waits for the start; the new secret belongs to it, not to the live one.
+    source.write(CONNECTIONS, web_list("new.example").to_json().as_bytes()).unwrap();
+    source.write(SECRETS, br#"{"ssh:web":"second-secret"}"#).unwrap();
+    assert!(!web_secret_goes(&d), "the new secret does not go where the old list points");
+    promote_incoming(&d.dir);
+    assert!(web_secret_goes(&d), "after the start it goes where it came with");
+}
+
+#[test]
+fn an_unchanged_synced_secret_leaves_the_record_so_a_moved_connection_asks_again() {
+    let srv = server();
+    let (a, b) = (device("targets-a"), device("targets-b"));
+    web_list("old.example").save(&a.dir).unwrap();
+    a.secrets.set("ssh:web", "first-secret").unwrap();
+    SecretTargets::new(&a.dir).record(&web_list("old.example"), &["web"], a.secrets.as_ref()).unwrap();
+    connect(&srv, &a, "pw").unwrap().sync_once().unwrap();
+    connect(&srv, &b, "pw").unwrap().sync_once().unwrap();
+    promote_incoming(&b.dir);
+    assert!(web_secret_goes(&b));
+
+    // The connection moves and the secret stays what it was.
+    web_list("new.example").save(&a.dir).unwrap();
+    connect(&srv, &a, "pw").unwrap().sync_once().unwrap();
+    connect(&srv, &b, "pw").unwrap().sync_once().unwrap();
+    promote_incoming(&b.dir);
+    assert!(!web_secret_goes(&b), "the second computer asks for the secret again");
+    // Another run that brings the same value changes nothing.
+    ConfigSource::new(&b.dir, b.secrets.clone()).write(SECRETS, br#"{"ssh:web":"first-secret"}"#).unwrap();
+    assert!(!web_secret_goes(&b));
+}
+
+#[test]
+fn a_synced_secret_of_an_unknown_connection_leaves_no_record() {
+    let d = device("targets-unknown");
+    web_list("old.example").save(&d.dir).unwrap();
+    let source = ConfigSource::new(&d.dir, d.secrets.clone());
+    source.write(SECRETS, br#"{"ssh:web":"first-secret"}"#).unwrap();
+    // The list no longer names `web`; the payload still does.
+    Profiles::default().save(&d.dir).unwrap();
+    source.write(SECRETS, br#"{"ssh:web":"first-secret"}"#).unwrap();
+    web_list("old.example").save(&d.dir).unwrap();
+    assert!(!web_secret_goes(&d));
+}
+
+#[test]
+fn the_record_of_targets_and_its_keychain_mark_are_never_synced() {
+    use crate::secret_targets::{FILE, RECORDED_ACCOUNT};
+    let d = device("targets-local");
+    web_list("old.example").save(&d.dir).unwrap();
+    d.secrets.set("ssh:web", "first-secret").unwrap();
+    let source = ConfigSource::new(&d.dir, d.secrets.clone());
+    source.write(SECRETS, br#"{"ssh:web":"second-secret"}"#).unwrap();
+    assert!(d.dir.join(FILE).is_file());
+    let names = source.names().unwrap();
+    assert!(!names.iter().any(|n| n == FILE), "{names:?}");
+    assert!(source.write(FILE, b"{}").is_err() && source.read(FILE).is_err());
+    let payload = source.read(SECRETS).unwrap().unwrap();
+    assert!(!String::from_utf8(payload).unwrap().contains(RECORDED_ACCOUNT));
+    let forged = serde_json::json!({ RECORDED_ACCOUNT: "1" }).to_string();
+    assert!(source.write(SECRETS, forged.as_bytes()).is_err());
 }

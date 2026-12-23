@@ -188,3 +188,137 @@ impl SecretTargets {
         if targets.len() == before { Ok(()) } else { self.write(targets) }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Error;
+    use crate::connections::{Connections, SecretChange};
+    use crate::profiles::Profile;
+    use crate::secrets::MemoryStore;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    fn dir(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("holzwave-targets-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn list() -> Profiles {
+        let mut list = Profiles::default();
+        for id in ["one", "two"] {
+            let mut p = Profile::new(id, id, "host.example");
+            p.user = "u".into();
+            p.auth = Auth::Password;
+            list.upsert(p).unwrap();
+        }
+        list
+    }
+
+    /// A list and both passwords as an earlier version left them.
+    fn earlier(name: &str) -> (PathBuf, Arc<MemoryStore>) {
+        let d = dir(name);
+        list().save(&d).unwrap();
+        let secrets = Arc::new(MemoryStore::default());
+        for id in ["ssh:one", "ssh:two"] {
+            secrets.set(id, "pw").unwrap();
+        }
+        (d, secrets)
+    }
+
+    fn load(d: &Path, secrets: &Arc<MemoryStore>) -> Connections {
+        Connections::load(d, secrets.clone(), None, &[]).0
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_used_refuses_every_secret_is_kept_and_is_not_made_again() {
+        let oversized = vec![b' '; usize::try_from(MAX_BYTES).unwrap() + 1];
+        let unknown = br#"{"version":2,"targets":{}}"#.to_vec();
+        for (tag, content) in [("garbage", b"not json".to_vec()), ("version", unknown), ("oversized", oversized)] {
+            let (d, secrets) = earlier(tag);
+            load(&d, &secrets);
+            fs::write(d.join(FILE), &content).unwrap();
+            let c = load(&d, &secrets);
+            for id in ["one", "two"] {
+                assert!(c.ssh_target(id).unwrap_err().to_string().contains(MOVED_SECRET), "{tag}: {id}");
+            }
+            assert_eq!(fs::read(d.join(format!("{FILE}.bad"))).unwrap(), content, "{tag}: the original is kept");
+            // A secret saved now gets its record; the others are not filled in from the list.
+            let one = c.list().remove(0).profile;
+            c.save(one, SecretChange::Set { value: "new".into() }).unwrap();
+            let c = load(&d, &secrets);
+            assert!(c.ssh_target("one").is_ok(), "{tag}");
+            assert!(c.ssh_target("two").is_err(), "{tag}");
+            let _ = fs::remove_dir_all(&d);
+        }
+    }
+
+    /// A store that cannot be read until it is opened.
+    #[derive(Default)]
+    struct Locked {
+        open: AtomicBool,
+        inner: MemoryStore,
+    }
+
+    impl SecretStore for Locked {
+        fn get(&self, account: &str) -> crate::Result<Option<String>> {
+            if !self.open.load(Ordering::SeqCst) {
+                return Err(Error::Unsupported("locked".into()));
+            }
+            self.inner.get(account)
+        }
+
+        fn set(&self, account: &str, secret: &str) -> crate::Result<()> {
+            self.inner.set(account, secret)
+        }
+
+        fn delete(&self, account: &str) -> crate::Result<()> {
+            self.inner.delete(account)
+        }
+    }
+
+    #[test]
+    fn a_keychain_that_is_closed_at_the_start_is_recorded_when_it_opens() {
+        let d = dir("locked");
+        list().save(&d).unwrap();
+        let store = Arc::new(Locked::default());
+        store.inner.set("ssh:one", "pw").unwrap();
+        let (c, _) = Connections::load(&d, store.clone(), None, &[]);
+        assert!(!d.join(FILE).exists());
+        assert!(c.ssh_target("one").unwrap_err().to_string().contains("locked"), "the store's own words");
+        store.open.store(true, Ordering::SeqCst);
+        assert!(c.ssh_target("one").is_ok());
+        assert!(d.join(FILE).is_file());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_connection_list_that_was_reset_is_not_recorded() {
+        let (d, secrets) = earlier("reset");
+        fs::write(d.join("connections.json"), "not json").unwrap();
+        let c = load(&d, &secrets);
+        assert!(c.list().is_empty() && !d.join(FILE).exists());
+        // With the list back in place the secrets are recorded at the next start.
+        list().save(&d).unwrap();
+        assert!(load(&d, &secrets).ssh_target("one").is_ok());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_record_holds_the_route_and_nothing_secret() {
+        let (d, secrets) = earlier("shape");
+        load(&d, &secrets);
+        let text = fs::read_to_string(d.join(FILE)).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(
+            value["targets"]["one"],
+            serde_json::json!({ "login": "password", "route": [{ "id": "one", "host": "host.example", "port": 22, "user": "u" }] })
+        );
+        assert_eq!(value["version"], 1);
+        assert!(!text.contains("pw"), "{text}");
+        assert_eq!(secrets.get(RECORDED_ACCOUNT).unwrap().as_deref(), Some("1"));
+        let _ = fs::remove_dir_all(&d);
+    }
+}

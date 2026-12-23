@@ -28,6 +28,8 @@ These are fixed in the source and are not in a release yet. 0.0.2 and earlier do
 - A search in a large history could use up the memory of the app.
 - Unstyled text in equal default colours was not reported as hidden.
 - A resize during a search in a large history could freeze a pane.
+- A connection list that was changed outside the connection form could send a saved password or passphrase to
+  another host.
 - The sizes named by a holzWave server queued without bound and could bypass the pacing of frames.
 - Titles from a program reached the window without a pace.
 - A slow reader of a pane's output could hold many times its bound.

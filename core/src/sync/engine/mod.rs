@@ -36,9 +36,10 @@ use crate::blocks::{self, BLOCKS_FILE, Block};
 use crate::connections::PANES_FILE;
 use crate::integrate::args::{EnvName, ProfileId};
 use crate::integrate::profiles::{self, IntegrationProfiles};
-use crate::layout::PaneId;
+use crate::layout::{LoadStatus, PaneId};
 use crate::persist::{read_limited, write_atomic};
 use crate::profiles::Profiles;
+use crate::secret_targets::SecretTargets;
 use crate::secrets::SecretStore;
 use crate::{Error, Result};
 
@@ -354,7 +355,6 @@ pub fn promote_where(dir: &Path, wanted: &dyn Fn(&str) -> bool) -> Promoted {
 /// however invalid its other fields are: only a profile that is really gone counts, so a corrupt or hostile file cannot
 /// make the app delete a keychain entry.
 fn dropped_profiles(old: &[u8], new: &[u8]) -> Vec<String> {
-    use crate::layout::LoadStatus;
     let read = |bytes: &[u8]| std::str::from_utf8(bytes).ok().map(Profiles::from_json).filter(|(_, status)| !matches!(status, LoadStatus::Reset(_)));
     let (Some((before, _)), Some((after, _))) = (read(old), read(new)) else { return Vec::new() };
     // The ids the new file names, including those a repair left out.
@@ -672,11 +672,40 @@ impl ConfigSource {
     /// removed, and a run before the start would upload the stale `ssh:<id>` secret. A staged file that does not read as
     /// a connection list is not used.
     fn accounts(&self) -> Vec<String> {
-        let staged = read_limited(&self.dir.join(INCOMING).join(CONNECTIONS), MAX_FILE).ok().flatten().and_then(|b| usable_list(&b));
-        let list = staged.unwrap_or_else(|| Profiles::load(&self.dir).0);
-        let mut accounts: Vec<String> = list.items.iter().map(|p| p.secret_account()).collect();
+        let mut accounts: Vec<String> = self.connection_list().items.iter().map(|p| p.secret_account()).collect();
         accounts.extend(self.integration_accounts());
         accounts
+    }
+
+    /// The connection list that is meant: the staged one when it is usable, else the live one.
+    fn connection_list(&self) -> Profiles {
+        let staged = read_limited(&self.dir.join(INCOMING).join(CONNECTIONS), MAX_FILE).ok().flatten().and_then(|b| usable_list(&b));
+        staged.unwrap_or_else(|| Profiles::load(&self.dir).0)
+    }
+
+    /// Put checked synced secrets into the keychain. A password or passphrase that is new or different was saved for
+    /// where the list that came with it points, so that is recorded; an unchanged one stays with the target it has, and a
+    /// connection that was moved on another computer asks for it again ([`crate::secret_targets`]).
+    fn apply_secrets(&self, map: &BTreeMap<String, String>) -> Result<()> {
+        let records = SecretTargets::new(&self.dir);
+        let (live, status) = Profiles::load(&self.dir);
+        if !matches!(status, LoadStatus::Reset(_)) {
+            records.record_earlier(&live, self.secrets.as_ref());
+        }
+        let list = self.connection_list();
+        let mut moved: Vec<&str> = Vec::new();
+        let applied = map.iter().try_for_each(|(account, secret)| {
+            let id = account.strip_prefix("ssh:");
+            let new = id.is_some() && self.secrets.get(account)?.as_ref() != Some(secret);
+            self.secrets.set(account, secret)?;
+            moved.extend(id.filter(|id| new || list.get(id).is_none()));
+            Ok::<(), Error>(())
+        });
+        // Also after a failure: what did reach the keychain has its record.
+        if !moved.is_empty() {
+            records.record(&list, &moved, self.secrets.as_ref())?;
+        }
+        applied
     }
 
     /// The keychain accounts (`int:<profile id>:<NAME>`) of the secret variables that the integration profiles declare.
@@ -743,7 +772,6 @@ fn check_secrets(map: &BTreeMap<String, String>) -> Result<()> {
 /// The connection list `bytes` holds, or `None` when it is not one the loader would use: not text, not a list of this
 /// version, or a list that names profiles of which none is usable (a broken file, not the removal of every profile).
 fn usable_list(bytes: &[u8]) -> Option<Profiles> {
-    use crate::layout::LoadStatus;
     let (profiles, status) = Profiles::from_json(std::str::from_utf8(bytes).ok()?);
     if matches!(status, LoadStatus::Reset(_)) {
         return None;
@@ -820,10 +848,7 @@ impl Source for ConfigSource {
             // Everything is checked before anything is applied: a hostile payload cannot reach any other entry, and a
             // payload with one bad entry applies none of them.
             check_secrets(&map)?;
-            for (account, secret) in map {
-                self.secrets.set(&account, &secret)?;
-            }
-            return Ok(());
+            return self.apply_secrets(&map);
         }
         if name == LAYOUT {
             // Staged verbatim, so it counts as the local version; refused before anything is staged when it is not a layout.

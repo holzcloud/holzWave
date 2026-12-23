@@ -18,8 +18,8 @@ never run against a server on a real network, behind a real reverse proxy, betwe
 `layout.json`, `settings.json`, `connections.json`, `integrations.json`, `themes/<name>.json`, `widgets/<name>.json` and
 `widget_notes.json`, plus the connection secrets (passwords and key passphrases from the OS keychain) and the secret
 variables of the integration profiles (small values, at most 1 KiB each, from the OS keychain) as one virtual file,
-`secrets.json`, which is never written to disk. Machine-local state (`session.json`, `local_network.json`, `known_hosts`) is
-not synced. The two pane files (`pane_connections.json` and `pane_blocks.json`) are machine-local too, but their shared part travels inside the layout:
+`secrets.json`, which is never written to disk. Machine-local state (`session.json`, `local_network.json`, `known_hosts`,
+`secret_targets.json`) is not synced. The two pane files (`pane_connections.json` and `pane_blocks.json`) are machine-local too, but their shared part travels inside the layout:
 
 `layout.json` is synced as a **layout unit**: the layout, which panes run which saved connection, and the blocks whose
 source is a saved connection (a remote file browser or preview) or the monitor of this computer. A local folder, a local
@@ -143,6 +143,11 @@ you typed it, so enter it again on another one). The three AI settings (`ai_loca
   the new file does not read as a connection list, when none of its profiles is usable, or for a profile it still names:
   a corrupt or hostile file never wipes the keychain. Until that start the secrets a run carries follow the staged list
   and not the live one, so a profile another computer removed does not have its secret uploaded again in between.
+- **A secret stays with its target:** a saved password or passphrase is used only for the host, port, user, jump hosts
+  and login method it was saved for, which each computer keeps in `secret_targets.json`. A password or passphrase that
+  arrives new or changed is recorded against the connection list that came with it. So a connection changed on another
+  computer asks for its secret again, unless a new secret was saved there too. A computer that never held the secret has
+  nothing to compare with and takes the list as it arrives.
 - **The history stays local:** `history.db` is a database, not a file per item, so it cannot be synced entry by entry
   without a tombstone for every command, and a command you forgot must not come back on another computer. That is a
   decision, not a gap, and it can be reopened: syncing the history would be opt-in and would need those per-entry

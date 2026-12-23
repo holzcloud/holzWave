@@ -941,4 +941,161 @@ mod tests {
             "a link that has said nothing yet reads as connecting, never as a local pane"
         );
     }
+
+    // ---- a saved secret stays with its target ----------------------------------------------------------------
+
+    use crate::secret_targets::{FILE as TARGETS_FILE, MOVED_SECRET};
+
+    /// `inner` behind the jump host `bastion`, both with a saved password; `spare` is a third host that looks like the jump
+    /// host in every field but its id.
+    fn chain(name: &str) -> (PathBuf, Connections, Arc<MemoryStore>) {
+        let d = dir(name);
+        let (c, secrets) = manager(&d, &[]);
+        let host = |name: &str, host: &str| {
+            let mut p = profile(name);
+            p.host = host.into();
+            p
+        };
+        for (name, address) in [("bastion", "bastion.example"), ("spare", "bastion.example")] {
+            c.save(host(name, address), SecretChange::Set { value: format!("{name}-pw") }).unwrap();
+        }
+        let mut inner = host("inner", "inner.example");
+        inner.jump = Some("bastion".into());
+        inner.key_path = "/keys/id".into();
+        c.save(inner, SecretChange::Set { value: "inner-pw".into() }).unwrap();
+        (d, c, secrets)
+    }
+
+    /// Change the connection `id` in the file as an editor would, and load the folder again.
+    fn edited(d: &Path, secrets: &Arc<MemoryStore>, id: &str, change: impl FnOnce(&mut Profile)) -> Connections {
+        let mut list = Profiles::load(d).0;
+        change(list.items.iter_mut().find(|p| p.id == id).unwrap());
+        list.save(d).unwrap();
+        Connections::load(d, secrets.clone(), None, &[]).0
+    }
+
+    fn refusal(c: &Connections, id: &str) -> String {
+        c.ssh_target(id).expect_err("the saved secret does not go there").to_string()
+    }
+
+    fn has_secret(c: &Connections, id: &str) -> bool {
+        c.list().iter().find(|v| v.profile.id == id).unwrap().has_secret
+    }
+
+    #[test]
+    fn every_change_of_the_target_refuses_the_saved_secret() {
+        type Change = fn(&mut Profile);
+        let changes: [(&str, &str, Change); 8] = [
+            ("host", "inner", |p| p.host = "other.example".into()),
+            ("port", "inner", |p| p.port = 2222),
+            ("user", "inner", |p| p.user = "root".into()),
+            ("login", "inner", |p| p.auth = Auth::Key),
+            ("jump-id", "inner", |p| p.jump = Some("spare".into())),
+            ("jump-host", "bastion", |p| p.host = "other.example".into()),
+            ("jump-port", "bastion", |p| p.port = 2222),
+            ("jump-user", "bastion", |p| p.user = "root".into()),
+        ];
+        for (tag, id, change) in changes {
+            let (d, c, secrets) = chain(&format!("moved-{tag}"));
+            assert!(c.ssh_target("inner").is_ok() && has_secret(&c, "inner"), "{tag}: before the change");
+            let again = edited(&d, &secrets, id, change);
+            let text = refusal(&again, "inner");
+            assert!(text.contains("inner: ") && text.contains(MOVED_SECRET), "{tag}: {text}");
+            assert!(!text.contains("inner-pw"), "{tag}: {text}");
+            assert!(!has_secret(&again, "inner"), "{tag}: the form offers to type one");
+            assert_eq!(secrets.get("ssh:inner").unwrap().as_deref(), Some("inner-pw"), "{tag}: nothing is deleted");
+            let _ = fs::remove_dir_all(&d);
+        }
+    }
+
+    #[test]
+    fn a_passphrase_is_never_sent_as_a_password_after_the_login_method_changed() {
+        let d = dir("passphrase");
+        let (c, secrets) = manager(&d, &[]);
+        let mut keyed = profile("keyed");
+        keyed.auth = Auth::Key;
+        keyed.key_path = "/keys/id".into();
+        c.save(keyed, SecretChange::Set { value: "the-passphrase".into() }).unwrap();
+        assert!(matches!(c.ssh_target("keyed").unwrap().auth, SshAuth::Key { passphrase: Some(_), .. }));
+        let again = edited(&d, &secrets, "keyed", |p| p.auth = Auth::Password);
+        assert!(refusal(&again, "keyed").contains(MOVED_SECRET));
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_key_login_with_nothing_saved_is_not_held_back_by_a_change() {
+        let d = dir("bare-key");
+        let (c, secrets) = manager(&d, &[]);
+        let mut keyed = profile("keyed");
+        keyed.auth = Auth::Key;
+        keyed.key_path = "/keys/id".into();
+        c.save(keyed, SecretChange::Keep).unwrap();
+        let again = edited(&d, &secrets, "keyed", |p| p.host = "other.example".into());
+        assert!(matches!(again.ssh_target("keyed").unwrap().auth, SshAuth::Key { passphrase: None, .. }));
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn keeping_the_secret_does_not_move_it_and_saving_it_again_does() {
+        let (d, c, _) = chain("keep");
+        let mut inner = c.list().into_iter().find(|v| v.profile.id == "inner").unwrap().profile;
+        inner.host = "other.example".into();
+        assert!(!c.save(inner.clone(), SecretChange::Keep).unwrap().has_secret);
+        assert!(refusal(&c, "inner").contains(MOVED_SECRET));
+        assert!(!c.save(inner.clone(), SecretChange::Keep).unwrap().has_secret, "a second save records nothing either");
+        assert!(c.save(inner, SecretChange::Set { value: "new-pw".into() }).unwrap().has_secret);
+        assert!(matches!(c.ssh_target("inner").unwrap().auth, SshAuth::Password(ref p) if p == "new-pw"));
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_jump_hosts_secret_is_checked_against_the_jump_hosts_own_record() {
+        let (d, c, secrets) = chain("jump-own");
+        // `inner` asks the store for nothing, so only the jump host's own record can speak.
+        let mut inner = c.list().into_iter().find(|v| v.profile.id == "inner").unwrap().profile;
+        inner.auth = Auth::Agent;
+        inner.key_path = String::new();
+        c.save(inner, SecretChange::Keep).unwrap();
+        assert!(c.ssh_target("inner").is_ok());
+        let again = edited(&d, &secrets, "bastion", |p| p.host = "other.example".into());
+        let text = refusal(&again, "inner");
+        assert!(text.contains("bastion: ") && text.contains(MOVED_SECRET), "{text}");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_record_goes_with_the_secret() {
+        type Removal = fn(&Connections, Profile);
+        let removals: [(&str, Removal); 5] = [
+            ("clear", |c, p| drop(c.save(p, SecretChange::Clear).unwrap())),
+            ("delete", |c, p| c.delete(&p.id).unwrap()),
+            ("forget", |c, p| c.forget_secrets(&[p.id])),
+            ("agent", |c, mut p| {
+                p.auth = Auth::Agent;
+                p.key_path = String::new();
+                drop(c.save(p, SecretChange::Keep).unwrap());
+            }),
+            ("interactive", |c, mut p| {
+                p.auth = Auth::Interactive;
+                drop(c.save(p, SecretChange::Keep).unwrap());
+            }),
+        ];
+        for (tag, remove) in removals {
+            let (d, c, _) = chain(&format!("gone-{tag}"));
+            let recorded = |d: &Path| fs::read_to_string(d.join(TARGETS_FILE)).unwrap().contains("\"inner\": {");
+            assert!(recorded(&d), "{tag}: before");
+            let inner = c.list().into_iter().find(|v| v.profile.id == "inner").unwrap().profile;
+            remove(&c, inner);
+            assert!(!recorded(&d), "{tag}: the record is gone with the secret");
+            let _ = fs::remove_dir_all(&d);
+        }
+    }
+
+    #[test]
+    fn deleting_a_jump_host_asks_for_the_secrets_behind_it_again() {
+        let (d, c, _) = chain("jump-deleted");
+        c.delete("bastion").unwrap();
+        assert!(refusal(&c, "inner").contains(MOVED_SECRET), "the password would now go there directly");
+        let _ = fs::remove_dir_all(&d);
+    }
 }

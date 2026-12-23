@@ -53,6 +53,7 @@ against scratch directories and never touch the real one.
 | `server_install.json` | a random 256-bit number that names this installation to the servers it signs in to; the app sends a value derived from it for each server, never the number itself. It identifies and authenticates nothing; only you can read the file (at most 512 bytes) | the first time the app signs in to a server; made again when missing or damaged | yes, never synced ([server.md](server.md#device-sign-in-and-devices)) |
 | `remote_panes.json` | which pane shows which session of that server: pane ids and session numbers only, no address, title or token (at most 64 KiB and 1024 entries) | when a pane attaches to a session or closes | yes, never synced |
 | `connections.json` | the saved SSH, WSL and Docker connections, without secrets | when a connection is saved or deleted | no |
+| `secret_targets.json` | what each saved password or passphrase was saved for: the login method, and the id, host, port and user of the connection and of its jump hosts; no secret; readable by you only (at most 1 MiB) | when a password or passphrase is saved, removed or arrives with the sync, and once for those an earlier version saved | yes, never synced |
 | `pane_connections.json` | which pane runs which connection | when it changes | yes (the assignments travel inside the layout, see [sync.md](sync.md)) |
 | `known_hosts` | the host keys SSH has learned (OpenSSH format) | when a new host is trusted | yes |
 | `pane_blocks.json` | which pane shows a file browser, a preview, the system monitor or a chat, of which source and path (for a chat the path is the id of its conversation and the messages are not in this file) | when it changes | yes (the blocks of a saved connection and the monitor travel inside the layout, see [sync.md](sync.md)) |
@@ -573,7 +574,10 @@ palette and the dialogs and can be bound by adding them to the table in a later 
 ## `connections.json`
 
 The saved connections, one object per connection. **No password or passphrase is in this file**: those are in the
-operating system's keychain under the service `ch.holzcloud.holzwave` and the account `ssh:<id>`.
+operating system's keychain under the service `ch.holzcloud.holzwave` and the account `ssh:<id>`. A saved secret is
+used only for the host, port, user, jump hosts and login method it was saved for, which `secret_targets.json` holds;
+after a change of one of them the connection asks you to save it again. The keychain entry `targets:recorded` holds no
+secret and says that the record was made, so removing the file does not make it again from a changed list.
 
 ```json
 {
