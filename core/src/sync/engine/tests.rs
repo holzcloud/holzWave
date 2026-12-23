@@ -1474,6 +1474,23 @@ fn a_staged_copy_of_a_deleted_name_goes_too() {
     assert_eq!(copies[0].1, "{\"name\":\"dark\"}", "the live file was copied");
 }
 
+#[cfg(unix)]
+#[test]
+fn the_connection_files_the_sync_brings_are_readable_by_their_owner_only() {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = |d: &Device, name: &str| fs::metadata(d.dir.join(name)).unwrap().permissions().mode() & 0o777;
+    let srv = server();
+    let (a, b) = pair(&srv, "private");
+    save_connections(&a, &["web-1", "db", "new"]);
+    connect(&srv, &a, "pw").unwrap().sync_once().unwrap();
+    connect(&srv, &b, "pw").unwrap().sync_once().unwrap();
+    assert_eq!(mode(&b, &format!("{INCOMING}/connections.json")), 0o600, "while it waits");
+    promote_incoming_with_report(&b.dir);
+    assert_eq!(mode(&b, "connections.json"), 0o600);
+    // The assignments that came with the layout of the other device.
+    assert_eq!(mode(&b, PANES_FILE), 0o600);
+}
+
 // ---- a connection that another device deleted -----------------------------------------------------------------------
 
 /// Stage `bytes` as the download of `connections.json` on `d`, as a run would.

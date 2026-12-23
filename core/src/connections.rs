@@ -23,7 +23,7 @@ use crate::layout::{LoadStatus, PaneId};
 use crate::pane::PaneSpec;
 use crate::platform::Os;
 use crate::pool::{Connection, SessionPool};
-use crate::persist::{backup_bad, read_limited, write_atomic};
+use crate::persist::{backup_bad, read_limited, write_atomic_private};
 use crate::profiles::{Auth, Kind, Profile, Profiles, keep_unread, no_connection};
 use crate::secret_targets::SecretTargets;
 use crate::secrets::SecretStore;
@@ -540,7 +540,7 @@ impl Connections {
             return;
         }
         let text = serde_json::to_string_pretty(&map).unwrap_or_else(|_| "{}".into());
-        match fs::create_dir_all(&self.dir).and_then(|()| write_atomic(&self.dir.join(PANES_FILE), text.as_bytes())) {
+        match fs::create_dir_all(&self.dir).and_then(|()| write_atomic_private(&self.dir.join(PANES_FILE), text.as_bytes())) {
             Ok(()) => *written = snapshot,
             Err(e) => eprintln!("holzwave: cannot save {PANES_FILE}: {e}"),
         }
@@ -950,6 +950,26 @@ mod tests {
             assert_eq!(secrets.inner.get("ssh:talos").unwrap().as_deref(), Some("pw"), "refuse={refuse}");
             let _ = fs::remove_dir_all(&d);
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_connection_files_are_readable_by_their_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = dir("modes");
+        fs::create_dir_all(&d).unwrap();
+        // Files an earlier version left readable by everyone are replaced by private ones at the next write.
+        for file in ["connections.json", PANES_FILE] {
+            fs::write(d.join(file), if file == PANES_FILE { "{}" } else { "{\"version\":1,\"items\":[]}" }).unwrap();
+            fs::set_permissions(d.join(file), fs::Permissions::from_mode(0o644)).unwrap();
+        }
+        let (c, _) = manager(&d, &[1]);
+        let id = c.save(profile("Talos"), SecretChange::Keep).unwrap().profile.id;
+        c.assign(1, &id).unwrap();
+        for file in ["connections.json", PANES_FILE] {
+            assert_eq!(fs::metadata(d.join(file)).unwrap().permissions().mode() & 0o777, 0o600, "{file}");
+        }
+        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]

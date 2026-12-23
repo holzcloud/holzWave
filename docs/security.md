@@ -37,6 +37,8 @@ These are fixed in the source and are not in a release yet. 0.0.2 and earlier do
 - A resize during a search in a large history could freeze a pane.
 - A connection list that was changed outside the connection form could send a saved password or passphrase to
   another host.
+- The connection list and the list of which pane runs which connection could be read by other users of the computer
+  where the data folder is open to them.
 - The record of where each saved password belongs was written anew when it could not be read for a moment, so
   every other saved password was asked for again.
 - A save of a connection that kept its secret and could not write the file could delete the secret.

@@ -37,7 +37,7 @@ use crate::connections::PANES_FILE;
 use crate::integrate::args::{EnvName, ProfileId};
 use crate::integrate::profiles::{self, IntegrationProfiles};
 use crate::layout::{LoadStatus, PaneId};
-use crate::persist::{read_limited, write_atomic};
+use crate::persist::{read_limited, write_atomic, write_atomic_private};
 use crate::profiles::Profiles;
 use crate::secret_targets::SecretTargets;
 use crate::secrets::SecretStore;
@@ -628,7 +628,7 @@ fn adopt_layout(dir: &Path, staged: &Path, base: Option<&Option<String>>) -> Ado
         }
     }
     let pretty = |v: &serde_json::Value| serde_json::to_vec_pretty(v).unwrap_or_default();
-    let written = write_atomic(&dir.join(PANES_FILE), &pretty(&connections_target))
+    let written = write_atomic_private(&dir.join(PANES_FILE), &pretty(&connections_target))
         .and_then(|()| write_atomic(&dir.join(BLOCKS_FILE), &pretty(&blocks_target)))
         .and_then(|()| write_atomic(&dir.join(LAYOUT), &pretty(&layout)))
         .and_then(|()| fs::remove_file(staged));
@@ -855,7 +855,9 @@ impl Source for ConfigSource {
             check_download(bytes)?;
         }
         self.record_live(name);
-        Ok(write_atomic(&self.dir.join(INCOMING).join(name), bytes)?)
+        // The staged file is renamed into place, so it has its mode: the connection list is private.
+        let write = if name == CONNECTIONS { write_atomic_private } else { write_atomic };
+        Ok(write(&self.dir.join(INCOMING).join(name), bytes)?)
     }
 
     fn delete(&self, name: &str) -> Result<()> {

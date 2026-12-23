@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::engine::sanitize_program_text;
 use crate::layout::LoadStatus;
-use crate::persist::{backup_bad, bad_path, read_error_words, read_limited, write_atomic};
+use crate::persist::{backup_bad, bad_path, read_error_words, read_limited, write_atomic_private};
 use crate::secret_targets::{MOVED_SECRET, SecretTargets};
 use crate::secrets::SecretStore;
 use crate::ssh::{HostKeyPolicy, Reconnect, SshAuth, SshTarget};
@@ -524,10 +524,10 @@ impl Profiles {
         }
     }
 
-    /// Write `<dir>/connections.json` atomically.
+    /// Write `<dir>/connections.json` atomically. It names hosts, users and key files, so only its owner may read it.
     pub fn save(&self, dir: &Path) -> io::Result<()> {
         fs::create_dir_all(dir)?;
-        write_atomic(&dir.join(FILE), self.to_json().as_bytes())
+        write_atomic_private(&dir.join(FILE), self.to_json().as_bytes())
     }
 }
 
