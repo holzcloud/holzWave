@@ -321,7 +321,7 @@ impl Profiles {
         home: Option<&Path>,
         known_hosts: &Path,
     ) -> Result<SshTarget> {
-        let profile = self.get(id).ok_or_else(|| Error::Unsupported(format!("no connection {id}")))?;
+        let profile = self.get(id).ok_or_else(|| no_connection(id))?;
         if profile.kind != Kind::Ssh {
             return Err(Error::Unsupported(format!("{} is not an SSH connection", profile.name)));
         }
@@ -466,6 +466,11 @@ fn expand_home(path: &str, home: Option<&Path>) -> PathBuf {
         (Some(rest), Some(home)) => home.join(rest),
         _ => PathBuf::from(path),
     }
+}
+
+/// The refusal of an id that is no connection. The id is the caller's, so only its start is named.
+pub(crate) fn no_connection(id: &str) -> Error {
+    Error::Unsupported(format!("no connection {}", id.chars().take(40).collect::<String>()))
 }
 
 #[cfg(test)]

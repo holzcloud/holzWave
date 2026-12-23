@@ -24,7 +24,7 @@ use crate::pane::PaneSpec;
 use crate::platform::Os;
 use crate::pool::{Connection, SessionPool};
 use crate::persist::{read_limited, write_atomic};
-use crate::profiles::{Auth, Kind, Profile, Profiles};
+use crate::profiles::{Auth, Kind, Profile, Profiles, no_connection};
 use crate::secrets::SecretStore;
 use crate::ssh::{HostKeyAnswer, HostKeyRound, PromptAnswer, PromptRound, Prompter, SshAuth, SshTarget};
 use crate::sync::webdav::safe_segment;
@@ -235,7 +235,7 @@ impl Connections {
     pub fn ensure_opens_here(&self, id: &str) -> Result<()> {
         match self.profiles().get(id) {
             Some(profile) => self.check_opens_here(profile),
-            None => Err(Error::Unsupported(format!("no connection {id}"))),
+            None => Err(no_connection(id)),
         }
     }
 
@@ -388,7 +388,7 @@ impl Connections {
         let mut profiles = self.profiles();
         let mut next = profiles.clone();
         if !next.remove(id) {
-            return Err(Error::Unsupported(format!("no connection {id}")));
+            return Err(no_connection(id));
         }
         next.save(&self.dir)?;
         let account = format!("ssh:{id}");
@@ -523,6 +523,18 @@ mod tests {
         let secrets = Arc::new(MemoryStore::default());
         let (c, _) = Connections::load(d, secrets.clone(), Some(PathBuf::from("/home/holz")), live);
         (c, secrets)
+    }
+
+    #[test]
+    fn a_refusal_names_only_the_start_of_an_id_that_is_no_connection() {
+        let d = dir("long-id");
+        let (c, _) = manager(&d, &[]);
+        let id = "x".repeat(10_000);
+        for refusal in [c.ensure_opens_here(&id).unwrap_err(), c.delete(&id).unwrap_err()] {
+            let text = refusal.to_string();
+            assert!(text.ends_with(&format!("no connection {}", "x".repeat(40))), "{} bytes", text.len());
+        }
+        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]
