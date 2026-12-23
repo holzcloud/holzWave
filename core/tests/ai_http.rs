@@ -15,7 +15,7 @@ mod common;
 
 use std::io::{self, Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -1315,9 +1315,11 @@ fn transport_errors_become_fixed_phrases_without_addresses() {
 
 // ---- cancel ----------------------------------------------------------------------------------------------
 
-/// Runs `call` with a token that another thread cancels `after` the start. Returns the result, the moment the call
-/// returned and the moment the token was cancelled.
+/// Runs `call` with a token that another thread cancels `after` the moment `ready` says that the call has got as far as
+/// the case is about. A wait on a timer from the start alone would cancel a slow first call before it sent anything.
+/// Returns the result, the moment the call returned and the moment the token was cancelled.
 fn cancelled_after(
+    ready: impl Fn() -> bool + Send,
     after: Duration,
     call: impl FnOnce(&CancelToken) -> Result<Exchange, AiError>,
 ) -> (Result<Exchange, AiError>, Instant, Instant) {
@@ -1325,6 +1327,11 @@ fn cancelled_after(
     thread::scope(|scope| {
         let canceller = cancel.clone();
         let handle = scope.spawn(move || {
+            // Bounded so that a call that never gets there still ends; its own checks then fail.
+            let started = Instant::now();
+            while !ready() && started.elapsed() < Duration::from_secs(10) {
+                thread::sleep(Duration::from_millis(1));
+            }
             thread::sleep(after);
             let at = Instant::now();
             canceller.cancel();
@@ -1376,9 +1383,15 @@ fn a_cancel_before_the_response_or_during_resolution_or_a_retry_wait_returns_at_
     let stalled = FakeHttp::start(vec![Reply::sse(&["data: a\n\n"]).ending(Ending::Hold)]);
     let stalled_http = Http::new(HttpConfig::standard());
     let stalled_target = Target::parse(&stalled.base(), false).expect("accepted");
-    let (result, returned, cancelled) = cancelled_after(Duration::from_millis(100), |cancel| {
+    let first_event = AtomicBool::new(false);
+    let ready = || first_event.load(Ordering::SeqCst);
+    let (result, returned, cancelled) = cancelled_after(ready, Duration::from_millis(100), |cancel| {
         let call = Call::new(&stalled_target, NetworkPolicy::new(false, false), "/v1/lines", b"{}", Framing::Sse);
-        stalled_http.post_stream(&call, &mut |_| Flow::Continue, cancel)
+        let mut note = |_: Frame<'_>| {
+            first_event.store(true, Ordering::SeqCst);
+            Flow::Continue
+        };
+        stalled_http.post_stream(&call, &mut note, cancel)
     });
     assert!(matches!(result, Err(AiError::Cancelled)), "{result:?}");
     let stalled_return = returned.saturating_duration_since(cancelled);
@@ -1396,7 +1409,8 @@ fn a_cancel_before_the_response_or_during_resolution_or_a_retry_wait_returns_at_
     let hanging = FakeHttp::start(vec![Reply::Hang]);
     let http = Http::new(HttpConfig::standard());
     let target = Target::parse(&hanging.base(), false).expect("accepted");
-    let (result, returned, cancelled) = cancelled_after(Duration::from_millis(50), |cancel| {
+    let asked = || !hanging.seen().is_empty();
+    let (result, returned, cancelled) = cancelled_after(asked, Duration::from_millis(50), |cancel| {
         let call = Call::new(&target, NetworkPolicy::new(false, false), "/v1/lines", b"{}", Framing::Sse);
         http.post_stream(&call, &mut |_| Flow::Continue, cancel)
     });
@@ -1416,7 +1430,8 @@ fn a_cancel_before_the_response_or_during_resolution_or_a_retry_wait_returns_at_
     let stub = StubResolver::slow(&["127.0.0.1"], Duration::from_secs(5));
     let slow_http = http_with(&stub);
     let named = Target::parse("http://slow.test:9", true).expect("accepted");
-    let (result, returned, cancelled) = cancelled_after(Duration::from_millis(50), |cancel| {
+    // Nothing is connected while the name is looked up, so there is nothing to wait for.
+    let (result, returned, cancelled) = cancelled_after(|| true, Duration::from_millis(50), |cancel| {
         let call = Call::new(&named, NetworkPolicy::new(true, false), "/v1/lines", b"{}", Framing::Sse);
         slow_http.post_stream(&call, &mut |_| Flow::Continue, cancel)
     });
@@ -1433,7 +1448,8 @@ fn a_cancel_before_the_response_or_during_resolution_or_a_retry_wait_returns_at_
     let waiting = FakeHttp::start(vec![Reply::status(429).header("retry-after", "10"), good_stream()]);
     let retry_http = Http::new(HttpConfig::standard());
     let waits_for = Target::parse(&waiting.base(), false).expect("accepted");
-    let (result, returned, cancelled) = cancelled_after(Duration::from_millis(300), |cancel| {
+    let refused_once = || !waiting.seen().is_empty();
+    let (result, returned, cancelled) = cancelled_after(refused_once, Duration::from_millis(300), |cancel| {
         let call = Call::new(&waits_for, NetworkPolicy::new(false, false), "/v1/lines", b"{}", Framing::Sse);
         retry_http.post_stream(&call, &mut |_| Flow::Continue, cancel)
     });
