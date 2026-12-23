@@ -534,6 +534,25 @@ fn redact_in_masks_every_occurrence_of_the_key() {
     assert_eq!(empty.redact_in("abc"), "abc", "an empty key masks nothing");
 }
 
+#[test]
+fn redact_in_masks_a_part_of_the_key_too() {
+    let key = ApiKey::new(CANARY_KEY.to_owned());
+
+    let cut = &CANARY_KEY[..CANARY_KEY.len() - 1];
+    assert_eq!(key.redact_in(&format!("401: {cut}")), "401: <redacted>");
+    assert_eq!(key.redact_in(&format!("{} is unknown", &CANARY_KEY[5..])), "<redacted> is unknown");
+    let split = format!("{}\u{200b}{}", &CANARY_KEY[..10], &CANARY_KEY[10..]);
+    assert_eq!(key.redact_in(&split), "<redacted>\u{200b}<redacted>");
+
+    // Fewer than eight characters is what the keys of one provider share; such a part stays.
+    assert_eq!(key.redact_in(&CANARY_KEY[..7]), &CANARY_KEY[..7]);
+    // A key shorter than that is masked as a whole only.
+    let short = ApiKey::new("ab-12".to_owned());
+    assert_eq!(short.redact_in("ab-1 ab-12"), "ab-1 <redacted>");
+    // Text beside a part keeps its characters.
+    assert_eq!(key.redact_in(&format!("\u{e9}{cut}\u{e9}")), "\u{e9}<redacted>\u{e9}");
+}
+
 // ---- errors ----------------------------------------------------------------------------------------------------
 
 #[test]

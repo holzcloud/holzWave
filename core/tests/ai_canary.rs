@@ -307,6 +307,63 @@ fn serialised_views_never_hold_a_key_or_context_text() {
 }
 
 #[test]
+fn a_provider_that_echoes_part_of_the_key_leaks_no_part_of_it() {
+    // The plain key canary: a wire tag at its end would also be in the profile file.
+    let key = api_key();
+    assert!(key.len() > 16, "a key long enough to be cut and split");
+    // The adapter cuts a long message before the key is masked, a character that becomes a space splits a key in two,
+    // and a provider may quote a key without its first characters.
+    let echoes = [
+        format!("{}{key}", " ".repeat(400 - (key.len() - 1))),
+        format!("bad key {}\u{200b}{}", &key[..key.len() / 2], &key[key.len() / 2..]),
+        format!("the key ending in {} is unknown", &key[4..]),
+    ];
+    let message = Arc::new(Mutex::new(String::new()));
+    let seen_message = message.clone();
+    let fake = FakeHttp::start_with(move |_: &Seen, _| {
+        let body = json!({ "error": { "message": *lock(&seen_message), "type": "invalid_request_error" } });
+        Reply::status(401).body(body.to_string().into_bytes())
+    });
+    let root = common::scratch_dir("canary-echo-part");
+    let (config, chats) = (root.join("config"), root.join("chats"));
+    fs::create_dir_all(&config).expect("a configuration folder");
+    let sink = Arc::new(DualSink::default());
+    let service = AiService::builder(Arc::new(JsonDirStore::new(chats.clone())), sink.clone() as Arc<dyn AiSink>, config)
+        .vault(KeyVault::new(Arc::new(MemoryStore::default())))
+        .build();
+    let mut input = ProfileInput::new("part", Preset::Custom);
+    input.wire = Some(WIRES[0].1);
+    input.base_url = format!("{}{}", fake.base(), WIRES[0].2);
+    input.model = "test-model".to_owned();
+    input.acknowledge_gateway = true;
+    let id = service.save_profile(input).expect("a profile");
+    service.set_key(&id, KeySlot::Provider, ApiKey::new(key.clone())).expect("a key");
+
+    let mut all = Vec::new();
+    for echo in echoes {
+        *lock(&message) = echo;
+        let chat = service.new_conversation().expect("a chat id");
+        service
+            .send(SendRequest::new(chat.clone(), "question".to_owned(), PANE).profile(id.as_str()))
+            .expect("the send is accepted");
+        let ended = sink.wait_ended(chat.as_str(), 1);
+        let text = ended["error"]["text"].as_str().expect("an error text");
+        assert!(text.contains("<redacted>"), "the echo is masked: {text}");
+        all.extend(text.as_bytes());
+        all.extend(serde_json::to_vec(&service.snapshot(&chat).expect("a snapshot")).expect("json"));
+    }
+    all.extend(sink.everything());
+    all.extend(walk(&root).into_iter().flat_map(|(_, bytes)| bytes));
+    let all = String::from_utf8_lossy(&all);
+    for part in key.as_bytes().windows(8) {
+        let part = std::str::from_utf8(part).expect("an ASCII key");
+        assert!(!all.contains(part), "a part of the key reached an error text, an event, a snapshot or a file");
+    }
+    drop(service);
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
 fn a_provider_that_echoes_the_key_leaks_nothing_on_any_wire() {
     #[derive(Clone, Copy)]
     struct Case {

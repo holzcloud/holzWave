@@ -13,6 +13,7 @@
 //!   A log line, a panic message or a failing assertion therefore cannot leak what the user typed or what a model
 //!   answered. A derived `Debug` is used only when every field already follows this rule.
 
+use std::collections::HashSet;
 use std::fmt;
 use std::io;
 
@@ -465,15 +466,44 @@ impl ApiKey {
         self.0.is_empty()
     }
 
-    /// `text` with every occurrence of the key replaced by `<redacted>`, for text that may echo the key (an error
-    /// body, a URL). An empty key masks nothing.
+    /// `text` with the key replaced by `<redacted>`, for text that may echo it (an error body, a URL): every
+    /// occurrence of the whole key, then every stretch of [`MIN_KEY_PART`] bytes or more that is a part of it, as a
+    /// text that was cut or split leaves one. An encoded echo is not found. An empty key masks nothing.
     pub fn redact_in(&self, text: &str) -> String {
         if self.0.is_empty() {
             return text.to_owned();
         }
-        text.replace(self.0.as_str(), "<redacted>")
+        let whole = text.replace(self.0.as_str(), REDACTED);
+        if self.0.len() <= MIN_KEY_PART {
+            return whole;
+        }
+        let parts: HashSet<&[u8]> = self.0.as_bytes().windows(MIN_KEY_PART).collect();
+        let mut covered = vec![false; whole.len()];
+        for (at, window) in whole.as_bytes().windows(MIN_KEY_PART).enumerate() {
+            if parts.contains(window) {
+                covered[at..at + MIN_KEY_PART].fill(true);
+            }
+        }
+        let mut out = String::with_capacity(whole.len());
+        let mut masking = false;
+        for (at, c) in whole.char_indices() {
+            let hidden = covered[at..at + c.len_utf8()].contains(&true);
+            if !hidden {
+                out.push(c);
+            } else if !masking {
+                out.push_str(REDACTED);
+            }
+            masking = hidden;
+        }
+        out
     }
 }
+
+/// What stands where a key was.
+const REDACTED: &str = "<redacted>";
+
+/// The shortest part of a key that is masked by itself. Shorter parts are what the keys of one provider share.
+const MIN_KEY_PART: usize = 8;
 
 impl fmt::Debug for ApiKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
