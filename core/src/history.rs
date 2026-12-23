@@ -30,6 +30,8 @@ pub const MAX_CMD: usize = 4096;
 pub const MAX_ROWS: i64 = 100_000;
 /// The most hits a search returns.
 pub const MAX_HITS: usize = 200;
+/// The longest query a search reads, in bytes: each word of it is matched against every entry while the store is locked.
+pub const MAX_QUERY: usize = 1024;
 
 fn err(e: impl std::fmt::Display) -> Error {
     Error::Io(std::io::Error::other(format!("history: {e}")))
@@ -205,7 +207,7 @@ impl History {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
         let cache = lock(&self.cache);
         let pool = cache.values().filter(|d| host.is_none_or(|h| d.host == h));
-        let query = query.trim();
+        let query = query[..query.floor_char_boundary(MAX_QUERY)].trim();
         let mut scored: Vec<(u64, &Distinct, Vec<u32>)> = Vec::new();
         if query.is_empty() {
             scored.extend(pool.map(|d| (d.last.max(0) as u64, d, Vec::new())));
@@ -283,6 +285,17 @@ mod tests {
         assert_eq!(h.count().unwrap(), 0);
         assert!(h.add("cargo test\n", "/", "local", Some(0), 1).unwrap(), "a trailing newline is not part of the command");
         assert_eq!(h.search("", None, 10)[0].cmd, "cargo test");
+    }
+
+    #[test]
+    fn a_query_is_read_up_to_its_bound() {
+        let h = h();
+        add(&h, &"a".repeat(MAX_QUERY), 100);
+        // What stands past the bound is not looked at: the word there would match nothing.
+        let query = format!("{} zzzz", "a".repeat(MAX_QUERY));
+        assert_eq!(h.search(&query, None, 10).len(), 1);
+        // The cut falls on the start of a character.
+        assert!(h.search(&"\u{20ac}".repeat(MAX_QUERY), None, 10).is_empty());
     }
 
     #[test]
