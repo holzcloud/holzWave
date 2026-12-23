@@ -8730,7 +8730,7 @@ DEALINGS IN THE SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: ammonia 4.2.6 https://github.com/rust-ammonia/ammonia
+    crate: ammonia 4.2.7 https://github.com/rust-ammonia/ammonia
 
 Copyright (c) 2015-2022 The ammonia Developers
 
