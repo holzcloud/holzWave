@@ -663,6 +663,10 @@ pub fn serve_with(dir: &Path, token: String, handler: Arc<dyn Handler>, limits: 
 fn make_private_dir(dir: &Path) -> io::Result<()> {
     use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
     std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
+    // A link is not taken: whoever made it can point it elsewhere afterwards, and `wsh` would follow with the token.
+    if !std::fs::symlink_metadata(dir)?.is_dir() {
+        return Err(io::Error::other("the folder of the socket is a link"));
+    }
     // A directory that was there before keeps its mode otherwise.
     std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
 }
@@ -907,6 +911,22 @@ mod tests {
         let server = serve(&d, "t".into(), Arc::new(Echo(Mutex::default()))).unwrap();
         assert_eq!(server.dir(), d);
         assert!(request_at(&server.client_endpoint(), &req("t", None, Cmd::Ping)).unwrap().ok);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_in_the_place_of_the_folder_is_not_taken() {
+        use std::os::unix::fs::PermissionsExt;
+        let (link, target) = (dir("link"), dir("link-target"));
+        std::fs::create_dir_all(&target).unwrap();
+        std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let _ = std::fs::remove_file(&link);
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        let refused = serve(&link, "t".into(), Arc::new(Echo(Mutex::default())));
+        assert_eq!(refused.err().map(|e| e.to_string()).as_deref(), Some("the folder of the socket is a link"));
+        assert!(!target.join("ipc.sock").exists(), "nothing was made where it points");
+        assert_eq!(std::fs::metadata(&target).unwrap().permissions().mode() & 0o777, 0o755, "nor changed");
+        let _ = std::fs::remove_file(&link);
     }
 
     #[test]
