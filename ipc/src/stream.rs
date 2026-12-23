@@ -15,13 +15,13 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use interprocess::local_socket::traits::{RecvHalf as _, Stream as _};
 use interprocess::local_socket::{RecvHalf, SendHalf};
 use serde::{Deserialize, Serialize};
 
-use crate::{BUSY_STREAMS, Cmd, Endpoint, Handler, Limits, MAX_LINE, Request, Response, Slot, answer, read_bounded_line};
+use crate::{BUSY_STREAMS, Cmd, Endpoint, Handler, Limits, MAX_LINE, Request, Response, Slot, answer, read_bounded_line, read_by};
 
 /// The longest text of one `text` event, in bytes.
 pub const MAX_CHUNK: usize = 8192;
@@ -272,15 +272,14 @@ pub(crate) fn serve(
         let _ = write_event(send, &Event::End { ok, message: cut_to(message, MAX_END_MESSAGE).to_owned() });
     };
     let announced = request.cmd.body_len();
-    let mut body = Vec::with_capacity(announced);
-    match (&mut reader).take(announced as u64).read_to_end(&mut body) {
+    let body = match read_by(&mut reader, announced, None, Instant::now() + limits.read_timeout) {
         Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => {
             return end(&mut send, false, INPUT_LATE);
         }
         Err(_) => return end(&mut send, false, INPUT_SHORT),
-        Ok(_) if body.len() < announced => return end(&mut send, false, INPUT_SHORT),
-        Ok(_) => {}
-    }
+        Ok(body) if body.len() < announced => return end(&mut send, false, INPUT_SHORT),
+        Ok(body) => body,
+    };
     if !reader.buffer().is_empty() {
         return end(&mut send, false, INPUT_EXTRA);
     }

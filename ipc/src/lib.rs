@@ -62,8 +62,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use interprocess::local_socket::traits::{ListenerExt as _, Stream as _};
-use interprocess::local_socket::{GenericFilePath, GenericNamespaced, ListenerOptions, Stream, ToFsName, ToNsName};
+use interprocess::local_socket::traits::{ListenerExt as _, RecvHalf as _, Stream as _};
+use interprocess::local_socket::{GenericFilePath, GenericNamespaced, ListenerOptions, RecvHalf, Stream, ToFsName, ToNsName};
 use serde::{Deserialize, Serialize};
 
 mod stream;
@@ -88,7 +88,8 @@ pub const MAX_STDIN: usize = 1024 * 1024;
 const MAX_CLIENTS: usize = 8;
 /// How many streams run at once. They count against [`MAX_CLIENTS`] too, so the rest stays free for the shell hooks.
 const MAX_STREAMS: usize = 2;
-/// How long a connection may stay silent before it is dropped (not on Windows: named pipes have no timeouts).
+/// How long a request line, and after it an input, may take to arrive before the connection is dropped. On Windows a
+/// silent client is not dropped (named pipes have no timeouts); one that sends a little at a time is.
 const READ_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// What a remote pane is refused with when it asks for a command outside its scope.
@@ -358,6 +359,49 @@ fn read_bounded_line(reader: &mut impl BufRead) -> io::Result<String> {
     Ok(line)
 }
 
+/// Read at most `limit` bytes through `reader`, all of them by `until`: the timeout of a receive starts again with every
+/// byte, so before each one the stream is given only what is left. Stops at the end of the stream, at `limit`, or after
+/// the byte `stop`, which is kept; what follows it stays in `reader`. An error of kind `TimedOut` says that `until` passed.
+fn read_by(reader: &mut BufReader<RecvHalf>, limit: usize, stop: Option<u8>, until: Instant) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    while bytes.len() < limit {
+        if reader.buffer().is_empty() {
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err(io::ErrorKind::TimedOut.into());
+            }
+            // Named pipes have no timeouts: the result is ignored. A time under a millisecond could mean none at all.
+            let _ = reader.get_ref().set_timeout(Some(left.max(Duration::from_millis(1))));
+        }
+        let available = match reader.fill_buf() {
+            Ok(available) => available,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
+        if available.is_empty() {
+            break;
+        }
+        let room = available.len().min(limit - bytes.len());
+        let found = stop.and_then(|stop| available[..room].iter().position(|b| *b == stop));
+        let take = found.map_or(room, |at| at + 1);
+        bytes.extend_from_slice(&available[..take]);
+        reader.consume(take);
+        if found.is_some() {
+            break;
+        }
+    }
+    Ok(bytes)
+}
+
+/// [`read_bounded_line`] for the local socket, with one limit of time for the whole line.
+fn read_request_line(reader: &mut BufReader<RecvHalf>, until: Instant) -> io::Result<String> {
+    let bytes = read_by(reader, MAX_LINE + 1, Some(b'\n'), until)?;
+    if bytes.len() > MAX_LINE {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "the request is too long"));
+    }
+    String::from_utf8(bytes).map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "stream did not contain valid UTF-8"))
+}
+
 fn answer(stream: &mut impl Write, ok: bool, message: impl Into<String>) {
     let mut line = serde_json::to_string(&Response { ok, message: message.into() }).unwrap_or_default();
     line.push('\n');
@@ -365,11 +409,10 @@ fn answer(stream: &mut impl Write, ok: bool, message: impl Into<String>) {
 }
 
 fn serve_one(stream: Stream, token: &str, handler: &dyn Handler, limits: &Limits, streams: &Arc<AtomicUsize>) {
-    // A connection that says nothing is dropped after the timeout (named pipes have none: the result is ignored).
-    let _ = stream.set_recv_timeout(Some(limits.read_timeout));
     let (recv, mut send) = stream.split();
     let mut reader = BufReader::new(recv);
-    let line = match read_bounded_line(&mut reader) {
+    // A connection whose request is not there in time is dropped.
+    let line = match read_request_line(&mut reader, Instant::now() + limits.read_timeout) {
         Ok(l) => l,
         Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => {
             return answer(&mut send, false, NO_REQUEST_IN_TIME);

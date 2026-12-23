@@ -320,6 +320,53 @@ fn a_silent_connection_frees_its_slot_after_the_timeout() {
     assert_eq!(answer["message"], "no request arrived in time");
 }
 
+/// Write `bytes` one at a time, 100 ms apart, until a line arrives from the server; returns that line and how many bytes
+/// had been written when it came. The limit of the server is for the whole of what it waits for, so the line comes while
+/// the client is still writing.
+fn trickle(mut raw: Raw, bytes: usize) -> (serde_json::Value, usize) {
+    let written = Arc::new(AtomicUsize::new(0));
+    let count = written.clone();
+    let mut send = raw.send;
+    let writer = thread::spawn(move || {
+        for _ in 0..bytes {
+            if send.write_all(b" ").is_err() {
+                return;
+            }
+            count.fetch_add(1, Ordering::SeqCst);
+            thread::sleep(Duration::from_millis(100));
+        }
+    });
+    let mut line = String::new();
+    raw.reader.read_line(&mut line).expect("no line arrived in time");
+    let at = written.load(Ordering::SeqCst);
+    let _ = writer.join();
+    (serde_json::from_str(&line).expect("a line of JSON"), at)
+}
+
+#[cfg(unix)]
+#[test]
+fn a_request_line_sent_a_byte_at_a_time_is_dropped_after_the_timeout() {
+    let r = rig("trickle", limits(8, 2, 500), Probe::quiet());
+    let (answer, at) = trickle(Raw::open(&r.at), 40);
+    assert_eq!(answer["message"], "no request arrived in time");
+    assert!(at < 40, "the answer came only after the client stopped writing");
+}
+
+#[cfg(unix)]
+#[test]
+fn an_input_sent_a_byte_at_a_time_ends_the_stream_after_the_timeout() {
+    let r = rig("trickle-input", limits(8, 2, 500), Probe::quiet());
+    let mut raw = Raw::open(&r.at);
+    raw.send.write_all(&raw_header(TOKEN, "q", 1000)).unwrap();
+    let mut ready = String::new();
+    raw.reader.read_line(&mut ready).unwrap();
+    assert!(ready.contains("ready"), "{ready}");
+    let (end, at) = trickle(raw, 40);
+    assert_eq!(end["message"], "the input did not arrive in time");
+    assert!(at < 40, "the end came only after the client stopped writing");
+    assert!(r.probe.seen().is_empty());
+}
+
 #[test]
 fn streams_have_their_own_slots_and_history_keeps_its_own() {
     let gate = Arc::new(Gate::default());
