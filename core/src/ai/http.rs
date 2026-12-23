@@ -631,6 +631,13 @@ impl Target {
         &self.origin
     }
 
+    /// The host as the request spells it, without the brackets of an IPv6 literal. It differs from the host of the
+    /// origin by a trailing dot: the client matches a pinned name byte for byte, so the lookup and the pin use this.
+    fn dialled_host(&self) -> &str {
+        let shown = self.url.host_str().unwrap_or_else(|| self.origin.host());
+        shown.strip_prefix('[').and_then(|h| h.strip_suffix(']')).unwrap_or(shown)
+    }
+
     /// The path of the base address with no trailing slash: empty, or for example `/v1`.
     pub fn base_path(&self) -> &str {
         &self.base_path
@@ -1183,7 +1190,7 @@ impl Http {
             Ok(ip) => vec![ip],
             Err(_) => {
                 let resolver = self.resolver.clone();
-                let name = origin.host().to_owned();
+                let name = target.dialled_host().to_owned();
                 let lookup = tokio::task::spawn_blocking(move || resolver.lookup(&name));
                 match tokio::time::timeout(RESOLVE_TIMEOUT, lookup).await {
                     Ok(Ok(Ok(found))) if !found.is_empty() => found,
@@ -1229,7 +1236,7 @@ impl Http {
         };
         // An IP literal needs no lookup, so there is nothing to pin.
         let pinned = origin.host().parse::<IpAddr>().is_err();
-        let pin = pinned.then_some(Pin { host: origin.host(), addrs: &resolved.addrs });
+        let pin = pinned.then_some(Pin { host: target.dialled_host(), addrs: &resolved.addrs });
         build(&options, (*tls).clone(), pin, true).map_err(build_error)
     }
 

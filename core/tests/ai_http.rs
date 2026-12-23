@@ -793,6 +793,21 @@ fn a_resolved_name_is_pinned_and_looked_up_once_per_request() {
 }
 
 #[test]
+fn a_name_that_ends_in_a_dot_is_connected_at_the_checked_address_only() {
+    let fake = FakeHttp::start(vec![good_stream()]);
+    // Only the stub knows the name, so a second lookup by the client, under either spelling, could not connect.
+    let stub = StubResolver::answering(&[&["127.0.0.1"]]);
+    let http = http_with(&stub);
+    let target = Target::parse(&format!("http://model.rebind.test.:{}", fake.port()), true).expect("accepted");
+    assert_eq!(target.origin().host(), "model.rebind.test", "the dot is no part of the key scope");
+
+    let exchange = post_to(&http, &target, NetworkPolicy::new(true, false)).expect("the pinned address is used");
+    assert!(matches!(exchange.outcome, Outcome::Streamed(StreamEnd::Clean)), "{exchange:?}");
+    assert_eq!(fake.seen().len(), 1);
+    assert_eq!(stub.calls(), 1, "one lookup for one request");
+}
+
+#[test]
 fn loopback_and_lan_use_no_proxy_and_cloud_follows_the_system() {
     assert_eq!(proxy_for(Locality::Loopback), ProxyPolicy::Direct);
     assert_eq!(proxy_for(Locality::Lan), ProxyPolicy::Direct);
