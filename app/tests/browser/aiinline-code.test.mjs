@@ -185,6 +185,8 @@ async function refusedCase(page, url) {
   // An event that a script made is not a press: nothing is pasted and nothing is said.
   await chatPage(page, url);
   await scriptReply(page, { text: "x", html: REPLY });
+  // The reply is drawn before its turn has ended: the status is read once nothing more is on its way.
+  await page.waitForFunction(() => document.querySelector(".chat-status")?.textContent === "reply finished");
   const before = await statusOf(page);
   await page.locator("button.chat-insert").evaluate((node) => node.dispatchEvent(new MouseEvent("click", { bubbles: true })));
   await page.waitForTimeout(100);
