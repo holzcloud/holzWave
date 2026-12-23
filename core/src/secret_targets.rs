@@ -104,21 +104,23 @@ impl SecretTargets {
     }
 
     /// What the file holds. No file, and a file that cannot be used (damaged, too large, of another version), hold
-    /// nothing, so every stored secret is refused; an unusable file is kept as `.bad` first.
-    fn read(&self) -> BTreeMap<String, Target> {
+    /// nothing, so every stored secret is refused; an unusable file is kept as `.bad` first. A file that the system does
+    /// not let us read is an error: what it holds is not known, so nothing may be written over it.
+    fn read(&self) -> io::Result<BTreeMap<String, Target>> {
         let path = self.path();
         let document = match read_limited(&path, MAX_BYTES) {
-            Ok(None) => return BTreeMap::new(),
+            Ok(None) => return Ok(BTreeMap::new()),
             Ok(Some(bytes)) => serde_json::from_slice::<Document>(&bytes).ok().filter(|d| d.version == VERSION),
-            Err(_) => None,
+            Err(e) if e.kind() == io::ErrorKind::InvalidData => None,
+            Err(e) => return Err(e),
         };
-        match document {
+        Ok(match document {
             Some(document) => document.targets,
             None => {
                 let _ = backup_bad(&path);
                 BTreeMap::new()
             }
-        }
+        })
     }
 
     fn write(&self, targets: BTreeMap<String, Target>) -> io::Result<()> {
@@ -130,7 +132,7 @@ impl SecretTargets {
     /// Whether the secret saved for connection `id` was saved for where `list` sends it now.
     pub fn matches(&self, list: &Profiles, id: &str) -> bool {
         let Some(now) = Target::of(list, id) else { return false };
-        self.read().get(id) == Some(&now)
+        self.read().is_ok_and(|targets| targets.get(id) == Some(&now))
     }
 
     /// Write down, once, where the secrets saved before there was a record go: every connection of `list` that logs in
@@ -160,7 +162,7 @@ impl SecretTargets {
     /// record.
     pub fn record(&self, list: &Profiles, ids: &[&str], secrets: &dyn SecretStore) -> io::Result<()> {
         let _guard = lock();
-        let mut targets = self.read();
+        let mut targets = self.read()?;
         for &id in ids {
             match Target::of(list, id) {
                 Some(target) => targets.insert(id.to_owned(), target),
@@ -182,7 +184,7 @@ impl SecretTargets {
     /// Forget the records of `ids`: their secrets are gone.
     pub fn remove(&self, ids: &[&str]) -> io::Result<()> {
         let _guard = lock();
-        let mut targets = self.read();
+        let mut targets = self.read()?;
         let before = targets.len();
         targets.retain(|id, _| !ids.contains(&id.as_str()));
         if targets.len() == before { Ok(()) } else { self.write(targets) }
@@ -303,6 +305,26 @@ mod tests {
         // With the list back in place the secrets are recorded at the next start.
         list().save(&d).unwrap();
         assert!(load(&d, &secrets).ssh_target("one").is_ok());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_record_that_cannot_be_read_for_now_is_not_written_over() {
+        use std::os::unix::fs::PermissionsExt;
+        let (d, secrets) = earlier("closed");
+        load(&d, &secrets);
+        let before = fs::read(d.join(FILE)).unwrap();
+        fs::set_permissions(d.join(FILE), fs::Permissions::from_mode(0o000)).unwrap();
+        // A test that runs as root reads it all the same.
+        if fs::read(d.join(FILE)).is_err() {
+            let records = SecretTargets::new(&d);
+            assert!(!records.matches(&list(), "one"), "nothing is given out while it cannot be read");
+            assert!(records.record(&list(), &["one"], secrets.as_ref()).is_err());
+            assert!(records.remove(&["one"]).is_err());
+        }
+        fs::set_permissions(d.join(FILE), fs::Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(fs::read(d.join(FILE)).unwrap(), before);
         let _ = fs::remove_dir_all(&d);
     }
 
