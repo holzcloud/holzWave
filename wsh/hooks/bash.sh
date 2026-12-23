@@ -9,7 +9,7 @@ if [ -n "${HOLZWAVE_IPC-}" ] && [ -z "${__holzwave_hook-}" ]; then
     c=$(HISTTIMEFORMAT= builtin history 1 | sed 's/^ *[0-9]*[* ] *//')
     if [ -n "$c" ] && [ "$c" != "${__holzwave_last-}" ]; then
       __holzwave_last=$c
-      (wsh hist add "$s" "$PWD" "$c" >/dev/null 2>&1 &)
+      ({ builtin printf '%s\0' "$s" "$PWD" "$c" | wsh hist add --stdin; } >/dev/null 2>&1 &)
     fi
     return $s
   }

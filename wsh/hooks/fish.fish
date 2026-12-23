@@ -18,6 +18,6 @@ if test -n "$HOLZWAVE_IPC"; and not set -q __holzwave_hook
       set -e __holzwave_ran
       printf '\033]133;D;%d\033\\\\' $s
     end
-    wsh hist add $s $PWD "$argv[1]" >/dev/null 2>&1 &
+    printf '%s\0' $s $PWD "$argv[1]" | wsh hist add --stdin >/dev/null 2>&1 &
   end
 end

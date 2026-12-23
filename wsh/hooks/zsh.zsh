@@ -17,7 +17,7 @@ if [[ -n "${HOLZWAVE_IPC-}" && -z "${__holzwave_hook-}" ]]; then
     fi
     builtin printf '\033]133;A\033\\'
     if [[ -n "${__holzwave_cmd-}" ]]; then
-      (wsh hist add "$s" "$PWD" "$__holzwave_cmd" >/dev/null 2>&1 &)
+      ({ builtin printf '%s\0' "$s" "$PWD" "$__holzwave_cmd" | wsh hist add --stdin; } >/dev/null 2>&1 &)
       __holzwave_cmd=
     fi
     return $s

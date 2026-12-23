@@ -15,7 +15,9 @@
 //! ```
 //!
 //! `wsh hist add` and `wsh hist open` are for the hooks and the key binding: the first reports a command the shell ran, the
-//! second asks the app to open its history search for this pane.
+//! second asks the app to open its history search for this pane. The hooks of bash, zsh and fish give `wsh hist add
+//! --stdin` the status, the folder and the command on standard input, each ended by a NUL: the argument list of a process
+//! can be read by every user of the computer, its standard input cannot.
 //!
 //! It finds the app through variables holzWave sets in every pane it starts. `HOLZWAVE_SOCKET` wins when it is set: on a host
 //! reached over SSH it is the path of the forwarded socket, and on Windows it is the name of the app's pipe, new with every run
@@ -23,6 +25,7 @@
 //! every case `HOLZWAVE_TOKEN` and `HOLZWAVE_PANE` come along. Outside a holzWave terminal it says so and does nothing.
 //! The Windows side has been compiled, not run.
 
+use std::io::Read;
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -44,6 +47,32 @@ const FISH: &str = include_str!("../hooks/fish.fish");
 
 /// What `wsh hist add --b64` says about text it cannot use: not base64, not UTF-8, too long or empty.
 const NOT_BASE64: &str = "the command or the directory is not valid base64 text";
+
+/// What `wsh hist add --stdin` says about a record it cannot use.
+const NOT_A_RECORD: &str = "wsh: the history record on standard input is not valid";
+
+/// The most `wsh hist add --stdin` reads: the longest folder and command, and room for the status and the three NULs.
+const MAX_RECORD: usize = holzwave_ipc::MAX_PATH + holzwave_ipc::MAX_HIST + 32;
+
+/// The command of the record on `source`: the status, the folder and the command, each ended by a NUL, nothing more, at
+/// most [`MAX_RECORD`] bytes of UTF-8, checked as the app checks it. One byte more than the most is read, to tell that
+/// there is too much.
+fn hist_record(source: &mut dyn Read) -> Result<Cmd, String> {
+    let refused = || NOT_A_RECORD.to_owned();
+    let mut bytes = Vec::new();
+    source.take(MAX_RECORD as u64 + 1).read_to_end(&mut bytes).map_err(|_| refused())?;
+    if bytes.len() > MAX_RECORD {
+        return Err(refused());
+    }
+    let text = std::str::from_utf8(&bytes).ok().and_then(|text| text.strip_suffix('\0')).ok_or_else(refused)?;
+    let mut fields = text.split('\0');
+    let (Some(exit), Some(cwd), Some(line), None) = (fields.next(), fields.next(), fields.next(), fields.next()) else {
+        return Err(refused());
+    };
+    let cmd = Cmd::Hist { line: line.to_owned(), cwd: cwd.to_owned(), exit: exit.parse().ok() };
+    cmd.check().map_err(|_| refused())?;
+    Ok(cmd)
+}
 
 /// The binding of Ctrl+R that `wsh init <shell> --ctrl-r` adds after the hook: a file under `hooks/` for each shell, so the
 /// shells and the tests read the text that `wsh init` prints. Nothing binds a key unless the user asks for it with the flag.
@@ -161,7 +190,8 @@ fn run() -> Result<String, (u8, String)> {
         return if args.len() == 1 { Ok(version_text()) } else { Err((2, USAGE.into())) };
     }
     let cwd = std::env::current_dir().map_err(|e| (1, format!("wsh: no current directory: {e}")))?;
-    let cmd = parse(&args, &cwd).map_err(|e| (2, e))?;
+    let cmd = if args == ["hist", "add", "--stdin"] { hist_record(&mut std::io::stdin().lock()) } else { parse(&args, &cwd) };
+    let cmd = cmd.map_err(|e| (2, e))?;
     let (endpoint, token, pane) = app_env()?;
     let answer = holzwave_ipc::request_at(&endpoint, &Request { token, pane, cmd })
         .map_err(|e| (1, no_answer(&e)))?;

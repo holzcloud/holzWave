@@ -4,7 +4,9 @@
 //! The `wsh` stand-in that the shell tests put first on the PATH of their shells.
 //!
 //! The script appends the arguments of every call to the file that the variable [`LOG_ENV`] names, one line per call, so
-//! each test has its own log and the script itself keeps no state. One script serves all the tests of a test process, and
+//! each test has its own log and the script itself keeps no state. A history report that comes on standard input
+//! (`hist add --stdin`) is written as `hist add <status> <directory> <command>`; one that passes these as arguments, which
+//! other users of the computer could read in the process list, is marked with `argv: ` in front. One script serves all the tests of a test process, and
 //! it is started once, here, before any shell can start it.
 //!
 //! The reason is the first start of a new executable. On macOS a new file (a script counts) is assessed by `syspolicyd`
@@ -24,6 +26,16 @@ use std::time::{Duration, Instant};
 /// The environment variable that names the file the stub appends the arguments of its calls to. A call without it (the
 /// first start below) is discarded.
 pub const LOG_ENV: &str = "HOLZWAVE_STUB_LOG";
+
+/// The script of the stub; `LOG` stands for [`LOG_ENV`].
+const SCRIPT: &str = r#"#!/bin/sh
+log="${LOG:-/dev/null}"
+case "$*" in
+  "hist add --stdin") printf 'hist add %s\n' "$(tr '\0' ' ' | sed 's/ $//')" >> "$log" ;;
+  "hist add "*) printf 'argv: %s\n' "$*" >> "$log" ;;
+  *) printf '%s\n' "$*" >> "$log" ;;
+esac
+"#;
 
 /// How long the first start of the stub may take before the test panics.
 const FIRST_START: Duration = Duration::from_secs(120);
@@ -56,7 +68,7 @@ impl ShellStub {
         // The value owns the directory from here on, so that a panic below removes it.
         let stub = ShellStub { dir: super::scratch_dir("shell-stub") };
         let script = stub.dir.join("wsh");
-        std::fs::write(&script, format!("#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"${{{LOG_ENV}:-/dev/null}}\"\n")).expect("write the stub");
+        std::fs::write(&script, SCRIPT.replace("LOG", LOG_ENV)).expect("write the stub");
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("make the stub executable");
         let began = Instant::now();
         let mut child = loop {

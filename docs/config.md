@@ -1011,8 +1011,10 @@ without a line in your profile. The status is `0` when the command succeeded and
 success, not an exit code). A command is not reported when it starts with a space, spans several lines, is longer than 3000
 characters, or is typed while the location is not a file system drive (a registry or certificate drive, for example); the
 filter of the store above applies on top. The command and the directory reach the short-lived `wsh` process as base64
-arguments, so that quotes and a trailing backslash survive in Windows PowerShell 5.1 and in PowerShell 7; like the arguments
-of the hooks of the other shells, they are visible in the process list of your own user for a moment.
+arguments, so that quotes and a trailing backslash survive in Windows PowerShell 5.1 and in PowerShell 7; for a moment
+they are visible in the process list to your own user and to administrators. The hooks of `bash`, `zsh` and `fish` hand
+the command and the directory to `wsh` on its standard input instead, because macOS and Linux show the arguments of a
+process to every user of the computer.
 
 **Hosts.** Every use is stored with the host of the pane that reported it: `ssh:{id}`, `wsl:{id}` or `docker:{id}` for a
 pane that runs a saved connection (`{id}` is the connection's id in `connections.json`), `local` for every other pane. The

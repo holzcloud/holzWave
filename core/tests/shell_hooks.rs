@@ -806,6 +806,8 @@ fn still_reports_history(sh: &Shell) {
     stub.wait_log("the history calls `hist add 1 <dir> false` and `hist add 0 <dir> echo hist-probe`", |log| {
         has(log, "1", " false") && has(log, "0", " echo hist-probe")
     });
+    let log = stub.log();
+    assert!(!log.iter().any(|l| l.starts_with("argv:")), "a typed line was passed as an argument of a process: {log:?}");
     sh.ran();
 }
 

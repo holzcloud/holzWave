@@ -171,3 +171,64 @@ fn wsh_hist_add_b64_with_bad_text_sends_nothing() {
     }
     assert!(rig.rec.seen().is_empty(), "no socket was opened for text that is not base64");
 }
+
+/// Run `wsh hist add --stdin` in the pane of `rig` and write `record` to it.
+#[cfg(unix)]
+fn record_in(rig: &Rig, record: &[u8]) -> Run {
+    use std::io::Write;
+    let mut child = Command::new(env!("CARGO_BIN_EXE_wsh"))
+        .args(["hist", "add", "--stdin"])
+        .env_remove("HOLZWAVE_SOCKET")
+        .env("HOLZWAVE_IPC", &rig.dir)
+        .env("HOLZWAVE_TOKEN", TOKEN)
+        .env("HOLZWAVE_PANE", "7")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // A record that is too long is refused before it was read whole: the write may fail then.
+    let _ = child.stdin.take().unwrap().write_all(record);
+    let out = child.wait_with_output().unwrap();
+    Run {
+        status: out.status.code().unwrap_or(-1),
+        out: String::from_utf8_lossy(&out.stdout).into_owned(),
+        err: String::from_utf8_lossy(&out.stderr).into_owned(),
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn wsh_hist_add_takes_the_command_on_standard_input() {
+    let rig = rig("stdin", Ok(String::new()));
+    let run = record_in(&rig, b"2\0/tmp/a b\0echo \"two  words\" | wc -l\0");
+    assert_eq!((run.status, run.out.as_str(), run.err.as_str()), (0, "", ""));
+    assert_eq!(
+        rig.rec.seen(),
+        [(Some(7), Cmd::Hist { line: "echo \"two  words\" | wc -l".into(), cwd: "/tmp/a b".into(), exit: Some(2) })]
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn wsh_hist_add_refuses_a_record_that_is_not_three_texts_of_the_allowed_size() {
+    let rig = rig("stdinbad", Ok(String::new()));
+    let long = format!("0\0/\0{}\0", "x".repeat(holzwave_ipc::MAX_HIST + 1)).into_bytes();
+    let endless = vec![b'x'; holzwave_ipc::MAX_PATH + holzwave_ipc::MAX_HIST + 1024];
+    for record in [
+        &b""[..],
+        b"0\0/\0ls",
+        b"0\0/\0",
+        b"0\0ls\0",
+        b"0\0/\0ls\0more\0",
+        b"0\0/\0\xff\0",
+        b"0\0/\0\0",
+        &long,
+        &endless,
+    ] {
+        let run = record_in(&rig, record);
+        assert_eq!(run.status, 2, "{} bytes: {}", record.len(), run.err);
+        assert_eq!(run.err.trim_end(), "wsh: the history record on standard input is not valid");
+    }
+    assert!(rig.rec.seen().is_empty(), "nothing was sent");
+}
