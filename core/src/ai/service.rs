@@ -58,7 +58,7 @@ use crate::ai::gate::{
 };
 use crate::ai::http::{Http, HttpConfig, NetworkPolicy, Origin, Target};
 use crate::ai::profiles::{
-    AiConfig, KeyError, KeySlot, KeyVault, Profile, ProfileError, ProfileInput, ProfileView, Removal,
+    AiConfig, KeyError, KeySlot, KeyVault, Profile, ProfileError, ProfileInput, ProfileView, Removal, is_model_name,
 };
 use crate::ai::provider::{AiError, CancelToken, ErrorClass, Provider};
 use crate::ai::store::{ContextStorage, Conversation, ConversationId, ConversationStore, Listing, StoreError};
@@ -136,6 +136,14 @@ fn is_label(text: &str) -> bool {
 /// The profile of a call: the one it names, else the one the chat is pinned to. A blank name is no name.
 fn pick_profile(requested: Option<&str>, pinned: Option<&str>) -> Option<String> {
     requested.or(pinned).filter(|id| !id.is_empty()).map(str::to_owned)
+}
+
+/// A call that names a model names one a profile could hold: it goes to the provider and is kept with the chat.
+fn check_model(requested: Option<&str>) -> Result<(), ServiceError> {
+    match requested {
+        Some(model) if !is_model_name(model) => Err(ServiceError::Profile(ProfileError::Model)),
+        _ => Ok(()),
+    }
 }
 
 /// The model of a call: the first candidate that is not blank (the one it names, the chat's pin, the profile's).
@@ -1159,6 +1167,7 @@ impl AiService {
         if request.text.len() > MAX_USER_TEXT_BYTES {
             return Err(ServiceError::TextTooLong);
         }
+        check_model(request.model.as_deref())?;
         // The picks are looked at before anything is spent or stored, so a bad list never uses up an offer.
         if let Some((_, picked)) = &request.offer
             && (picked.is_empty() || picked.len() > MAX_ITEMS)
@@ -1299,6 +1308,7 @@ impl AiService {
         profile: Option<&str>,
         model: Option<&str>,
     ) -> Result<ContextRoute, ServiceError> {
+        check_model(model)?;
         let inner = &self.inner;
         let (mut pinned_profile, mut pinned_model) = (None, None);
         if profile.is_none() || model.is_none() {

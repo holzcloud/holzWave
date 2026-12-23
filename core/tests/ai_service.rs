@@ -693,6 +693,24 @@ fn pending_card(call: &str) -> holzwave_core::ai::tools::Pending {
 // ---- turns that cannot start --------------------------------------------------------------------------------------
 
 #[test]
+fn a_model_no_profile_could_hold_is_refused_before_anything_is_stored_or_sent() {
+    let fake = FakeHttp::start(vec![Reply::Close]);
+    let rig = Rig::new("svc-long-model");
+    let profile = rig.profile(&format!("{}/v1", fake.base()), "test-model", None);
+    let service = rig.service();
+    let chat = service.new_conversation().expect("a chat id");
+
+    for model in ["m".repeat(201), "two\nlines".to_owned()] {
+        let send = SendRequest::new(chat.clone(), "question".to_owned(), 1).profile(&profile).model(&model);
+        assert_eq!(service.send(send).expect_err("the send is refused").code(), "profile");
+        let state = service.context_state(&chat, 1, Some(&profile), Some(&model));
+        assert_eq!(state.expect_err("the question is refused").code(), "profile");
+    }
+    assert!(service.list_conversations().expect("the chats").chats.is_empty(), "a refused send stores no chat");
+    assert_eq!(service.active_turns(), 0);
+}
+
+#[test]
 fn a_turn_that_cannot_start_ends_with_a_fixed_error_and_opens_no_connection() {
     let fake = FakeHttp::start(vec![Reply::Close]);
     let rig = Rig::new("svc-not-started");

@@ -526,6 +526,11 @@ fn clean_text(text: &str, max: usize) -> bool {
     text.chars().count() <= max && !text.chars().any(char::is_control)
 }
 
+/// Whether a call may name `model`: the same rule as for the model of a profile.
+pub(crate) fn is_model_name(model: &str) -> bool {
+    clean_text(model, MAX_MODEL)
+}
+
 /// Whether the address still holds a part to fill in: a brace, or a percent-encoded brace in any case.
 fn has_template(text: &str) -> bool {
     if text.contains(['{', '}']) {
