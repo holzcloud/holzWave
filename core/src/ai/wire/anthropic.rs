@@ -126,7 +126,7 @@ struct Family {
     output_tokens: Option<u32>,
 }
 
-/// The families the adapter knows. The numbers are the values of the vendor's model table as cached on 2026-10-06. They
+/// The families the adapter knows. The numbers are the values of the vendor's model table as read on 2026-12-23. They
 /// only clamp the output bound and fill [`Capabilities`]; nothing sent depends on them except whether the reasoning
 /// request is written. A model that matches no row is unknown and gets no reasoning request and no limit.
 const FAMILIES: [Family; 10] = [
@@ -139,7 +139,7 @@ const FAMILIES: [Family; 10] = [
     Family { prefix: "claude-sonnet-5", adaptive: true, context_tokens: 1_000_000, output_tokens: Some(128_000) },
     Family { prefix: "claude-sonnet-4-6", adaptive: true, context_tokens: 1_000_000, output_tokens: Some(128_000) },
     Family { prefix: "claude-haiku-5", adaptive: true, context_tokens: 1_000_000, output_tokens: Some(128_000) },
-    Family { prefix: "claude-haiku-4-5", adaptive: false, context_tokens: 200_000, output_tokens: None },
+    Family { prefix: "claude-haiku-4-5", adaptive: false, context_tokens: 200_000, output_tokens: Some(64_000) },
 ];
 
 /// The family of `model`. A vendor prefix up to the last `/` is dropped. A row matches when the name is the prefix or
@@ -1178,7 +1178,7 @@ mod tests {
         let small = adapter.capabilities("claude-haiku-4-5", Locality::Cloud);
         assert!(small.tools && small.vision && !small.reasoning, "{small:?}");
         assert_eq!(small.context_tokens, Some(200_000));
-        assert_eq!(small.max_output_tokens, None);
+        assert_eq!(small.max_output_tokens, Some(64_000));
 
         for model in ["claude-opus-4-5", "claude-opus-50", "claude-opus-5x", "qwen2.5-coder", "", "/"] {
             let caps = adapter.capabilities(model, Locality::Loopback);

@@ -1127,7 +1127,44 @@ fn max_tokens_is_always_sent_and_never_above_the_known_limit() {
     assert_eq!(sent("claude-opus-5-5", Some(500_000)), json!(128_000));
     assert_eq!(sent("anthropic/claude-sonnet-5-5", Some(500_000)), json!(128_000));
     assert_eq!(sent("qwen2.5-coder", Some(500_000)), json!(500_000));
-    assert_eq!(sent("claude-haiku-4-5", Some(500_000)), json!(500_000));
+    assert_eq!(sent("claude-haiku-4-5", Some(500_000)), json!(64_000));
+}
+
+#[test]
+fn newest_model_ids_are_of_their_family() {
+    // Context tokens, output limit and adaptive reasoning as the vendor's model table had them on 2026-12-23.
+    let rows: [(&str, u32, u32, bool); 10] = [
+        ("claude-fable-5-2", 1_000_000, 128_000, true),
+        ("claude-opus-5-6", 1_000_000, 128_000, true),
+        ("claude-sonnet-5-6", 1_000_000, 128_000, true),
+        ("claude-haiku-5-5", 1_000_000, 128_000, true),
+        ("claude-fable-5-1", 1_000_000, 128_000, true),
+        ("claude-opus-5-5", 1_000_000, 128_000, true),
+        ("claude-sonnet-5-5", 1_000_000, 128_000, true),
+        ("claude-opus-4-8", 1_000_000, 128_000, true),
+        ("claude-sonnet-4-6", 1_000_000, 128_000, true),
+        ("claude-haiku-4-5", 200_000, 64_000, false),
+    ];
+    let adapter = AnthropicAdapter::new(Flavor::FirstParty);
+    for (model, context, output, adaptive) in rows {
+        let caps = adapter.capabilities(model, Locality::Cloud);
+        assert_eq!(caps.context_tokens, Some(context), "{model}");
+        assert_eq!(caps.max_output_tokens, Some(output), "{model}");
+        assert_eq!(caps.reasoning, adaptive, "{model}");
+        let mut req = request(model, "hi");
+        req.max_output_tokens = Some(500_000);
+        let body = wire_body(Flavor::FirstParty, &req);
+        assert_eq!(body["max_tokens"], json!(output), "{model}: never above the limit of the model");
+        // Nothing the newest models refuse: no sampling setting, no forced tool choice, no fixed thinking budget.
+        let members: Vec<&str> = body.as_object().expect("a body").keys().map(String::as_str).collect();
+        for member in &members {
+            assert!(["max_tokens", "messages", "model", "stream", "thinking"].contains(member), "{model}: {member}");
+        }
+        assert_eq!(body.get("thinking").is_some(), adaptive, "{model}");
+        if adaptive {
+            assert_eq!(body["thinking"]["type"], json!("adaptive"), "{model}");
+        }
+    }
 }
 
 // ---- hardening: errors, stop reasons, the structure of a stream, bounds ------------------------------------
