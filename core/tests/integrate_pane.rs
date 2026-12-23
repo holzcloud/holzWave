@@ -52,6 +52,11 @@ impl Probe {
             .collect()
     }
 
+    /// The text of every row any frame carried, the empty ones left out.
+    fn rows(&self) -> Vec<String> {
+        self.frames().iter().flat_map(|f| f.changed.iter().map(row_text)).filter(|t| !t.trim().is_empty()).collect()
+    }
+
     /// Whether any frame carried a changed row with this text.
     fn has_text(&self, needle: &str) -> bool {
         self.frames().iter().any(|f| f.changed.iter().any(|r| row_text(r).contains(needle)))
@@ -164,7 +169,7 @@ fn a_quick_success_is_held_and_a_slow_success_closes_at_once() {
     let probe = Probe::default();
     let pane = spawn(tool_spec(&quick, Some(Duration::from_secs(30))), &probe);
     assert!(wait_until(WAIT, || !probe.helds().is_empty()), "a quick success is held: {:?}", probe.events());
-    assert_eq!(probe.helds(), [Some(0)]);
+    assert_eq!(probe.helds(), [Some(0)], "the screen: {:?}", probe.rows());
     assert!(wait_until(WAIT, || probe.has_text("[holzWave] exited with status 0. Press Enter to close.")));
     thread::sleep(Duration::from_millis(300));
     assert!(probe.exits().is_empty());

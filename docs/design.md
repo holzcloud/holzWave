@@ -2164,7 +2164,8 @@ No key allows an action without the focus on its button.
 
 **A held terminal.** A terminal that an Exec verb opened and whose program ended stays open with the program's last output.
 Its header says so: the dot is hollow with a dash, and the context slot reads `exited 1` (the status the core gives; `exited`
-when it gives none) in the warn colour, underlined, with the mark `!`. The terminal line itself comes from the core. A pane the core does not list as held has the header it always had.
+when it gives none) in the warn colour, underlined, with the mark `!`. A program that a signal ended has the status 128 plus
+the signal's number, as a shell reports it (`exited 137` after a kill). The terminal line itself comes from the core. A pane the core does not list as held has the header it always had.
 
 **Sentences.**
 

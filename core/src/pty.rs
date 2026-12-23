@@ -23,6 +23,54 @@ fn pty<E: std::fmt::Display>(e: E) -> Error {
     Error::Pty(e.to_string())
 }
 
+/// How the text of the library's error names XNU's `EREDRIVEOPEN`, errno -6, "redrive open". Opening `/dev/ptmx` on macOS
+/// can meet a slot that another open or close (of any process) holds for a moment; the kernel means the open to be issued
+/// again, but its request reaches the caller. Nothing was opened then. No other system has a negative errno.
+const REDRIVE_OPEN: &str = "Os { code: -6,";
+
+/// The most times one PTY is asked for. About one open in a thousand is redriven while many are opened and closed at once,
+/// so this many in a row means something else is wrong.
+const OPEN_ATTEMPTS: u32 = 32;
+
+/// Run `open` again for as long as it fails with [`REDRIVE_OPEN`], at most [`OPEN_ATTEMPTS`] times. Every other error is
+/// returned at once.
+fn redrive<T, E: std::fmt::Display>(mut open: impl FnMut() -> std::result::Result<T, E>) -> Result<T> {
+    let mut attempt = 1;
+    loop {
+        match open() {
+            Err(error) if attempt < OPEN_ATTEMPTS && error.to_string().contains(REDRIVE_OPEN) => {
+                attempt += 1;
+                thread::yield_now();
+            }
+            outcome => return outcome.map_err(pty),
+        }
+    }
+}
+
+/// The status of an ended child as one number: its exit code, or for a child that a signal ended 128 plus the signal's
+/// number, as a shell reports it. The library gives every such child the code 1, which cannot be told from `exit 1`; that
+/// includes a child whose `exec` failed, which the library's start leaves to abort.
+fn status_code(child: &mut (dyn portable_pty::Child + Send + Sync), status: &portable_pty::ExitStatus) -> u32 {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+
+        let child: &mut dyn portable_pty::Child = child;
+        // The child is reaped by now and the standard library keeps its status, so this does not wait.
+        let signal = child
+            .downcast_mut::<std::process::Child>()
+            .and_then(|child| child.try_wait().ok().flatten())
+            .and_then(|status| status.signal())
+            .and_then(|signal| u32::try_from(signal).ok());
+        if let Some(signal) = signal {
+            return 128 + signal;
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = child;
+    status.exit_code()
+}
+
 /// How a pane's child process is started.
 ///
 /// Built with [`SpawnOptions::new`] and the setters, then passed to [`Pty::spawn_with`]:
@@ -337,7 +385,8 @@ impl Pty {
     /// Start a child as described by `options`: its working directory, the pixel size and the environment of
     /// [`SpawnOptions::child_env`] applied to the parent's environment.
     pub fn spawn_with(options: &SpawnOptions) -> Result<Self> {
-        let pair = native_pty_system().openpty(options.pty_size()).map_err(pty)?;
+        let system = native_pty_system();
+        let pair = redrive(|| system.openpty(options.pty_size()))?;
         let mut cmd = CommandBuilder::new(&options.program);
         cmd.args(&options.args);
         if let Some(dir) = &options.cwd {
@@ -393,17 +442,21 @@ impl Pty {
         self.master.resize(pty_size(cols, rows, px_w, px_h)).map_err(pty)
     }
 
-    /// The exit code if the child has exited, `None` while it runs. Does not block.
+    /// The status if the child has ended, `None` while it runs. Does not block. The status is the exit code, or on Unix
+    /// 128 plus the number of the signal that ended the child.
     pub fn try_wait(&mut self) -> Result<Option<u32>> {
-        Ok(self.child.try_wait()?.map(|status| status.exit_code()))
+        let status = self.child.try_wait()?;
+        Ok(status.map(|status| status_code(self.child.as_mut(), &status)))
     }
 
-    /// Wait for the child to exit and return its exit code.
+    /// Wait for the child to end and return its status, as [`Pty::try_wait`] gives it.
     pub fn wait(&mut self) -> Result<u32> {
-        Ok(self.child.wait()?.exit_code())
+        let status = self.child.wait()?;
+        Ok(status_code(self.child.as_mut(), &status))
     }
 
-    /// End the child, reap it and release the PTY. Returns the child's exit code.
+    /// End the child, reap it and release the PTY. Returns the child's status, as [`Pty::try_wait`] gives it: a child that
+    /// this call had to end reports the signal that ended it.
     ///
     /// On Unix a child that has not exited gets SIGHUP, a short grace period and then SIGKILL (portable-pty's
     /// `Child::kill`); `close` always waits afterwards, so no zombie remains, even for a shell that ignores
@@ -422,19 +475,18 @@ impl Pty {
     /// thread.
     pub fn close(mut self) -> Result<u32> {
         // A child that was already reaped must not be signalled: its pid may belong to someone else by now.
-        let exited = self.child.try_wait().ok().flatten();
-        let outcome = match exited {
-            Some(status) => Ok(status.exit_code()),
-            None => {
+        let outcome = match self.try_wait() {
+            Ok(Some(status)) => Ok(status),
+            _ => {
                 let _ = self.child.kill();
-                self.child.wait().map(|status| status.exit_code())
+                self.wait()
             }
         };
         // The child is gone (or could not be waited for): only now release the PTY.
         drop(self.writer);
         drop(self.master);
         drop(self.reader);
-        Ok(outcome?)
+        outcome
     }
 }
 
@@ -537,5 +589,105 @@ mod lookup_tests {
         // SAFETY: the hook runs in the child between fork and exec and does nothing at all.
         unsafe { command.pre_exec(|| Ok(())) };
         assert_eq!(output_within(command, Duration::from_secs(1)), None);
+    }
+}
+
+#[cfg(test)]
+mod redrive_tests {
+    use super::{OPEN_ATTEMPTS, redrive};
+
+    /// The library's error, as it words it.
+    fn refused(errno: i32) -> String {
+        format!("failed to openpty: {:?}", std::io::Error::from_raw_os_error(errno))
+    }
+
+    /// Opens that fail with `errno` the first `failures` times. Answers the outcome and how often it was asked.
+    fn open(errno: i32, failures: u32) -> (bool, u32) {
+        let mut asked = 0;
+        let outcome = redrive(|| {
+            asked += 1;
+            if asked <= failures { Err(refused(errno)) } else { Ok(()) }
+        });
+        (outcome.is_ok(), asked)
+    }
+
+    #[test]
+    fn an_open_the_kernel_redrives_is_issued_again() {
+        assert_eq!(open(-6, 0), (true, 1));
+        assert_eq!(open(-6, 2), (true, 3));
+    }
+
+    #[test]
+    fn another_open_error_is_reported_at_once() {
+        for errno in [6, 24, -60] {
+            assert_eq!(open(errno, 1), (false, 1), "errno {errno}");
+        }
+    }
+
+    #[test]
+    fn an_open_that_is_always_redriven_is_given_up() {
+        assert_eq!(open(-6, u32::MAX), (false, OPEN_ATTEMPTS));
+    }
+}
+
+#[cfg(all(test, unix))]
+mod status_tests {
+    use super::Pty;
+    use std::io::Read;
+    use std::thread;
+
+    /// Read the output of `pty` to its end on a thread: a child cannot finish exiting on macOS while its output is unread.
+    fn drain(pty: &mut Pty) -> thread::JoinHandle<()> {
+        let mut reader = pty.take_reader().expect("the reader");
+        thread::spawn(move || {
+            let mut buf = [0u8; 4096];
+            while matches!(reader.read(&mut buf), Ok(n) if n > 0) {}
+        })
+    }
+
+    fn status_of(script: &str) -> u32 {
+        let mut pty = Pty::spawn("/bin/sh", &["-c", script], 80, 24).expect("the shell starts");
+        let drained = drain(&mut pty);
+        let status = pty.wait().expect("a status");
+        assert_eq!(pty.try_wait().expect("asked again"), Some(status), "a second ask gives the same status");
+        assert_eq!(pty.close().expect("closed"), status, "and so does the close");
+        drained.join().expect("the reader thread");
+        status
+    }
+
+    #[test]
+    fn a_child_that_a_signal_ended_is_not_told_as_status_1() {
+        assert_eq!(status_of("exit 0"), 0);
+        assert_eq!(status_of("exit 1"), 1);
+        assert_eq!(status_of("kill -HUP $$"), 129);
+        assert_eq!(status_of("kill -KILL $$"), 137);
+    }
+
+    #[test]
+    fn a_child_that_close_had_to_end_reports_the_hang_up() {
+        let mut pty = Pty::spawn("/bin/sleep", &["30"], 80, 24).expect("sleep starts");
+        let drained = drain(&mut pty);
+        assert_eq!(pty.close().expect("closed"), 129);
+        drained.join().expect("the reader thread");
+    }
+
+    #[test]
+    fn a_program_whose_start_fails_after_the_fork_is_not_told_as_an_exit_of_its_own() {
+        use std::os::unix::fs::PermissionsExt;
+
+        // The library closes the pipe by which a failed `exec` is reported, so the start may look like a success and the
+        // child then abort. A version of the library that reports the failure instead is as good.
+        let dir = std::env::temp_dir().join(format!("holzwave-pty-exec-{}", std::process::id()));
+        std::fs::create_dir(&dir).expect("a fresh directory");
+        let path = dir.join("no-interpreter");
+        std::fs::write(&path, "#!/nonexistent/holzwave-interpreter\n").expect("the script");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("executable");
+        if let Ok(mut pty) = Pty::spawn(&path.to_string_lossy(), &[], 80, 24) {
+            let drained = drain(&mut pty);
+            let status = pty.wait().expect("a status");
+            assert!(status > 128, "told as an exit of its own: {status}");
+            drained.join().expect("the reader thread");
+        }
+        std::fs::remove_dir_all(&dir).expect("removed");
     }
 }
