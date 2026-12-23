@@ -745,30 +745,32 @@ img_check_person_cannot_run_helper() {
     img_ok "uid 20001: the helper is 'permission denied' (126), the server binary runs"
 }
 
-# Writes `pid|command line|ids|capability sets` of every process of a container to a file, and judges it: no uid 0 in any of the
-# four uid fields; the bounding set of process 1 and of the supervisor is the four capabilities; the supervisor holds none; the
-# helper holds exactly the four as permitted. $1 the container, $2 the file, $3 the label.
-img_check_procs() {
-    docker exec "$1" sh -c '
-for d in /proc/[0-9]*; do
-    [ -r "$d/status" ] || continue
-    printf "PROC %s|%s|" "${d#/proc/}" "$(tr "\0" " " <"$d/cmdline" 2>/dev/null)"
-    grep -E "^(Uid|Gid|CapInh|CapPrm|CapEff|CapBnd|CapAmb):" "$d/status" | tr -s "\t " " " | tr "\n" "|"
-    echo
-done' >"$2" || img_fail "the process list of $1 cannot be read"
+# Judges a process list as img_check_procs writes it ($1) and writes the verdict ($2): no uid 0 in any of the four uid fields;
+# the bounding set of process 1 and of the supervisor is the four capabilities; the supervisor holds none; the helper holds
+# exactly the four as permitted. A `BAD` line names what was seen.
+#
+# One kind of process is not the container's own and is left out: the runtime's process of a `docker exec` or a health check
+# that is still being set up. It is root until it has switched to the user of the container, its name is `runc:[2:INIT]` and
+# its parent is outside the container (parent 0). Nothing that was started inside has parent 0 but process 1, so a root
+# process of the server cannot pass as one. Its command line is no help: it can be empty or already that of the program.
+img_judge_procs() {
     awk -F'|' '
-function fields(line, n, a, i, name) {
-    for (i = 3; i <= NF; i++) {
-        n = split($i, a, " ")
-        if (n == 0) continue
-        name = a[1]
-        if (name == "Uid:") { for (j = 2; j <= 5; j++) if (a[j] == 0) printf "BAD uid0 pid %s\n", pid }
-        else if (name ~ /^Cap/) cap[pid, name] = a[2]
-    }
-}
 {
-    pid = $1; sub(/^PROC /, "", pid); cmd[pid] = $2; seen++
-    fields()
+    if ($0 !~ /^PROC [0-9]+\|/) { print "BAD unreadable line: " $0; next }
+    pid = $1; sub(/^PROC /, "", pid)
+    name = ""; parent = ""; uids = ""
+    for (i = 3; i <= NF; i++) {
+        if ($i ~ /^Name: /) name = substr($i, 7)
+        else if ($i ~ /^PPid: /) parent = substr($i, 7)
+        else if ($i ~ /^Uid: /) uids = substr($i, 6)
+        else if ($i ~ /^Cap/) { split($i, a, " "); cap[pid, a[1]] = a[2] }
+    }
+    if (split(uids, u, " ") != 4 || name == "" || parent == "") { print "BAD unreadable process " pid ": " $0; next }
+    root = (u[1] == 0 || u[2] == 0 || u[3] == 0 || u[4] == 0)
+    if (root && parent == "0" && pid != "1" && name == "runc:[2:INIT]") { entering++; next }
+    if (root) printf "BAD uid0 pid %s name %s ppid %s uid %s cmd %s\n", pid, name, parent, uids, $2
+    seen++
+    list = list pid ":" u[1] "," u[2] "," u[3] "," u[4] " "
     if (pid == 1) init = pid
     if ($2 ~ /^\/usr\/local\/bin\/holzwave-server serve/) { server = pid; servers++ }
     if ($2 ~ /^\/usr\/local\/bin\/holzwave-spawn-helper/) { helper = pid; helpers++ }
@@ -783,15 +785,75 @@ END {
     if (cap[server, "CapPrm:"] != none) print "BAD supervisor CapPrm " cap[server, "CapPrm:"]
     if (cap[server, "CapEff:"] != none) print "BAD supervisor CapEff " cap[server, "CapEff:"]
     if (cap[helper, "CapPrm:"] != full) print "BAD helper CapPrm " cap[helper, "CapPrm:"]
-    printf "PROCS %d processes, none with uid 0\n", seen
+    printf "PROCS %d processes, none with uid 0 (left out, still being set up by the runtime: %d)\n", seen, entering
+    printf "UIDS %s\n", list
     printf "INIT pid %s CapBnd %s CapPrm %s CapEff %s\n", init, cap[init, "CapBnd:"], cap[init, "CapPrm:"], cap[init, "CapEff:"]
     printf "SUPERVISOR pid %s CapBnd %s CapPrm %s CapEff %s\n", server, cap[server, "CapBnd:"], cap[server, "CapPrm:"], cap[server, "CapEff:"]
     printf "HELPER pid %s CapBnd %s CapPrm %s CapEff %s\n", helper, cap[helper, "CapBnd:"], cap[helper, "CapPrm:"], cap[helper, "CapEff:"]
-}' "$2" >"$2.verdict"
+}' "$1" >"$2"
+}
+
+# One line of a process list: $1 pid, $2 parent, $3 name, $4 the four uids, $5 the permitted and effective capabilities,
+# $6 the command line.
+img_proc_line() {
+    printf 'PROC %s|%s|Name: %s|PPid: %s|Uid: %s|Gid: 10001 10001 10001 10001|CapInh: %s|CapPrm: %s|CapEff: %s|CapBnd: %s|CapAmb: %s|\n' \
+        "$1" "$6" "$3" "$2" "$4" 0000000000000000 "$5" "$5" 00000000000000e1 0000000000000000
+}
+
+# The judge shown to refuse what it must. A list that is good as it stands, then one more root process at a time.
+img_check_procs_control() {
+    user="10001 10001 10001 10001" all_root="0 0 0 0" none=0000000000000000 runtime='runc:[2:INIT]'
+    {
+        img_proc_line 1 0 tini "$user" "$none" "/usr/bin/tini -- /usr/local/bin/holzwave-server serve"
+        img_proc_line 7 1 holzwave-server "$user" "$none" "/usr/local/bin/holzwave-server serve"
+        img_proc_line 8 7 holzwave-spawn- "$user" 00000000000000e1 "/usr/local/bin/holzwave-spawn-helper"
+    } >"$IMG_SCRATCH/control.good"
+
+    img_judge_procs "$IMG_SCRATCH/control.good" "$IMG_SCRATCH/control.verdict"
+    ! grep -q '^BAD' "$IMG_SCRATCH/control.verdict" || img_fail "the process check refuses a good list: $(grep '^BAD' "$IMG_SCRATCH/control.verdict")"
+    {
+        cat "$IMG_SCRATCH/control.good"
+        img_proc_line 9 0 "$runtime" "$all_root" 000001ffffffffff "runc init"
+    } >"$IMG_SCRATCH/control.list"
+    img_judge_procs "$IMG_SCRATCH/control.list" "$IMG_SCRATCH/control.verdict"
+    ! grep -q '^BAD' "$IMG_SCRATCH/control.verdict" || img_fail "the process check refuses the runtime's own exec process: $(grep '^BAD' "$IMG_SCRATCH/control.verdict")"
+
+    refused=0
+    # parent | pid | name | uids: a root process of the server in each uid field, the runtime's name inside the container,
+    # another name from outside, and process 1.
+    for row in "7|9|holzwave-server|0 10001 10001 10001" "7|9|holzwave-server|10001 0 10001 10001" \
+        "7|9|holzwave-server|10001 10001 0 10001" "7|9|holzwave-server|10001 10001 10001 0" \
+        "7|9|$runtime|$all_root" "0|9|sh|$all_root" "0|1|$runtime|$all_root"; do
+        IFS='|' read -r parent pid name uids <<EOF
+$row
+EOF
+        {
+            if [ "$pid" = 1 ]; then sed 1d "$IMG_SCRATCH/control.good"; else cat "$IMG_SCRATCH/control.good"; fi
+            img_proc_line "$pid" "$parent" "$name" "$uids" "$none" "/usr/bin/anything"
+        } >"$IMG_SCRATCH/control.list"
+        img_judge_procs "$IMG_SCRATCH/control.list" "$IMG_SCRATCH/control.verdict"
+        grep -q "^BAD uid0 pid $pid name " "$IMG_SCRATCH/control.verdict" ||
+            img_fail "the process check lets a root process pass (parent $parent, pid $pid, name $name, uid $uids)"
+        refused=$((refused + 1))
+    done
+    img_ok "the process check refuses a root process in each of $refused cases and lets the runtime's exec process pass"
+}
+
+# Writes `pid|command line|name|parent|ids|capability sets` of every process of a container to a file, and judges it.
+# $1 the container, $2 the file, $3 the label.
+img_check_procs() {
+    docker exec "$1" sh -c '
+for d in /proc/[0-9]*; do
+    status=$(grep -E "^(Name|PPid|Uid|Gid|CapInh|CapPrm|CapEff|CapBnd|CapAmb):" "$d/status" 2>/dev/null) || continue
+    printf "PROC %s|%s|" "${d#/proc/}" "$(tr "\0|\n" " ??" 2>/dev/null <"$d/cmdline")"
+    printf "%s\n" "$status" | tr "|" "?" | tr -s "\t " " " | tr "\n" "|"
+    echo
+done' >"$2" || img_fail "the process list of $1 cannot be read"
+    img_judge_procs "$2" "$2.verdict"
     if grep -q '^BAD' "$2.verdict"; then
         img_fail "$3: the process list breaks the contract: $(grep '^BAD' "$2.verdict" | tr '\n' ';')"
     fi
-    uids=$(grep -h '^PROC' "$2" | sed -n 's/^PROC \([0-9]*\)|.*|Uid: \([0-9]*\) \([0-9]*\) \([0-9]*\) \([0-9]*\)|.*/\1:\2,\3,\4,\5/p' | sort -u | tr '\n' ' ')
+    uids=$(grep '^UIDS' "$2.verdict" | cut -d' ' -f2-)
     img_ok "$3: $(grep '^PROCS' "$2.verdict" | cut -d' ' -f2-); uid fields (pid:real,effective,saved,fs) $uids"
     img_ok "$3: $(grep '^INIT' "$2.verdict" | cut -d' ' -f2-)"
     img_ok "$3: $(grep '^SUPERVISOR' "$2.verdict" | cut -d' ' -f2-)"
@@ -1162,6 +1224,7 @@ mode_image() {
     img_check_readonly
     img_check_person_cannot_run_helper
     img_check_notices
+    img_check_procs_control
     img_check_procs "$IMG_SERVER" "$IMG_SCRATCH/procs.before" "the server container"
     img_check_secrets
     img_check_ldd
