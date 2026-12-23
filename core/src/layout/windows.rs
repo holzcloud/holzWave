@@ -381,8 +381,14 @@ impl WindowSet {
             counter += 1;
             id
         };
-        let (label_id, workspace_id) = (take(), take());
-        let label = format!("{LABEL_PREFIX}{label_id}");
+        // A loaded file may name a window with a number the counter has not reached; that label is taken.
+        let label = loop {
+            let label = format!("{LABEL_PREFIX}{}", take());
+            if self.position(&label).is_none() {
+                break label;
+            }
+        };
+        let workspace_id = take();
         let layout = Layout {
             workspaces: vec![Workspace { id: workspace_id, name: "main".into(), tabs: vec![piece.tab], active: 0 }],
             active: 0,
@@ -630,8 +636,14 @@ impl WindowSet {
         }
         for index in 0..self.windows.len() {
             if self.windows[index].0.is_empty() {
-                let label = format!("{LABEL_PREFIX}{}", self.next_id);
-                self.next_id += 1;
+                // A number the file used already is passed over, as when a window is torn off.
+                let label = loop {
+                    let label = format!("{LABEL_PREFIX}{}", self.next_id);
+                    self.next_id += 1;
+                    if used.insert(label.clone()) {
+                        break label;
+                    }
+                };
                 self.windows[index].0 = label;
             }
         }
@@ -1439,6 +1451,42 @@ mod tests {
 
     fn entry(label: &str, layout: &Layout) -> String {
         format!("{{\"label\": {}, \"layout\": {}}}", serde_json::to_string(label).unwrap(), layout_json(layout))
+    }
+
+    /// A one-pane layout with ids of its own, so that several of them make one document.
+    fn layout_at(first: u64, next_id: u64) -> Layout {
+        let (mut layout, _) = Layout::new();
+        layout.workspaces[0].id = first;
+        layout.workspaces[0].tabs[0].id = first + 1;
+        layout.workspaces[0].tabs[0].root = Node::Pane(first + 2);
+        layout.workspaces[0].tabs[0].focus = first + 2;
+        layout.next_id = next_id;
+        layout
+    }
+
+    #[test]
+    fn a_label_a_file_already_uses_is_not_handed_out_again() {
+        // The file names a window with the number the counter would give next, and one label that has to be replaced.
+        let text = document(&format!(
+            "[{}, {}, {}]",
+            entry("main", &layout_at(1, 10)),
+            entry("window-10", &layout_at(4, 10)),
+            entry("bad!", &layout_at(7, 10))
+        ));
+        let (set, _) = WindowSet::from_json(&text);
+        ok(&set);
+        assert_eq!(set.len(), 3);
+
+        // And with nothing to replace: the next window torn off must not take the label.
+        let text = document(&format!("[{}, {}]", entry("main", &layout_at(1, 10)), entry("window-10", &layout_at(4, 10))));
+        let (mut set, status) = WindowSet::from_json(&text);
+        assert_eq!(status, LoadStatus::Clean);
+        set.new_tab(MAIN_WINDOW).unwrap();
+        let text = set.to_json().unwrap().replace("window-10", "window-12");
+        let (mut set, _) = WindowSet::from_json(&text);
+        let torn = set.tear_off_tab(MAIN_WINDOW, 0).unwrap();
+        ok(&set);
+        assert_ne!(torn.label, "window-12");
     }
 
     #[test]

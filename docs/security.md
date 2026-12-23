@@ -110,3 +110,4 @@ These are fixed in the source and are not in a release yet. 0.0.2 and earlier do
   directories and the settings. The data folder is now closed to them, at the next start for one that exists.
 - The `.bad` copy of a damaged file was written through a link or a pipe found at its name.
 - Every file of `widgets/` was read at each opening of the sidebar, however many there were.
+- A layout file edited by hand could give two windows the same label.
