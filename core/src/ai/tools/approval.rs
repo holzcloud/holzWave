@@ -562,7 +562,9 @@ impl ApprovalTable {
         let result = host.run(&ticket, cancel);
         let mut inner = self.lock();
         inner.entries.remove(&key);
-        if result.is_ok() && name.taints_turn() && inner.ledgers.contains_key(&turn_key(scope)) {
+        // A command that could not run is told with a reason, which can be the other machine's own words.
+        let heard = result.is_ok() || (name == ToolName::RunCommand && matches!(result, Err(ToolError::Host(_))));
+        if heard && name.taints_turn() && inner.ledgers.contains_key(&turn_key(scope)) {
             // What the tool returned is untrusted: the turn is tainted from here on. A turn that was finished while the
             // tool ran has no ledger any more, and nothing is added to it.
             let _ = inner.raise(scope, TaintSource::ToolOutput(name).label());

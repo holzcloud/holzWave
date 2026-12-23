@@ -129,3 +129,5 @@ These are fixed in the source and are not in a release yet. 0.0.2 and earlier do
   a program: the directories of a submodule or work tree below `.git`, a `.git` file, and `~/.config/git/config`.
 - The agent's file tools could write a file that the system starts at login and read several files that hold a token
   (GitHub CLI, cargo, the password store, the macOS keychains). Each call still asked for approval.
+- A command of the AI assistant that could not run did not mark the turn, although its reason can be the words of the
+  server: an approval asked before it stayed valid.

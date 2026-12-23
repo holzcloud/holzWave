@@ -240,6 +240,9 @@ impl ToolHost for FakeHost {
         state.ticket_debug.push(format!("{ticket:?}"));
         state.ticket_debug.push(format!("{ticket:#?}"));
         match ticket.tool() {
+            Tool::RunCommand(args) if args.command == "unreachable" => {
+                Err(ToolError::Host(Detail::new("the command could not run: the far side said no")))
+            }
             Tool::ReadFile(args) => {
                 let Some(text) = path.as_ref().and_then(|p| state.files.get(p)) else {
                     return Err(ToolError::Host(Detail::new("no such file")));
@@ -1612,6 +1615,25 @@ fn reading_untrusted_content_taints_the_turn_and_marks_later_cards() {
     let failed = run_through(&table, &host, &other, &read_call("missing", "/srv/app/missing.txt"));
     assert!(matches!(failed, Err(ToolError::Host(_))), "{failed:?}");
     assert!(table.taint_labels(&other).is_empty());
+}
+
+/// The reason a command could not run can be the other machine's own words, and the model reads it. A read that fails
+/// is told in the host's fixed words and adds nothing.
+#[test]
+fn a_command_that_fails_taints_the_turn_because_its_reason_can_come_from_the_other_machine() {
+    let host = FakeHost::remote();
+    let table = table_with(&[]);
+    let turn = scope("c1", 1, 3);
+    let cancel = CancelToken::new();
+
+    let write = table.propose(&host, &turn, &sample_call("write", ToolName::WriteFile)).unwrap();
+    table.decide("c1", "write", Decision::Allow, &write.hash).unwrap();
+
+    let failing = call("run", "run_command", json!({ "command": "unreachable" }));
+    let failed = run_through(&table, &host, &turn, &failing);
+    assert!(matches!(failed, Err(ToolError::Host(_))), "{failed:?}");
+    assert_eq!(table.taint_labels(&turn), ["output of run_command"]);
+    assert_eq!(table.run(&host, &turn, "write", &cancel), Err(ToolError::TaintChanged));
 }
 
 #[test]
