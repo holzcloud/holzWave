@@ -1295,7 +1295,7 @@ impl AppCore {
                 Ok(json) => {
                     job_writes.fetch_add(1, Ordering::SeqCst);
                     if let Err(e) = persist::write_atomic(&path, json.as_bytes()) {
-                        eprintln!("holzwave: cannot save {}: {e}", path.display());
+                        eprintln!("{}", cannot_save_line(&path, &e));
                     }
                 }
                 Err(e) => eprintln!("holzwave: cannot serialise the layout: {e}"),
@@ -4507,6 +4507,12 @@ fn keep_bad_copy(path: &Path, note: &mut dyn FnMut(String)) {
     }
 }
 
+/// What is logged when a file of the data folder cannot be written: its name only, never the folder, which holds the
+/// account name of the person.
+fn cannot_save_line(path: &Path, e: &std::io::Error) -> String {
+    format!("holzwave: cannot save {}: {e}", file_name_of(path))
+}
+
 /// The last part of `path`, for a log line: the folder holds the person's home directory and stays out of the log.
 fn file_name_of(path: &Path) -> String {
     path.file_name().map_or_else(|| "the file".to_owned(), |n| n.to_string_lossy().into_owned())
@@ -5121,7 +5127,7 @@ fn write_session(
         session.clone()
     };
     if let Err(e) = persist::write_atomic(path, snapshot.to_json().as_bytes()) {
-        eprintln!("holzwave: cannot save {}: {e}", path.display());
+        eprintln!("{}", cannot_save_line(path, &e));
     }
 }
 
@@ -12353,6 +12359,13 @@ mod tests {
             let refused = refused.map(|view| view.focus).expect_err("there is no such connection");
             assert_eq!(refused, format!("no connection {}", "x".repeat(40)));
         }
+    }
+
+    #[test]
+    fn the_line_for_a_failed_save_names_the_file_and_not_its_folder() {
+        let folder = std::path::Path::new("/home/someone-secret/.local/share/holzwave");
+        let line = cannot_save_line(&folder.join("layout.json"), &std::io::Error::other("disk full"));
+        assert_eq!(line, "holzwave: cannot save layout.json: disk full");
     }
 
     #[test]
