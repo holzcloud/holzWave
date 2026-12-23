@@ -1877,11 +1877,14 @@ impl AppCore {
             return Ok(String::new());
         }
         let pane = pane.ok_or("HOLZWAVE_PANE is not set")?;
-        let label = lock(&self.routes).live.get(&pane).map(|l| l.to_string()).ok_or("this pane is not open any more")?;
-        let view = match cmd {
-            Cmd::View { path } => self.open_local_file_beside(&label, pane, &path, false)?,
-            Cmd::Edit { path } => self.open_local_file_beside(&label, pane, &path, true)?,
-            Cmd::Setmeta { value, .. } => self.rename_pane_in(&label, pane, &value)?,
+        let label = lock(&self.routes).live.get(&pane).map(|l| l.to_string()).ok_or(WSH_PANE_GONE)?;
+        let (label, view) = match cmd {
+            Cmd::View { path } => self.open_local_file_beside(pane, &path, false)?,
+            Cmd::Edit { path } => self.open_local_file_beside(pane, &path, true)?,
+            Cmd::Setmeta { value, .. } => {
+                let view = self.rename_pane_in(&label, pane, &value)?;
+                (label, view)
+            }
             Cmd::Ai { .. } => return Err(WSH_AI_STREAM_ONLY.into()),
             Cmd::HistOpen => {
                 self.history_open(pane, &label)?;
@@ -1931,11 +1934,14 @@ impl AppCore {
         if !target.is(&profile) {
             return Err(WSH_TARGET_CHANGED.into());
         }
-        let view = match cmd {
+        let (label, view) = match cmd {
             Cmd::Ping => return Ok("holzWave".into()),
-            Cmd::Setmeta { value, .. } => self.rename_pane_in(&label, pane, &value)?,
-            Cmd::View { path } => self.open_remote_file_beside(&label, pane, &profile, &path, false)?,
-            Cmd::Edit { path } => self.open_remote_file_beside(&label, pane, &profile, &path, true)?,
+            Cmd::Setmeta { value, .. } => {
+                let view = self.rename_pane_in(&label, pane, &value)?;
+                (label, view)
+            }
+            Cmd::View { path } => self.open_remote_file_beside(pane, &profile, &path, false)?,
+            Cmd::Edit { path } => self.open_remote_file_beside(pane, &profile, &path, true)?,
             Cmd::Hist { .. } | Cmd::HistOpen | Cmd::Ai { .. } => return Err(REMOTE_REFUSED.into()),
         };
         self.sink.send(Target::window(&label), Out::Layout(view));
@@ -1945,7 +1951,7 @@ impl AppCore {
     /// `wsh view` and `wsh edit` through a tunnel: an absolute path that the pane's own saved connection finds to be a
     /// regular file opens in a preview beside `pane`, in the editor when `edit` is set. The path is resolved on the pane's
     /// host over SFTP and never on this computer.
-    fn open_remote_file_beside(&self, label: &str, pane: PaneId, profile: &Profile, path: &str, edit: bool) -> Result<View, String> {
+    fn open_remote_file_beside(&self, pane: PaneId, profile: &Profile, path: &str, edit: bool) -> Result<(String, View), String> {
         if !path.starts_with('/') {
             return Err(WSH_NOT_ABSOLUTE.into());
         }
@@ -1954,19 +1960,47 @@ impl AppCore {
         if entry.kind != holzwave_core::files::Kind::File {
             return Err(WSH_NOT_A_FILE.into());
         }
-        self.focus_pane_in(label, pane)?;
-        self.block_open_edit_in(label, "right", BlockKind::Preview, &profile.id, path, edit)
+        self.preview_beside(pane, &profile.id, path, edit)
     }
 
     /// `wsh view` and `wsh edit` of a local pane: an absolute path of a file of this computer opens in a preview beside
     /// `pane`, in the editor when `edit` is set.
-    fn open_local_file_beside(&self, label: &str, pane: PaneId, path: &str, edit: bool) -> Result<View, String> {
+    fn open_local_file_beside(&self, pane: PaneId, path: &str, edit: bool) -> Result<(String, View), String> {
         let p = std::path::Path::new(path);
         if !p.is_absolute() || !p.is_file() {
             return Err(format!("{path}: no such file"));
         }
-        self.focus_pane_in(label, pane)?;
-        self.block_open_edit_in(label, "right", BlockKind::Preview, LOCAL, path, edit)
+        self.preview_beside(pane, LOCAL, path, edit)
+    }
+
+    /// Opens a preview of `path` of `source` beside `pane`, in the window that has the pane now, and answers that window's
+    /// label and view. The pane is looked up, put in focus and split under one lock, so it cannot close or move in between
+    /// and no other pane can take its place: what asked may have waited for a host, so nothing read before is trusted. A
+    /// refusal leaves the focus where it was.
+    fn preview_beside(&self, pane: PaneId, source: &str, path: &str, edit: bool) -> Result<(String, View), String> {
+        let block = Block { kind: BlockKind::Preview, source: source.to_owned(), path: path.to_owned(), edit };
+        // Checked before the pane is made (see `block_open_edit_in`).
+        self.blocks.assign(0, block.clone()).map_err(|e| e.to_string())?;
+        self.blocks.forget(0);
+        let label = self.pane_window(pane).ok_or(WSH_PANE_GONE)?;
+        let mut there = false;
+        let add = |set: &mut WindowSet| {
+            there = set.window_of(pane) == Some(label.as_str());
+            let before = set.layout(&label)?.tab().focus;
+            if !there {
+                return None;
+            }
+            set.edit(&label, |layout| layout.focus_pane(pane));
+            let made = set.split_focused(&label, Axis::Row);
+            if made.is_none() {
+                set.edit(&label, |layout| layout.focus_pane(before));
+            }
+            made
+        };
+        match self.grow_recorded_in(&label, add, |new| self.record_block(new, block))? {
+            Some((view, _)) => Ok((label, view)),
+            None => Err(if there { NO_ROOM_FOR_A_PANE } else { WSH_PANE_GONE }.to_owned()),
+        }
     }
 
     /// Tell the app where the resource folder of the package is, which holds the static `wsh` builds for Linux hosts
@@ -11940,6 +11974,8 @@ mod tests {
         dirs: Vec<String>,
         others: Vec<String>,
         seen: Mutex<Vec<String>>,
+        /// Run once while the next file is asked for: what a person does while a host takes its time to answer.
+        meanwhile: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     }
 
     impl Host {
@@ -11949,6 +11985,7 @@ mod tests {
                 dirs: vec!["/srv".into()],
                 others: vec!["/dev/null".into()],
                 seen: Mutex::default(),
+                meanwhile: Mutex::default(),
             })
         }
 
@@ -11972,6 +12009,10 @@ mod tests {
 
         fn stat(&self, path: &str) -> holzwave_core::Result<Entry> {
             lock(&self.seen).push(path.to_owned());
+            let meanwhile = lock(&self.meanwhile).take();
+            if let Some(meanwhile) = meanwhile {
+                meanwhile();
+            }
             let name = path.rsplit('/').next().unwrap_or(path).to_owned();
             let entry = |kind, size| Entry { name: name.clone(), kind, link: false, size, modified: Some(1), hidden: false };
             if let Some(bytes) = self.files.get(path) {
@@ -12395,6 +12436,37 @@ mod tests {
         let answer = through(&open, json!({"cmd": "view", "path": "/srv/a.txt"}));
         assert_eq!(answer, json!({"ok": false, "message": "this pane no longer runs a saved connection"}));
         assert!(t.core.blocks.views(&t.core.connections).is_empty());
+    }
+
+    #[test]
+    fn a_preview_asked_by_wsh_opens_beside_the_pane_that_asked_or_not_at_all() {
+        let t = ticked(&[("/srv/a.txt", "a")]);
+        let tunnel = crate::wsh_tunnel::tunnel_for(&t.core, t.remote).unwrap();
+        t.core.focus_pane(t.remote);
+
+        // The pane moves to a window of its own while the host is asked: the preview follows it there.
+        let core = t.core.clone();
+        let remote = t.remote;
+        *lock(&t.host.meanwhile) = Some(Box::new(move || {
+            core.tear_off_pane_in(MAIN_WINDOW, remote, false).unwrap();
+        }));
+        let panes_of_main = t.core.view().panes.len();
+        assert_eq!(through(&tunnel, json!({"cmd": "view", "path": "/srv/a.txt"}))["ok"], json!(true));
+        let window = t.core.pane_window(t.remote).unwrap();
+        assert_ne!(window, MAIN_WINDOW);
+        assert_eq!(t.core.view_in(&window).unwrap().panes.len(), 2, "the preview is beside the pane that asked");
+        assert_eq!(t.core.view().panes.len(), panes_of_main - 1, "and not where the pane was");
+
+        // The pane closes while the host is asked: nothing opens anywhere.
+        let core = t.core.clone();
+        let from = window.clone();
+        *lock(&t.host.meanwhile) = Some(Box::new(move || {
+            core.close_pane_in(&from, remote).unwrap();
+        }));
+        let before = (t.core.view().panes.len(), t.core.blocks.views(&t.core.connections).len());
+        let answer = through(&tunnel, json!({"cmd": "view", "path": "/srv/a.txt"}));
+        assert_eq!(answer, json!({"ok": false, "message": "this pane is not open any more"}));
+        assert_eq!((t.core.view().panes.len(), t.core.blocks.views(&t.core.connections).len()), before);
     }
 
     #[test]
