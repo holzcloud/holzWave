@@ -23,8 +23,8 @@ use crate::layout::{LoadStatus, PaneId};
 use crate::pane::PaneSpec;
 use crate::platform::Os;
 use crate::pool::{Connection, SessionPool};
-use crate::persist::{read_limited, write_atomic};
-use crate::profiles::{Auth, Kind, Profile, Profiles, no_connection};
+use crate::persist::{backup_bad, read_limited, write_atomic};
+use crate::profiles::{Auth, Kind, Profile, Profiles, keep_unread, no_connection};
 use crate::secret_targets::SecretTargets;
 use crate::secrets::SecretStore;
 use crate::ssh::{HostKeyAnswer, HostKeyRound, PromptAnswer, PromptRound, Prompter, SshAuth, SshTarget};
@@ -156,6 +156,23 @@ pub const AGENT_HAS_NO_SECRET: &str = "an agent login has no password or passphr
 /// Said when a password or code is saved for a connection whose login is answered by the person each time.
 pub const INTERACTIVE_HAS_NO_SECRET: &str = "an interactive login has no saved password or code";
 
+/// The assignments in the file at `path`. A file that cannot be used is kept as `.bad` before the next change writes it
+/// anew; so is a usable one when `list_was_reset`, because every assignment is dropped then.
+fn read_panes(path: &Path, list_was_reset: bool) -> HashMap<PaneId, String> {
+    let (map, kept) = match read_limited(path, MAX_PANES_BYTES) {
+        Ok(None) => return HashMap::new(),
+        Ok(Some(bytes)) => match serde_json::from_slice::<HashMap<String, String>>(&bytes) {
+            Ok(map) => (map, if list_was_reset { backup_bad(path).map(drop) } else { Ok(()) }),
+            Err(_) => (HashMap::new(), backup_bad(path).map(drop)),
+        },
+        Err(e) => (HashMap::new(), keep_unread(path, &e)),
+    };
+    if let Err(e) = kept {
+        eprintln!("holzwave: cannot keep a copy of {PANES_FILE}: {e}");
+    }
+    map.into_iter().filter_map(|(k, v)| k.parse::<PaneId>().ok().map(|k| (k, v))).collect()
+}
+
 /// The prompter of one saved connection: it puts the connection's id into every round before it goes on to the program's
 /// prompter, so the dialog names the connection from the person's own list and never by what the server calls itself. A
 /// jump host's login has its own, with the jump host's id.
@@ -205,15 +222,10 @@ impl Connections {
     /// assignment of any other pane, or to a connection that no longer exists, is dropped.
     pub fn load(dir: &Path, secrets: Arc<dyn SecretStore>, home: Option<PathBuf>, live_panes: &[PaneId]) -> (Self, LoadStatus) {
         let (profiles, status) = Profiles::load(dir);
-        let mut panes: HashMap<PaneId, String> = match read_limited(&dir.join(PANES_FILE), MAX_PANES_BYTES) {
-            Ok(Some(bytes)) => serde_json::from_slice::<HashMap<String, String>>(&bytes)
-                .map(|map| map.into_iter().filter_map(|(k, v)| k.parse::<PaneId>().ok().map(|k| (k, v))).collect())
-                .unwrap_or_default(),
-            _ => HashMap::new(),
-        };
+        let list_was_reset = matches!(status, LoadStatus::Reset(_));
+        let mut panes = read_panes(&dir.join(PANES_FILE), list_was_reset);
         panes.retain(|pane, id| live_panes.contains(pane) && profiles.get(id).is_some());
         let records = SecretTargets::new(dir);
-        let list_was_reset = matches!(status, LoadStatus::Reset(_));
         let me = Self { dir: dir.to_path_buf(), os: Os::current(), home, profiles: Mutex::new(profiles), secrets, records, list_was_reset, panes: Mutex::new(panes), snapshots: AtomicU64::new(0), save_gate: Mutex::new(0), generation: AtomicU64::new(0), pool: SessionPool::new(), prompter: Mutex::new(None) };
         me.record_earlier(&me.profiles());
         (me, status)
@@ -862,6 +874,36 @@ mod tests {
             assert_eq!(spec.program, "docker");
             let _ = fs::remove_dir_all(&d);
         }
+    }
+
+    #[test]
+    fn a_pane_file_that_cannot_be_used_is_kept_before_it_is_written_again() {
+        let too_big = vec![b' '; usize::try_from(MAX_PANES_BYTES).unwrap() + 1];
+        for (tag, content) in [("garbage", b"not json".to_vec()), ("oversized", too_big)] {
+            let d = dir(&format!("panes-{tag}"));
+            fs::create_dir_all(&d).unwrap();
+            fs::write(d.join(PANES_FILE), &content).unwrap();
+            let (c, _) = manager(&d, &[1]);
+            let id = c.save(profile("Talos"), SecretChange::Keep).unwrap().profile.id;
+            c.assign(1, &id).unwrap();
+            assert!(fs::read(d.join("pane_connections.json.bad")).unwrap() == content, "{tag}: the original is kept");
+            let _ = fs::remove_dir_all(&d);
+        }
+    }
+
+    #[test]
+    fn the_assignments_are_kept_when_the_connection_list_was_reset() {
+        let d = dir("panes-reset");
+        let (c, _) = manager(&d, &[1]);
+        let id = c.save(profile("Talos"), SecretChange::Keep).unwrap().profile.id;
+        c.assign(1, &id).unwrap();
+        let assigned = fs::read(d.join(PANES_FILE)).unwrap();
+        fs::write(d.join("connections.json"), "not json").unwrap();
+        let (again, _) = manager(&d, &[1]);
+        let other = again.save(profile("Other"), SecretChange::Keep).unwrap().profile.id;
+        again.assign(1, &other).unwrap();
+        assert_eq!(fs::read(d.join("pane_connections.json.bad")).unwrap(), assigned, "the list's copy has its assignments beside it");
+        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]

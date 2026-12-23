@@ -54,7 +54,7 @@ against scratch directories and never touch the real one.
 | `remote_panes.json` | which pane shows which session of that server: pane ids and session numbers only, no address, title or token (at most 64 KiB and 1024 entries) | when a pane attaches to a session or closes | yes, never synced |
 | `connections.json` | the saved SSH, WSL and Docker connections, without secrets | when a connection is saved or deleted | no |
 | `secret_targets.json` | what each saved password or passphrase was saved for: the login method, and the id, host, port and user of the connection and of its jump hosts; no secret; readable by you only (at most 1 MiB) | when a password or passphrase is saved, removed or arrives with the sync, and once for those an earlier version saved | yes, never synced |
-| `pane_connections.json` | which pane runs which connection | when it changes | yes (the assignments travel inside the layout, see [sync.md](sync.md)) |
+| `pane_connections.json` | which pane runs which connection (at most 256 KiB; a file that cannot be used, and the file beside a connection list that was reset, is kept as `.bad`) | when it changes | yes (the assignments travel inside the layout, see [sync.md](sync.md)) |
 | `known_hosts` | the host keys SSH has learned (OpenSSH format) | when a new host is trusted | yes |
 | `pane_blocks.json` | which pane shows a file browser, a preview, the system monitor or a chat, of which source and path (for a chat the path is the id of its conversation and the messages are not in this file) | when it changes | yes (the blocks of a saved connection and the monitor travel inside the layout, see [sync.md](sync.md)) |
 | `ai.json` | the AI provider profiles, without keys | when a profile is saved or deleted | yes |

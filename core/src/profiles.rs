@@ -504,16 +504,8 @@ impl Profiles {
             Ok(None) => return (Profiles::default(), LoadStatus::Clean),
             Err(e) => {
                 let mut reason = read_error_words(FILE, MAX_BYTES, &e);
-                // Kept before the next save can write over it. Anything but a regular file holds nothing of the person's.
-                if path.is_file() {
-                    let moved = || fs::rename(&path, bad_path(&path));
-                    let kept = match e.kind() {
-                        io::ErrorKind::InvalidData => moved(),
-                        _ => backup_bad(&path).map(drop).or_else(|_| moved()),
-                    };
-                    if let Err(e) = kept {
-                        reason.push_str(&format!("; and it could not be kept: {e}"));
-                    }
+                if let Err(e) = keep_unread(&path, &e) {
+                    reason.push_str(&format!("; and it could not be kept: {e}"));
                 }
                 return (Profiles::default(), LoadStatus::Reset(reason));
             }
@@ -536,6 +528,19 @@ impl Profiles {
     pub fn save(&self, dir: &Path) -> io::Result<()> {
         fs::create_dir_all(dir)?;
         write_atomic(&dir.join(FILE), self.to_json().as_bytes())
+    }
+}
+
+/// Keep a file that could not be read as `.bad`, before the next save can write over it. An oversized one is moved
+/// without being read. Anything but a regular file holds nothing of the person's and is left alone.
+pub(crate) fn keep_unread(path: &Path, error: &io::Error) -> io::Result<()> {
+    if !path.is_file() {
+        return Ok(());
+    }
+    let moved = || fs::rename(path, bad_path(path));
+    match error.kind() {
+        io::ErrorKind::InvalidData => moved(),
+        _ => backup_bad(path).map(drop).or_else(|_| moved()),
     }
 }
 
