@@ -146,6 +146,27 @@ fn wait_until(what: &str, secs: u64, condition: impl FnMut() -> bool) {
     assert!(common::wait_until(Duration::from_secs(secs), condition), "no {what} within {secs} s");
 }
 
+/// Ask for listings behind a paused pane until one is not answered, and hand out where its answer will arrive. The files
+/// are held only once the server has filled the channel behind the pause, which takes as long as the machine takes, so
+/// there is no fixed time to wait for. An answered listing before that is the whole one.
+fn a_listing_that_waits(files: SftpSource, root: &str) -> mpsc::Receiver<usize> {
+    let files = Arc::new(files);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let (files, root) = (files.clone(), root.to_owned());
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(names(&files, &root).len());
+        });
+        match rx.recv_timeout(Duration::from_secs(1)) {
+            Err(mpsc::RecvTimeoutError::Timeout) => return rx,
+            answered => assert_eq!(answered, Ok(2)),
+        }
+        assert!(Instant::now() < deadline, "the listing did not wait for the pane");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 // ---- the tracer -------------------------------------------------------------------------------------------------
 
 #[test]
@@ -490,14 +511,7 @@ fn the_files_wait_while_a_pane_catches_up_and_then_go_on() {
     input.write_all(b"flood\n").unwrap();
     wait_until("the pause", 20, || link.backlog_bytes() >= HIGH_WATER);
 
-    // Long enough for the server to fill the channel behind the pause; a listing asked for then waits for the pane.
-    std::thread::sleep(Duration::from_millis(500));
-    let root = w.root().to_owned();
-    let (tx, rx) = mpsc::channel();
-    std::thread::spawn(move || {
-        let _ = tx.send(names(&files, &root).len());
-    });
-    assert!(rx.recv_timeout(Duration::from_secs(1)).is_err(), "the listing did not wait for the pane");
+    let rx = a_listing_that_waits(files, w.root());
     assert!(link.backlog_bytes() < MAX_BACKLOG / 2, "the server was not slowed down: {}", link.backlog_bytes());
 
     let (seen, tail) = read_until(reader, "flood done\r\n", 60);
@@ -524,9 +538,8 @@ fn a_pane_that_never_reads_holds_the_files_only_until_the_stall_limit() {
     wait_until("the pause", 20, || link.backlog_bytes() >= HIGH_WATER);
 
     let paused = Instant::now();
-    // Long enough for the server to fill the channel behind the pause.
-    std::thread::sleep(Duration::from_millis(500));
-    assert_eq!(names(&files, w.root()).len(), 2);
+    let listing = a_listing_that_waits(files, w.root());
+    assert_eq!(listing.recv_timeout(STALL_LIMIT + Duration::from_secs(20)).expect("the listing"), 2);
     assert_eq!(run(&exec, "echo after"), "ran:echo after");
     let held = paused.elapsed();
     assert!(held < STALL_LIMIT + Duration::from_secs(15), "the files were held for {held:?}");
