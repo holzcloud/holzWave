@@ -173,8 +173,10 @@ impl PromptHost {
 
 impl Prompter for PromptHost {
     fn ask(&self, round: PromptRound) -> PromptAnswer {
-        // The title is the person's own: no saved connection with this id, no dialog.
-        let Some((connection, host)) = (self.lookup)(&round.connection) else { return PromptAnswer::Cancelled };
+        // The title is the person's own, and it has to name the host that gets the answer: a connection that is gone, or
+        // that was changed while it logged in, is not asked about.
+        let saved = (self.lookup)(&round.connection).filter(|(_, host)| *host == round.host);
+        let Some((connection, host)) = saved else { return PromptAnswer::Cancelled };
         let lines = round.prompts.len();
         let raised = self.raise(
             |to| Pending::Login { to, lines },
@@ -277,8 +279,8 @@ mod tests {
     fn round(connection: &str) -> PromptRound {
         PromptRound {
             connection: connection.into(),
-            // What the server called itself must never reach the title: a different host here.
-            host: "evil.example".into(),
+            // The host the login goes to, as the core takes it from the saved connection.
+            host: "talos.example".into(),
             name: "Two-factor".into(),
             instructions: "Enter the code.".into(),
             prompts: vec![PromptLine { text: "Password:".into(), echo: false }, PromptLine { text: "Code:".into(), echo: true }],
@@ -391,6 +393,17 @@ mod tests {
         let answer = host.ask(round(""));
         assert!(matches!(answer, PromptAnswer::Cancelled));
         assert!(log.events().is_empty(), "no dialog without a saved connection");
+        assert_eq!(host.waiting(), 0);
+    }
+
+    #[test]
+    fn a_question_for_a_connection_that_now_points_elsewhere_is_not_shown() {
+        let (host, log) = host(Duration::from_secs(30));
+        // The connection was changed while it logged in: its title would name another host than the one that gets the answer.
+        let mut moved = round("talos");
+        moved.host = "old.example".into();
+        assert!(matches!(host.ask(moved), PromptAnswer::Cancelled));
+        assert!(log.events().is_empty(), "no dialog");
         assert_eq!(host.waiting(), 0);
     }
 

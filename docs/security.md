@@ -41,6 +41,8 @@ These are fixed in the source and are not in a release yet. 0.0.2 and earlier do
 - A server that took no input, or left the request for a channel unanswered, could keep an SSH pane from closing,
   and so could another login of the same connection after it was lost.
 - A `wsh` request from a pane was still answered after its connection had been moved behind another jump host.
+- A login question could be titled with a host other than the one the answer went to, when the connection was
+  changed while it logged in. Such a question is not shown.
 - Input typed while an SSH connection was down could reach the new shell cut, without a word, and so could input that
   had queued up for the old shell.
 - The sizes named by a holzWave server queued without bound and could bypass the pacing of frames.

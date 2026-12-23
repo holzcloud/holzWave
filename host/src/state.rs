@@ -6485,9 +6485,10 @@ mod tests {
         let prompter: Arc<dyn Prompter> = prompter.clone();
         let asking = std::thread::spawn(move || {
             prompter.ask(PromptRound {
-                // Whatever the core's own adapter stamps wins: this is what a server would like the dialog to say.
+                // Whatever the core's own adapter stamps wins: this is what a server would like the dialog to say. The host
+                // is the one the login goes to, which the core takes from the saved connection.
                 connection: "evil".into(),
-                host: "evil.example".into(),
+                host: "talos.example".into(),
                 name: "Login".into(),
                 instructions: String::new(),
                 prompts: vec![PromptLine { text: "Code:".into(), echo: false }],
