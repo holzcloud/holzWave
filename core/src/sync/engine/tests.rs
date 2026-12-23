@@ -2962,3 +2962,18 @@ fn a_damaged_record_of_a_run_is_kept_before_it_is_written_anew() {
     connect(&srv, &a, "pw").unwrap().sync_once().unwrap();
     assert_eq!(fs::read_to_string(a.dir.join("sync_state.json.bad")).unwrap(), "{\"files\": cut");
 }
+
+#[test]
+fn the_highest_counter_a_blob_can_carry_does_not_wrap() {
+    let srv = server();
+    let a = device("a-counter-end");
+    put(&a, "settings.json", r#"{"font_size":14}"#);
+    connect(&srv, &a, "pw").unwrap().sync_once().unwrap();
+    plant_at(&srv, &a, "settings.json", u64::MAX, br#"{"font_size":15}"#);
+    connect(&srv, &a, "pw").unwrap().sync_once().unwrap();
+    // The next edit is sent with the same count; nothing overflows and nothing starts over at zero.
+    put(&a, "settings.json", r#"{"font_size":16}"#);
+    let report = connect(&srv, &a, "pw").unwrap().sync_once().unwrap();
+    assert_eq!((report.uploaded, report.errors), (vec!["settings.json".to_owned()], Vec::new()));
+    assert_eq!(counter(&a, "settings.json"), u64::MAX);
+}

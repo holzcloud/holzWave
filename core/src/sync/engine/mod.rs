@@ -1365,9 +1365,9 @@ impl<B: Backend, S: Source> Syncer<B, S> {
                 return Ok(());
             }
             if let (true, None, Some(etag)) = (send_delete, &fetched, &verified) {
-                match self.upload(name, TOMBSTONE, base + 1, Some(etag)) {
+                match self.upload(name, TOMBSTONE, base.saturating_add(1), Some(etag)) {
                     Ok((new_etag, sum)) => {
-                        self.remember_deleted(name, base + 1, &new_etag, &sum);
+                        self.remember_deleted(name, base.saturating_add(1), &new_etag, &sum);
                         report.deleted.push(name.to_owned());
                         report.uploaded.push(name.to_owned());
                         return Ok(());
@@ -1407,7 +1407,7 @@ impl<B: Backend, S: Source> Syncer<B, S> {
                         // A file changed here beats the deletion: it goes back over the tombstone.
                         Some(bytes) => {
                             report.conflicts.push(name.to_owned());
-                            let counter = f.stamp.counter.max(base) + 1;
+                            let counter = f.stamp.counter.max(base).saturating_add(1);
                             match self.upload(name, bytes, counter, Some(&f.etag)) {
                                 Ok((new_etag, sum)) => {
                                     self.remember(name, counter, &new_etag, &sum, &compared_digest(name, bytes));
@@ -1454,9 +1454,9 @@ impl<B: Backend, S: Source> Syncer<B, S> {
                 // Only the local file changed: send it, over the version just read (or as a new name).
                 (Some(bytes), None, true) => {
                     let etag = verified.or_else(|| remote.as_ref().map(|r| r.etag.clone()));
-                    match self.upload(name, bytes, base + 1, etag.as_deref()) {
+                    match self.upload(name, bytes, base.saturating_add(1), etag.as_deref()) {
                         Ok((etag, sum)) => {
-                            self.remember(name, base + 1, &etag, &sum, &compared_digest(name, bytes));
+                            self.remember(name, base.saturating_add(1), &etag, &sum, &compared_digest(name, bytes));
                             report.uploaded.push(name.to_owned());
                             return Ok(());
                         }
@@ -1475,7 +1475,7 @@ impl<B: Backend, S: Source> Syncer<B, S> {
                     return Ok(());
                 }
                 (Some(bytes), Some(f), true) => {
-                    let mine = Stamp { counter: base + 1, time: now(), device: self.state.device() };
+                    let mine = Stamp { counter: base.saturating_add(1), time: now(), device: self.state.device() };
                     let theirs_wins = (f.stamp.counter, f.stamp.time) > (mine.counter, mine.time);
                     report.conflicts.push(name.to_owned());
                     if theirs_wins {
@@ -1486,7 +1486,7 @@ impl<B: Backend, S: Source> Syncer<B, S> {
                         return Ok(());
                     }
                     self.backend.put(&format!("{BACKUPS}/{}", backup_file(name, &f.stamp)), &f.blob, &Cond::Any)?;
-                    let counter = f.stamp.counter.max(base) + 1;
+                    let counter = f.stamp.counter.max(base).saturating_add(1);
                     match self.upload(name, bytes, counter, Some(&f.etag)) {
                         Ok((new_etag, sum)) => {
                             self.remember(name, counter, &new_etag, &sum, &compared_digest(name, bytes));
