@@ -35,6 +35,7 @@ These are fixed in the source and are not in a release yet. 0.0.2 and earlier do
 - A search in a large history could use up the memory of the app.
 - Unstyled text in equal default colours was not reported as hidden.
 - A resize during a search in a large history could freeze a pane.
+- A damaged record of the last sync run was written anew without a copy.
 - With a proxy named in the environment, a plain `http` request to a sync target or a server on this computer went to
   the proxy, with the password or the token. It now goes to this computer only.
 - The copies the sync keeps in `sync-conflicts/`, the connection list among them, could be read by other users of the

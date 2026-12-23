@@ -41,7 +41,7 @@ use crate::connections::PANES_FILE;
 use crate::integrate::args::{EnvName, ProfileId};
 use crate::integrate::profiles::{self, IntegrationProfiles};
 use crate::layout::{LoadStatus, PaneId};
-use crate::persist::{read_limited, write_atomic, write_atomic_private};
+use crate::persist::{backup_bad, read_limited, write_atomic, write_atomic_private};
 use crate::profiles::Profiles;
 use crate::secret_targets::SecretTargets;
 use crate::secrets::SecretStore;
@@ -1029,7 +1029,11 @@ struct State {
 impl State {
     fn load(dir: &Path) -> Result<State> {
         let mut state: State = match read_limited(&dir.join(STATE), 1 << 20)? {
-            Some(b) => serde_json::from_slice(&b).unwrap_or_default(),
+            Some(b) => serde_json::from_slice(&b).unwrap_or_else(|_| {
+                // The run starts without a record and writes one; what was there is kept.
+                let _ = backup_bad(&dir.join(STATE));
+                State::default()
+            }),
             None => State::default(),
         };
         if unhex(&state.device).is_none_or(|d| d.len() != 16) {

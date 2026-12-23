@@ -2951,3 +2951,14 @@ fn a_kept_copy_is_readable_by_its_owner_only() {
     connect(&srv, &d, "pw").unwrap().sync_once().unwrap();
     assert_eq!(modes(&d), vec![0]);
 }
+
+#[test]
+fn a_damaged_record_of_a_run_is_kept_before_it_is_written_anew() {
+    let srv = server();
+    let a = device("a-damaged-record");
+    put(&a, "settings.json", "{}");
+    connect(&srv, &a, "pw").unwrap().sync_once().unwrap();
+    write_atomic(&a.dir.join("sync_state.json"), b"{\"files\": cut").unwrap();
+    connect(&srv, &a, "pw").unwrap().sync_once().unwrap();
+    assert_eq!(fs::read_to_string(a.dir.join("sync_state.json.bad")).unwrap(), "{\"files\": cut");
+}
