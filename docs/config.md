@@ -1383,6 +1383,8 @@ What a schema cannot say, and the loader still checks:
 - a file that names the same key twice is refused;
 - a link of more than 2048 bytes is refused, and the schema counts characters, so it accepts some of them;
 - an id taken from the file name (a file without an `id`) must follow the id rule too;
+- a command or a link with a character that hides or reorders text (a direction override, a zero-width space) is refused,
+  so what you read is what is pasted; emoji sequences and right-to-left scripts are not affected;
 - the limits that lie outside one document: at most 24 widgets are shown (the two built-in ones count) and a file is at most
   64 KiB.
 

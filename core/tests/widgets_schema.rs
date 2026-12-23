@@ -1037,6 +1037,10 @@ fn the_loader_and_the_schema_agree_at_every_edge_of_the_character_classes() {
         same_verdict(&format!("a title that starts with {at}"), &note(&format!("{c}b")).to_string());
         let label = one_item(json!({ "label": format!("a{c}b"), "command": "ls" }));
         same_verdict(&format!("a label around {at}"), &label.to_string());
+        // Where the text is used, the loader alone refuses what hides or reorders it (a named gap of the schema).
+        if holzwave_core::safetext::is_invisible(*c) {
+            continue;
+        }
         same_verdict(&format!("a command around {at}"), &one_item(command_item(&format!("l{c}s"))).to_string());
         same_verdict(&format!("a command of {at} only"), &one_item(command_item(&c.to_string())).to_string());
         same_verdict(&format!("a link around {at}"), &one_item(url_item(&format!("https://a{c}b"))).to_string());
@@ -1051,19 +1055,28 @@ fn the_loader_and_the_schema_agree_at_every_edge_of_the_character_classes() {
 }
 
 #[test]
-fn format_characters_are_accepted_by_both_and_stay_pinned() {
-    // This pins today's behaviour and is not an endorsement. A bidirectional override or a zero-width character is not
-    // a control character, so the loader accepts it and the schema describes it. Refusing format characters is a
-    // change of the loader and a new version of the schema, and this test is where that change shows.
-    for (name, c) in [("a right-to-left override", 0x202e), ("a zero-width space", 0x200b)] {
+fn format_characters_stay_in_names_and_are_refused_where_the_text_is_used() {
+    // A title and a label are only shown, and the page removes what hides or reorders text before it shows them. A
+    // command is pasted on the prompt and a link is handed to the system as it is written, so the loader refuses both
+    // when they hold such a character. The schema cannot state the rule (a joiner is judged by its neighbours).
+    for (name, c) in [("a right-to-left override", 0x202e), ("a zero-width space", 0x200b), ("a line separator", 0x2028)] {
         let word = format!("a{}b", ch(c));
         assert!(same_verdict(&format!("a title with {name}"), &note(&word).to_string()), "{name} in a title");
         let label = one_item(json!({ "label": word, "command": "ls" }));
         assert!(same_verdict(&format!("a label with {name}"), &label.to_string()), "{name} in a label");
-        let command = one_item(command_item(&word));
-        assert!(same_verdict(&format!("a command with {name}"), &command.to_string()), "{name} in a command");
+        let command = one_item(command_item(&word)).to_string();
+        assert!(loader_verdict(&command).is_err(), "{name} in a command");
+        if c != 0x2028 {
+            let link = one_item(url_item(&format!("https://example.org/{word}"))).to_string();
+            assert!(loader_verdict(&link).is_err(), "{name} in a link");
+        }
     }
     assert!(same_verdict("a title of the byte order mark alone", &note(&ch(0xfeff).to_string()).to_string()));
+    // Text that needs a joiner or a selector is kept: a family emoji, and Persian with a non-joiner.
+    for word in ["echo \u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}", "echo \u{0645}\u{06CC}\u{200C}\u{0631}"] {
+        let command = one_item(command_item(word)).to_string();
+        assert!(same_verdict("a command with a joiner between letters", &command), "{word:?}");
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1117,6 +1130,13 @@ static GAPS: LazyLock<Vec<Gap>> = LazyLock::new(|| {
             stem: "Bad Name",
             why: "a document without an id takes the file name, which is not part of the document",
         },
+        Gap {
+            name: "a command that hides or reorders text",
+            doc_phrase: "a character that hides or reorders text",
+            text: one_item(command_item(&format!("ls {}txt", ch(0x202e)))).to_string(),
+            stem: "widget",
+            why: "whether a joiner or a selector hides text depends on its neighbours, which a pattern does not state",
+        },
     ]
 });
 
@@ -1129,7 +1149,7 @@ fn each_gap_is_real_and_no_other_document_is_one() {
         assert!(widgets::parse(&gap.text, gap.stem).is_err(), "the loader must refuse the gap {}", gap.name);
         assert!(!corpus_texts.contains(&gap.text), "the gap {} is also in the corpus", gap.name);
     }
-    assert_eq!(GAPS.len(), 3, "a new gap needs its own sentence in the schema description and in docs/config.md");
+    assert_eq!(GAPS.len(), 4, "a new gap needs its own sentence in the schema description and in docs/config.md");
 }
 
 #[test]

@@ -7,7 +7,8 @@
 //! a list of labelled commands and links: a command is put on the prompt (never run), a link is opened by the system.
 //! Two exist from the start (`notes`, `pomodoro`); a person adds more as `widgets/<id>.json` in the app folder. Every file
 //! is validated field by field and one that is not valid is left out with a note, so a hand edit can break its own widget
-//! and nothing else. Nothing in a widget runs: no script, no HTML, no URL scheme but http and https.
+//! and nothing else. Nothing in a widget runs: no script, no HTML, no URL scheme but http and https. A command and a link
+//! hold no character that hides or reorders text ([`crate::safetext`]), so what the person reads is what is pasted.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -16,7 +17,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::persist::{read_limited, write_atomic};
-use crate::{Error, Result};
+use crate::{Error, Result, safetext};
 
 pub const DIR: &str = "widgets";
 pub const NOTES_FILE: &str = "widget_notes.json";
@@ -87,6 +88,12 @@ fn plain(text: &str, max: usize) -> bool {
     !text.trim().is_empty() && text.chars().count() <= max && !text.chars().any(char::is_control)
 }
 
+/// Whether `text`, which is pasted or opened as it is written, holds nothing that hides or reorders it: what the person
+/// reads is then what runs.
+fn shows_what_it_holds(text: &str) -> bool {
+    safetext::clean(text) == text
+}
+
 /// A widget id: lowercase letters, digits, `-` and `_`.
 pub fn valid_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 32 && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
@@ -142,8 +149,10 @@ pub fn parse(text: &str, stem: &str) -> std::result::Result<WidgetDef, String> {
                     return Err(format!("item {at}: the label is empty, over 60 characters or has a control character"));
                 }
                 match (&item.command, &item.url) {
-                    (Some(c), None) if plain(c, MAX_COMMAND) => {}
-                    (None, Some(u)) if valid_url(u) => {}
+                    (Some(c), None) if plain(c, MAX_COMMAND) && shows_what_it_holds(c) => {}
+                    (None, Some(u)) if valid_url(u) && shows_what_it_holds(u) => {}
+                    (Some(c), None) if plain(c, MAX_COMMAND) => return Err(format!("item {at}: the command has a character that hides or reorders text")),
+                    (None, Some(u)) if valid_url(u) => return Err(format!("item {at}: the url has a character that hides or reorders text")),
                     (Some(_), None) => return Err(format!("item {at}: the command is empty, too long or has a control character (one line only)")),
                     (None, Some(_)) => return Err(format!("item {at}: the url must be http or https, without spaces")),
                     _ => return Err(format!("item {at}: give either a command or a url")),
