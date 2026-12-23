@@ -401,6 +401,58 @@ fn a_key_is_refused_for_an_address_it_was_not_set_for() {
     fs::remove_dir_all(&dir).expect("remove scratch directory");
 }
 
+#[test]
+fn a_key_follows_no_change_of_scheme_host_preset_or_gateway_address_and_no_reused_id() {
+    let store = CountingStore::new();
+    let vault = KeyVault::new(store.clone());
+    let mut config = AiConfig::default();
+    let id = config.upsert(input("https://127.0.0.1:8443/v1")).expect("a profile");
+    config.set_key(&vault, &id, KeySlot::Provider, key(CANARY)).expect("the key is saved");
+    config.resolve(&id, &vault, false).expect("the key fits its own address");
+
+    let changed = |mut next: ProfileInput| {
+        next.id = Some(id.clone());
+        next
+    };
+    for (what, next) in
+        [("another scheme", input("http://127.0.0.1:8443/v1")), ("another host", input("https://localhost:8443/v1"))]
+    {
+        config.upsert(changed(next)).expect(what);
+        let error = config.resolve(&id, &vault, false).expect_err(what);
+        assert_eq!(error, ResolveError::KeyScope(KeySlot::Provider), "{what}");
+    }
+    // The preset of a saved profile cannot change at all, so its key cannot reach another preset's address.
+    let preset = ProfileInput::new("Local", Preset::OpenAi);
+    assert_eq!(config.upsert(changed(preset)), Err(ProfileError::PresetChange));
+
+    // A new profile under the id of an old one, whose keychain entry was left behind, reads no key.
+    let server = hello_server();
+    let mut fresh = AiConfig::default();
+    let again = fresh.upsert(input(&format!("{}/v1", server.base()))).expect("a profile");
+    assert_eq!(again, id);
+    let gets = store.gets.load(Ordering::SeqCst);
+    send(&fresh, &again, &vault).expect("resolves").result.expect("sent without a key");
+    assert_eq!(server.seen()[0].header("authorization"), None);
+    assert_eq!(store.gets.load(Ordering::SeqCst), gets, "the entry was not even read");
+
+    // The token of a gateway is bound the same way.
+    let gateway = |base: &str| {
+        let mut next = ProfileInput::new("Gateway", Preset::CloudflareGateway);
+        next.base_url = base.to_owned();
+        next.acknowledge_gateway = true;
+        next
+    };
+    let through = config.upsert(gateway("https://gateway.example.test/v1/a/g/anthropic")).expect("a gateway");
+    config.set_key(&vault, &through, KeySlot::Gateway, key(CANARY)).expect("the token is saved");
+    config.resolve(&through, &vault, false).expect("the token fits its own address");
+    let mut moved = gateway("https://other.example.test/v1/a/g/anthropic");
+    moved.id = Some(through.clone());
+    config.upsert(moved).expect("moved");
+    let error = config.resolve(&through, &vault, false).expect_err("the token belongs to another address");
+    assert_eq!(error, ResolveError::KeyScope(KeySlot::Gateway));
+    assert!(!shown(&error).contains(CANARY) && !error.to_string().contains(CANARY));
+}
+
 // ---- the file -------------------------------------------------------------------------------------------
 
 #[test]

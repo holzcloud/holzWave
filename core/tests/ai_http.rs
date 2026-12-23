@@ -22,9 +22,9 @@ use std::time::{Duration, Instant};
 
 use common::fake_http::{Ending, FakeHttp, Reply};
 use holzwave_core::ai::http::{
-    Call, Exchange, Frame, Framing, Header, Http, HttpConfig, NetworkPolicy, Origin, Outcome, ProxyPolicy, Refusal,
+    Call, ClientOptions, Exchange, Frame, Framing, Header, Http, HttpConfig, NetworkPolicy, Origin, Outcome, ProxyPolicy, Refusal,
     Rejection, Resolver, RetryPolicy, Scheme, SecretHeader, Target, classify_ip, proxy_for, retries_phrase,
-    retries_status, status_error, transport_phrase,
+    retries_status, status_error, transport_phrase, build_client,
 };
 use holzwave_core::ai::provider::{
     AiError, CancelToken, ChatRequest, Completion, Detail, ErrorClass, Flow, Provider, StreamEvent,
@@ -813,6 +813,41 @@ fn loopback_and_lan_use_no_proxy_and_cloud_follows_the_system() {
     assert_eq!(proxy_for(Locality::Lan), ProxyPolicy::Direct);
     assert_eq!(proxy_for(Locality::OnDevice), ProxyPolicy::Direct);
     assert_eq!(proxy_for(Locality::Cloud), ProxyPolicy::System);
+}
+
+/// Marks the run of the test below in a process whose environment names a proxy.
+const PROXIED: &str = "HW_AI_TEST_PROXIED";
+
+#[test]
+fn a_request_to_this_computer_never_goes_to_a_proxy_named_in_the_environment() {
+    if std::env::var_os(PROXIED).is_some() {
+        let fake = FakeHttp::start(vec![good_stream(), good_stream()]);
+        let http = http_with(&StubResolver::answering(&[&["127.0.0.1"]]));
+        let literal = Target::parse(&fake.base(), false).expect("accepted");
+        post_to(&http, &literal, NetworkPolicy::new(false, false)).expect("directly");
+        let named = Target::parse(&format!("http://model.lan.test:{}", fake.port()), true).expect("accepted");
+        post_to(&http, &named, NetworkPolicy::new(true, false)).expect("directly");
+        assert_eq!(fake.accepted(), 2);
+        // The control: a client that follows the environment does send its request to the proxy.
+        let client = build_client(&ClientOptions::new(false, ProxyPolicy::System)).expect("a client");
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("a runtime");
+        let control = async { client.get("http://proxy-control.invalid/").send().await };
+        runtime.block_on(control).expect("answered by the proxy");
+        return;
+    }
+    let proxy = FakeHttp::start(vec![good_stream()]);
+    let mut child = std::process::Command::new(std::env::current_exe().expect("the path of this test binary"));
+    child
+        .args(["a_request_to_this_computer_never_goes_to_a_proxy_named_in_the_environment", "--exact"])
+        .env(PROXIED, "1");
+    for name in ["ALL_PROXY", "all_proxy", "HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy"] {
+        child.env(name, proxy.base());
+    }
+    child.env_remove("NO_PROXY").env_remove("no_proxy");
+    let out = child.output().expect("the child run starts");
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success() && said.contains("1 passed"), "the run did not happen: {said}");
+    assert_eq!(proxy.accepted(), 1, "the control only");
 }
 
 #[test]

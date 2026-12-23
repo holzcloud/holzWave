@@ -748,6 +748,37 @@ fn first_party_ai_code_prints_and_logs_nothing() {
     }
 }
 
+/// What makes a client of the HTTP library, and what turns its certificate check off.
+const CLIENT_SITES: [&str; 6] = [
+    "Client::builder",
+    "Client::new",
+    "ClientBuilder::new",
+    "reqwest::get",
+    "danger_accept_invalid_certs",
+    "danger_accept_invalid_hostnames",
+];
+
+#[test]
+fn the_http_client_of_the_ai_chat_is_built_in_one_place_only() {
+    let mut roots = vec!["core/src", "app/src-tauri/src", "host/src", "ipc/src", "wsh/src"];
+    let plugins = fs::read_dir(repo().join("plugins")).expect("the plugins folder");
+    let plugin_sources: Vec<String> = plugins.flatten().map(|entry| format!("plugins/{}/src", entry.file_name().to_string_lossy())).collect();
+    roots.extend(plugin_sources.iter().map(String::as_str));
+    let mut users = Vec::new();
+    for file in source_files(&roots) {
+        // The whole file but its comments: a test module that built a client of its own would be found too.
+        let source = fs::read_to_string(&file).expect("a source file");
+        let code: Vec<&str> = source.lines().filter(|line| !line.trim_start().starts_with("//")).collect();
+        if code.iter().any(|line| occurs_as_word(line, "reqwest")) {
+            let relative = file.strip_prefix(repo()).unwrap_or(&file).to_string_lossy().replace("/./", "/").replace("..", "");
+            users.push(relative.trim_start_matches('/').to_owned());
+        }
+    }
+    assert_eq!(users, ["core/src/ai/http.rs"], "the HTTP library of the AI chat is used in its one file");
+    let chokepoint = fs::read_to_string(repo().join("core/src/ai/http.rs")).expect("the chokepoint");
+    assert_eq!(hit_lines(&production_text(&chokepoint), &CLIENT_SITES), ["let mut builder = reqwest::Client::builder()"]);
+}
+
 #[test]
 fn the_source_scanners_flag_what_they_should_and_skip_comments_and_tests() {
     // A print in code is flagged; one in a comment, in a test module after the marker, or a word that only looks like a
