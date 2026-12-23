@@ -5452,6 +5452,18 @@ mod tests {
         assert_names_only(&notes, &dir.0, SESSION_FILE);
     }
 
+    #[test]
+    fn a_session_of_another_version_is_read_and_the_original_is_kept() {
+        let dir = Scratch::new("session-newer");
+        let path = dir.0.join(SESSION_FILE);
+        let text = r#"{"version": 9, "cwds": {}, "something_new": 1}"#;
+        std::fs::write(&path, text).expect("write");
+        let mut notes = Vec::new();
+        load_session_noting(&path, &mut |n| notes.push(n));
+        assert_names_only(&notes, &dir.0, SESSION_FILE);
+        assert_eq!(std::fs::read_to_string(dir.0.join("session.json.bad")).expect("a copy was kept"), text);
+    }
+
     /// A core whose panes run `program args` and whose events land in the returned recorder.
     fn core(program: &str, args: &[&str]) -> (Arc<AppCore>, Arc<Recorder>, Scratch) {
         let dir = Scratch::new("core");
