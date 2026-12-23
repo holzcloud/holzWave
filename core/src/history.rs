@@ -26,7 +26,8 @@ use crate::{Error, Result};
 
 /// The longest command that is kept, in bytes.
 pub const MAX_CMD: usize = 4096;
-/// The most rows the file holds; the oldest tenth goes when it is passed.
+/// The most rows the file holds; the oldest tenth, or all that is over if that is more, goes when it is passed. It is
+/// looked at when the file is opened and after every 500 additions.
 pub const MAX_ROWS: i64 = 100_000;
 /// The most hits a search returns.
 pub const MAX_HITS: usize = 200;
@@ -98,7 +99,11 @@ impl History {
             use std::os::unix::fs::PermissionsExt;
             let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
         }
-        Self::with(conn)
+        let history = Self::with(conn)?;
+        // The count of additions lives in memory, so a file can have grown past the bound in runs with few of them. A
+        // failure here leaves a history that works; the next look is taken with the additions.
+        let _ = history.prune();
+        Ok(history)
     }
 
     /// A history that lives in memory only (tests, and a start where the file cannot be used).
@@ -180,7 +185,7 @@ impl History {
         Ok(true)
     }
 
-    /// Keep the file bounded: past [`MAX_ROWS`] the oldest tenth goes.
+    /// Keep the file bounded: past [`MAX_ROWS`] the oldest tenth goes, or all that is over if that is more.
     fn prune(&self) -> Result<()> {
         self.prune_over(MAX_ROWS)
     }
@@ -189,7 +194,7 @@ impl History {
         let conn = lock(&self.conn);
         let rows: i64 = conn.query_row("SELECT COUNT(*) FROM history", [], |r| r.get(0)).map_err(err)?;
         if rows > max {
-            conn.execute("DELETE FROM history WHERE id IN (SELECT id FROM history ORDER BY ts, id LIMIT ?1)", params![max / 10])
+            conn.execute("DELETE FROM history WHERE id IN (SELECT id FROM history ORDER BY ts, id LIMIT ?1)", params![(rows - max).max(max / 10)])
                 .map_err(err)?;
             *lock(&self.cache) = Self::load_cache(&conn)?;
         }
@@ -384,6 +389,29 @@ mod tests {
         assert_eq!(h.count().unwrap(), 91, "a tenth of the bound");
         assert!(h.search("cmd 5", None, 200).iter().all(|x| x.cmd != "cmd 5" && x.cmd != "cmd 8"), "the oldest are gone from the cache too");
         assert!(h.search("cmd 99", None, 5).iter().any(|x| x.cmd == "cmd 99"));
+    }
+
+    #[test]
+    fn a_file_that_grew_past_the_bound_is_cut_when_it_is_opened() {
+        let dir = std::env::temp_dir().join(format!("hw-history-bound-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("history.db");
+        let grown = History::open(&path).unwrap();
+        // Written past the additions of the store, which is how runs with few additions each leave a file.
+        lock(&grown.conn)
+            .execute(
+                "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?1) \
+                 INSERT INTO history (ts, cmd, cwd, host, exit) SELECT i, 'cmd ' || i, '/', 'local', 0 FROM n",
+                params![MAX_ROWS + 25_000],
+            )
+            .unwrap();
+        drop(grown);
+        let again = History::open(&path).unwrap();
+        assert_eq!(again.count().unwrap(), MAX_ROWS, "inside the bound at once");
+        assert!(again.search("", None, 1).iter().any(|hit| hit.cmd == format!("cmd {}", MAX_ROWS + 25_000)), "the newest stay");
+        assert_eq!(again.delete("cmd 25000").unwrap(), 0, "the oldest went");
+        drop(again);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

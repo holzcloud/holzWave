@@ -985,8 +985,8 @@ not reported again. A command is **not** written down when it starts with a spac
 convention), is typed in a `fish` in private mode, holds control characters other than a tab or is over 4096 bytes, or contains `password`, `passwd`, `secret`,
 `token`, `api_key`, `api-key`, `apikey`, `authorization`, `bearer ` or `sshpass` (in any case). That filter is best effort
 and no guarantee: a secret typed in another form is kept, so use a leading space for such a line, and `Clear all` or
-`Shift+Delete` in the history dialog forgets. When more than 100,000 uses are kept, the oldest tenth is dropped; this is
-checked from time to time as commands come in.
+`Shift+Delete` in the history dialog forgets. When more than 100,000 uses are kept, the oldest are dropped (a tenth at
+least); this is checked when holzWave starts and from time to time as commands come in.
 
 **`^R`.** Plain `Ctrl+R` stays with the shell: nothing binds it unless you ask. `wsh init <shell> --ctrl-r` is an opt-in
 addition that also binds `Ctrl+R` to open the history dialog of holzWave, the same one as `Cmd+Shift+H`. Put
