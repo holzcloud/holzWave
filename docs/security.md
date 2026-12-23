@@ -35,6 +35,8 @@ These are fixed in the source and are not in a release yet. 0.0.2 and earlier do
 - A search in a large history could use up the memory of the app.
 - Unstyled text in equal default colours was not reported as hidden.
 - A resize during a search in a large history could freeze a pane.
+- A `settings.json` from another computer set the program that new panes start and the kinds of link a click opens on
+  this one. Both now stay on each computer.
 - A sync account file that was changed outside the sync form could send the app password to another server.
 - A connection list that was changed outside the connection form could send a saved password or passphrase to
   another host.

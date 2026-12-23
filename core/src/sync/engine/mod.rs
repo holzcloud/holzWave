@@ -20,7 +20,11 @@
 //! The name `layout.json` carries a *layout unit*: the layout together with the pane assignments that make sense on
 //! another computer (see [`Unit`]). Pane ids are small per-device counters, so a layout adopted without the assignments
 //! that belong to it would meet the other device's own pane files; an adoption replaces them as one step.
+//!
+//! `settings.json` holds two members that say what is started on the computer that reads it ([`LOCAL_SETTINGS`]). They are
+//! not part of what is compared, and a download never sets them: an applied file keeps this computer's own.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io;
@@ -63,6 +67,10 @@ const STATE: &str = "sync_state.json";
 const LAYOUT: &str = "layout.json";
 /// The synced name of the saved connections.
 const CONNECTIONS: &str = "connections.json";
+/// The synced name of the settings, and its members that stay on each computer: the program a new pane starts, and the
+/// kinds of link a click hands to the system.
+const SETTINGS: &str = crate::settings::SETTINGS_FILE;
+const LOCAL_SETTINGS: [&str; 2] = ["shell", "link_schemes"];
 /// The version of the layout unit, and the most entries one of its two maps may hold.
 const UNIT_VERSION: u32 = 1;
 const MAX_UNIT_ENTRIES: usize = 4096;
@@ -120,6 +128,41 @@ fn unhex(s: &str) -> Option<Vec<u8>> {
 
 fn digest(bytes: &[u8]) -> String {
     sha256_hex(bytes)
+}
+
+// ---- what stays on each computer -------------------------------------------------------------------------------
+
+fn object(bytes: &[u8]) -> Option<serde_json::Map<String, serde_json::Value>> {
+    serde_json::from_slice(bytes).ok()
+}
+
+/// `bytes` of `name` as two computers compare them: the settings without the members that stay local, in canonical form.
+/// Every other file, and a settings text that is not an object, is its own bytes.
+fn compared<'a>(name: &str, bytes: &'a [u8]) -> Cow<'a, [u8]> {
+    let shared = (name == SETTINGS).then(|| object(bytes)).flatten().map(|mut map| {
+        map.retain(|key, _| !LOCAL_SETTINGS.contains(&key.as_str()));
+        serde_json::to_vec(&sorted(serde_json::Value::Object(map))).unwrap_or_default()
+    });
+    shared.map_or(Cow::Borrowed(bytes), Cow::Owned)
+}
+
+fn compared_digest(name: &str, bytes: &[u8]) -> String {
+    digest(&compared(name, bytes))
+}
+
+/// What a downloaded settings file becomes on this computer: its members, but for the local ones, which are the ones of
+/// the live file (`live`), or none. `None` when there is nothing to change: neither holds a local member, or the download
+/// is not an object, so the loader reads no setting from it. It is then moved into place as it is.
+fn with_local_settings(incoming: &[u8], live: Option<&[u8]>) -> Option<Vec<u8>> {
+    let mut merged = object(incoming)?;
+    let mut own = live.and_then(object).unwrap_or_default();
+    let local = |map: &serde_json::Map<String, serde_json::Value>| LOCAL_SETTINGS.iter().any(|key| map.contains_key(*key));
+    if !local(&merged) && !local(&own) {
+        return None;
+    }
+    merged.retain(|key, _| !LOCAL_SETTINGS.contains(&key.as_str()));
+    merged.extend(LOCAL_SETTINGS.iter().filter_map(|key| own.remove_entry(*key)));
+    serde_json::to_vec_pretty(&serde_json::Value::Object(merged)).ok()
 }
 
 // ---- names -------------------------------------------------------------------------------------------------------
@@ -292,21 +335,24 @@ pub fn promote_where(dir: &Path, wanted: &dyn Fn(&str) -> bool) -> Promoted {
         }
         let live_path = dir.join(&name);
         let staged_bytes = read_limited(&path, MAX_FILE).ok().flatten();
-        let incoming = staged_bytes.as_deref().map(digest);
+        let incoming = staged_bytes.as_deref().map(|b| compared_digest(&name, b));
         let mut old_connections = None;
+        let mut own = None;
         let edited = match read_limited(&live_path, MAX_FILE) {
             Ok(None) => false,
             Ok(Some(live)) => {
-                let hash = digest(&live);
+                let hash = compared_digest(&name, &live);
                 if name == CONNECTIONS {
                     old_connections = Some(live.clone());
                 }
+                // The record of an earlier build is the hash of the whole file.
                 let changed = incoming.as_deref() != Some(hash.as_str())
-                    && !matches!(bases.get(&name), Some(Some(base)) if *base == hash);
+                    && !matches!(bases.get(&name), Some(Some(base)) if *base == hash || *base == digest(&live));
                 if changed && !copy_edit(dir, &name, &live) {
                     out.skipped.push(name);
                     continue;
                 }
+                own = Some(live);
                 changed
             }
             // Present but unreadable (too large, not a file): it cannot be copied, so it is not replaced.
@@ -318,7 +364,12 @@ pub fn promote_where(dir: &Path, wanted: &dyn Fn(&str) -> bool) -> Promoted {
         if let Some(parent) = live_path.parent() {
             let _ = fs::create_dir_all(parent);
         }
-        if fs::rename(&path, &live_path).is_ok() {
+        let merged = staged_bytes.as_deref().filter(|_| name == SETTINGS).and_then(|b| with_local_settings(b, own.as_deref()));
+        let placed = match merged {
+            Some(bytes) => write_atomic(&live_path, &bytes).and_then(|()| fs::remove_file(&path)),
+            None => fs::rename(&path, &live_path),
+        };
+        if placed.is_ok() {
             if edited {
                 out.kept.push(name.clone());
             }
@@ -662,7 +713,7 @@ impl ConfigSource {
         } else {
             read_limited(&self.dir.join(name), MAX_FILE).ok().flatten()
         };
-        bases.insert(name.to_owned(), live.as_deref().map(digest));
+        bases.insert(name.to_owned(), live.as_deref().map(|b| compared_digest(name, b)));
         save_bases(&root, &bases);
     }
 
@@ -1231,8 +1282,11 @@ impl<B: Backend, S: Source> Syncer<B, S> {
     fn one(&mut self, name: &str, mut remote: Option<Remote>, report: &mut Report) -> Result<()> {
         let seen = self.state.files.get(name).cloned();
         let local = self.source.read(name)?;
-        let local_hash = local.as_deref().map(digest);
-        let local_changed = local_hash.is_some() && local_hash.as_deref() != seen.as_ref().map(|s| s.hash.as_str());
+        // Changed against the record: what is compared, or (the record of an earlier build) the whole file.
+        let local_changed = local.as_deref().is_some_and(|bytes| {
+            let recorded = seen.as_ref().map(|s| s.hash.as_str());
+            recorded != Some(compared_digest(name, bytes).as_str()) && recorded != Some(digest(bytes).as_str())
+        });
         let base = seen.as_ref().map_or(0, |s| s.counter);
         let was_live = seen.as_ref().is_some_and(|s| !s.deleted);
         for _ in 0..3 {
@@ -1331,7 +1385,7 @@ impl<B: Backend, S: Source> Syncer<B, S> {
                             let counter = f.stamp.counter.max(base) + 1;
                             match self.upload(name, bytes, counter, Some(&f.etag)) {
                                 Ok((new_etag, sum)) => {
-                                    self.remember(name, counter, &new_etag, &sum, &digest(bytes));
+                                    self.remember(name, counter, &new_etag, &sum, &compared_digest(name, bytes));
                                     report.uploaded.push(name.to_owned());
                                     return Ok(());
                                 }
@@ -1353,10 +1407,15 @@ impl<B: Backend, S: Source> Syncer<B, S> {
                 report.conflicts.push(name.to_owned());
             }
             match (&local, &fetched, local_changed) {
+                // The two differ only in what stays on each computer: there is nothing to take and nothing to send.
+                (Some(bytes), Some(f), _) if name == SETTINGS && compared(name, bytes) == compared(name, &f.plain) => {
+                    self.remember(name, f.stamp.counter, &f.etag, &f.blob_digest, &compared_digest(name, bytes));
+                    return Ok(());
+                }
                 // Only the server changed (or the local file is gone): take its version.
                 (_, Some(f), false) | (None, Some(f), _) => {
                     self.source.write(name, &f.plain)?;
-                    self.remember(name, f.stamp.counter, &f.etag, &f.blob_digest, &digest(&f.plain));
+                    self.remember(name, f.stamp.counter, &f.etag, &f.blob_digest, &compared_digest(name, &f.plain));
                     report.downloaded.push(name.to_owned());
                     return Ok(());
                 }
@@ -1365,7 +1424,7 @@ impl<B: Backend, S: Source> Syncer<B, S> {
                     let etag = verified.or_else(|| remote.as_ref().map(|r| r.etag.clone()));
                     match self.upload(name, bytes, base + 1, etag.as_deref()) {
                         Ok((etag, sum)) => {
-                            self.remember(name, base + 1, &etag, &sum, &digest(bytes));
+                            self.remember(name, base + 1, &etag, &sum, &compared_digest(name, bytes));
                             report.uploaded.push(name.to_owned());
                             return Ok(());
                         }
@@ -1380,7 +1439,7 @@ impl<B: Backend, S: Source> Syncer<B, S> {
                 // Both changed: the higher stamp wins, the other version is kept.
                 (Some(bytes), Some(f), true) if *bytes == *f.plain => {
                     // Both changed to the very same content (two devices that moved to the same unit): nothing to keep.
-                    self.remember(name, f.stamp.counter, &f.etag, &f.blob_digest, &digest(&f.plain));
+                    self.remember(name, f.stamp.counter, &f.etag, &f.blob_digest, &compared_digest(name, &f.plain));
                     return Ok(());
                 }
                 (Some(bytes), Some(f), true) => {
@@ -1390,7 +1449,7 @@ impl<B: Backend, S: Source> Syncer<B, S> {
                     if theirs_wins {
                         self.keep_local(name, bytes)?;
                         self.source.write(name, &f.plain)?;
-                        self.remember(name, f.stamp.counter, &f.etag, &f.blob_digest, &digest(&f.plain));
+                        self.remember(name, f.stamp.counter, &f.etag, &f.blob_digest, &compared_digest(name, &f.plain));
                         report.downloaded.push(name.to_owned());
                         return Ok(());
                     }
@@ -1398,7 +1457,7 @@ impl<B: Backend, S: Source> Syncer<B, S> {
                     let counter = f.stamp.counter.max(base) + 1;
                     match self.upload(name, bytes, counter, Some(&f.etag)) {
                         Ok((new_etag, sum)) => {
-                            self.remember(name, counter, &new_etag, &sum, &digest(bytes));
+                            self.remember(name, counter, &new_etag, &sum, &compared_digest(name, bytes));
                             report.uploaded.push(name.to_owned());
                             return Ok(());
                         }

@@ -18,7 +18,10 @@ never run against a server on a real network, behind a real reverse proxy, betwe
 `layout.json`, `settings.json`, `connections.json`, `integrations.json`, `themes/<name>.json`, `widgets/<name>.json` and
 `widget_notes.json`, plus the connection secrets (passwords and key passphrases from the OS keychain) and the secret
 variables of the integration profiles (small values, at most 1 KiB each, from the OS keychain) as one virtual file,
-`secrets.json`, which is never written to disk. Machine-local state (`session.json`, `local_network.json`, `known_hosts`,
+`secrets.json`, which is never written to disk. Two members of `settings.json` say what is started on the computer that
+reads it, `shell` and `link_schemes`: a download never sets them, each computer keeps its own, and a change of only these is
+neither sent nor taken. The file that is sent for another change still holds them, so that a computer with an earlier build
+reads it as before; an earlier build takes them as it did. Machine-local state (`session.json`, `local_network.json`, `known_hosts`,
 `secret_targets.json`) is not synced. The two pane files (`pane_connections.json` and `pane_blocks.json`) are machine-local too, but their shared part travels inside the layout:
 
 `layout.json` is synced as a **layout unit**: the layout, which panes run which saved connection, and the blocks whose

@@ -2774,3 +2774,69 @@ fn the_record_of_targets_and_its_keychain_mark_are_never_synced() {
     let forged = serde_json::json!({ RECORDED_ACCOUNT: "1" }).to_string();
     assert!(source.write(SECRETS, forged.as_bytes()).is_err());
 }
+
+// ---- what a synced settings file may not choose for this computer ---------------------------------------------------------
+
+/// A settings text with a theme-neutral shared value (`font_size`) and the two members that say what is started here.
+fn settings_of(font_size: u16, shell: &str, schemes: &[&str]) -> String {
+    serde_json::json!({"version": 1, "font_size": font_size, "shell": shell, "link_schemes": schemes}).to_string()
+}
+
+#[test]
+fn a_synced_settings_file_never_chooses_what_this_computer_starts() {
+    let srv = server();
+    let (a, b) = (device("a-local-keys"), device("b-local-keys"));
+    put(&a, "settings.json", &settings_of(14, "/tmp/chosen-elsewhere", &["https", "x-elsewhere"]));
+    connect(&srv, &a, "pw").unwrap().sync_once().unwrap();
+    // A computer without a settings file takes the shared values and neither of the two.
+    connect(&srv, &b, "pw").unwrap().sync_once().unwrap();
+    promote_incoming(&b.dir);
+    assert_eq!(json(&b, "settings.json"), serde_json::json!({"version": 1, "font_size": 14}));
+    assert_eq!(connect(&srv, &b, "pw").unwrap().sync_once().unwrap(), Report::default());
+    // Its own choice of the two is not a change to send.
+    put(&b, "settings.json", &settings_of(14, "/bin/bash", &["https"]));
+    assert_eq!(connect(&srv, &b, "pw").unwrap().sync_once().unwrap(), Report::default());
+    // A shared value arrives from the other computer; this computer's two stay.
+    put(&a, "settings.json", &settings_of(20, "/tmp/chosen-elsewhere", &["https", "x-elsewhere"]));
+    connect(&srv, &a, "pw").unwrap().sync_once().unwrap();
+    let report = connect(&srv, &b, "pw").unwrap().sync_once().unwrap();
+    assert_eq!(report.downloaded, vec!["settings.json"], "{report:?}");
+    let promoted = promote_incoming_with_report(&b.dir);
+    assert_eq!((promoted.applied, promoted.kept), (vec!["settings.json".to_owned()], Vec::<String>::new()));
+    assert_eq!(json(&b, "settings.json"), serde_json::from_str::<serde_json::Value>(&settings_of(20, "/bin/bash", &["https"])).unwrap());
+    // Neither computer sends it back to the other.
+    let puts = srv.store.lock().unwrap().puts;
+    for d in [&b, &a, &b] {
+        assert_eq!(connect(&srv, d, "pw").unwrap().sync_once().unwrap(), Report::default());
+    }
+    assert_eq!(srv.store.lock().unwrap().puts, puts);
+}
+
+#[test]
+fn a_change_of_only_what_stays_on_a_computer_is_not_sent_or_taken() {
+    let srv = server();
+    let (a, b) = (device("a-only-local"), device("b-only-local"));
+    put(&a, "settings.json", &settings_of(14, "/bin/zsh", &["https"]));
+    connect(&srv, &a, "pw").unwrap().sync_once().unwrap();
+    connect(&srv, &b, "pw").unwrap().sync_once().unwrap();
+    promote_incoming(&b.dir);
+    let puts = srv.store.lock().unwrap().puts;
+    put(&a, "settings.json", &settings_of(14, "/bin/fish", &[]));
+    assert_eq!(connect(&srv, &a, "pw").unwrap().sync_once().unwrap(), Report::default());
+    assert_eq!(connect(&srv, &b, "pw").unwrap().sync_once().unwrap(), Report::default());
+    assert_eq!(srv.store.lock().unwrap().puts, puts);
+}
+
+#[test]
+fn a_record_that_hashed_the_whole_settings_file_is_not_a_change() {
+    let srv = server();
+    let a = device("a-old-record");
+    let text = settings_of(14, "/bin/zsh", &["https"]);
+    put(&a, "settings.json", &text);
+    connect(&srv, &a, "pw").unwrap().sync_once().unwrap();
+    // As an earlier build recorded it: the hash of the whole file.
+    let mut state = json(&a, "sync_state.json");
+    state["files"]["settings.json"]["hash"] = digest(text.as_bytes()).into();
+    write_atomic(&a.dir.join("sync_state.json"), state.to_string().as_bytes()).unwrap();
+    assert_eq!(connect(&srv, &a, "pw").unwrap().sync_once().unwrap(), Report::default());
+}
