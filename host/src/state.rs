@@ -3347,7 +3347,7 @@ impl AppCore {
     /// On the desktops a `file` link is not opened: with `file` in the list, in a pane that runs on this computer (`pane`,
     /// the pane that shows the link) and with a path that [`file_link_path`] accepts, the file is shown in the file manager
     /// through the code of [`AppCore::reveal_path`], which shows and never runs. Without a pane, for an unknown pane, for a
-    /// pane of a connection and for any other path it is refused. `pane` means nothing for any other link. On Android a
+    /// pane of a connection or of a server session and for any other path it is refused. `pane` means nothing for any other link. On Android a
     /// file link is refused outright: nothing there shows a file.
     ///
     /// Starts a process or waits for the system, so the command is async.
@@ -3369,6 +3369,9 @@ impl AppCore {
             // A pane of a connection shows the files of another computer: its links never reach this one.
             if self.connections.profile_of(pane).is_some() {
                 return Err("a file link in a pane of a connection names a file on another computer".into());
+            }
+            if self.shows_another_computer(pane) {
+                return Err("a file link in a pane of a server session names a file on another computer".into());
             }
             if self.handle(pane).is_none() {
                 return Err("a file link needs a running pane on this computer".into());
@@ -8320,6 +8323,22 @@ mod tests {
         let terminal = core.tool_terminal(pane).expect("the terminal is still the one of the pane");
         assert!(terminal.remote);
         assert_ne!(terminal.label, "This computer");
+    }
+
+    #[test]
+    fn a_file_link_in_a_pane_that_shows_a_session_of_a_server_is_not_looked_up_on_this_computer() {
+        let (core, _rec, dir) = recording_core();
+        set_schemes(&core, &["https", "file"]);
+        let file = real_dir(&dir, "elsewhere-files").join("elsewhere-file.txt");
+        std::fs::write(&file, "x").unwrap();
+        let pane = only_pane(&core);
+        core.start_pane(pane, 80, 24, 0, 0).expect("starts");
+        assert!(core.remote_panes.assign(pane, 7));
+
+        let refused = core.open_url(&file_url(&file), Some(pane)).expect_err("the link names a file over there");
+
+        assert!(!refused.contains("elsewhere-file"), "{refused}");
+        assert!(lock(&LAUNCHED).iter().all(|launch| !launch.args.iter().any(|arg| arg.contains("elsewhere-file"))));
     }
 
     /// Every character that a link must never carry, one example or the whole range each: the controls, the blanks,
