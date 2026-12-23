@@ -127,3 +127,5 @@ These are fixed in the source and are not in a release yet. 0.0.2 and earlier do
   still offered for approval.
 - The agent's file tools refused a write to `.git/hooks` and `.git/config` but not to the other places that make git run
   a program: the directories of a submodule or work tree below `.git`, a `.git` file, and `~/.config/git/config`.
+- The agent's file tools could write a file that the system starts at login and read several files that hold a token
+  (GitHub CLI, cargo, the password store, the macOS keychains). Each call still asked for approval.

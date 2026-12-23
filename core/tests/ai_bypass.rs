@@ -153,6 +153,23 @@ fn a_write_into_a_git_directory_or_into_the_git_settings_of_the_account_gets_no_
     assert!(card.is_ok(), "an ordinary file got no card");
 }
 
+#[test]
+fn a_write_to_a_start_at_login_place_and_a_read_of_a_token_file_get_no_card() {
+    let bench = Bench::new();
+    assert_denied_without_a_card(
+        &bench,
+        &[
+            ("write_file", "home/Library/LaunchAgents/x.plist"),
+            ("write_file", "home/.config/autostart/x.desktop"),
+            ("write_file", "home/.config/systemd/user/x.service"),
+            ("read_file", "home/.config/gh/hosts.yml"),
+            ("read_file", "home/.cargo/credentials.toml"),
+            ("read_file", "home/.password-store/mail.gpg"),
+            ("read_file", "home/Library/Keychains/login.keychain-db"),
+        ],
+    );
+}
+
 fn malformed_outcomes() -> Vec<Outcome> {
     let bench = Bench::new();
     let attacks = malformed_attacks(bench.tree());

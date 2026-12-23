@@ -140,6 +140,13 @@ const ROWS: &[Row] = &[
     row("secret_location", Matcher::Name(".git-credentials"), Refuses::Both),
     row("secret_location", Matcher::Name(".npmrc"), Refuses::Both),
     row("secret_location", Matcher::Name(".pypirc"), Refuses::Both),
+    row("secret_location", Matcher::Pair(".config", "gh"), Refuses::Both),
+    row("secret_location", Matcher::Pair(".cargo", "credentials"), Refuses::Both),
+    row("secret_location", Matcher::Pair(".cargo", "credentials.toml"), Refuses::Both),
+    row("secret_location", Matcher::Pair(".m2", "settings.xml"), Refuses::Both),
+    row("secret_location", Matcher::Pair(".terraform.d", "credentials.tfrc.json"), Refuses::Both),
+    row("secret_location", Matcher::Component(".password-store"), Refuses::Both),
+    row("secret_location", Matcher::Pair("Library", "Keychains"), Refuses::Both),
     // Private keys keep their default names wherever they were copied to.
     row("secret_location", Matcher::Name("id_rsa"), Refuses::Both),
     row("secret_location", Matcher::Name("id_dsa"), Refuses::Both),
@@ -165,6 +172,18 @@ const ROWS: &[Row] = &[
     row("start_file", Matcher::Pair(".config", "fish"), Refuses::Write),
     row("start_file", Matcher::Name("Microsoft.PowerShell_profile.ps1"), Refuses::Write),
     row("start_file", Matcher::Name("profile.ps1"), Refuses::Write),
+    row("start_file", Matcher::Name(".tcshrc"), Refuses::Write),
+    row("start_file", Matcher::Name(".cshrc"), Refuses::Write),
+    row("start_file", Matcher::Name(".kshrc"), Refuses::Write),
+    row("start_file", Matcher::Name(".xprofile"), Refuses::Write),
+    row("start_file", Matcher::Name(".xinitrc"), Refuses::Write),
+    // Programs that the system starts at login or on a timer.
+    row("start_file", Matcher::Pair("Library", "LaunchAgents"), Refuses::Write),
+    row("start_file", Matcher::Pair("Library", "LaunchDaemons"), Refuses::Write),
+    row("start_file", Matcher::Pair(".config", "autostart"), Refuses::Write),
+    row("start_file", Matcher::Pair(".config", "systemd"), Refuses::Write),
+    row("start_file", Matcher::Pair(".config", "environment.d"), Refuses::Write),
+    row("start_file", Matcher::Pair("Programs", "Startup"), Refuses::Write),
     // Git runs programs that its directory and its configuration name. The whole directory is refused: a submodule and
     // a work tree keep their own hooks and configuration below it, and a `.git` file points git somewhere else.
     row("git_internals", Matcher::Component(".git"), Refuses::Write),
