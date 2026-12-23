@@ -811,6 +811,32 @@ fn still_reports_history(sh: &Shell) {
     sh.ran();
 }
 
+/// A line that starts with a blank is the shell's "do not remember": it reaches the history neither whole nor without
+/// the blank. The shell's own history is left to record it, which is the case in which only the hook can leave it out.
+fn does_not_report_a_line_that_starts_with_a_blank(sh: &Shell) {
+    let stub = Stub::new();
+    let mut p = boot(sh, true, Some(&stub));
+    p.load(sh);
+    if sh.kind == Kind::Bash {
+        p.run("unset HISTCONTROL HISTIGNORE");
+    }
+    p.run(" echo spaced-aside");
+    p.run("echo after-the-blank");
+    stub.wait_log("the history call for `echo after-the-blank`", |log| log.iter().any(|l| l.ends_with(" echo after-the-blank")));
+    // Each call is started by itself, so a wrong one may trail the right one.
+    p.pump(Duration::from_millis(500));
+    let log = stub.log();
+    assert!(!log.iter().any(|l| l.contains("spaced-aside")), "a line with a leading blank was reported: {log:?}");
+    sh.ran();
+}
+
+#[test]
+fn bash_hook_does_not_report_a_line_that_starts_with_a_blank() {
+    if let Some(sh) = shell(Kind::Bash) {
+        does_not_report_a_line_that_starts_with_a_blank(&sh);
+    }
+}
+
 fn does_nothing_outside_holzwave(sh: &Shell) {
     let mut p = boot(sh, false, None);
     let rc = p.dir().join("rc");
