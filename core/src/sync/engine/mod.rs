@@ -1323,6 +1323,9 @@ impl<B: Backend, S: Source> Syncer<B, S> {
                     continue;
                 };
                 let (stamp, plain) = self.key.open(name, &blob)?;
+                if plain.len() as u64 > MAX_FILE {
+                    return Err(err(format!("the server's {name} is larger than the limit of {MAX_FILE} bytes")));
+                }
                 let blob_digest = sha256_hex(&blob);
                 // A server that sends no ETag with a read has the listing's.
                 let etag = if etag.is_empty() { listed.etag.clone() } else { etag };

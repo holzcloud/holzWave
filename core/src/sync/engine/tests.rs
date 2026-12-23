@@ -2871,3 +2871,23 @@ fn an_older_version_from_the_server_keeps_a_copy_of_the_newer_one() {
         assert_eq!(kept_copies(&b).iter().map(|(_, t)| t.as_str()).collect::<Vec<_>>(), vec![r#"{"name":"new"}"#]);
     }
 }
+
+// ---- what a holder of the passphrase could send ------------------------------------------------------------------------
+
+/// [`plant`] with a version stamp of its own.
+fn plant_at(srv: &Server, d: &Device, name: &str, counter: u64, plain: &[u8]) {
+    let syncer = connect(srv, d, "pw").unwrap();
+    let blob = syncer.key.seal(name, Stamp { counter, time: 0, device: [9; 16] }, plain).unwrap();
+    serve_again(srv, name, blob);
+}
+
+#[test]
+fn a_downloaded_file_over_the_size_of_a_synced_file_is_refused_as_a_whole() {
+    let (srv, _a, b) = with_theme("oversize");
+    let big = format!(r#"{{"name":"{}"}}"#, "x".repeat(MAX_FILE as usize));
+    plant_at(&srv, &b, "themes/dark.json", 77, big.as_bytes());
+    let report = connect(&srv, &b, "pw").unwrap().sync_once().unwrap();
+    assert!(report.errors.iter().any(|(n, e)| n == "themes/dark.json" && e.contains("larger than the limit")), "{:?}", report.errors.first().map(|(n, _)| n));
+    assert!(report.downloaded.is_empty() && !b.dir.join("sync-incoming/themes/dark.json").exists(), "nothing was staged");
+    assert_eq!(text(&b, "themes/dark.json").as_deref(), Some("{\"name\":\"dark\"}"));
+}
