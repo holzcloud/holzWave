@@ -439,10 +439,12 @@ impl RemotePanes {
         lock(&self.map).iter().map(|(pane, session)| (*pane, *session)).collect()
     }
 
-    /// `pane` shows `session` from now on. `false` when the record is full; nothing is written then.
+    /// `pane` shows `session` from now on. `false` when another pane shows it or the record is full; nothing is written
+    /// then. The check and the change are one step, so of two calls for one session only one gets it.
     pub fn assign(&self, pane: PaneId, session: u32) -> bool {
         let mut map = lock(&self.map);
-        if map.len() >= MAX_ENTRIES && !map.contains_key(&pane) {
+        let elsewhere = map.iter().any(|(other, shown)| *other != pane && *shown == session);
+        if elsewhere || (map.len() >= MAX_ENTRIES && !map.contains_key(&pane)) {
             return false;
         }
         map.insert(pane, session);

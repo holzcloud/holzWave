@@ -2294,7 +2294,13 @@ impl AppCore {
         let made = self.grow_recorded_in(label, |set| set.new_tab(label), |pane| {
             // The pane of a session starts nothing on this computer: it has no directory to start in.
             lock(&self.starts).remove(&pane);
-            if self.remote_panes.assign(pane, session) { Ok(()) } else { Err(crate::sessions::NO_ROOM.to_owned()) }
+            if self.remote_panes.assign(pane, session) {
+                Ok(())
+            } else if self.remote_panes.pane_of(session).is_some() {
+                Err(SessionFault::AlreadyOpen.into())
+            } else {
+                Err(crate::sessions::NO_ROOM.to_owned())
+            }
         })?;
         made.map(|(view, _)| view).ok_or_else(|| crate::sessions::NO_ROOM.to_owned())
     }
@@ -12396,6 +12402,20 @@ mod tests {
         let folder = std::path::Path::new("/home/someone-secret/.local/share/holzwave");
         let line = cannot_save_line(&folder.join("layout.json"), &std::io::Error::other("disk full"));
         assert_eq!(line, "holzwave: cannot save layout.json: disk full");
+    }
+
+    #[test]
+    fn a_session_that_two_calls_open_at_once_is_shown_in_one_pane() {
+        let (core, _rec, _dir) = core("/bin/cat", &[]);
+        // Both calls found the session shown nowhere before they asked the server for its list; this is what each does
+        // after the answer.
+        core.show_session_in(MAIN_WINDOW, 7).unwrap();
+        let tabs = core.view().tabs.len();
+
+        let second = core.show_session_in(MAIN_WINDOW, 7);
+
+        assert_eq!(second.map(|view| view.focus), Err(String::from(SessionFault::AlreadyOpen)));
+        assert_eq!(core.view().tabs.len(), tabs, "no pane is left behind");
     }
 
     #[test]
