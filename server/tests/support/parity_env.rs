@@ -854,9 +854,14 @@ pub fn check_numbered(text: &str, prefix: &str, first: u64, last: u64) -> Result
     Ok(())
 }
 
-/// The program of the counting pane: `lines` numbered lines `hw-n1` ... `hw-nN`, `pause` seconds apart, then `hw-done`.
-pub fn counting_program(lines: u64, pause: &str) -> String {
-    format!("i=1; while [ $i -le {lines} ]; do echo \"hw-n$i\"; i=$((i+1)); sleep {pause}; done; echo hw-done\r")
+/// The program of the counting pane: `lines` numbered lines `hw-n1` ... `hw-nN`, then `hw-done`. It pauses `pause` seconds
+/// after every `every` lines and, after line `gate`, waits for a line of input, so that it cannot be done before the test
+/// lets it. A pause after each line would start one process per line, and on a busy machine those starts, not the pauses,
+/// decide how long the program takes.
+pub fn counting_program(lines: u64, gate: u64, every: u64, pause: &str) -> String {
+    format!(
+        "i=1; while [ $i -le {lines} ]; do echo \"hw-n$i\"; [ $i -ne {gate} ] || read -r go; [ $((i % {every})) -ne 0 ] || sleep {pause}; i=$((i+1)); done; echo hw-done\r"
+    )
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1208,7 +1213,7 @@ mod pure {
 
     #[test]
     fn pure_the_counting_program_is_plain_sh() {
-        let program = counting_program(300, "0.02");
-        assert!(program.contains("-le 300") && program.contains("hw-done") && program.ends_with('\r'));
+        let program = counting_program(300, 150, 5, "0.1");
+        assert!(program.contains("-le 300") && program.contains("-ne 150") && program.contains("hw-done") && program.ends_with('\r'));
     }
 }

@@ -26,13 +26,17 @@ use parity_env::{
     strictly_increasing, type_into, until_screen, until_screen_has, whole_text,
 };
 use serde_json::json;
-use ws_env::{Person, WsOptions};
+use ws_env::{Person, TEXT, WsOptions, masked_frame};
 
 /// The numbers the counting program prints.
 const COUNT: u64 = 300;
 
-/// The pause between two numbers, as `sleep` takes it.
-const PAUSE: &str = "0.02";
+/// The program waits after this number until `release` lets it go on.
+const GATE: u64 = 150;
+
+/// The program pauses after every `EVERY` numbers, for `PAUSE` as `sleep` takes it.
+const EVERY: u64 = 5;
+const PAUSE: &str = "0.1";
 
 /// How long a test waits for a screen or a count.
 const BOUND: Duration = Duration::from_secs(45);
@@ -42,7 +46,7 @@ const TITLE: &str = "hw-count";
 
 /// The program that sets a title and counts from 1 to `COUNT`, then prints `hw-done`.
 fn program() -> String {
-    format!("printf '\\033]0;{TITLE}\\007'; {}", counting_program(COUNT, PAUSE))
+    format!("printf '\\033]0;{TITLE}\\007'; {}", counting_program(COUNT, GATE, EVERY, PAUSE))
 }
 
 /// A pane that counts, and the socket that started it.
@@ -56,6 +60,11 @@ async fn counting(probed: &Probed, person: &Person) -> (Line, u64) {
 async fn wait_for_number(line: &mut Line, pane: u64, n: u64) {
     let needle = format!("hw-n{n}");
     assert!(until_screen_has(line, pane, &needle, BOUND).await, "{needle} never appeared on the screen of the pane");
+}
+
+/// Lets the counting program go past `GATE`: the input it waits for.
+async fn release(line: &mut Line, pane: u64) {
+    type_into(line, pane, "\r").await;
 }
 
 /// What a page does after a reconnect: the layout, then a full frame of every pane.
@@ -98,6 +107,7 @@ async fn reattach_a_socket_dropped_without_a_close_frame_leaves_no_gap_for_the_n
         !screen_of(&b, pane).rows.iter().any(|r| r.trim() == "hw-done"),
         "the program was done before the second socket attached; the test proves nothing"
     );
+    release(&mut b, pane).await;
     let text = finished_without_a_gap(&mut b, pane).await;
     println!("reattach, TCP dropped: hw-n1 to hw-n{COUNT} once each in order in {} lines of text, hw-done once", text.lines().count());
 }
@@ -114,6 +124,7 @@ async fn reattach_a_socket_closed_with_a_close_frame_leaves_no_gap_for_the_next(
     detached(&probed, &alice).await;
     let mut b = fresh(&probed, &alice).await;
     page_reconnects(&mut b, &[pane]).await;
+    release(&mut b, pane).await;
     finished_without_a_gap(&mut b, pane).await;
 }
 
@@ -132,6 +143,7 @@ async fn reattach_two_drops_in_a_row_leave_no_gap() {
     detached(&probed, &alice).await;
     let mut c = fresh(&probed, &alice).await;
     page_reconnects(&mut c, &[pane]).await;
+    release(&mut c, pane).await;
     finished_without_a_gap(&mut c, pane).await;
 }
 
@@ -167,7 +179,8 @@ async fn reattach_the_new_socket_gets_a_full_frame_first_and_the_live_frames_aft
     detached(&probed, &alice).await;
     let mut b = fresh(&probed, &alice).await;
     page_reconnects(&mut b, &[pane]).await;
-    wait_for_number(&mut b, pane, 80).await;
+    release(&mut b, pane).await;
+    wait_for_number(&mut b, pane, COUNT).await;
     let frames = b.frames_of(pane);
     // The counting program goes on while the page asks, so live frames can reach the new socket before the answer to
     // `request_full`; the page ignores a pane's non-full frames until its full one is there (the request_full rule), so
@@ -208,6 +221,9 @@ async fn reattach_a_drop_while_a_large_paste_is_going_in_leaves_the_pane_intact(
     let big = "x".repeat(79) + "\n";
     let text = big.repeat(30_000);
     a.send("paste", &json!({"pane": pane, "text": text, "allow_unsafe": true})).await;
+    // The paste is going in once the pane echoes it. A socket that closes while its bytes are still on the way can leave the
+    // server without any notice until its next ping, and then nothing was pasted either.
+    assert!(until_screen_has(&mut a, pane, "xxxxxxxxxx", BOUND).await, "the paste never started going in");
     drop(a);
     detached(&probed, &alice).await;
     let mut b = fresh(&probed, &alice).await;
@@ -215,6 +231,27 @@ async fn reattach_a_drop_while_a_large_paste_is_going_in_leaves_the_pane_intact(
     type_into(&mut b, pane, "\u{4}").await;
     type_into(&mut b, pane, "echo hw-intact-$((40+2))\r").await;
     assert!(until_screen_has(&mut b, pane, "hw-intact-42", BOUND).await, "the shell answers after the paste and the drop");
+    assert_eq!(probed.env.supervisor.stats().worker_deaths, 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn reattach_a_socket_gone_before_the_whole_paste_arrived_pastes_nothing() {
+    let probed = Probed::start(WsOptions::default()).await;
+    let alice = probed.env.person("alice");
+    let mut a = fresh(&probed, &alice).await;
+    let pane = start_focused_pane(&mut a).await;
+    let big = "x".repeat(79) + "\n";
+    let message = json!({"id": 9000, "cmd": "paste", "args": {"pane": pane, "text": big.repeat(30_000), "allow_unsafe": true}});
+    let frame = masked_frame(0x80 | TEXT, message.to_string().as_bytes());
+    a.client.send_raw(&frame[..frame.len() / 2]).await;
+    // Only the sending side is shut: the end reaches the server behind the half message, whatever the server still sends.
+    a.client.finish_writing().await;
+    detached(&probed, &alice).await;
+    let mut b = fresh(&probed, &alice).await;
+    page_reconnects(&mut b, &[pane]).await;
+    type_into(&mut b, pane, "echo hw-intact-$((40+2))\r").await;
+    assert!(until_screen_has(&mut b, pane, "hw-intact-42", BOUND).await, "the shell answers");
+    assert!(!screen_of(&b, pane).rows.iter().any(|r| r.contains("xxxxxxxxxx")), "half a paste reached the pane");
     assert_eq!(probed.env.supervisor.stats().worker_deaths, 0);
 }
 

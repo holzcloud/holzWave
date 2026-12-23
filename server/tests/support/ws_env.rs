@@ -496,6 +496,11 @@ impl WsClient {
         .await;
     }
 
+    /// Ends the sending side of the connection; what the server still sends can be received.
+    pub async fn finish_writing(&mut self) {
+        let _ = tokio::time::timeout(PATIENCE, self.conn.stream.shutdown()).await;
+    }
+
     /// Writes one masked frame with the given first byte (FIN and the opcode).
     pub async fn send_frame(&mut self, first: u8, payload: &[u8]) {
         self.send_raw(&masked_frame(first, payload)).await;
