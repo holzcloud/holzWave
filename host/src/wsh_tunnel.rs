@@ -41,21 +41,23 @@ pub fn forward_path(token: &str) -> String {
     format!("/tmp/holzwave-{token}.sock")
 }
 
-/// Where a pane's saved connection pointed when the pane started: the host, the port and the user. A saved connection can be
-/// edited while a pane of it still runs (to another host, say); a request or an install that came from the pane of the old
-/// host must then never be answered on the new one, so the pane's start records this and every later use compares it with
+/// Where a pane's saved connection pointed when the pane started: the host, the port, the user and the jump host. A saved
+/// connection can be edited while a pane of it still runs (to another host, say); a request or an install that came from
+/// the pane of the old host must then never be answered on the new one, so the pane's start records this and every later use compares it with
 /// the connection as it is now.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Target {
     host: String,
     port: u16,
     user: String,
+    /// The same address behind another jump host can be another machine.
+    jump: Option<String>,
 }
 
 impl Target {
     /// The target of a saved connection as it is now.
     pub fn of(profile: &Profile) -> Self {
-        Self { host: profile.host.clone(), port: profile.port, user: profile.user.clone() }
+        Self { host: profile.host.clone(), port: profile.port, user: profile.user.clone(), jump: profile.jump.clone() }
     }
 
     /// Whether the saved connection still points where it did.
@@ -135,4 +137,21 @@ pub fn tunnel_for(core: &AppCore, pane: PaneId) -> Option<Tunnel> {
     ];
     let sink: Arc<dyn ForwardSink> = Arc::new(WshSink::new(core.downgrade(), pane, token, target));
     Some(Tunnel { path, env, sink })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_connection_that_takes_another_route_is_not_the_same_target() {
+        let saved = Profile { user: "holz".into(), ..Profile::new("inner", "Inner", "10.0.0.5") };
+        let target = Target::of(&saved);
+        assert!(target.is(&saved));
+        // The same address behind a jump host, or behind another one, can be another machine.
+        let through = Profile { jump: Some("bastion".into()), ..saved.clone() };
+        assert!(!target.is(&through));
+        assert!(!Target::of(&through).is(&Profile { jump: Some("other".into()), ..saved.clone() }));
+        assert!(!Target::of(&through).is(&saved));
+    }
 }
