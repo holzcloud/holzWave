@@ -35,6 +35,8 @@ These are fixed in the source and are not in a release yet. 0.0.2 and earlier do
 - A search in a large history could use up the memory of the app.
 - Unstyled text in equal default colours was not reported as hidden.
 - A resize during a search in a large history could freeze a pane.
+- The copies the sync keeps in `sync-conflicts/`, the connection list among them, could be read by other users of the
+  computer where the data folder is open to them. New copies are readable by their owner only.
 - A synced file that did not load (another version, damaged) replaced a good one without a copy.
 - Synced secrets with one value too long for the keychain were applied in part. Such a set is now refused as a whole.
 - A downloaded file of more than 4 MiB, the size a synced file may have, was still put in place. It is now refused.

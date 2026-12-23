@@ -440,7 +440,8 @@ fn usable(name: &str, bytes: &[u8]) -> bool {
 /// Write the live file `bytes` of `name` to `sync-conflicts/` before it is replaced. Whether that worked.
 fn copy_edit(dir: &Path, name: &str, bytes: &[u8]) -> bool {
     let copy = dir.join("sync-conflicts").join(format!("{}.{}", name.replace('/', "."), now()));
-    write_atomic(&copy, bytes).is_ok()
+    // Owner only: what is copied may be a private file.
+    write_atomic_private(&copy, bytes).is_ok()
 }
 
 fn load_bases(root: &Path) -> BTreeMap<String, Option<String>> {
@@ -1537,7 +1538,7 @@ impl<B: Backend, S: Source> Syncer<B, S> {
             return Ok(());
         }
         if let Some(dir) = &self.conflicts_dir {
-            write_atomic(&dir.join(format!("{}.{}", name.replace('/', "."), now())), bytes)
+            write_atomic_private(&dir.join(format!("{}.{}", name.replace('/', "."), now())), bytes)
                 .map_err(|_| err(&format!("could not keep your copy of {name} before replacing it; nothing was changed")))?;
         }
         Ok(())

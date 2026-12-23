@@ -2924,3 +2924,30 @@ fn a_download_that_is_no_file_of_its_kind_keeps_the_usable_one_it_replaces() {
         assert_eq!(kept_copies(&d).iter().map(|(_, t)| t.as_str()).collect::<Vec<_>>(), vec![live], "{name}");
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn a_kept_copy_is_readable_by_its_owner_only() {
+    use std::os::unix::fs::PermissionsExt;
+    let modes = |d: &Device| -> Vec<u32> {
+        fs::read_dir(d.dir.join("sync-conflicts")).unwrap().flatten().map(|e| e.metadata().unwrap().permissions().mode() & 0o077).collect()
+    };
+    // Before a staged file replaces an edit.
+    let srv = server();
+    let (_a, b) = staged_over(&srv, "-mode", "settings.json", "v1", "v2");
+    write_atomic(&b.dir.join("settings.json"), b"edited").unwrap();
+    promote_incoming(&b.dir);
+    assert_eq!(modes(&b), vec![0]);
+    // Before a run replaces the side that lost.
+    let (c, d) = (device("c-mode"), device("d-mode"));
+    put(&c, "widget_notes.json", "base");
+    connect(&srv, &c, "pw").unwrap().sync_once().unwrap();
+    connect(&srv, &d, "pw").unwrap().sync_once().unwrap();
+    for text in ["one", "two"] {
+        put(&c, "widget_notes.json", text);
+        connect(&srv, &c, "pw").unwrap().sync_once().unwrap();
+    }
+    put(&d, "widget_notes.json", "mine");
+    connect(&srv, &d, "pw").unwrap().sync_once().unwrap();
+    assert_eq!(modes(&d), vec![0]);
+}
