@@ -16,6 +16,10 @@
 //! unlock) and `secrets.lock` (the key left memory) are written here, once each; a sign-in, an enrolment and a reset write none
 //! (their own line is their record), and a failed write of a line never changes what happened.
 //!
+//! The state that a view reads is the worker's own report: it turns `locked` before the `secrets.lock` line is written, and
+//! nothing in the server reads the log back. Whoever needs the line waits for the line. A stop of the server ends the policy
+//! with [`SupervisorGate::stop`] while the workers still run, so that the line of a session that ended just before is written.
+//!
 //! One lock per account serialises everything that touches its store, so two unlocks of the same person end in one unlocked
 //! state and a control never overtakes the one before it.
 
@@ -26,7 +30,8 @@ use std::time::Duration;
 
 use sha2::{Digest, Sha256};
 use tokio::sync::{broadcast, watch};
-use tokio::task::JoinSet;
+use tokio::task::{JoinHandle, JoinSet};
+use tokio_util::sync::CancellationToken;
 
 use super::registry::{AccountKey, Supervisor};
 use crate::audit::{Action, Actor, Audit, DetailKey, DetailValue, Event, Outcome};
@@ -94,12 +99,16 @@ struct Core {
     /// The accounts whose key the gate put into a worker's memory and has not seen leave. Only ever changed while the lock of
     /// the account is held, except for the forgetting of an account that is gone.
     open: Mutex<HashSet<i64>>,
+    /// Cancelled by [`SupervisorGate::stop`]: ends the task of the policy.
+    stop: CancellationToken,
 }
 
 /// The gate: the unlock gate of the sign-in routes, the store view of the application and the secrets seam of the account
 /// routes, over the supervisor.
 pub struct SupervisorGate {
     core: Arc<Core>,
+    /// The task of the policy, until [`SupervisorGate::stop`] takes it.
+    policy: Mutex<Option<JoinHandle<()>>>,
 }
 
 impl fmt::Debug for SupervisorGate {
@@ -144,9 +153,26 @@ impl SupervisorGate {
 
     /// The same with another bound on the wait.
     pub fn with_wait(services: GateServices, wait: Duration) -> SupervisorGate {
-        let core = Arc::new(Core { services, wait, locks: Mutex::new(HashMap::new()), open: Mutex::new(HashSet::new()) });
-        Core::start_policy(&core);
-        SupervisorGate { core }
+        let core = Arc::new(Core {
+            services,
+            wait,
+            locks: Mutex::new(HashMap::new()),
+            open: Mutex::new(HashSet::new()),
+            stop: CancellationToken::new(),
+        });
+        let policy = Mutex::new(Core::start_policy(&core));
+        SupervisorGate { core, policy }
+    }
+
+    /// Ends the task of the policy and waits for it: for the look it is in, and for the one a session that has already ended
+    /// still asks for. The server calls this before it ends the workers. Afterwards only [`SupervisorGate::sweep_locks`]
+    /// looks.
+    pub async fn stop(&self) {
+        self.core.stop.cancel();
+        let task = self.policy.lock().unwrap_or_else(PoisonError::into_inner).take();
+        if let Some(task) = task {
+            let _ = task.await;
+        }
     }
 
     /// What the worker last said about the store of `account`, as a watch channel: the value changes whenever the worker
@@ -316,18 +342,21 @@ impl Core {
 
     /// Starts the task that looks at the sessions whenever one is ended and every [`LOCK_SWEEP_INTERVAL`]. It holds the gate
     /// weakly, so it ends with it. Outside a runtime nothing is started (`sweep_locks` still works).
-    fn start_policy(core: &Arc<Core>) {
-        let Ok(runtime) = tokio::runtime::Handle::try_current() else { return };
+    fn start_policy(core: &Arc<Core>) -> Option<JoinHandle<()>> {
+        let runtime = tokio::runtime::Handle::try_current().ok()?;
         let weak = Arc::downgrade(core);
         let mut ended = core.services.sessions.subscribe_ended();
         let clock = core.services.clock.clone();
-        runtime.spawn(async move {
+        let stop = core.stop.clone();
+        Some(runtime.spawn(async move {
             let mut tick = tokio::time::interval(LOCK_SWEEP_INTERVAL);
             tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             // The first tick is immediate and means nothing.
             tick.tick().await;
             loop {
+                // In this order: an announcement that is already there is looked at before a stop is obeyed.
                 let trigger = tokio::select! {
+                    biased;
                     got = ended.recv() => match got {
                         Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {
                             // Several announcements at once are one look.
@@ -336,12 +365,13 @@ impl Core {
                         }
                         Err(broadcast::error::RecvError::Closed) => break,
                     },
+                    () = stop.cancelled() => break,
                     _ = tick.tick() => Trigger::Sweep,
                 };
                 let Some(core) = weak.upgrade() else { break };
                 core.look(clock.unix(), trigger).await;
             }
-        });
+        }))
     }
 
     /// Looks at every account whose key the gate holds on record. Answers how many keys it wiped.
@@ -424,11 +454,9 @@ impl Core {
             // A lock the worker did not take (it failed or timed out) is tried again at the next look.
             Some(_) | None => return false,
         }
-        // A worker that ended while the frame was on its way took the key with it and has nothing to record.
-        if !matches!(self.services.supervisor.store_state(who), Some(WireState::Locked | WireState::Absent)) {
-            self.take_open(account);
-            return false;
-        }
+        // `Done` says that the key left memory, or that it leaves with a worker that is being ended (which takes no control any
+        // more and is killed at the latest after its bound). What the worker says of itself by now does not matter: one that
+        // answered and left, or one still on its way out, must not lose the line.
         if self.take_open(account) {
             self.record_lock(account, cause).await;
             return true;

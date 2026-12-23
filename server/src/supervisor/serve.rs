@@ -463,7 +463,7 @@ pub async fn assemble(prepared: Prepared, overrides: Overrides) -> Result<Runnin
         accounts: accounts.clone(),
         audit,
         clock: clock.clone(),
-        gate,
+        gate: gate.clone(),
         signin,
         passkeys,
         oidc,
@@ -519,6 +519,7 @@ pub async fn assemble(prepared: Prepared, overrides: Overrides) -> Result<Runnin
     let done = tokio::spawn(finish(Ending {
         shutdown: shutdown.clone(),
         supervisor,
+        gate,
         ws: services.ws.clone(),
         accepting,
         sweeper,
@@ -555,6 +556,7 @@ fn announce_bootstrap(accounts: &Accounts, public_url: &str, writer: Option<Box<
 struct Ending {
     shutdown: Shutdown,
     supervisor: Supervisor,
+    gate: Arc<SupervisorGate>,
     ws: Arc<WsState>,
     accepting: JoinHandle<()>,
     sweeper: JoinHandle<()>,
@@ -567,8 +569,10 @@ struct Ending {
 
 /// The ordered shutdown, from the stop signal to the removal of the health socket.
 async fn finish(ending: Ending) -> Result<(), Refusal> {
-    let Ending { shutdown, supervisor, ws, accepting, sweeper, acme_task, reloader, health_server, health_stop, wait } = ending;
+    let Ending { shutdown, supervisor, gate, ws, accepting, sweeper, acme_task, reloader, health_server, health_stop, wait } = ending;
     shutdown.wait().await;
+    // First the lock of a session that ended just before, while its worker still runs, so that its line is not lost.
+    let _ = tokio::time::timeout(wait, gate.stop()).await;
     // The accept loop has stopped taking connections; every socket is closed 1001 and every worker asked to end.
     supervisor.shutdown().await;
     // The sockets' tasks are waited for, and the accept loop gets its grace time to finish what it was doing.

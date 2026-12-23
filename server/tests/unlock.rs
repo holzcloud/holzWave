@@ -149,6 +149,7 @@ async fn last_session_sign_out_everywhere_writes_one_lock_line() {
     assert_eq!(env.act(&one, "DELETE", "/api/me/sessions").await.status, 204);
     env.wait_state(&alice, StoreState::Locked, "sign out everywhere").await;
     assert!(ended.elapsed() < SECOND);
+    env.eventually("the lock line", || env.audit_since(mark).iter().any(|r| r.action == "secrets.lock")).await;
     tokio::time::sleep(QUIET).await;
     let rows = env.audit_since(mark);
     assert_eq!(sorted_words(&rows), ["secrets.lock/ok", "signout/ok"], "{rows:?}");
@@ -381,6 +382,8 @@ async fn last_session_the_audit_lines_of_a_lock_carry_the_fixed_fields() {
     let (alice, one, _) = env.bootstrap("alice", PASSWORD).await;
     env.sign_out(&one).await;
     env.wait_state(&alice, StoreState::Locked, "the sign-out").await;
+    // The state turns Locked a moment before the lock's audit row is written.
+    env.eventually("the lock line", || !env.audit_of("secrets.lock").is_empty()).await;
     let text = env.audit_text();
     let line = text.lines().find(|l| l.contains("secrets.lock")).expect("the lock line");
     let v: serde_json::Value = serde_json::from_str(line).expect("json");
@@ -482,6 +485,8 @@ async fn damaged_store_case(region: Region) {
     let (_alice, _admin, bob, first) = env.people().await;
     env.sign_out(&first).await;
     env.wait_state(&bob, StoreState::Locked, "the sign-out").await;
+    // The line of this lock comes a moment after the state: the mark below must be behind it.
+    env.eventually("the lock line", || !env.audit_of("secrets.lock").is_empty()).await;
     env.restart_worker(&bob).await;
     env.flip_byte(&bob, region);
     let before = env.store_sha256(&bob).expect("the file");
@@ -934,6 +939,7 @@ async fn audit_table_every_case_writes_exactly_its_lines_with_the_fixed_fields_a
     let (bob, one, _) = env.invite(&alice, "bob", "another horse battery").await;
     env.sign_out(&admin).await;
     env.wait_state(&alice, StoreState::Locked, "the sign-out of the administrator").await;
+    env.eventually("the administrator's lock line", || !env.audit_of("secrets.lock").is_empty()).await;
     assert_eq!(env.api(&one, "PUT", "/api/me/passphrase", Some(&json!({"passphrase": PASSPHRASE}))).await.status, 204);
     let mut socket = env.socket(&one).await;
     let profile = ai_profile(&mut socket).await;
@@ -965,6 +971,7 @@ async fn audit_table_every_case_writes_exactly_its_lines_with_the_fixed_fields_a
     record("sign-out with another session live", &env, &mut mark);
     env.sign_out(&two).await;
     env.wait_state(&bob, StoreState::Locked, "the last sign-out").await;
+    env.eventually("the lock line", || env.audit_since(mark).iter().any(|r| r.action == "secrets.lock")).await;
     record("the last sign-out", &env, &mut mark);
     let three = env.sign_in(&bob).await;
     record("sign-in after the lock", &env, &mut mark);
