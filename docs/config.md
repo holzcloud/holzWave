@@ -981,7 +981,8 @@ removed because another computer deleted the theme or widget. See [sync.md](sync
 
 ## `history.db`
 
-The command history (SQLite, in the app data folder, readable by the user only, deleted rows are overwritten). Commands
+The command history (SQLite, in the app data folder, readable by the user only, deleted rows are overwritten and the
+journal beside the file is emptied after a removal). Commands
 arrive from the shell through `wsh`: add `eval "$(wsh init bash)"` to `~/.bashrc`, `eval "$(wsh init zsh)"` to `~/.zshrc`
 or `wsh init fish | source` to `~/.config/fish/config.fish`. The hook does nothing outside a holzWave pane and never makes
 the prompt wait. The `bash` hook starts counting at its first prompt: what the history file held when the shell started is

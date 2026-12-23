@@ -76,6 +76,13 @@ pub struct Hit {
     pub marks: Vec<u32>,
 }
 
+/// Put the journal into the file and empty it: the journal still holds the pages as they were before a removal, and
+/// what a person removes, a secret typed by mistake, must not stay readable. A failure (another reader holds the file)
+/// leaves that to the next checkpoint; the removal itself stands.
+fn empty_journal(conn: &Connection) {
+    let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)");
+}
+
 pub struct History {
     conn: Mutex<Connection>,
     /// The distinct commands, keyed by host and command.
@@ -251,7 +258,12 @@ impl History {
 
     /// Forget every use of `cmd` (on every host). The number of rows removed.
     pub fn delete(&self, cmd: &str) -> Result<usize> {
-        let n = lock(&self.conn).execute("DELETE FROM history WHERE cmd = ?1", params![cmd]).map_err(err)?;
+        let n = {
+            let conn = lock(&self.conn);
+            let n = conn.execute("DELETE FROM history WHERE cmd = ?1", params![cmd]).map_err(err)?;
+            empty_journal(&conn);
+            n
+        };
         lock(&self.cache).retain(|(_, c), _| c != cmd);
         Ok(n)
     }
@@ -262,6 +274,7 @@ impl History {
         conn.execute("DELETE FROM history", []).map_err(err)?;
         // Overwrite the freed pages, so cleared commands are not left in the file.
         let _ = conn.execute_batch("VACUUM");
+        empty_journal(&conn);
         lock(&self.cache).clear();
         Ok(())
     }
@@ -422,5 +435,31 @@ mod tests {
         }
         assert_eq!(h.search("", None, 5000).len(), MAX_HITS);
         assert_eq!(h.search("", None, 0).len(), 1);
+    }
+
+    #[test]
+    fn a_forgotten_command_is_in_none_of_the_files_while_the_store_is_open() {
+        let dir = std::env::temp_dir().join(format!("hw-history-forget-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("history.db");
+        let h = History::open(&path).unwrap();
+        let held = |needle: &str| {
+            ["history.db", "history.db-wal", "history.db-shm"].into_iter().filter(|name| {
+                let bytes = std::fs::read(dir.join(name)).unwrap_or_default();
+                bytes.windows(needle.len()).any(|w| w == needle.as_bytes())
+            }).collect::<Vec<_>>()
+        };
+        add(&h, "echo keeps-a1", 1);
+        add(&h, "echo canary-7c1f9a", 2);
+        assert!(!held("canary-7c1f9a").is_empty(), "the check can see a command that is kept");
+        h.delete("echo canary-7c1f9a").unwrap();
+        assert_eq!(held("canary-7c1f9a"), Vec::<&str>::new(), "after delete");
+        add(&h, "echo canary-52be08", 3);
+        h.clear().unwrap();
+        for needle in ["canary-52be08", "keeps-a1"] {
+            assert_eq!(held(needle), Vec::<&str>::new(), "after clear");
+        }
+        drop(h);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

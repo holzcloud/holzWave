@@ -105,3 +105,4 @@ These are fixed in the source and are not in a release yet. 0.0.2 and earlier do
 - Long note widgets could make the notes file larger than the app read, and a notes file that did not load was written
   over at the next save. Both kept nothing of the notes; the file is now read at its full size or kept as `.bad`.
 - A `settings.json` with very many unknown keys, from a hand or from the sync, kept the start busy for minutes.
+- A command removed from the history stayed readable in the journal beside `history.db` for some time.
