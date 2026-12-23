@@ -42,6 +42,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use super::types::{ContextKind, Size};
+use crate::safetext;
 
 /// The longest text of one item that is scanned, in bytes. A longer text is cut silently before anything else looks at
 /// it, so every pattern runs over a bounded input.
@@ -109,15 +110,16 @@ const TRUNCATED: usize = 21;
 /// Characters that carry no visible shape and are removed, as sorted inclusive ranges of code points with the rule that
 /// counts them. Hidden instructions travel in them: the tag block spells ASCII invisibly, and the zero-width and
 /// direction controls reorder or hide text. The zero-width joiner and non-joiner are removed too, although emoji
-/// sequences and some scripts use them: they are the usual carrier, so the model reads the text without them. U+FE0F is
-/// kept because emoji need it.
+/// sequences and some scripts use them: they are the usual carrier, so the model reads the text without them. Every
+/// other character of [`safetext::INVISIBLE`](crate::safetext::INVISIBLE) is removed as well, apart from the line and
+/// paragraph separators, which become a line break. U+FE0F is kept on an emoji only, which needs it.
 const INVISIBLE: &[(u32, u32, usize)] = &[
     (0x00AD, 0x00AD, ZERO_WIDTH),
     (0x034F, 0x034F, ZERO_WIDTH),
     (0x061C, 0x061C, BIDI_CONTROL),
     (0x115F, 0x1160, ZERO_WIDTH),
     (0x17B4, 0x17B5, ZERO_WIDTH),
-    (0x180B, 0x180E, ZERO_WIDTH),
+    (0x180B, 0x180F, ZERO_WIDTH),
     (0x200B, 0x200D, ZERO_WIDTH),
     (0x200E, 0x200F, BIDI_CONTROL),
     (0x202A, 0x202E, BIDI_CONTROL),
@@ -140,7 +142,14 @@ fn invisible_rule(c: char) -> Option<usize> {
         return None;
     }
     let at = INVISIBLE.partition_point(|&(_, last, _)| last < code);
-    INVISIBLE.get(at).filter(|&&(first, _, _)| first <= code).map(|&(_, _, rule)| rule)
+    let own = INVISIBLE.get(at).filter(|&&(first, _, _)| first <= code).map(|&(_, _, rule)| rule);
+    own.or_else(|| safetext::is_invisible(c).then_some(ZERO_WIDTH))
+}
+
+/// Whether U+FE0F after `before` and in front of `after` changes what is seen: it follows an emoji, or it makes a
+/// keycap of a digit, `#` or `*`.
+fn takes_presentation(before: Option<char>, after: Option<char>) -> bool {
+    before.is_some_and(|c| safetext::in_ranges(c, safetext::EMOJI) && (!c.is_ascii() || after == Some('\u{20e3}')))
 }
 
 /// How many parameter characters of a control sequence are consumed before the scan gives up on its final byte.
@@ -302,6 +311,18 @@ fn sanitise_into(text: &str, tally: &mut Tally) -> String {
                 tally.add(ESCAPE_SEQUENCE);
             }
             c if c.is_control() => tally.add(CONTROL_CHARS),
+            // A line or paragraph separator has no glyph, but it parts what stands around it: it becomes a line break.
+            '\u{2028}' | '\u{2029}' => {
+                out.push('\n');
+                tally.add(CONTROL_CHARS);
+            }
+            '\u{fe0f}' => {
+                if takes_presentation(out.chars().next_back(), chars.clone().next()) {
+                    out.push(c);
+                } else {
+                    tally.add(ZERO_WIDTH);
+                }
+            }
             c => match invisible_rule(c) {
                 Some(rule) => tally.add(rule),
                 None => out.push(c),

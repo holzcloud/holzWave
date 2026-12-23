@@ -131,3 +131,4 @@ These are fixed in the source and are not in a release yet. 0.0.2 and earlier do
   (GitHub CLI, cargo, the password store, the macOS keychains). Each call still asked for approval.
 - A command of the AI assistant that could not run did not mark the turn, although its reason can be the words of the
   server: an approval asked before it stayed valid.
+- Some invisible characters reached an AI provider, and a key split by one of them was not redacted.

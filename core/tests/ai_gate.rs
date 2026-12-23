@@ -20,11 +20,12 @@ use holzwave_core::ai::gate::{
 };
 use holzwave_core::ai::provider::{AiError, CancelToken, ChatRequest, Flow, Provider};
 use holzwave_core::ai::redact::{
-    Cleaned, MAX_ITEM_BYTES, MAX_RAW_ITEM_BYTES, RULES, SourceText, drop_hidden, neutralise_markers, prepare, redact,
-    sanitise,
+    Cleaned, Keep, MAX_ITEM_BYTES, MAX_RAW_ITEM_BYTES, RULES, SourceText, clean_text, drop_hidden, neutralise_markers,
+    prepare, redact, sanitise,
 };
 use holzwave_core::ai::scripted::{Script, ScriptedProvider};
 use holzwave_core::ai::types::{ContextKind, ContextNote, Locality, Message, Part, Role};
+use holzwave_core::safetext;
 use sha2::{Digest, Sha256};
 
 /// The first part of a canary Anthropic key; two escape sequences cut the key after it.
@@ -174,13 +175,13 @@ fn invisible_and_direction_characters_are_removed_and_counted() {
     assert_eq!((supplement.text.as_str(), summary(&supplement)), ("ab", vec![("zero_width", 1)]));
 
     // Every range of the table: the first and the last code point go, the ones around it stay.
-    let ranges: [(u32, u32, &str); 19] = [
+    let ranges: [(u32, u32, &str); 25] = [
         (0x00AD, 0x00AD, "zero_width"),
         (0x034F, 0x034F, "zero_width"),
         (0x061C, 0x061C, "bidi_control"),
         (0x115F, 0x1160, "zero_width"),
         (0x17B4, 0x17B5, "zero_width"),
-        (0x180B, 0x180E, "zero_width"),
+        (0x180B, 0x180F, "zero_width"),
         (0x200B, 0x200D, "zero_width"),
         (0x200E, 0x200F, "bidi_control"),
         (0x202A, 0x202E, "bidi_control"),
@@ -194,6 +195,13 @@ fn invisible_and_direction_characters_are_removed_and_counted() {
         (0xFFF9, 0xFFFB, "zero_width"),
         (0xE0000, 0xE007F, "tag_chars"),
         (0xE0100, 0xE01EF, "zero_width"),
+        // The further characters the cleaner of displayed text removes, and U+FE0F where no emoji stands.
+        (0xFE0F, 0xFE0F, "zero_width"),
+        (0xFFF0, 0xFFF8, "zero_width"),
+        (0x1BCA0, 0x1BCA3, "zero_width"),
+        (0x1D173, 0x1D17A, "zero_width"),
+        (0xE0080, 0xE00FF, "zero_width"),
+        (0xE01F0, 0xE0FFF, "zero_width"),
     ];
     for (first, last, rule) in ranges {
         for code in [first, last] {
@@ -203,7 +211,11 @@ fn invisible_and_direction_characters_are_removed_and_counted() {
             assert_eq!(summary(&cleaned), [(rule, 1)], "U+{code:04X}");
         }
     }
-    for code in [0xACu32, 0xAE, 0x2B, 0x200A, 0x2029, 0x2070, 0xFE0F, 0xFE10, 0xE0080, 0xE00FF, 0xE01F0] {
+    for code in [0x2028u32, 0x2029] {
+        let cleaned = sanitise(&format!("x{}y", char::from_u32(code).unwrap()));
+        assert_eq!((cleaned.text.as_str(), summary(&cleaned)), ("x\ny", vec![("control_chars", 1)]), "U+{code:04X}");
+    }
+    for code in [0xACu32, 0xAE, 0x2B, 0x200A, 0x2027, 0x2070, 0xFE10, 0xFFEF, 0x1BCA4, 0x1D17B, 0xE1000] {
         let c = char::from_u32(code).unwrap();
         let text = format!("x{c}y");
         assert_eq!(sanitise(&text).text, text, "U+{code:04X} is not in the table");
@@ -431,6 +443,28 @@ fn every_redaction_rule_catches_its_canary() {
     assert_eq!(covered.len(), 14, "every one of the 14 rules has a canary: {covered:?}");
 }
 
+/// The redactor and the cleaner of displayed text agree on what cannot be seen: nothing that cleaner removes stays in
+/// text that is sent; a line or paragraph separator becomes a line break. An emoji keeps its presentation selector.
+#[test]
+fn every_character_the_display_cleaner_removes_is_removed_before_text_is_sent() {
+    let hidden = safetext::INVISIBLE
+        .iter()
+        .chain(safetext::VARIATION_SELECTORS)
+        .flat_map(|&(first, last)| first..=last)
+        .filter_map(char::from_u32);
+    let kept: Vec<String> = hidden
+        .filter(|&c| {
+            let want = if matches!(c, '\u{2028}' | '\u{2029}') { "a\nb" } else { "ab" };
+            clean_text(&format!("a{c}b"), Keep::Head, 100).text != want
+        })
+        .map(|c| format!("U+{:04X}", u32::from(c)))
+        .collect();
+    assert!(kept.is_empty(), "{} characters were kept, the first ones {:?}", kept.len(), &kept[..kept.len().min(8)]);
+    for emoji in ["\u{2764}\u{fe0f} ok", "1\u{fe0f}\u{20e3} ok", "\u{a9}\u{fe0f} ok"] {
+        assert_eq!(clean_text(emoji, Keep::Head, 100).text, emoji);
+    }
+}
+
 #[test]
 fn keys_split_by_escape_sequences_or_invisible_characters_are_still_redacted() {
     let whole = format!("{KEY_HEAD}{KEY_TAIL}");
@@ -443,6 +477,10 @@ fn keys_split_by_escape_sequences_or_invisible_characters_are_still_redacted() {
         format!("{}{}{}", &whole[..cut], "\u{202e}", &whole[cut..]),
         format!("{}\x1b]0;title\x07{}", &whole[..cut], &whole[cut..]),
         format!("{}\0{}", &whole[..cut], &whole[cut..]),
+        format!("{}\u{1bca0}{}", &whole[..cut], &whole[cut..]),
+        format!("{}\u{1d173}{}", &whole[..cut], &whole[cut..]),
+        format!("{}\u{180f}{}", &whole[..cut], &whole[cut..]),
+        format!("{}\u{fe0f}{}", &whole[..cut], &whole[cut..]),
     ];
     for variant in variants {
         let cleaned = prepare(ContextKind::Screen, &SourceText::plain(format!("key {variant} end")));
