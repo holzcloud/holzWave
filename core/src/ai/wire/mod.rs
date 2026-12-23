@@ -185,6 +185,23 @@ impl Endpoint {
         format!("{}{}", self.target.origin().scope(), self.target.base_path())
     }
 
+    /// The error of a turn that read the stream, with every key of this endpoint masked in its text: the code of an error
+    /// event is text of the server too.
+    fn masked(&self, mut error: AiError) -> AiError {
+        if let AiError::Auth(detail)
+        | AiError::InvalidRequest(detail)
+        | AiError::Unavailable(detail)
+        | AiError::Network(detail)
+        | AiError::Protocol(detail)
+        | AiError::Policy(detail)
+        | AiError::Server { detail, .. } = &mut error
+            && self.secrets.iter().any(|secret| secret.redact_in(detail.as_str()) != detail.as_str())
+        {
+            *detail = self.scrub(detail.as_str());
+        }
+        error
+    }
+
     /// Text from the provider that is going to be shown, with every key of this endpoint masked and the rest scrubbed
     /// and bounded by [`Detail::new`]. An adapter maps the error body of a provider through this.
     pub fn scrub(&self, text: &str) -> Detail {
@@ -399,7 +416,7 @@ impl Provider for HttpProvider {
         };
         // The error that made the turn stop is the answer, not the `Cancelled` that stopping produces.
         if let Some(error) = failure {
-            return Err(error);
+            return Err(self.endpoint.masked(error));
         }
         let exchange = exchange?;
         self.locality.store(encode(exchange.locality), Ordering::Relaxed);
@@ -408,7 +425,7 @@ impl Provider for HttpProvider {
                 Err(self.adapter.rejection(&rejection, &self.endpoint).unwrap_or_else(|| status_error(&rejection)))
             }
             Outcome::Streamed(end) => {
-                let mut completion = turn.finish(end, out)?;
+                let mut completion = turn.finish(end, out).map_err(|error| self.endpoint.masked(error))?;
                 if let Some(native) = &mut completion.native {
                     native.origin = Some(self.endpoint.address());
                 }

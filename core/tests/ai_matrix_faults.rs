@@ -125,6 +125,30 @@ fn in_stream_errors_are_the_same_class_on_every_wire_and_never_echo_server_text(
 }
 
 #[test]
+fn a_key_echoed_as_the_code_of_a_stream_error_is_masked_on_every_wire() {
+    // A code is short and lower case, so some dialects show it. A server that puts the key there must not get it shown.
+    let key = canary_key();
+    for cell in custom_cells() {
+        let event = |name: &str, data: serde_json::Value| format!("event: {name}\ndata: {data}\n\n").into_bytes();
+        let bytes = match cell.wire {
+            Wire::OpenAiChat => format!("data: {}\n\n", json!({ "error": { "code": key } })).into_bytes(),
+            Wire::Ollama => format!("{}\n", json!({ "error": { "code": key } })).into_bytes(),
+            Wire::OpenAiResponses => event("error", json!({ "type": "error", "code": key })),
+            Wire::Anthropic => event("error", json!({ "type": "error", "error": { "type": key, "message": key } })),
+            Wire::Gemini => format!("data: {}\n\n", json!({ "error": { "status": key, "message": key } })).into_bytes(),
+        };
+        let built = rig(&cell, vec![reply_for(cell.wire, vec![bytes])], Keys::Provider, fast_retry());
+        let result = run(&built.provider, &chat_request(&cell, "hello"));
+        let error = result.result.err().unwrap_or_else(|| panic!("{}: the turn did not fail", cell.name));
+        let shown = format!("{error} {error:?}");
+        for part in key.as_bytes().windows(8) {
+            let part = std::str::from_utf8(part).expect("an ASCII key");
+            assert!(!shown.contains(part), "{}: a part of the key is shown: {shown}", cell.name);
+        }
+    }
+}
+
+#[test]
 fn retries_and_attempts_are_the_same_on_every_wire() {
     let _guard = timing_guard();
     for cell in custom_cells() {
