@@ -2891,3 +2891,14 @@ fn a_downloaded_file_over_the_size_of_a_synced_file_is_refused_as_a_whole() {
     assert!(report.downloaded.is_empty() && !b.dir.join("sync-incoming/themes/dark.json").exists(), "nothing was staged");
     assert_eq!(text(&b, "themes/dark.json").as_deref(), Some("{\"name\":\"dark\"}"));
 }
+
+#[test]
+fn a_secrets_payload_with_a_value_the_keychain_refuses_applies_nothing() {
+    let d = device("too-long-secret");
+    let long = "x".repeat(crate::secrets::MAX_LEN + 1);
+    let source = ConfigSource::new(&d.dir, d.secrets.clone());
+    // `ssh:a` sorts first: it must not be written before `ssh:b` is looked at.
+    let refused = source.write(SECRETS, &payload(&[("ssh:a", "fine"), ("ssh:b", long.as_str())]));
+    assert!(refused.is_err());
+    assert_eq!(d.secrets.get("ssh:a").unwrap(), None);
+}

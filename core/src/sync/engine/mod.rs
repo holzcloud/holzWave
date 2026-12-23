@@ -786,6 +786,7 @@ fn usable_profiles(bytes: &[u8]) -> Option<IntegrationProfiles> {
 /// What a refused account says. The sentences name no account and no value.
 const NOT_AN_ACCOUNT: &str = "the synced secrets name an account that is not a connection";
 const BAD_VALUE: &str = "the synced secrets hold an integration value that is empty, larger than 1024 bytes or not text";
+const TOO_LONG: &str = "the synced secrets hold a value that is longer than the keychain takes";
 const TOO_MANY: &str = "the synced secrets name more integration variables than the profiles can declare";
 /// The most `int:` accounts one payload may hold: 64 profiles of 8 secret names, the most a profile file can declare.
 const MAX_INT_ACCOUNTS: usize = profiles::MAX_PROFILES * profiles::MAX_SECRET_NAMES;
@@ -801,6 +802,10 @@ fn check_secrets(map: &BTreeMap<String, String>) -> Result<()> {
         if let Some(id) = account.strip_prefix("ssh:") {
             if !safe_segment(id) {
                 return Err(err(NOT_AN_ACCOUNT));
+            }
+            // The keychain would refuse it after the entries before it were written.
+            if value.len() > crate::secrets::MAX_LEN {
+                return Err(err(TOO_LONG));
             }
         } else if let Some((profile, name)) = account.strip_prefix("int:").and_then(|rest| rest.split_once(':')) {
             if ProfileId::parse(profile).is_err() || EnvName::parse(name).is_err() {
