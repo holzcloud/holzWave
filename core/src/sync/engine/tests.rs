@@ -2977,3 +2977,41 @@ fn the_highest_counter_a_blob_can_carry_does_not_wrap() {
     assert_eq!((report.uploaded, report.errors), (vec!["settings.json".to_owned()], Vec::new()));
     assert_eq!(counter(&a, "settings.json"), u64::MAX);
 }
+
+// ---- hostile bodies, and what is stated about the one limit ------------------------------------------------------------
+
+#[test]
+fn a_cut_a_newer_or_a_foreign_blob_leaves_the_file_here_byte_for_byte() {
+    let srv = server();
+    let (a, b) = (device("a-hostile-body"), device("b-hostile-body"));
+    let live = r#"{"font_size":14}"#;
+    put(&a, "settings.json", live);
+    connect(&srv, &a, "pw").unwrap().sync_once().unwrap();
+    connect(&srv, &b, "pw").unwrap().sync_once().unwrap();
+    assert_eq!(text(&b, "settings.json").as_deref(), Some(live));
+    put(&a, "settings.json", r#"{"font_size":20}"#);
+    connect(&srv, &a, "pw").unwrap().sync_once().unwrap();
+    let good = srv.store.lock().unwrap().files["files/settings.json.hwx"].0.clone();
+    let cut = good[..good.len() - 7].to_vec();
+    let mut newer = good.clone();
+    newer[3] = 2;
+    let other = Key::derive("another passphrase", &[3; 16], Kdf { m_kib: 8 * 1024, t: 1, p: 1 }).unwrap();
+    let foreign = other.seal("settings.json", Stamp { counter: 9, time: 0, device: [1; 16] }, b"{}").unwrap();
+    for (blob, says) in [(cut, "could not be decrypted"), (newer, "newer format"), (foreign, "could not be decrypted")] {
+        serve_again(&srv, "settings.json", blob);
+        let report = connect(&srv, &b, "pw").unwrap().sync_once().unwrap();
+        assert!(report.errors.iter().any(|(n, e)| n == "settings.json" && e.contains(says)), "{says}: {report:?}");
+        assert!(report.downloaded.is_empty() && report.uploaded.is_empty(), "{report:?}");
+        assert!(!b.dir.join("sync-incoming/settings.json").exists(), "nothing is staged");
+        assert_eq!(text(&b, "settings.json").as_deref(), Some(live));
+    }
+}
+
+#[test]
+fn the_document_states_that_there_is_no_rollback_protection_for_both_targets() {
+    let text = include_str!("../../../../docs/sync.md").split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+    let (rules, server_target) = text.split_once("## the holzwave server as the target").expect("the section of the server");
+    for (part, of) in [(rules, "the merge rules"), (server_target, "the server as the target")] {
+        assert!(part.contains("no rollback protection"), "docs/sync.md no longer says it in {of}");
+    }
+}

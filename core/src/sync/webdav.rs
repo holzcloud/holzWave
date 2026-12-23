@@ -593,6 +593,27 @@ mod tests {
     }
 
     #[test]
+    fn a_redirect_is_not_followed() {
+        use std::sync::atomic::Ordering;
+        let (elsewhere, followed) = counting();
+        let redirect = format!("HTTP/1.1 302 X\r\nLocation: http://127.0.0.1:{elsewhere}/dav/x\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        let refused = |e: Error| assert!(e.to_string().contains("302"), "{e}");
+        refused(client(&answers(redirect.clone())).get("meta.json").map(|_| ()).expect_err("a read"));
+        refused(client(&answers(redirect.clone())).list("files").map(|_| ()).expect_err("a listing"));
+        refused(client(&answers(redirect.clone())).put("files/a.hwx", b"x", &Cond::Any).map(|_| ()).expect_err("a write"));
+        refused(client(&answers(redirect)).ensure("").expect_err("a folder"));
+        assert_eq!(followed.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn a_body_over_the_bound_is_refused() {
+        let body = "x".repeat(MAX_BLOB + 1);
+        let url = answers(format!("HTTP/1.1 200 X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()));
+        let e = client(&url).get("files/a.hwx").map(|_| ()).expect_err("too large");
+        assert!(e.to_string().contains("larger than the sync accepts"), "{e}");
+    }
+
+    #[test]
     fn percent_decoding_is_total() {
         assert_eq!(percent_decode("a%20b"), "a b");
         assert_eq!(percent_decode("100%"), "100%");
