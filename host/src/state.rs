@@ -4115,8 +4115,12 @@ impl AppCore {
                 }
                 Ok(())
             }
-            // The sink was told, and `pane_gone` forgot the slot, before `spawn_ghostty` returned.
-            Err(e) => Err(e.to_string()),
+            // The sink was told, and `pane_gone` forgot the slot, before `spawn_ghostty` returned; the one failure
+            // that tells nobody is a refused thread.
+            Err(e) => {
+                self.give_up_start(pane, &e);
+                Err(e.to_string())
+            }
         }
     }
 
@@ -4163,6 +4167,19 @@ impl AppCore {
         }
         panes.insert(pane, Slot::Starting(None));
         Ok(Reserved::Now)
+    }
+
+    /// A start of `pane` failed with `error`. When the system refused the thread of the pane, nothing was told and
+    /// nothing runs, so the reservation is given up and the pane can be started again. Every other failure is said
+    /// through the sink of the pane, which takes the pane away.
+    fn give_up_start(&self, pane: PaneId, error: &holzwave_core::Error) {
+        if !matches!(error, holzwave_core::Error::Io(_)) {
+            return;
+        }
+        let mut panes = lock(&self.panes);
+        if matches!(panes.get(&pane), Some(Slot::Starting(_))) {
+            panes.remove(&pane);
+        }
     }
 
     /// The shell of a reserved pane is up: its slot becomes `Running`. `started_with` is what the shell was started
@@ -5658,6 +5675,19 @@ mod tests {
     }
 
     #[cfg(unix)]
+    #[test]
+    fn a_pane_whose_thread_was_refused_can_be_started_again() {
+        let (core, _rec, _dir) = core("/bin/cat", &[]);
+        let pane = only_pane(&core);
+        // A start that got as far as asking the system for the thread of the pane, which said no: nothing runs.
+        assert!(matches!(core.reserve(pane), Ok(Reserved::Now)));
+        core.give_up_start(pane, &holzwave_core::Error::Io(std::io::ErrorKind::WouldBlock.into()));
+
+        core.start_pane(pane, 80, 24, 0, 0).expect("starts");
+
+        assert!(core.handle(pane).is_some(), "a shell runs in it now");
+    }
+
     #[test]
     fn start_pane_for_a_pane_that_is_not_in_the_layout_is_an_error_and_starts_nothing() {
         let (core, rec, _dir) = core("/bin/cat", &[]);
