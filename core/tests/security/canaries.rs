@@ -261,6 +261,47 @@ pub fn leaks(haystack: &[u8], set: &[Canary]) -> Vec<&'static str> {
         .collect()
 }
 
+/// A secret of one of the types the app keeps, with its two ends. No rule of the gate is meant by it.
+fn stored(name: &'static str, needle: String) -> Canary {
+    let halves = ends(&needle);
+    Canary { name, rule: "stored_secret", line: needle.clone(), needle, halves }
+}
+
+/// The password of a saved connection.
+pub fn connection_password() -> Canary {
+    stored("connection_password", join(&["zq", "-pw-", &body(91, 28, ALNUM)]))
+}
+
+/// The passphrase of a key file.
+pub fn key_passphrase() -> Canary {
+    stored("key_passphrase", join(&["zq", "-phrase-", &body(92, 28, ALNUM)]))
+}
+
+/// The password or code a person types into a login question.
+pub fn typed_answer() -> Canary {
+    stored("typed_answer", join(&["zq", "-code-", &body(93, 28, ALNUM)]))
+}
+
+/// The app password of a sync account.
+pub fn sync_password() -> Canary {
+    stored("sync_password", join(&["zq", "-app-", &body(94, 28, ALNUM)]))
+}
+
+/// The passphrase the synced files are sealed with.
+pub fn sync_passphrase() -> Canary {
+    stored("sync_passphrase", join(&["zq", "-seal-", &body(95, 28, ALNUM)]))
+}
+
+/// Any other value the secret store holds: a token, a provider key, a variable of an integration.
+pub fn vault_value() -> Canary {
+    stored("vault_value", join(&["zq", "-value-", &body(96, 28, ALNUM)]))
+}
+
+/// Every one of the above. Not part of [`canaries`], whose count the gate pins.
+pub fn stored_secrets() -> Vec<Canary> {
+    vec![connection_password(), key_passphrase(), typed_answer(), sync_password(), sync_passphrase(), vault_value()]
+}
+
 /// The API key of the main profile of the rigs. No shape of the canary set matches it.
 pub fn api_key() -> String {
     join(&["zq", "-api-", &body(81, 32, ALNUM)])

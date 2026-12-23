@@ -61,6 +61,12 @@ impl SecretStore for MemoryStore {
     }
 }
 
+/// A failure of the keychain in words. Only the error's `Display`: its `Debug` can hold the bytes of a secret.
+#[cfg(feature = "keyring")]
+fn refused(error: keyring::Error) -> Error {
+    Error::Unsupported(format!("keychain: {error}"))
+}
+
 /// The operating system's keychain.
 #[cfg(feature = "keyring")]
 pub struct KeychainStore;
@@ -69,7 +75,7 @@ pub struct KeychainStore;
 impl KeychainStore {
     fn entry(account: &str) -> Result<keyring::Entry> {
         check(account, None)?;
-        keyring::Entry::new(SERVICE, account).map_err(|e| Error::Unsupported(format!("keychain: {e}")))
+        keyring::Entry::new(SERVICE, account).map_err(refused)
     }
 }
 
@@ -79,19 +85,19 @@ impl SecretStore for KeychainStore {
         match Self::entry(account)?.get_password() {
             Ok(secret) => Ok(Some(secret)),
             Err(keyring::Error::NoEntry) => Ok(None),
-            Err(e) => Err(Error::Unsupported(format!("keychain: {e}"))),
+            Err(e) => Err(refused(e)),
         }
     }
 
     fn set(&self, account: &str, secret: &str) -> Result<()> {
         check(account, Some(secret))?;
-        Self::entry(account)?.set_password(secret).map_err(|e| Error::Unsupported(format!("keychain: {e}")))
+        Self::entry(account)?.set_password(secret).map_err(refused)
     }
 
     fn delete(&self, account: &str) -> Result<()> {
         match Self::entry(account)?.delete_credential() {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-            Err(e) => Err(Error::Unsupported(format!("keychain: {e}"))),
+            Err(e) => Err(refused(e)),
         }
     }
 }
@@ -110,6 +116,17 @@ mod tests {
         store.delete("ssh:a").unwrap();
         store.delete("ssh:a").unwrap();
         assert_eq!(store.get("ssh:a").unwrap(), None);
+    }
+
+    #[cfg(feature = "keyring")]
+    #[test]
+    fn a_keychain_failure_that_carries_a_secret_is_told_without_it() {
+        // Built from two halves, so the text stands nowhere whole. No keychain is asked.
+        let secret = ["zq-carried-", "0123456789abcdef"].concat();
+        let error = refused(keyring::Error::BadEncoding(secret.clone().into_bytes()));
+        let shown = format!("{error} | {error:?}");
+        assert!(!shown.contains(&secret) && !shown.contains("122, 113"), "{shown}");
+        assert!(shown.contains("keychain: "), "{shown}");
     }
 
     #[test]

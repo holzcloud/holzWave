@@ -4,18 +4,30 @@
 //! The state machine of the Android secret store, through the public API only: new, locked, unlocked and lost, the
 //! protection switch, unlock once per session and the lock after five minutes with the page hidden. The keystore and the
 //! clock are fakes, so this proves the logic of the vault and not the platform. A canary string stands in for a secret and
-//! is searched for in everything the vault shows.
+//! is searched for in everything the vault shows. The canaries of the secret types are searched for in what saved
+//! connections show and write as well, with the vault as their store.
 
+mod common;
+mod security;
+
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Barrier};
 use std::thread;
 
+use holzwave_core::connections::{Connections, SecretChange};
+use holzwave_core::profiles::{Auth, Profile};
 use holzwave_core::secrets::SecretStore;
+use holzwave_core::ssh::PromptAnswer;
 use holzwave_core::vault::{
     BACKGROUND_LOCK_MS, FakeClock, FakeKeystore, LOCKED_TEXT, LostReason, MemoryFiles, Notice, Protection, VaultError,
     VaultState, VaultStore,
 };
 use holzwave_core::Error;
+use security::canaries::{
+    Canary, connection_password, key_passphrase, leaks, stored_secrets, sync_passphrase, sync_password, typed_answer, vault_value,
+};
 
 const CANARY: &str = "CANARY-77c1e0-do-not-leak";
 const T0: u64 = 10_000;
@@ -527,4 +539,180 @@ fn nothing_the_vault_says_holds_the_canary() {
     let bytes = rig.files.bytes().unwrap();
     assert!(!bytes.windows(CANARY.len()).any(|w| w == CANARY.as_bytes()));
     assert!(!bytes.windows(5).any(|w| w == b"ssh:a"));
+}
+
+// ---- the secrets of every type, through what shows and writes them ------------------------------------------------
+
+/// Nothing of any stored secret is in `shown`.
+#[track_caller]
+fn silent(set: &[Canary], shown: &str) {
+    assert_eq!(leaks(shown.as_bytes(), set), Vec::<&str>::new(), "{shown}");
+}
+
+/// Both texts of an error.
+fn both<E: std::fmt::Display + std::fmt::Debug>(error: E) -> String {
+    format!("{error} | {error:?}")
+}
+
+/// Every file below `dir` with its content.
+fn files_below(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut found = Vec::new();
+    for entry in fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            found.extend(files_below(&path));
+        } else {
+            let bytes = fs::read(&path).unwrap();
+            found.push((path, bytes));
+        }
+    }
+    found
+}
+
+fn saved_connection(name: &str, auth: Auth) -> Profile {
+    let mut p = Profile::new("", name, "host.example");
+    p.user = "u".into();
+    p.auth = auth;
+    if auth == Auth::Key {
+        p.key_path = "/keys/id".into();
+    }
+    p
+}
+
+fn set(canary: &Canary) -> SecretChange {
+    SecretChange::Set { value: canary.needle.clone() }
+}
+
+/// Every account kind of the store holds a canary of its own.
+fn fill(vault: &VaultStore) {
+    for (account, canary) in [
+        ("sync:password", sync_password()),
+        ("sync:passphrase", sync_passphrase()),
+        ("server:token", vault_value()),
+        ("ai:one", vault_value()),
+        ("int:one:TOKEN", vault_value()),
+    ] {
+        vault.set(account, &canary.needle).unwrap();
+    }
+}
+
+#[test]
+fn what_saved_connections_show_write_and_refuse_holds_no_secret() {
+    let secrets = stored_secrets();
+    let dir = common::scratch_dir("canaries-connections");
+    let data = dir.join("data");
+    let rig = Rig::new();
+    let vault = Arc::new(VaultStore::open(data.join("vault.bin"), rig.keystore.clone(), rig.clock.clone()));
+    let mut shown = Vec::new();
+
+    // Before the unlock: a save is refused.
+    let (connections, status) = Connections::load(&data, vault.clone(), None, &[1]);
+    shown.push(format!("{status:?}"));
+    shown.push(both(connections.save(saved_connection("locked", Auth::Password), set(&connection_password())).unwrap_err()));
+
+    vault.unlock().unwrap();
+    fill(&vault);
+    let change = set(&connection_password());
+    shown.push(format!("{change:?}"));
+    let password = connections.save(saved_connection("password", Auth::Password), change).unwrap();
+    let keyed = connections.save(saved_connection("keyed", Auth::Key), set(&key_passphrase())).unwrap();
+    let mut behind = saved_connection("behind", Auth::Password);
+    behind.jump = Some(keyed.profile.id.clone());
+    let behind = connections.save(behind, set(&connection_password())).unwrap();
+    connections.assign(1, &password.profile.id).unwrap();
+    for view in [&password, &keyed, &behind] {
+        assert!(view.has_secret);
+        shown.push(format!("{view:?} {}", serde_json::to_string(view).unwrap()));
+    }
+    shown.push(serde_json::to_string(&connections.list()).unwrap());
+    // The targets hold the secrets; their debug text does not.
+    for id in ["password", "keyed", "behind"] {
+        shown.push(format!("{:?}", connections.ssh_target(id).unwrap()));
+    }
+    shown.push(format!("{:?}", PromptAnswer::Answers(vec![typed_answer().needle])));
+
+    // Refused saves and deletes, the secret in hand each time.
+    let mut bad = saved_connection("bad", Auth::Password);
+    bad.host = "has blank".into();
+    shown.push(both(connections.save(bad, set(&connection_password())).unwrap_err()));
+    let agent = saved_connection("agent", Auth::Agent);
+    shown.push(both(connections.save(agent, set(&key_passphrase())).unwrap_err()));
+    let too_long = SecretChange::Set { value: connection_password().needle.repeat(200) };
+    shown.push(both(connections.save(saved_connection("long", Auth::Password), too_long).unwrap_err()));
+    shown.push(both(connections.delete("nothing").unwrap_err()));
+    shown.push(both(connections.ssh_target("nothing").unwrap_err()));
+    // A connection that was moved in the file, and one whose secret is gone.
+    let mut moved = password.profile.clone();
+    moved.host = "other.example".into();
+    connections.save(moved, SecretChange::Keep).unwrap();
+    shown.push(both(connections.ssh_target("password").unwrap_err()));
+    connections.save(behind.profile.clone(), SecretChange::Clear).unwrap();
+    shown.push(both(connections.ssh_target("behind").unwrap_err()));
+    // The file cannot be written: the save and the delete say so.
+    let list = fs::read(data.join("connections.json")).unwrap();
+    fs::remove_file(data.join("connections.json")).unwrap();
+    fs::create_dir_all(data.join("connections.json").join("in-the-way")).unwrap();
+    shown.push(both(connections.save(keyed.profile.clone(), set(&key_passphrase())).unwrap_err()));
+    shown.push(both(connections.delete("keyed").unwrap_err()));
+    fs::remove_dir_all(data.join("connections.json")).unwrap();
+    fs::write(data.join("connections.json"), list).unwrap();
+
+    // The vault locked again.
+    vault.lock();
+    shown.push(both(connections.ssh_target("keyed").unwrap_err()));
+    shown.push(both(connections.save(keyed.profile.clone(), set(&key_passphrase())).unwrap_err()));
+    shown.push(serde_json::to_string(&connections.list()).unwrap());
+    shown.push(format!("{vault:?} {}", serde_json::to_string(&vault.status()).unwrap()));
+
+    for text in &shown {
+        silent(&secrets, text);
+    }
+    let files = files_below(&data);
+    let names: Vec<_> = files.iter().filter_map(|(path, _)| path.file_name()).collect();
+    for expected in ["connections.json", "pane_connections.json", "secret_targets.json", "vault.bin"] {
+        assert!(names.iter().any(|name| *name == expected), "{expected} was written: {names:?}");
+    }
+    for (path, bytes) in &files {
+        assert_eq!(leaks(bytes, &secrets), Vec::<&str>::new(), "{}", path.display());
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_damaged_file_is_reported_without_its_words() {
+    let secrets = stored_secrets();
+    let dir = common::scratch_dir("canaries-damaged");
+    let rig = Rig::new();
+    // Each file holds a secret where a person could have pasted one, in a shape the reader refuses.
+    let pasted = connection_password().needle;
+    let mut shown = Vec::new();
+    for (n, content) in [
+        pasted.clone(),
+        format!(r#"{{"version":"{pasted}","items":[]}}"#),
+        format!(r#"{{"version":1,"items":[{{"id":"a","name":"A","host":"h","user":"u","auth":"{pasted}"}}]}}"#),
+        format!(r#"{{"version":1,"targets":{{"a":"{pasted}"}}}}"#),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let data = dir.join(n.to_string());
+        fs::create_dir_all(&data).unwrap();
+        for file in ["connections.json", "pane_connections.json", "secret_targets.json", "vault.bin"] {
+            fs::write(data.join(file), &content).unwrap();
+        }
+        let vault = Arc::new(VaultStore::open(data.join("vault.bin"), rig.keystore.clone(), rig.clock.clone()));
+        shown.push(format!("{vault:?} {:?}", vault.status()));
+        shown.push(both(vault.unlock().unwrap_err()));
+        shown.push(both(vault.get("ssh:a").unwrap_err()));
+        shown.push(both(vault.set("ssh:a", &pasted).unwrap_err()));
+        shown.push(both(vault.delete("ssh:a").unwrap_err()));
+        let (connections, status) = Connections::load(&data, vault, None, &[1]);
+        shown.push(format!("{status:?}"));
+        shown.push(both(connections.ssh_target("a").unwrap_err()));
+        shown.push(both(connections.save(saved_connection("new", Auth::Password), set(&connection_password())).unwrap_err()));
+    }
+    for text in &shown {
+        silent(&secrets, text);
+    }
+    let _ = fs::remove_dir_all(&dir);
 }
