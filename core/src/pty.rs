@@ -234,10 +234,17 @@ fn usable_env_name(name: &str) -> bool {
     !name.is_empty() && !name.contains(['=', '\0'])
 }
 
-/// The child's environment: what it inherits (the builder starts from the parent's) minus the usable names of
-/// [`SpawnOptions::env_remove`], then the variables of [`SpawnOptions::child_env`] on top, so a set variable wins over a
+/// The variables `wsh` finds an app by. A child has only those set for it: what this process was started with belongs to
+/// another app (the terminal it was started from), and `wsh` would send to that one.
+const WSH_VARS: [&str; 4] = ["HOLZWAVE_IPC", "HOLZWAVE_SOCKET", "HOLZWAVE_TOKEN", "HOLZWAVE_PANE"];
+
+/// The child's environment: what it inherits (the builder starts from the parent's) minus [`WSH_VARS`] and the usable
+/// names of [`SpawnOptions::env_remove`], then the variables of [`SpawnOptions::child_env`] on top, so a set variable wins over a
 /// removal of the same name. On Windows the builder compares names without case, so a removal does too.
 fn apply_env(cmd: &mut CommandBuilder, options: &SpawnOptions, parent: impl Fn(&str) -> Option<String>) {
+    for name in WSH_VARS {
+        cmd.env_remove(name);
+    }
     for name in options.env_remove.iter().filter(|name| usable_env_name(name)) {
         cmd.env_remove(name);
     }
@@ -536,6 +543,20 @@ mod env_tests {
         for good in ["HOME", "LD_PRELOAD", "a", "ProgramFiles(x86)", "A.B"] {
             assert!(usable_env_name(good), "{good:?}");
         }
+    }
+
+    #[test]
+    fn the_variables_that_lead_wsh_to_an_app_are_only_the_ones_set_for_the_pane() {
+        let mut cmd = CommandBuilder::new("/bin/sh");
+        for name in ["HOLZWAVE_IPC", "HOLZWAVE_SOCKET", "HOLZWAVE_TOKEN", "HOLZWAVE_PANE", "HOLZWAVE_DATA_DIR"] {
+            cmd.env(name, "of-the-app");
+        }
+        apply_env(&mut cmd, &SpawnOptions::new("/bin/sh", 80, 24).env("HOLZWAVE_IPC", "of-the-pane"), parent);
+        assert_eq!(cmd.get_env("HOLZWAVE_IPC"), Some(OsStr::new("of-the-pane")));
+        for name in ["HOLZWAVE_SOCKET", "HOLZWAVE_TOKEN", "HOLZWAVE_PANE"] {
+            assert_eq!(cmd.get_env(name), None, "{name} of the app was inherited");
+        }
+        assert_eq!(cmd.get_env("HOLZWAVE_DATA_DIR"), Some(OsStr::new("of-the-app")), "another name is inherited as before");
     }
 
     #[test]

@@ -13252,8 +13252,8 @@ mod tests {
     #[test]
     fn a_pane_without_a_pipe_gets_the_folder_and_no_socket_variable() {
         let (env, dir, pane) = plain_pane_env(None);
-        // Whatever this process inherited, the app added nothing under that name.
-        assert_eq!(env.get("HOLZWAVE_SOCKET"), std::env::var("HOLZWAVE_SOCKET").ok().as_ref());
+        // A name the app did not set is not there, whatever this process was started with.
+        assert_eq!(env.get("HOLZWAVE_SOCKET"), None);
         assert_eq!(env.get("HOLZWAVE_IPC").map(String::as_str), dir.to_str());
         assert_eq!(env.get("HOLZWAVE_TOKEN").map(String::as_str), Some("app-token"));
         assert_eq!(env.get("HOLZWAVE_PANE"), Some(&pane.to_string()));
