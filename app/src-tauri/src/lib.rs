@@ -570,10 +570,12 @@ pub fn run() {
 }
 
 /// The folder of the local socket: `holzwave` in the runtime directory when there is one, `ipc` in the data directory
-/// otherwise, and none when neither is known. The one definition of the place: the code that creates the socket and the
+/// otherwise, and none when neither is known. A runtime directory that is no absolute path counts as none. The one
+/// definition of the place: the code that creates the socket and the
 /// deny list of the agent both get it from here.
 fn ipc_dir_from(runtime: Option<std::ffi::OsString>, data: Option<std::path::PathBuf>) -> Option<std::path::PathBuf> {
-    runtime.map(|dir| std::path::PathBuf::from(dir).join("holzwave")).or_else(|| data.map(|dir| dir.join("ipc")))
+    let runtime = runtime.map(std::path::PathBuf::from).filter(|dir| dir.is_absolute());
+    runtime.map(|dir| dir.join("holzwave")).or_else(|| data.map(|dir| dir.join("ipc")))
 }
 
 /// [`ipc_dir_from`] for this run: the runtime directory variable and the data directory of the app.
@@ -683,14 +685,32 @@ mod tests {
     }
 
     #[test]
+    fn a_runtime_directory_that_is_no_absolute_path_is_ignored() {
+        use std::ffi::OsString;
+        use std::path::PathBuf;
+
+        // The XDG base directory specification: a value that is not an absolute path counts as not set. Taken as it is,
+        // the socket folder would lie below whatever folder the app was started in.
+        for value in ["", ".", "run", "run/user/7", "../run"] {
+            assert_eq!(
+                ipc_dir_from(Some(OsString::from(value)), Some(PathBuf::from("/data"))),
+                Some(PathBuf::from("/data/ipc")),
+                "{value:?}"
+            );
+            assert_eq!(ipc_dir_from(Some(OsString::from(value)), None), None, "{value:?}");
+        }
+    }
+
+    #[test]
     fn the_socket_directory_has_one_definition_and_the_agent_protects_it() {
         use std::ffi::OsString;
         use std::path::PathBuf;
 
         // One pure function names the folder.
+        let runtime = if cfg!(windows) { r"C:\run\user\7" } else { "/run/user/7" };
         assert_eq!(
-            ipc_dir_from(Some(OsString::from("/run/user/7")), Some(PathBuf::from("/data"))),
-            Some(PathBuf::from("/run/user/7/holzwave")),
+            ipc_dir_from(Some(OsString::from(runtime)), Some(PathBuf::from("/data"))),
+            Some(PathBuf::from(runtime).join("holzwave")),
             "the runtime directory wins"
         );
         assert_eq!(ipc_dir_from(None, Some(PathBuf::from("/data"))), Some(PathBuf::from("/data/ipc")));
