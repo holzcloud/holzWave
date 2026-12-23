@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 holzcloud.ch
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The person's own `~/.ssh/known_hosts`: what they already verified with OpenSSH counts here too. The files are only
-//! ever read; what holzWave learns goes into a file of its own ([`crate::ssh`]).
+//! The reader of known hosts files: of the person's own `~/.ssh/known_hosts`, so that what they already verified with
+//! OpenSSH counts here too, and of the file in which holzWave keeps what it learns ([`crate::ssh`]). It only ever reads.
 //!
 //! The lines are parsed by `ssh-key`. This module decides which of them speak about a host, by the rules OpenSSH
 //! documents for the format (sshd(8), "SSH_KNOWN_HOSTS FILE FORMAT"):
@@ -29,7 +29,7 @@ use crate::persist::read_limited;
 /// The largest known hosts file that is read: thousands of hosts fit many times over.
 const MAX_BYTES: u64 = 4 * 1024 * 1024;
 
-/// What the person's files say about a key a host presents.
+/// What known hosts files say about a key a host presents.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Verdict {
     /// A line for this host holds exactly this key.

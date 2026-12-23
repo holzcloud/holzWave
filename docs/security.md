@@ -63,3 +63,5 @@ These are fixed in the source and are not in a release yet. 0.0.2 and earlier do
   was used up. Each one is now refused.
 - SSH logins still offered RSA signatures with SHA-1 and compression before the login. Both are gone: a server
   that can do nothing else is refused.
+- holzWave's own known hosts file was read with no bound on its size or kind, and a host written in another case
+  met a changed key as a first contact. It is now read like the person's own.

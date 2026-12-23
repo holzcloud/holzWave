@@ -1167,14 +1167,24 @@ fn known_hosts_unreadable(why: impl std::fmt::Display) -> String {
     format!("the known hosts file could not be read: {why}")
 }
 
-/// Whether the known hosts file at `path` vouches for `key`: `Ok(false)` when it says nothing about this host, and the
-/// reason of a refusal when the key changed or the file cannot be read. A file that does not exist yet says nothing; one
-/// that exists and cannot be opened must not pass for an empty one, which is what the library's own check makes of it.
+/// What a login says about a key that a known hosts `file` marks as revoked on `line`.
+fn host_key_revoked(host: &str, line: usize, file: &Path) -> String {
+    format!("the host key of {host} is marked as revoked (line {line} of {}), so no connection was made", file.display())
+}
+
+/// Whether holzWave's own known hosts file at `path` vouches for `key`: `Ok(false)` when it says nothing about this
+/// host, and the reason of a refusal when the key changed or was revoked or the file cannot be read. A file that does not
+/// exist yet says nothing.
+///
+/// The library's own check reads the file with no bound on size or kind, takes one that cannot be opened for an empty
+/// one and compares the host name letter by letter. So holzWave's reader looks first ([`crate::known_hosts::lookup`]):
+/// it refuses what is not a regular file of a bounded size, and a changed key under any case of the name.
 fn known_key(host: &str, port: u16, key: &PublicKey, path: &Path) -> std::result::Result<bool, String> {
-    if let Err(e) = std::fs::File::open(path)
-        && e.kind() != io::ErrorKind::NotFound
-    {
-        return Err(known_hosts_unreadable(e));
+    use crate::known_hosts::Verdict;
+    match crate::known_hosts::lookup(host, port, key, &[path.to_path_buf()]).map_err(known_hosts_unreadable)? {
+        Verdict::Revoked { file, line } => return Err(host_key_revoked(host, line, &file)),
+        Verdict::Changed { file, line } => return Err(host_key_changed(host, key, line, &file)),
+        Verdict::Known | Verdict::Unknown => {}
     }
     match known_hosts::check_known_hosts_path(host, port, key, path) {
         Ok(known) => Ok(known),
@@ -1197,12 +1207,9 @@ fn known_first(order: &[Algorithm], known: &[Algorithm]) -> Vec<Algorithm> {
 
 /// The kinds of key known for the host of `target`: those of holzWave's own file, or else those of the person's files.
 fn known_algorithms(target: &SshTarget) -> Vec<Algorithm> {
-    let own = known_hosts::known_host_keys_path(&target.host, target.port, &target.known_hosts).unwrap_or_default();
-    if own.is_empty() {
-        crate::known_hosts::algorithms(&target.host, target.port, &target.person_known_hosts)
-    } else {
-        own.iter().map(|(_, key)| key.algorithm()).collect()
-    }
+    let of = |files: &[PathBuf]| crate::known_hosts::algorithms(&target.host, target.port, files);
+    let own = of(std::slice::from_ref(&target.known_hosts));
+    if own.is_empty() { of(&target.person_known_hosts) } else { own }
 }
 
 /// The host key check of one connection.
@@ -1346,11 +1353,7 @@ impl Client {
         let theirs = crate::known_hosts::lookup(&self.host, self.port, key, &self.person_known_hosts)
             .map_err(known_hosts_unreadable)?;
         match theirs {
-            Verdict::Revoked { file, line } => Err(format!(
-                "the host key of {} is marked as revoked (line {line} of {}), so no connection was made",
-                self.host,
-                file.display()
-            )),
+            Verdict::Revoked { file, line } => Err(host_key_revoked(&self.host, line, &file)),
             Verdict::Changed { file, line } => Err(host_key_changed(&self.host, key, line, &file)),
             Verdict::Known => Ok(true),
             Verdict::Unknown => Ok(own),
@@ -1361,12 +1364,11 @@ impl Client {
     /// after [`Client::vouched`], which already refused for a file that cannot be read, so such a file only names nothing.
     /// A key of the same type cannot be among them: it would have been refused as a changed key.
     fn other_known_types(&self, key: &PublicKey) -> Vec<String> {
-        let own = known_hosts::known_host_keys_path(&self.host, self.port, &self.known_hosts).unwrap_or_default();
+        let own = crate::known_hosts::algorithms(&self.host, self.port, std::slice::from_ref(&self.known_hosts));
         let theirs = crate::known_hosts::algorithms(&self.host, self.port, &self.person_known_hosts);
         let presented = key.algorithm();
         let mut types: Vec<String> = own
-            .iter()
-            .map(|(_, known)| known.algorithm())
+            .into_iter()
             .chain(theirs)
             .filter(|algorithm| *algorithm != presented)
             .map(|algorithm| algorithm.as_str().to_owned())

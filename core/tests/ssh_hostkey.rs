@@ -432,6 +432,72 @@ fn permissions_do_not_bind(path: &Path) -> bool {
     std::fs::File::open(path).is_ok()
 }
 
+#[test]
+fn holzwaves_own_file_is_read_only_up_to_its_bound() {
+    let server = ssh_server::start(Options::password());
+    let person = Person::says(HostKeyAnswer::Trust);
+    let world = World::new("hostkey-own-oversized", person.clone());
+    world.save("talos", &server, None);
+    // The key of the server is in it, so only the size speaks against the file.
+    server.trust(&world.known());
+    let mut text = read(&world.known());
+    text.push_str(&"# padding\n".repeat(500_000));
+    std::fs::write(world.known(), text).unwrap();
+
+    let conn = world.connection("talos");
+    for error in [open(&conn).unwrap_err(), open_pinned(&conn).unwrap_err()] {
+        assert!(error.fatal && error.why.contains("the known hosts file could not be read"), "{error}");
+    }
+    assert!(person.rounds().is_empty());
+    assert_eq!(logins(&server), 0);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_pipe_as_holzwaves_own_file_refuses_instead_of_waiting_for_a_writer() {
+    let server = ssh_server::start(Options::password());
+    let person = Person::says(HostKeyAnswer::Trust);
+    let world = World::new("hostkey-own-pipe", person.clone());
+    world.save("talos", &server, None);
+    assert!(std::process::Command::new("mkfifo").arg(world.known()).status().unwrap().success());
+
+    let conn = world.connection("talos");
+    let (done, said) = std::sync::mpsc::channel();
+    std::thread::spawn(move || done.send(open(&conn)));
+    let result = said.recv_timeout(std::time::Duration::from_secs(10));
+    // A writer lets a read that waits for one end, so a failure leaves no thread behind.
+    if result.is_err() {
+        let _ = std::fs::OpenOptions::new().write(true).open(world.known());
+    }
+    let error = result.expect("the login waits for a writer of the pipe").unwrap_err();
+    assert!(error.why.contains("the known hosts file could not be read"), "{error}");
+    assert_eq!(logins(&server), 0);
+}
+
+#[test]
+fn a_host_written_in_another_case_does_not_hide_a_changed_key() {
+    let server = ssh_server::start(Options::password());
+    let person = Person::says(HostKeyAnswer::Trust);
+    let world = World::new("hostkey-own-case", person.clone());
+    let profile = Profile {
+        port: server.addr.port(),
+        user: "holz".into(),
+        auth: Auth::Password,
+        ..Profile::new("talos", "talos", "LocalHost")
+    };
+    world.connections.save(profile, SecretChange::Set { value: "pw".into() }).unwrap();
+    learn_host_key("localhost", server.addr.port(), ssh_server::ed25519().public_key(), &world.known()).unwrap();
+    let before = read(&world.known());
+
+    let conn = world.connection("talos");
+    for error in [open(&conn).unwrap_err(), open_pinned(&conn).unwrap_err()] {
+        assert!(error.fatal && error.why.contains("CHANGED (line "), "{error}");
+    }
+    assert!(person.rounds().is_empty(), "nobody is asked about a changed key");
+    assert_eq!(logins(&server), 0);
+    assert_eq!(read(&world.known()), before);
+}
+
 #[cfg(unix)]
 #[test]
 fn an_unreadable_known_hosts_file_refuses() {
