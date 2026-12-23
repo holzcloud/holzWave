@@ -2840,3 +2840,34 @@ fn a_record_that_hashed_the_whole_settings_file_is_not_a_change() {
     write_atomic(&a.dir.join("sync_state.json"), state.to_string().as_bytes()).unwrap();
     assert_eq!(connect(&srv, &a, "pw").unwrap().sync_once().unwrap(), Report::default());
 }
+
+// ---- a target that goes back ------------------------------------------------------------------------------------------
+
+/// The server serves the version of `name` it had before again, as after a restore or by a replay.
+fn serve_again(srv: &Server, name: &str, blob: Vec<u8>) {
+    let mut store = srv.store.lock().unwrap();
+    store.next += 1;
+    let e = store.next;
+    store.files.insert(format!("{FILES}/{}", remote_file(name)), (blob, e));
+}
+
+#[test]
+fn an_older_version_from_the_server_keeps_a_copy_of_the_newer_one() {
+    for (tag, name) in [("theme", "themes/dark.json"), ("settings", "settings.json")] {
+        let srv = server();
+        let (a, b) = (device(&format!("a-back-{tag}")), device(&format!("b-back-{tag}")));
+        fs::create_dir_all(a.dir.join("themes")).unwrap();
+        put(&a, name, r#"{"name":"old"}"#);
+        connect(&srv, &a, "pw").unwrap().sync_once().unwrap();
+        let old = srv.store.lock().unwrap().files[&format!("{FILES}/{}", remote_file(name))].0.clone();
+        put(&a, name, r#"{"name":"new"}"#);
+        connect(&srv, &a, "pw").unwrap().sync_once().unwrap();
+        connect(&srv, &b, "pw").unwrap().sync_once().unwrap();
+        assert_eq!(text(&b, name).as_deref(), Some(r#"{"name":"new"}"#));
+        serve_again(&srv, name, old);
+        let report = connect(&srv, &b, "pw").unwrap().sync_once().unwrap();
+        assert_eq!(report.conflicts, vec![name.to_owned()], "{report:?}");
+        assert_eq!(text(&b, name).as_deref(), Some(r#"{"name":"old"}"#));
+        assert_eq!(kept_copies(&b).iter().map(|(_, t)| t.as_str()).collect::<Vec<_>>(), vec![r#"{"name":"new"}"#]);
+    }
+}

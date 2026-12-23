@@ -1414,6 +1414,13 @@ impl<B: Backend, S: Source> Syncer<B, S> {
                 }
                 // Only the server changed (or the local file is gone): take its version.
                 (_, Some(f), false) | (None, Some(f), _) => {
+                    // Every write counts past what its writer saw, so a version that does not count past the recorded one
+                    // is one the server went back to (or wrote beside it): the file here is kept before it is replaced.
+                    let went_back = seen.as_ref().is_some_and(|s| !s.deleted && f.stamp.counter <= s.counter);
+                    if let Some(bytes) = local.as_deref().filter(|b| went_back && name != SECRETS && *b != f.plain.as_slice()) {
+                        self.keep_local(name, bytes)?;
+                        report.conflicts.push(name.to_owned());
+                    }
                     self.source.write(name, &f.plain)?;
                     self.remember(name, f.stamp.counter, &f.etag, &f.blob_digest, &compared_digest(name, &f.plain));
                     report.downloaded.push(name.to_owned());

@@ -35,6 +35,8 @@ These are fixed in the source and are not in a release yet. 0.0.2 and earlier do
 - A search in a large history could use up the memory of the app.
 - Unstyled text in equal default colours was not reported as hidden.
 - A resize during a search in a large history could freeze a pane.
+- A sync target that went back to an older version of a file replaced the newer one here without a copy. The newer one
+  is now kept in `sync-conflicts/`.
 - A sync target could ask a computer to use 1 GiB of memory to derive the key, before the passphrase was checked and
   at every run. The limit is now 256 MiB.
 - A `settings.json` from another computer set the program that new panes start and the kinds of link a click opens on
