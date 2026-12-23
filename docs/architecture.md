@@ -375,8 +375,13 @@ applied step by step by the TypeScript patcher, so both languages are proven aga
   permission for each row of the command table, and besides those exactly this, to these windows and to no remote
   address:
   - Windows: `main`, `window-*`
-  - Core permissions: `core:default`, `core:window:allow-start-dragging`, `core:window:allow-minimize`,
-    `core:window:allow-toggle-maximize`, `core:window:allow-close`
+  - Core permissions: `core:event:allow-listen`, `core:event:allow-unlisten`, `core:window:allow-start-dragging`,
+    `core:window:allow-internal-toggle-maximize`, `core:window:allow-minimize`, `core:window:allow-toggle-maximize`,
+    `core:window:allow-close`, `core:window:allow-is-maximized`, `core:window:allow-is-fullscreen`
+
+  These are what the page uses: listening for events, the drag region and the window buttons of the own frame. No
+  permission reaches a webview, so the developer tools key of a development build does nothing. No default set of the core is granted, because one holds far more than
+  that (sending events, menus, paths, images). `app/src-tauri/tests/core_grants.rs` asks the built access control list.
 
   `window-*` is wider than the labels the core makes (`window-` and a number); the core refuses any other label and the
   page cannot make a window. The invoke handler of `lib.rs`, the manifest and the capability must list the same

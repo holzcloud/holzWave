@@ -22,15 +22,21 @@ const TAURI_CONF: &str = include_str!("../tauri.conf.json");
 const CAPABILITY: &str = include_str!("../capabilities/default.json");
 const ARCHITECTURE: &str = include_str!("../../../docs/architecture.md");
 
-/// Permissions of the windows that are not commands of the app: the defaults of the core plugin set and the four the
-/// own-drawn title bar needs: `start-dragging` (`data-tauri-drag-region`; `core:default` does not contain it) and the
-/// window buttons of the own frame (minimise, toggle maximise, close).
-const FIXED_PERMISSIONS: [&str; 5] = [
-    "core:default",
+/// Permissions of the windows that are not commands of the app. No default set of the core is granted (one holds far
+/// more than the page calls: events of the page's own making, menus, paths, images), each command by name:
+/// listening (`bridge.ts`), the drag region (`data-tauri-drag-region`, Tauri's script), the window buttons of the own
+/// frame and what they show (`windowframe.ts`, `windowframestate.ts`). `core_grants.rs` asks the built access control
+/// list the same.
+const FIXED_PERMISSIONS: [&str; 9] = [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
     "core:window:allow-start-dragging",
+    "core:window:allow-internal-toggle-maximize",
     "core:window:allow-minimize",
     "core:window:allow-toggle-maximize",
     "core:window:allow-close",
+    "core:window:allow-is-maximized",
+    "core:window:allow-is-fullscreen",
 ];
 
 /// The text between `open` and the first `]` after it, with line comments removed.
@@ -149,22 +155,14 @@ fn set(names: &[&str]) -> BTreeSet<String> {
     names.iter().map(|n| (*n).to_owned()).collect()
 }
 
-/// The page may do exactly this to its window: be dragged, minimised, maximised and closed. A page script that pane output
-/// could reach must not get more, so a later grant of `destroy`, `hide`, `set-decorations` or `set-always-on-top` fails here.
+/// The page may call exactly this of the core. A page script that pane output could reach must not get more, so a later
+/// grant of a default set, or of `emit`, `destroy`, `hide`, `set-decorations` or `set-always-on-top`, fails here.
 #[test]
-fn the_page_gets_exactly_four_window_permissions() {
-    let window: BTreeSet<String> =
-        capability_permissions().expect("capability permissions").into_iter().filter(|p| p.starts_with("core:window:")).collect();
-    assert_eq!(
-        window,
-        set(&[
-            "core:window:allow-start-dragging",
-            "core:window:allow-minimize",
-            "core:window:allow-toggle-maximize",
-            "core:window:allow-close",
-        ]),
-        "the window permissions of the capability changed"
-    );
+fn the_page_gets_exactly_the_core_permissions_it_uses() {
+    let core: BTreeSet<String> =
+        capability_permissions().expect("capability permissions").into_iter().filter(|p| !p.starts_with("allow-")).collect();
+    assert_eq!(core, set(&FIXED_PERMISSIONS), "the permissions of the core in the capability changed");
+    assert!(core.iter().all(|p| !p.ends_with(":default")), "a default set is granted");
     // The windows the capability reaches stay the two the app makes.
     let windows: Vec<String> = capability()["windows"]
         .as_array()
@@ -173,6 +171,31 @@ fn the_page_gets_exactly_four_window_permissions() {
         .map(|w| w.as_str().expect("a label").to_owned())
         .collect();
     assert_eq!(windows, ["main", "window-*"]);
+}
+
+/// Tauri grants every file of `capabilities/` and every entry of `app.security.capabilities`, and a platform's own
+/// configuration file is laid over the main one. The checks here read one capability and one configuration, so there
+/// is no second.
+#[test]
+fn there_is_one_capability_and_no_platform_changes_what_the_page_may_do() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let files: BTreeSet<String> = std::fs::read_dir(dir.join("capabilities"))
+        .expect("the capabilities folder")
+        .map(|entry| entry.expect("an entry").file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(files, set(&["default.json"]), "another capability file grants without being checked here");
+    assert!(tauri_conf().pointer("/app/security/capabilities").is_none(), "the configuration names its own capabilities");
+    let mut overlays = 0;
+    for entry in std::fs::read_dir(dir).expect("the crate folder") {
+        let name = entry.expect("an entry").file_name().to_string_lossy().into_owned();
+        if name.starts_with("tauri.") && name.ends_with(".conf.json") && name != "tauri.conf.json" {
+            let text = std::fs::read_to_string(dir.join(&name)).expect("a configuration file");
+            let conf: serde_json::Value = serde_json::from_str(&text).expect("JSON");
+            assert!(conf.get("app").is_none(), "{name} changes the app's windows or security");
+            overlays += 1;
+        }
+    }
+    assert!(overlays >= 4, "the scan found {overlays} overlay files");
 }
 
 #[test]
@@ -294,14 +317,13 @@ fn the_architecture_document_names_the_grants_of_the_capability() {
 
 #[test]
 fn the_grant_check_fails_on_a_text_that_says_something_else() {
-    let true_text = "\n## 6. The app protocol\n\n- Windows: `main`, `window-*`\n- Core permissions: `core:default`,\n  \
-                     `core:window:allow-start-dragging`, `core:window:allow-minimize`, `core:window:allow-toggle-maximize`,\n  \
-                     `core:window:allow-close`\n\n## 7. Data\n";
-    assert_eq!(grant_problems(true_text), Vec::<String>::new());
+    let core = FIXED_PERMISSIONS.map(|p| format!("`{p}`")).join(",\n  ");
+    let true_text = format!("\n## 6. The app protocol\n\n- Windows: `main`, `window-*`\n- Core permissions: {core}\n\n## 7. Data\n");
+    assert_eq!(grant_problems(&true_text), Vec::<String>::new());
     for (changed, about) in [
         (true_text.replace(", `window-*`", ""), "window-*"),
-        (true_text.replace("`core:default`,", "`core:default`, `core:window:allow-destroy`,"), "core:window:allow-destroy"),
-        (true_text.replace("`core:window:allow-minimize`, ", ""), "core:window:allow-minimize"),
+        (true_text.replace("- Core permissions: ", "- Core permissions: `core:default`, "), "core:default"),
+        (true_text.replace("`core:event:allow-listen`,", ""), "core:event:allow-listen"),
         (true_text.replace("- Windows:", "- Labels:"), "Windows"),
         // The list counts only inside section 6.
         (true_text.replace("## 6. ", "## 16. "), "no section 6"),

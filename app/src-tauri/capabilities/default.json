@@ -1,17 +1,21 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "the commands of the app and the drag region, for the windows the app makes: main and window-<n>",
+  "description": "the commands of the app and the few of the core the page uses (listening, the drag region and the window buttons), for the windows the app makes: main and window-<n>",
   "windows": [
     "main",
     "window-*"
   ],
   "permissions": [
-    "core:default",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
     "core:window:allow-start-dragging",
+    "core:window:allow-internal-toggle-maximize",
     "core:window:allow-minimize",
     "core:window:allow-toggle-maximize",
     "core:window:allow-close",
+    "core:window:allow-is-maximized",
+    "core:window:allow-is-fullscreen",
     "allow-get-layout",
     "allow-start-pane",
     "allow-key",
