@@ -27,6 +27,9 @@ pub const MAX_ITEMS: usize = 50;
 /// The largest widget file and the largest note.
 pub const MAX_FILE: u64 = 64 * 1024;
 pub const MAX_NOTE: usize = 64 * 1024;
+/// The largest `widget_notes.json` that is read: every note at its limit, written with the longest JSON escape (six
+/// bytes), and its key.
+const MAX_NOTES_FILE: u64 = ((6 * MAX_NOTE + 64) * MAX_WIDGETS) as u64;
 const MAX_COMMAND: usize = 1024;
 const MAX_URL: usize = 2048;
 
@@ -208,7 +211,7 @@ pub fn load(dir: &Path) -> (Vec<WidgetDef>, Vec<String>) {
 
 /// The saved texts of the note widgets, by widget id. A damaged file is no notes.
 pub fn load_notes(dir: &Path) -> BTreeMap<String, String> {
-    let bytes = match read_limited(&dir.join(NOTES_FILE), (MAX_NOTE * MAX_WIDGETS) as u64) {
+    let bytes = match read_limited(&dir.join(NOTES_FILE), MAX_NOTES_FILE) {
         Ok(Some(b)) => b,
         _ => return BTreeMap::new(),
     };

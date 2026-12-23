@@ -1323,3 +1323,24 @@ fn config_md_names_every_gap_and_the_version_policy() {
         "the introduction of {CONFIG_PATH} must name the test that parses the widget examples"
     );
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The notes file: nothing of it is lost by a save.
+// ---------------------------------------------------------------------------------------------------------------------
+
+#[test]
+fn every_note_at_its_limit_stays_readable_after_the_save() {
+    // A control character is six bytes in JSON and a line break two.
+    for (what, c) in [("line breaks", '\n'), ("control characters", '\u{1}'), ("plain text", 'a')] {
+        let dir = common::scratch_dir("notes-full");
+        let text = rep(c, widgets::MAX_NOTE);
+        for n in 0..MAX_WIDGETS {
+            widgets::save_note(&dir, &format!("note{n}"), &text).expect("a save");
+        }
+        let notes = widgets::load_notes(&dir);
+        assert_eq!(notes.len(), MAX_WIDGETS, "{what}");
+        assert!(notes.values().all(|v| *v == text), "{what}");
+        assert!(!dir.join(format!("{}.bad", widgets::NOTES_FILE)).exists(), "{what}: nothing was taken for damaged");
+        fs::remove_dir_all(dir).expect("remove the scratch directory");
+    }
+}
