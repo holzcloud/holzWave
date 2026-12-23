@@ -371,10 +371,19 @@ applied step by step by the TypeScript patcher, so both languages are proven aga
 **Security of the protocol.** Commands are the attack surface of anything that runs in the webview.
 
 - **Deny by default.** The app manifest in `build.rs` lists every command; a command is callable only when the
-  capability `capabilities/default.json` grants its `allow-<command>` permission, and only to the window `main`. The
-  invoke handler of `lib.rs`, the manifest and the capability must list the same commands, and
-  `app/src-tauri/tests/acl.rs` fails when they do not. Adding a command means changing all three and regenerating the
-  protocol golden.
+  capability `capabilities/default.json` grants its `allow-<command>` permission. The capability grants one such
+  permission for each row of the command table, and besides those exactly this, to these windows and to no remote
+  address:
+  - Windows: `main`, `window-*`
+  - Core permissions: `core:default`, `core:window:allow-start-dragging`, `core:window:allow-minimize`,
+    `core:window:allow-toggle-maximize`, `core:window:allow-close`
+
+  `window-*` is wider than the labels the core makes (`window-` and a number); the core refuses any other label and the
+  page cannot make a window. The invoke handler of `lib.rs`, the manifest and the capability must list the same
+  commands, and `app/src-tauri/tests/acl.rs` fails when they do not, or when the two lists above and the capability file
+  disagree. Adding a command means changing all three and regenerating the protocol golden.
+- **The page stays the page.** Every webview refuses a navigation away from the address Tauri serves the page from
+  (`app/src-tauri/src/navigation.rs`), and a request for a new window is denied; `open_url` is the way out to a browser.
 - **Decisions are webview commands only.** Approval of a tool call, undo of a file change and the confirmation of a `wsh ai`
   request exist only as the commands `ai_decide`, `ai_undo` and `ai_ask_answer`; the local socket of `wsh` has no variant
   that can decide, approve, confirm or grant (a test reads the source for such words), and no command returns a key. The
@@ -391,7 +400,8 @@ applied step by step by the TypeScript patcher, so both languages are proven aga
   the environment of the tool that is started.
 - **No raw input.** The page sends facts (`key`, `text`, `paste`); the engine's encoder produces the bytes. A
   command that can write to any PTY is still the point of the product, so the guard is the strict CSP and never
-  rendering untrusted HTML in the page (previews run in a separate, sandboxed frame or window).
+  rendering untrusted HTML in the page (a preview runs no script: a picture, video or sound is a media element, a PDF is
+  drawn on a canvas, and a Markdown document is the cleaned copy described below).
 - **Strict CSP.** `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' holzfile:
   http://holzfile.localhost; media-src 'self' holzfile: http://holzfile.localhost; font-src 'self'; connect-src 'self'
   ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; form-action 'none'`, pinned by `acl.rs`. No `blob:`, no
@@ -402,9 +412,12 @@ applied step by step by the TypeScript patcher, so both languages are proven aga
   lists had a hole. The copy is bounded in depth (64 levels), in nodes (200 000) and in the nodes of one block (5 000),
   because the layout is the expensive part: WebKit lays out a long run of inline boxes in time that grows with the square
   of their number (100 000 spans in one paragraph took nine seconds).
-- `withGlobalTauri` is still on, so the commands are reachable from every script of the page. The page loads only its
-  own bundle under the CSP above and the capability is scoped to the one window `main`; dropping the global is still
-  the target.
+- **The Tauri global stays.** `withGlobalTauri` is on, so the page reaches the shell through `window.__TAURI__` with no
+  bundler and no JavaScript dependency. Switching it off would take nothing from a script that runs in the page: Tauri
+  injects `window.__TAURI_INTERNALS__.invoke` either way, so what a script can call is decided by the CSP and the
+  capability, not by the global. It would only make the page speak Tauri's internal event protocol
+  (`plugin:event|listen` with `transformCallback` and the event plugin's own unregister hook), which belongs to Tauri's
+  JavaScript package and may change with any update. `acl.rs` pins the setting.
 - **Everything is bounded in the core**: pane sizes, pointer numbers and wheel rows are clamped, text input is limited
   to 1 MiB and a paste to 16 MiB, key fields to 256 bytes, links to 2048 bytes, titles and working directories to
   4096 bytes. A link is opened only for `http`, `https` and `mailto`, through the platform opener started with
@@ -707,7 +720,7 @@ hosts are covered; another system is shown as not supported.
 | Passwords, keys, tokens | read from disk | OS keychain only; profile files hold references |
 | Terminal output | sent to an AI service unasked | consent is per pane: the terminal's content leaves the device only after the user shares that pane, and every send still shows exactly what goes out; local and on-device providers ask the same way unless the user turns that off in settings; no provider is chosen for the person, and none exists until one is set up |
 | Synced settings | read by the server | end-to-end encryption, the server sees ciphertext and sizes; a holzWave server as the target checks only the header and the size of a file, holds no key and logs no name or byte of one; neither target can be stopped from serving an older valid file (no rollback protection) |
-| The PTY | input injected by page content | strict CSP, no untrusted HTML in the main page, previews sandboxed |
+| The PTY | input injected by page content | strict CSP, no untrusted HTML in the main page, previews run no script |
 | Layout / settings files | corrupt or hostile file crashes the app | validated on load, fall back to a fresh state |
 | Paste | control sequences run commands | bracketed paste; warn on multi-line paste to a shell that does not support it |
 | A pooled SSH session | one login shared by a pane, the files and the commands: a command runner learns a host key, a wrong password is tried again and again, a stopped pane stalls the others, or idle logins pile up | a command runner (a monitor, the agent) never learns a host key and never waits behind the question about a new one, a person is asked before a new key is written, and a changed or revoked key, an unreadable known hosts file or a key that cannot be written is refused ("SSH host keys" below); a background login waits 15 s after a refused login and 3 s after a lost connection, while a person's own open is never held back; a pane that is behind holds the connection's other channels instead of losing its shell, and a pause in which it takes nothing ends after 30 s, with 16 MiB as the most that can ever wait for it; a session unused for 120 s is closed, and at most 16 connections are kept |

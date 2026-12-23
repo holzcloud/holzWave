@@ -20,6 +20,7 @@ const BUILD_RS: &str = include_str!("../build.rs");
 const MENU_RS: &str = include_str!("../src/menu.rs");
 const TAURI_CONF: &str = include_str!("../tauri.conf.json");
 const CAPABILITY: &str = include_str!("../capabilities/default.json");
+const ARCHITECTURE: &str = include_str!("../../../docs/architecture.md");
 
 /// Permissions of the windows that are not commands of the app: the defaults of the core plugin set and the four the
 /// own-drawn title bar needs: `start-dragging` (`data-tauri-drag-region`; `core:default` does not contain it) and the
@@ -230,6 +231,84 @@ fn the_capability_targets_only_main_and_the_windows_the_app_makes_and_no_remote_
     }
     assert!(!CAPABILITY.contains("http:"), "the capability names a remote URL");
     assert!(!CAPABILITY.contains("https:"), "the capability names a remote URL");
+}
+
+/// The text of section 6 of the architecture document, the one that describes what the page may call.
+fn protocol_section(document: &str) -> Option<&str> {
+    let start = document.find("\n## 6. ")? + 1;
+    let rest = &document[start..];
+    Some(rest.find("\n## ").map_or(rest, |end| &rest[..end]))
+}
+
+/// The names in backticks of the list item that starts with `- <label>:`, its wrapped lines included.
+fn listed_under(section: &str, label: &str) -> Option<BTreeSet<String>> {
+    let marker = format!("- {label}:");
+    let mut lines = section.lines().skip_while(|line| !line.trim_start().starts_with(&marker));
+    let mut item = lines.next()?.to_owned();
+    for line in lines.take_while(|line| !line.trim().is_empty() && !line.trim_start().starts_with("- ")) {
+        item.push(' ');
+        item.push_str(line.trim());
+    }
+    Some(item.split('`').skip(1).step_by(2).map(str::to_owned).collect())
+}
+
+/// Where the grants the document names differ from the capability file: the window patterns, and every permission that
+/// is not the `allow-` permission of a command (those are one for each row of the table, which the lists test).
+fn grant_problems(document: &str) -> Vec<String> {
+    let Some(section) = protocol_section(document) else {
+        return vec!["the architecture document has no section 6".to_owned()];
+    };
+    let windows: BTreeSet<String> = capability()["windows"]
+        .as_array()
+        .expect("a windows array")
+        .iter()
+        .map(|w| w.as_str().expect("a label").to_owned())
+        .collect();
+    let core: BTreeSet<String> = capability_permissions()
+        .expect("capability permissions")
+        .into_iter()
+        .filter(|permission| !permission.starts_with("allow-"))
+        .collect();
+    let mut problems = Vec::new();
+    for (label, granted) in [("Windows", windows), ("Core permissions", core)] {
+        match listed_under(section, label) {
+            None => problems.push(format!("section 6 has no list item `- {label}:`")),
+            Some(named) => {
+                for name in granted.difference(&named) {
+                    problems.push(format!("{label}: {name} is granted but section 6 does not name it"));
+                }
+                for name in named.difference(&granted) {
+                    problems.push(format!("{label}: section 6 names {name}, which the capability does not grant"));
+                }
+            }
+        }
+    }
+    problems
+}
+
+#[test]
+fn the_architecture_document_names_the_grants_of_the_capability() {
+    let problems = grant_problems(ARCHITECTURE);
+    assert!(problems.is_empty(), "docs/architecture.md and capabilities/default.json disagree:\n  {}", problems.join("\n  "));
+}
+
+#[test]
+fn the_grant_check_fails_on_a_text_that_says_something_else() {
+    let true_text = "\n## 6. The app protocol\n\n- Windows: `main`, `window-*`\n- Core permissions: `core:default`,\n  \
+                     `core:window:allow-start-dragging`, `core:window:allow-minimize`, `core:window:allow-toggle-maximize`,\n  \
+                     `core:window:allow-close`\n\n## 7. Data\n";
+    assert_eq!(grant_problems(true_text), Vec::<String>::new());
+    for (changed, about) in [
+        (true_text.replace(", `window-*`", ""), "window-*"),
+        (true_text.replace("`core:default`,", "`core:default`, `core:window:allow-destroy`,"), "core:window:allow-destroy"),
+        (true_text.replace("`core:window:allow-minimize`, ", ""), "core:window:allow-minimize"),
+        (true_text.replace("- Windows:", "- Labels:"), "Windows"),
+        // The list counts only inside section 6.
+        (true_text.replace("## 6. ", "## 16. "), "no section 6"),
+    ] {
+        let problems = grant_problems(&changed);
+        assert!(problems.iter().any(|p| p.contains(about)), "{about}: {problems:?}");
+    }
 }
 
 #[test]
