@@ -14,7 +14,7 @@ use std::time::{Duration, SystemTime};
 
 use common::{scratch_dir, wait_until};
 use holzwave_core::persist::{
-    Debounced, backup_bad, bad_path, read_error_words, read_limited, remove_temps, retry_on_sharing_violation, write_atomic, write_atomic_private,
+    Debounced, backup_bad, bad_path, make_private_dir, read_error_words, read_limited, remove_temps, retry_on_sharing_violation, write_atomic, write_atomic_private,
 };
 
 /// Names of everything in `dir`, sorted.
@@ -29,6 +29,28 @@ fn names(dir: &Path) -> Vec<String> {
 fn age(path: &Path, by: Duration) {
     let file = std::fs::OpenOptions::new().write(true).open(path).unwrap();
     file.set_modified(SystemTime::now() - by).unwrap();
+}
+
+// ---- the app's own folder -------------------------------------------------------------------------
+
+#[cfg(unix)]
+#[test]
+fn the_apps_own_folder_is_made_for_its_owner_and_an_older_wider_one_is_tightened() {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    let dir = scratch_dir("private-dir");
+    let new = dir.join("a").join("data");
+    make_private_dir(&new).unwrap();
+    assert_eq!(mode(&new), 0o700);
+    std::fs::set_permissions(&new, std::fs::Permissions::from_mode(0o755)).unwrap();
+    make_private_dir(&new).unwrap();
+    assert_eq!(mode(&new), 0o700);
+    // A folder its owner made narrower stays as it is.
+    std::fs::set_permissions(&new, std::fs::Permissions::from_mode(0o500)).unwrap();
+    make_private_dir(&new).unwrap();
+    assert_eq!(mode(&new), 0o500);
+    std::fs::set_permissions(&new, std::fs::Permissions::from_mode(0o700)).unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 // ---- write_atomic ----------------------------------------------------------------------------------

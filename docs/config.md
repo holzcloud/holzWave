@@ -80,6 +80,8 @@ Rules that hold for every file:
   version stays until you delete it.
 - **Bounded reads.** A file larger than its limit is not read: `settings.json`, `session.json`, `layout.json` and
   `connections.json` 1 MiB, `ai.json` 256 KiB, `integrations.json` and `integration_local.json` 256 KiB, a theme file 64 KiB. An oversized file is moved to `<name>.bad`.
+- **Yours alone.** On Linux and macOS the data folder is made for its owner only (mode 0700), and group and other rights
+  of an existing one are taken away at each start.
 - **The app always starts.** A file that cannot be used is replaced by the defaults, and the original bytes are kept
   as `<name>.bad` before the next save can overwrite them. Keep a `.bad` copy if you want it: the next one replaces it.
 - **Hand edits are welcome.** An unknown key is ignored, so a file written by a newer version still loads. Edit while

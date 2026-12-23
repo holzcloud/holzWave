@@ -1272,6 +1272,10 @@ impl AppCore {
     ) -> Arc<AppCore> {
         let secrets = host.secrets();
         let ai = ai.unwrap_or_else(|| AiParts::with_secrets(secrets.clone()));
+        // Before anything is written there: the notes, directories and layout in it are for this user alone.
+        if let Err(e) = persist::make_private_dir(&dir) {
+            eprintln!("holzwave: cannot close the data folder to other users: {e}");
+        }
         // What the sync downloaded last time is put in place before anything is read.
         let promoted = holzwave_core::sync::engine::promote_incoming_with_report(&dir);
         let applied = promoted.applied;
@@ -6888,6 +6892,16 @@ mod tests {
         let core = AppCore::new(dir.0.clone(), rec.clone(), ShellSpec::new(program, args));
         dir.attach(&core);
         (core, rec)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_data_folder_is_closed_to_other_users_when_the_core_starts() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = Scratch::new("private-data");
+        std::fs::set_permissions(&dir.0, std::fs::Permissions::from_mode(0o755)).expect("open the folder");
+        let (_core, _rec) = core_in(&dir, "/bin/cat", &[]);
+        assert_eq!(std::fs::metadata(&dir.0).expect("the folder").permissions().mode() & 0o777, 0o700);
     }
 
     #[cfg(unix)]

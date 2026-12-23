@@ -106,3 +106,5 @@ These are fixed in the source and are not in a release yet. 0.0.2 and earlier do
   over at the next save. Both kept nothing of the notes; the file is now read at its full size or kept as `.bad`.
 - A `settings.json` with very many unknown keys, from a hand or from the sync, kept the start busy for minutes.
 - A command removed from the history stayed readable in the journal beside `history.db` for some time.
+- Where the home folder was open to other users of the computer, they could read the notes, the layout, the working
+  directories and the settings. The data folder is now closed to them, at the next start for one that exists.

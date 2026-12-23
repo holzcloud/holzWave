@@ -254,6 +254,26 @@ pub fn retry_on_sharing_violation<T>(
     }
 }
 
+/// Make the app's own data folder, and close it to everyone but its owner: on Unix it is created with mode 0700, and
+/// group and other rights of one that is there already are taken away. Its files then need no mode of their own to be
+/// out of reach of the other users of the computer. On Windows a folder of the per-user profile is the user's already.
+///
+/// Never for a folder of the person's: only for one the app makes for itself.
+pub fn make_private_dir(dir: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+        fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
+        let mode = fs::metadata(dir)?.permissions().mode() & 0o7777;
+        if mode & 0o077 != 0 {
+            fs::set_permissions(dir, fs::Permissions::from_mode(mode & !0o077))?;
+        }
+        Ok(())
+    }
+    #[cfg(not(unix))]
+    fs::create_dir_all(dir)
+}
+
 /// Read a file of at most `max_bytes`.
 ///
 /// `Ok(None)` when it does not exist. A file that is larger than the limit is an `InvalidData` error and is
