@@ -263,7 +263,7 @@ fn the_page_cannot_create_windows_or_webviews() {
     }
     let lib: String = code_lines(LIB_RS).join("\n");
     assert!(lib.contains("WebviewWindowBuilder::from_config"), "a window is made from the configured window");
-    for forbidden in ["WebviewUrl::External", "WebviewUrl::CustomProtocol", ".navigate(", ".on_navigation("] {
+    for forbidden in ["WebviewUrl::External", "WebviewUrl::CustomProtocol", ".navigate("] {
         assert!(!lib.contains(forbidden), "lib.rs uses {forbidden}: a window must load the app's own page only");
     }
     let manifest = manifest_commands(BUILD_RS).expect("manifest list");
@@ -271,6 +271,27 @@ fn the_page_cannot_create_windows_or_webviews() {
         !manifest.iter().any(|name| name.contains("create") || name.contains("open_window")),
         "a command that makes a window would let the page make one"
     );
+}
+
+#[test]
+fn no_window_leaves_the_app_page_or_opens_another_window() {
+    let lib: String = code_lines(LIB_RS).join("\n");
+    // One rule for every webview: the hook of a plugin, installed on the builder, that asks `stays_in_app`. A hook on a
+    // window builder would cover that window only.
+    assert_eq!(lib.matches(".plugin(navigation_rule())").count(), 1, "the rule is installed on the app builder");
+    assert_eq!(lib.matches(".on_navigation(").count(), 1, "one navigation hook");
+    assert!(lib.contains("navigation::stays_in_app(url, OS, https, dev)"), "the hook answers with the rule's verdict");
+    // Every window built at run time comes from `build_window`, which denies a request for a new window.
+    assert_eq!(lib.matches("WebviewWindowBuilder::").count(), 1, "one place builds windows");
+    assert_eq!(lib.matches(".on_new_window(|_, _| NewWindowResponse::Deny)").count(), 1);
+    for forbidden in ["NewWindowResponse::Allow", "NewWindowResponse::Create"] {
+        assert!(!lib.contains(forbidden), "lib.rs uses {forbidden}");
+    }
+    // The configuration opens nothing either: a phone's one window is made from it, without `build_window`.
+    let window = &tauri_conf()["app"]["windows"][0];
+    for key in ["onNewWindow", "url"] {
+        assert!(window.get(key).is_none(), "the configured window sets {key}");
+    }
 }
 
 #[test]

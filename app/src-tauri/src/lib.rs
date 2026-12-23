@@ -47,6 +47,7 @@ mod desktop_table;
 mod files_protocol;
 mod local_network;
 mod menu;
+mod navigation;
 #[cfg(test)]
 mod state;
 // The operating system's text size is read by the desktop host; Android's host does not read it yet.
@@ -58,9 +59,11 @@ mod windowframe;
 
 use std::sync::Arc;
 
+use tauri::plugin::TauriPlugin;
+use tauri::webview::NewWindowResponse;
 use tauri::{
-    AppHandle, Emitter, LogicalPosition, Manager, PhysicalPosition, RunEvent, WebviewWindow, WebviewWindowBuilder, Window,
-    WindowEvent,
+    AppHandle, Emitter, LogicalPosition, Manager, PhysicalPosition, RunEvent, Runtime, WebviewWindow, WebviewWindowBuilder,
+    Window, WindowEvent,
 };
 #[cfg(not(target_os = "android"))]
 use tauri::PhysicalSize;
@@ -167,6 +170,22 @@ impl Sink for TauriSink {
     }
 }
 
+// ---- what a window may load ------------------------------------------------------------------------------------------
+
+/// Refuse every navigation away from the app's own page (see [`navigation`]). A plugin of this crate, without a command,
+/// because the hook of a plugin covers every webview: the windows built here, and the one a phone makes from the
+/// configuration.
+fn navigation_rule<R: Runtime>() -> TauriPlugin<R> {
+    tauri::plugin::Builder::new("navigation-rule")
+        .on_navigation(|webview, url| {
+            let config = webview.config();
+            let https = config.app.windows.first().is_some_and(|window| window.use_https_scheme);
+            let dev = config.build.dev_url.as_ref().filter(|_| tauri::is_dev());
+            navigation::stays_in_app(url, OS, https, dev)
+        })
+        .build()
+}
+
 // ---- windows: building them, and finding them under the pointer ---------------------------------------------------
 
 /// Build the window `label` from the window of the configuration (size, minimum size, overlay title bar), the one
@@ -174,12 +193,15 @@ impl Sink for TauriSink {
 /// whether it shows at once: the first window does, as a configuration window always did; a later window is hidden and its
 /// page shows it with `window_ready` once it has drawn, so that it never flashes empty. When the system decided an own frame
 /// ([`windowframe::facts_for_this_system`], held in the app's state) the window has no system title bar and its page gets
-/// the facts before it runs. A label that exists is an error. Never call it with a lock of the core held (a window event of
+/// the facts before it runs. A request of its page for another window is denied. A label that exists is an error. Never call it with a lock of the core held (a window event of
 /// the new window takes them), nor from a synchronous command (Windows deadlocks there, wry 583).
 fn build_window(app: &AppHandle, label: &str, visible: bool) -> Result<WebviewWindow, String> {
     let mut conf = app.config().app.windows.first().cloned().ok_or("the configuration has no window")?;
     conf.label = label.to_owned();
-    let builder = WebviewWindowBuilder::from_config(app, &conf).map_err(|e| e.to_string())?.visible(visible);
+    let builder = WebviewWindowBuilder::from_config(app, &conf)
+        .map_err(|e| e.to_string())?
+        .visible(visible)
+        .on_new_window(|_, _| NewWindowResponse::Deny);
     #[cfg(not(target_os = "android"))]
     let builder = match app.try_state::<windowframe::FrameFacts>() {
         Some(facts) => builder.decorations(false).initialization_script(facts.script()),
@@ -400,7 +422,7 @@ fn platform_host(app: &tauri::App) -> Result<Arc<dyn Host>, Box<dyn std::error::
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let builder = tauri::Builder::default().runtime(tauri_runtime_wry::Wry::default());
+    let builder = tauri::Builder::default().runtime(tauri_runtime_wry::Wry::default()).plugin(navigation_rule());
     // macOS: no default menu (it owns Cmd+W, Close Window) but the explicit one of `menu.rs`. The other platforms
     // draw their own chrome and have no native menu at all.
     #[cfg(target_os = "macos")]
