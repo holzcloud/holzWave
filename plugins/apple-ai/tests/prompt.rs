@@ -125,7 +125,7 @@ fn tool_calls_and_tool_results_never_reach_the_prompt() {
         vec![Part::Text { text: "I will look.".to_owned() }, Part::ToolCall(call.clone())],
         0,
     );
-    earlier.native = Some(Opaque { wire: "CANARY-native-wire".to_owned(), json: Default::default() });
+    earlier.native = Some(Opaque { wire: "CANARY-native-wire".to_owned(), origin: None, json: Default::default() });
     req.messages.insert(0, earlier);
     req.messages.insert(1, Message::new("t1", Role::Tool, vec![Part::ToolResult(result.clone())], 0));
     // Tool parts inside a user message are skipped too, and a message with nothing else is dropped.
