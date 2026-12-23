@@ -202,10 +202,15 @@ fn write_atomic_with(path: &Path, bytes: &[u8], private: bool) -> io::Result<()>
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
         fs::create_dir_all(dir)?;
     }
+    write_new(path, private, |file| file.write_all(bytes))
+}
+
+/// Fill a temporary file next to `path` with `fill`, flush it and rename it over `path`.
+fn write_new(path: &Path, private: bool, fill: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
     // Best effort: a leftover that cannot be removed does not stop this write.
     let _ = remove_temps_older_than(path, Some(TEMP_MAX_AGE));
     let (tmp, mut file) = create_temp(path, private, || TEMP_SEQ.fetch_add(1, Ordering::Relaxed))?;
-    let written = file.write_all(bytes).and_then(|()| file.sync_all());
+    let written = fill(&mut file).and_then(|()| file.sync_all());
     // Closed before the rename.
     drop(file);
     let result = written.and_then(|()| {
@@ -318,10 +323,16 @@ pub fn read_error_words(name: &str, max_bytes: u64, e: &io::Error) -> String {
 
 /// Copy `path` to its `.bad` sibling ([`bad_path`]), replacing an older copy. Returns the path of the copy.
 ///
-/// Called before a damaged file can be overwritten by the next save, so the user keeps what they had.
+/// Called before a damaged file can be overwritten by the next save, so the user keeps what they had. The copy is
+/// written like [`write_atomic_private`] writes: owner only, and whatever is at its name (a link, a pipe, an older copy)
+/// is replaced and never written through. Only a regular file is copied.
 pub fn backup_bad(path: &Path) -> io::Result<PathBuf> {
+    // Checked before it is opened: opening a pipe would wait.
+    if !fs::metadata(path)?.is_file() {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "not a regular file"));
+    }
     let bad = bad_path(path);
-    fs::copy(path, &bad)?;
+    write_new(&bad, true, |file| io::copy(&mut File::open(path)?, file).map(drop))?;
     Ok(bad)
 }
 

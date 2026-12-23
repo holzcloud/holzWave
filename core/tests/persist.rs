@@ -554,3 +554,33 @@ fn the_job_never_runs_concurrently_with_a_flush() {
     assert_eq!(overlap.load(Ordering::SeqCst), 0, "two runs overlapped");
     assert!(runs.load(Ordering::SeqCst) >= 2);
 }
+
+#[cfg(unix)]
+#[test]
+fn backup_bad_replaces_what_is_at_the_name_of_the_copy_and_never_writes_through_it() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = scratch_dir("bad-planted");
+    let path = dir.join("settings.json");
+    std::fs::write(&path, b"damaged").unwrap();
+    let other = dir.join("elsewhere");
+    std::fs::write(&other, b"untouched").unwrap();
+    std::os::unix::fs::symlink(&other, bad_path(&path)).unwrap();
+    let bad = backup_bad(&path).unwrap();
+    assert_eq!(std::fs::read(&other).unwrap(), b"untouched");
+    assert!(std::fs::symlink_metadata(&bad).unwrap().is_file(), "the link is replaced by the copy");
+    assert_eq!(std::fs::read(&bad).unwrap(), b"damaged");
+    assert_eq!(std::fs::metadata(&bad).unwrap().permissions().mode() & 0o777, 0o600);
+
+    // A pipe at the name of the copy: opening it for writing would wait for a reader for ever.
+    std::fs::remove_file(&bad).unwrap();
+    assert!(std::process::Command::new("mkfifo").arg(&bad).status().unwrap().success());
+    let (tx, rx) = std::sync::mpsc::channel();
+    let (from, at) = (path.clone(), bad.clone());
+    thread::spawn(move || tx.send(backup_bad(&from).map(|_| std::fs::read(at).unwrap())));
+    let copied = rx.recv_timeout(Duration::from_secs(10)).expect("the copy does not wait on the pipe");
+    assert_eq!(copied.unwrap(), b"damaged");
+
+    // What is no regular file is not opened, and nothing is written for it.
+    assert!(backup_bad(&dir).is_err());
+    std::fs::remove_dir_all(dir).unwrap();
+}
