@@ -470,8 +470,16 @@ impl Connection {
 
     /// Forget `stale` and end it, if it is still this connection's session. Compared by identity, so the session that a
     /// parallel call made in the meantime is never thrown away.
+    ///
+    /// A session that has already ended is not waited for: whoever holds the slot then is logging in, or closing, and
+    /// does not keep it. So the pane that lost it goes on reading its commands while another user logs in again.
     pub async fn invalidate(&self, stale: &Arc<Session>) {
-        let mut slot = self.slot.lock().await;
+        let mut slot = if stale.is_closed() {
+            let Ok(slot) = self.slot.try_lock() else { return };
+            slot
+        } else {
+            self.slot.lock().await
+        };
         if slot.as_ref().is_some_and(|current| Arc::ptr_eq(current, stale)) {
             *slot = None;
             drop(slot);

@@ -203,6 +203,26 @@ fn what_an_sftp_server_says_about_a_failure_is_cleaned_and_bounded() {
 }
 
 #[test]
+fn ending_a_lost_session_does_not_wait_for_the_login_of_another_user() {
+    let rig = Rig::new("lost-while-logging-in");
+    let lost = pollster(rig.conn.session(Open::Interactive)).unwrap();
+    rig.server.cut();
+    wait_until("the client notices the cut", || lost.is_closed());
+    // Another user of the connection is logging in again and the server has not answered yet.
+    rig.server.seen.hold_logins.store(true, Ordering::SeqCst);
+    let conn = rig.conn.clone();
+    let other = thread::spawn(move || pollster(conn.session(Open::Interactive)).map(drop));
+    wait_until("the second connection", || rig.connections() == 2);
+
+    // What a pane does with the session it lost, before it reads its next command.
+    let ended = pollster(async { tokio::time::timeout(Duration::from_secs(5), rig.conn.invalidate(&lost)).await });
+    rig.server.seen.hold_logins.store(false, Ordering::SeqCst);
+    other.join().unwrap().unwrap();
+    assert!(ended.is_ok(), "ending the lost session waited for the other login");
+    assert!(rig.conn.is_connected(), "the new session is kept");
+}
+
+#[test]
 fn one_login_serves_files_and_commands() {
     let rig = Rig::new("one-login");
     let files = rig.files();

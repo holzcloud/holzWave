@@ -289,6 +289,8 @@ pub struct Seen {
     pub connections: AtomicUsize,
     /// The algorithm of every signature that logged a key in, as the request named it.
     pub signatures: Mutex<Vec<String>>,
+    /// While set, a password login is not answered: it stays in progress on the client.
+    pub hold_logins: std::sync::atomic::AtomicBool,
     /// Successful logins.
     pub logins: AtomicUsize,
     /// Refused logins.
@@ -719,6 +721,9 @@ impl server::Handler for Handler {
     type Error = russh::Error;
 
     async fn auth_password(&mut self, user: &str, password: &str) -> Result<Auth, Self::Error> {
+        while self.seen.hold_logins.load(Ordering::SeqCst) {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
         let accepted = user == self.options.user && self.options.password == Some(password);
         Ok(self.judge(accepted))
     }
