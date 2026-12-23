@@ -21,8 +21,9 @@
 //! another computer (see [`Unit`]). Pane ids are small per-device counters, so a layout adopted without the assignments
 //! that belong to it would meet the other device's own pane files; an adoption replaces them as one step.
 //!
-//! `settings.json` holds two members that say what is started on the computer that reads it ([`LOCAL_SETTINGS`]). They are
-//! not part of what is compared, and a download never sets them: an applied file keeps this computer's own.
+//! `settings.json` holds members that are each computer's own choice ([`LOCAL_SETTINGS`]): what is started there and what
+//! may go to an AI from there. They are not part of what is compared, and a download never sets them: an applied file keeps
+//! this computer's own, and a download the loader could not read is not applied over them.
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -45,6 +46,7 @@ use crate::persist::{backup_bad, read_limited, write_atomic, write_atomic_privat
 use crate::profiles::Profiles;
 use crate::secret_targets::SecretTargets;
 use crate::secrets::SecretStore;
+use crate::settings::MAX_SETTINGS_BYTES;
 use crate::{Error, Result};
 
 /// The folder on the server holding the encrypted files, and the one holding replaced versions.
@@ -67,10 +69,12 @@ const STATE: &str = "sync_state.json";
 const LAYOUT: &str = "layout.json";
 /// The synced name of the saved connections.
 const CONNECTIONS: &str = "connections.json";
-/// The synced name of the settings, and its members that stay on each computer: the program a new pane starts, and the
-/// kinds of link a click hands to the system.
+/// The synced name of the settings, and its members that stay on each computer: the program a new pane starts, the kinds
+/// of link a click hands to the system, and the three that say what may go to an AI and what a chat file keeps.
 const SETTINGS: &str = crate::settings::SETTINGS_FILE;
-const LOCAL_SETTINGS: [&str; 2] = ["shell", "link_schemes"];
+const LOCAL_SETTINGS: [&str; 5] = ["shell", "link_schemes", "ai_local_only", "ai_local_context", "ai_persist_context"];
+/// The members that were left out of the comparison by an earlier build, whose record holds the digest of that form.
+const LOCAL_SETTINGS_BEFORE: [&str; 2] = ["shell", "link_schemes"];
 /// The version of the layout unit, and the most entries one of its two maps may hold.
 const UNIT_VERSION: u32 = 1;
 const MAX_UNIT_ENTRIES: usize = 4096;
@@ -139,8 +143,13 @@ fn object(bytes: &[u8]) -> Option<serde_json::Map<String, serde_json::Value>> {
 /// `bytes` of `name` as two computers compare them: the settings without the members that stay local, in canonical form.
 /// Every other file, and a settings text that is not an object, is its own bytes.
 fn compared<'a>(name: &str, bytes: &'a [u8]) -> Cow<'a, [u8]> {
+    without(name, bytes, &LOCAL_SETTINGS)
+}
+
+/// `bytes` of `name`, the settings without the members of `left_out`.
+fn without<'a>(name: &str, bytes: &'a [u8], left_out: &[&str]) -> Cow<'a, [u8]> {
     let shared = (name == SETTINGS).then(|| object(bytes)).flatten().map(|mut map| {
-        map.retain(|key, _| !LOCAL_SETTINGS.contains(&key.as_str()));
+        map.retain(|key, _| !left_out.contains(&key.as_str()));
         serde_json::to_vec(&sorted(serde_json::Value::Object(map))).unwrap_or_default()
     });
     shared.map_or(Cow::Borrowed(bytes), Cow::Owned)
@@ -150,19 +159,45 @@ fn compared_digest(name: &str, bytes: &[u8]) -> String {
     digest(&compared(name, bytes))
 }
 
-/// What a downloaded settings file becomes on this computer: its members, but for the local ones, which are the ones of
-/// the live file (`live`), or none. `None` when there is nothing to change: neither holds a local member, or the download
-/// is not an object, so the loader reads no setting from it. It is then moved into place as it is.
-fn with_local_settings(incoming: &[u8], live: Option<&[u8]>) -> Option<Vec<u8>> {
-    let mut merged = object(incoming)?;
+/// Whether `recorded`, the hash a run or a staged download noted for `name`, is that of `bytes`: as they are compared, or
+/// as an earlier build noted them (the whole file, or the settings without fewer members).
+fn is_recorded(name: &str, recorded: &str, bytes: &[u8]) -> bool {
+    recorded == compared_digest(name, bytes)
+        || recorded == digest(bytes)
+        || (name == SETTINGS && recorded == digest(&without(name, bytes, &LOCAL_SETTINGS_BEFORE)))
+}
+
+/// What becomes of a downloaded settings file on this computer.
+enum SettingsDownload {
+    /// It is moved into place as it is: neither side holds a local member.
+    AsItIs,
+    /// Its members, but for the local ones, which are the ones of the live file, or none.
+    Merged(Vec<u8>),
+    /// The loader could not read it, so it would reset the members this computer holds: it is not applied.
+    Refused,
+}
+
+/// The members of `bytes` as the settings loader reads them: an object within its size limit.
+fn readable_settings(bytes: &[u8]) -> Option<serde_json::Map<String, serde_json::Value>> {
+    (bytes.len() as u64 <= MAX_SETTINGS_BYTES).then(|| object(bytes)).flatten()
+}
+
+fn with_local_settings(incoming: &[u8], live: Option<&[u8]>) -> SettingsDownload {
     let mut own = live.and_then(object).unwrap_or_default();
-    let local = |map: &serde_json::Map<String, serde_json::Value>| LOCAL_SETTINGS.iter().any(|key| map.contains_key(*key));
-    if !local(&merged) && !local(&own) {
-        return None;
+    own.retain(|key, _| LOCAL_SETTINGS.contains(&key.as_str()));
+    let Some(mut merged) = readable_settings(incoming) else {
+        return if own.is_empty() { SettingsDownload::AsItIs } else { SettingsDownload::Refused };
+    };
+    if own.is_empty() && !LOCAL_SETTINGS.iter().any(|key| merged.contains_key(*key)) {
+        return SettingsDownload::AsItIs;
     }
     merged.retain(|key, _| !LOCAL_SETTINGS.contains(&key.as_str()));
-    merged.extend(LOCAL_SETTINGS.iter().filter_map(|key| own.remove_entry(*key)));
-    serde_json::to_vec_pretty(&serde_json::Value::Object(merged)).ok()
+    merged.extend(own);
+    let merged = serde_json::Value::Object(merged);
+    // Line by line, as this computer writes it, unless that no longer fits what the loader reads.
+    let fits = |bytes: &Vec<u8>| bytes.len() as u64 <= MAX_SETTINGS_BYTES;
+    let written = serde_json::to_vec_pretty(&merged).ok().filter(fits).or_else(|| serde_json::to_vec(&merged).ok().filter(fits));
+    written.map_or(SettingsDownload::Refused, SettingsDownload::Merged)
 }
 
 // ---- names -------------------------------------------------------------------------------------------------------
@@ -335,9 +370,16 @@ pub fn promote_where(dir: &Path, wanted: &dyn Fn(&str) -> bool) -> Promoted {
         }
         let live_path = dir.join(&name);
         let staged_bytes = read_limited(&path, MAX_FILE).ok().flatten();
+        let settings = staged_bytes.as_deref().filter(|_| name == SETTINGS).map(|b| {
+            let live = read_limited(&live_path, MAX_FILE).ok().flatten();
+            with_local_settings(b, live.as_deref())
+        });
+        if matches!(settings, Some(SettingsDownload::Refused)) {
+            let _ = fs::remove_file(&path);
+            continue;
+        }
         let incoming = staged_bytes.as_deref().map(|b| compared_digest(&name, b));
         let mut old_connections = None;
-        let mut own = None;
         let edited = match read_limited(&live_path, MAX_FILE) {
             Ok(None) => false,
             Ok(Some(live)) => {
@@ -345,9 +387,8 @@ pub fn promote_where(dir: &Path, wanted: &dyn Fn(&str) -> bool) -> Promoted {
                 if name == CONNECTIONS {
                     old_connections = Some(live.clone());
                 }
-                // The record of an earlier build is the hash of the whole file.
                 let edited = incoming.as_deref() != Some(hash.as_str())
-                    && !matches!(bases.get(&name), Some(Some(base)) if *base == hash || *base == digest(&live));
+                    && !matches!(bases.get(&name), Some(Some(base)) if is_recorded(&name, base, &live));
                 // A download the loader will not take (another version, a damaged one) must not be all that is left.
                 let lost = usable(&name, &live) && staged_bytes.as_deref().is_some_and(|b| !usable(&name, b));
                 let changed = edited || lost;
@@ -355,7 +396,6 @@ pub fn promote_where(dir: &Path, wanted: &dyn Fn(&str) -> bool) -> Promoted {
                     out.skipped.push(name);
                     continue;
                 }
-                own = Some(live);
                 changed
             }
             // Present but unreadable (too large, not a file): it cannot be copied, so it is not replaced.
@@ -367,10 +407,9 @@ pub fn promote_where(dir: &Path, wanted: &dyn Fn(&str) -> bool) -> Promoted {
         if let Some(parent) = live_path.parent() {
             let _ = fs::create_dir_all(parent);
         }
-        let merged = staged_bytes.as_deref().filter(|_| name == SETTINGS).and_then(|b| with_local_settings(b, own.as_deref()));
-        let placed = match merged {
-            Some(bytes) => write_atomic(&live_path, &bytes).and_then(|()| fs::remove_file(&path)),
-            None => fs::rename(&path, &live_path),
+        let placed = match settings {
+            Some(SettingsDownload::Merged(bytes)) => write_atomic(&live_path, &bytes).and_then(|()| fs::remove_file(&path)),
+            _ => fs::rename(&path, &live_path),
         };
         if placed.is_ok() {
             if edited {
@@ -1304,11 +1343,13 @@ impl<B: Backend, S: Source> Syncer<B, S> {
     fn one(&mut self, name: &str, mut remote: Option<Remote>, report: &mut Report) -> Result<()> {
         let seen = self.state.files.get(name).cloned();
         let local = self.source.read(name)?;
-        // Changed against the record: what is compared, or (the record of an earlier build) the whole file.
-        let local_changed = local.as_deref().is_some_and(|bytes| {
-            let recorded = seen.as_ref().map(|s| s.hash.as_str());
-            recorded != Some(compared_digest(name, bytes).as_str()) && recorded != Some(digest(bytes).as_str())
-        });
+        // Changed against the record, in whichever form a build noted it.
+        let local_changed = local.as_deref().is_some_and(|bytes| !seen.as_ref().is_some_and(|s| is_recorded(name, &s.hash, bytes)));
+        // The record of an earlier build is written in today's form at once: later, a change of only what stays here
+        // could no longer be told from one that is to be sent.
+        if let (Some(bytes), false, Some(record)) = (local.as_deref(), local_changed, self.state.files.get_mut(name)) {
+            record.hash = compared_digest(name, bytes);
+        }
         let base = seen.as_ref().map_or(0, |s| s.counter);
         let was_live = seen.as_ref().is_some_and(|s| !s.deleted);
         for _ in 0..3 {

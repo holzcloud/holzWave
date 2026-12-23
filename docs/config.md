@@ -114,9 +114,9 @@ setting is changed from the dialog, the palette or a shortcut, and then in full.
 | `cursor_trail` | boolean | | `false` | at once; fades a short trail behind a cursor that jumps (below) |
 | `shell` | string | one program: an absolute path or a bare name, at most 4096 bytes, no control characters; empty means the platform default; a value that cannot be started falls back to the platform default with a warning | `""` | for panes started afterwards; a running pane keeps its shell (below); stays on this computer: the sync never sets it |
 | `link_schemes` | list of strings | at most 16 entries; each 2 to 32 characters (a letter, then letters, digits, plus, dot or hyphen; a single letter is not a scheme name), kept in lower case; `javascript`, `data`, `vbscript`, `blob` and `about` are never accepted; an empty list turns links off | `["http", "https", "mailto", "file"]` | at once, at the next click; set in `settings.json` only: the settings dialog has no row for it (below); stays on this computer: the sync never sets it |
-| `ai_local_only` | boolean | | `false` | at once; refuses every AI request whose destination leaves this computer (below) |
-| `ai_local_context` | string | `"ask"`, `"auto"` | `"ask"` | at once; whether a model on this computer asks before shared terminal content goes to it (below) |
-| `ai_persist_context` | boolean | | `false` | for chats saved afterwards; keeps the terminal text and tool output of a chat in its file (below) |
+| `ai_local_only` | boolean | | `false` | at once; refuses every AI request whose destination leaves this computer (below); stays on this computer: the sync never sets it |
+| `ai_local_context` | string | `"ask"`, `"auto"` | `"ask"` | at once; whether a model on this computer asks before shared terminal content goes to it (below); stays on this computer: the sync never sets it |
+| `ai_persist_context` | boolean | | `false` | for chats saved afterwards; keeps the terminal text and tool output of a chat in its file (below); stays on this computer: the sync never sets it |
 | `keybindings` | object | action id to chord text, at most 512 entries, each text at most 128 bytes | `{}` | at once |
 
 `image_memory_mib` is the most memory that one pane keeps for pictures, counted per screen: the normal screen and the
@@ -175,8 +175,8 @@ and nothing animates, so nothing is drawn, while the screen is idle.
 the local network, so a server on another machine of your own is refused too. `ai_local_context` is `"ask"` or `"auto"`: with
 `"ask"` a model that runs on this computer asks before shared terminal content goes to it, the same way a cloud provider does;
 with `"auto"` it does not ask again. `ai_persist_context` set to `false` keeps a marker instead of the terminal text and the
-tool output of a chat in the chat's file; `true` keeps the text there. The three keys are part of `settings.json`, so they travel
-with the synced settings between your own devices.
+tool output of a chat in the chat's file; `true` keeps the text there. The three keys are part of `settings.json`, but each
+computer keeps its own: the settings sync never sets them ([sync.md](sync.md#what-is-synced)).
 
 `shell` is the program a new pane starts, and only the program: one string that is never split at blanks and never run
 through another shell, so arguments cannot be given here. The arguments follow from the program's file name, without a

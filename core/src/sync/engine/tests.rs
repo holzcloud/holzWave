@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 use super::*;
 use crate::secret_targets::SecretTargets;
 use crate::secrets::MemoryStore;
+use crate::settings::{AiLocalContext, Settings};
 use crate::sync::webdav::WebDav;
 
 /// How often a server's ETags move: with every write, or once per (virtual) second like Nextcloud's.
@@ -2825,6 +2826,124 @@ fn a_change_of_only_what_stays_on_a_computer_is_not_sent_or_taken() {
     assert_eq!(connect(&srv, &a, "pw").unwrap().sync_once().unwrap(), Report::default());
     assert_eq!(connect(&srv, &b, "pw").unwrap().sync_once().unwrap(), Report::default());
     assert_eq!(srv.store.lock().unwrap().puts, puts);
+    // The same for the three members that say what may go to an AI.
+    let mut text = json(&a, "settings.json");
+    text["ai_local_only"] = true.into();
+    text["ai_local_context"] = "auto".into();
+    text["ai_persist_context"] = true.into();
+    put(&a, "settings.json", &text.to_string());
+    assert_eq!(connect(&srv, &a, "pw").unwrap().sync_once().unwrap(), Report::default());
+    assert_eq!(connect(&srv, &b, "pw").unwrap().sync_once().unwrap(), Report::default());
+    assert_eq!(srv.store.lock().unwrap().puts, puts);
+}
+
+/// A settings text with a shared value (`font_size`) and the three members that say what may go to an AI here.
+fn settings_with_ai(font_size: u16, local_only: bool, context: &str, persist: bool) -> String {
+    // With `shell`, as a real file has it: what is compared is then never the file as it is.
+    serde_json::json!({"version": 1, "font_size": font_size, "shell": "/bin/zsh", "ai_local_only": local_only, "ai_local_context": context, "ai_persist_context": persist})
+        .to_string()
+}
+
+/// What the loader reads in the folder of `d`: the shared value and the three AI members.
+fn read_ai(d: &Device) -> (u16, bool, AiLocalContext, bool) {
+    let s = Settings::load(&d.dir).0;
+    (s.font_size, s.ai_local_only, s.ai_local_context, s.ai_persist_context)
+}
+
+#[test]
+fn a_synced_settings_file_never_loosens_the_ai_consent_of_this_computer() {
+    let srv = server();
+    let (a, b, c) = (device("a-ai-consent"), device("b-ai-consent"), device("c-ai-consent"));
+    put(&b, "settings.json", &settings_with_ai(14, true, "ask", false));
+    connect(&srv, &b, "pw").unwrap().sync_once().unwrap();
+    connect(&srv, &a, "pw").unwrap().sync_once().unwrap();
+    put(&a, "settings.json", &settings_with_ai(20, false, "auto", true));
+    connect(&srv, &a, "pw").unwrap().sync_once().unwrap();
+    assert_eq!(connect(&srv, &b, "pw").unwrap().sync_once().unwrap().downloaded, vec!["settings.json"]);
+    promote_incoming(&b.dir);
+    assert_eq!(read_ai(&b), (20, true, AiLocalContext::Ask, false));
+    // Neither computer sends it back to the other.
+    let puts = srv.store.lock().unwrap().puts;
+    for d in [&b, &a, &b] {
+        assert_eq!(connect(&srv, d, "pw").unwrap().sync_once().unwrap(), Report::default());
+    }
+    assert_eq!(srv.store.lock().unwrap().puts, puts);
+    // A computer whose file names none of the three keeps the defaults, whatever the file of the sender says.
+    connect(&srv, &c, "pw").unwrap().sync_once().unwrap();
+    promote_incoming(&c.dir);
+    assert_eq!(read_ai(&c), (20, false, AiLocalContext::Ask, false));
+}
+
+#[test]
+fn a_download_the_settings_loader_cannot_read_never_loosens_this_computer() {
+    let padding = "x".repeat(crate::settings::MAX_SETTINGS_BYTES as usize);
+    let over = serde_json::json!({"version": 1, "ai_local_only": false, "padding": padding}).to_string();
+    // Readable as sent, but too large once written out line by line.
+    let wide = format!(r#"{{"version":1,"ai_local_only":false,"padding":[{}1]}}"#, "1,".repeat(400_000));
+    let cases = [("array", "[]"), ("text", "not settings"), ("oversized", over.as_str()), ("wide", wide.as_str())];
+    for (tag, incoming) in cases {
+        let d = device(&format!("unread-settings-{tag}"));
+        write_atomic(&d.dir.join("settings.json"), settings_with_ai(14, true, "ask", false).as_bytes()).unwrap();
+        ConfigSource::new(&d.dir, d.secrets.clone()).write("settings.json", incoming.as_bytes()).unwrap();
+        promote_incoming(&d.dir);
+        let (_, local_only, context, persist) = read_ai(&d);
+        assert_eq!((local_only, context, persist), (true, AiLocalContext::Ask, false), "{tag}");
+        assert!(!d.dir.join("sync-incoming/settings.json").exists(), "{tag}: nothing waits");
+    }
+}
+
+/// The hash an earlier build recorded for a settings file: of the file without the two members it kept local.
+fn hash_of_an_earlier_build(d: &Device) -> String {
+    let mut map = object(&fs::read(d.dir.join("settings.json")).unwrap()).unwrap();
+    map.retain(|key, _| key != "shell" && key != "link_schemes");
+    digest(&serde_json::to_vec(&super::sorted(serde_json::Value::Object(map))).unwrap())
+}
+
+fn record_as_an_earlier_build(d: &Device) {
+    let mut state = json(d, "sync_state.json");
+    state["files"]["settings.json"]["hash"] = hash_of_an_earlier_build(d).into();
+    write_atomic(&d.dir.join("sync_state.json"), state.to_string().as_bytes()).unwrap();
+}
+
+#[test]
+fn a_record_of_an_earlier_build_is_not_a_change_of_the_settings() {
+    let srv = server();
+    let (a, b) = (device("a-earlier-record"), device("b-earlier-record"));
+    put(&a, "settings.json", &settings_with_ai(14, true, "auto", true));
+    connect(&srv, &a, "pw").unwrap().sync_once().unwrap();
+    put(&b, "settings.json", &settings_with_ai(14, false, "ask", false));
+    connect(&srv, &b, "pw").unwrap().sync_once().unwrap();
+    record_as_an_earlier_build(&a);
+    record_as_an_earlier_build(&b);
+    let puts = srv.store.lock().unwrap().puts;
+    for d in [&a, &b] {
+        assert_eq!(connect(&srv, d, "pw").unwrap().sync_once().unwrap(), Report::default());
+    }
+    assert_eq!(srv.store.lock().unwrap().puts, puts);
+    // A change from the other computer arrives over such a record without a conflict.
+    record_as_an_earlier_build(&b);
+    put(&a, "settings.json", &settings_with_ai(20, true, "auto", true));
+    connect(&srv, &a, "pw").unwrap().sync_once().unwrap();
+    let report = connect(&srv, &b, "pw").unwrap().sync_once().unwrap();
+    assert_eq!((report.downloaded.clone(), report.conflicts.clone(), report.uploaded.clone()), (vec!["settings.json".to_owned()], vec![], vec![]), "{report:?}");
+    // And the note an earlier build made while staging it leads to no copy at the start.
+    let note = serde_json::json!({"settings.json": hash_of_an_earlier_build(&b)});
+    write_atomic(&b.dir.join("sync-incoming").join(STAGE_BASE), note.to_string().as_bytes()).unwrap();
+    let promoted = promote_incoming_with_report(&b.dir);
+    assert_eq!((promoted.applied, promoted.kept), (vec!["settings.json".to_owned()], Vec::<String>::new()));
+    assert_eq!(read_ai(&b), (20, false, AiLocalContext::Ask, false));
+}
+
+#[test]
+fn a_change_after_an_earlier_record_of_only_what_stays_here_is_not_sent() {
+    let srv = server();
+    let a = device("a-earlier-then-local");
+    put(&a, "settings.json", &settings_with_ai(14, false, "ask", false));
+    connect(&srv, &a, "pw").unwrap().sync_once().unwrap();
+    record_as_an_earlier_build(&a);
+    assert_eq!(connect(&srv, &a, "pw").unwrap().sync_once().unwrap(), Report::default());
+    put(&a, "settings.json", &settings_with_ai(14, true, "ask", false));
+    assert_eq!(connect(&srv, &a, "pw").unwrap().sync_once().unwrap(), Report::default());
 }
 
 #[test]
