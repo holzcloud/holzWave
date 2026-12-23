@@ -2902,3 +2902,25 @@ fn a_secrets_payload_with_a_value_the_keychain_refuses_applies_nothing() {
     assert!(refused.is_err());
     assert_eq!(d.secrets.get("ssh:a").unwrap(), None);
 }
+
+#[test]
+fn a_download_that_is_no_file_of_its_kind_keeps_the_usable_one_it_replaces() {
+    let list = r#"{"version":1,"items":[{"id":"web","name":"Web","host":"h","user":"u","auth":"password"}]}"#;
+    let cases = [
+        ("connections.json", list, r#"{"version":2,"items":[]}"#),
+        ("integrations.json", r#"{"version":1,"profiles":[]}"#, r#"{"version":9,"profiles":[]}"#),
+        ("settings.json", r#"{"version":1,"font_size":14}"#, "not settings"),
+        ("themes/dark.json", r#"{"name":"dark"}"#, "[1]"),
+    ];
+    for (name, live, incoming) in cases {
+        let d = device(&format!("unusable-{}", name.replace('/', "-")));
+        fs::create_dir_all(d.dir.join("themes")).unwrap();
+        write_atomic(&d.dir.join(name), live.as_bytes()).unwrap();
+        let source = ConfigSource::new(&d.dir, d.secrets.clone());
+        // Staged over the file as it is now, so it counts as unedited.
+        source.write(name, incoming.as_bytes()).unwrap();
+        let promoted = promote_incoming_with_report(&d.dir);
+        assert_eq!(promoted.kept, vec![name.to_owned()], "{name}");
+        assert_eq!(kept_copies(&d).iter().map(|(_, t)| t.as_str()).collect::<Vec<_>>(), vec![live], "{name}");
+    }
+}

@@ -346,8 +346,11 @@ pub fn promote_where(dir: &Path, wanted: &dyn Fn(&str) -> bool) -> Promoted {
                     old_connections = Some(live.clone());
                 }
                 // The record of an earlier build is the hash of the whole file.
-                let changed = incoming.as_deref() != Some(hash.as_str())
+                let edited = incoming.as_deref() != Some(hash.as_str())
                     && !matches!(bases.get(&name), Some(Some(base)) if *base == hash || *base == digest(&live));
+                // A download the loader will not take (another version, a damaged one) must not be all that is left.
+                let lost = usable(&name, &live) && staged_bytes.as_deref().is_some_and(|b| !usable(&name, b));
+                let changed = edited || lost;
                 if changed && !copy_edit(dir, &name, &live) {
                     out.skipped.push(name);
                     continue;
@@ -423,6 +426,15 @@ fn dropped_profiles(old: &[u8], new: &[u8]) -> Vec<String> {
     gone.sort();
     gone.dedup();
     gone
+}
+
+/// Whether the loader of `name` would take `bytes`: a connection list, a profile file, or for the others a JSON object.
+fn usable(name: &str, bytes: &[u8]) -> bool {
+    match name {
+        CONNECTIONS => usable_list(bytes).is_some(),
+        INTEGRATIONS => usable_profiles(bytes).is_some(),
+        _ => object(bytes).is_some(),
+    }
 }
 
 /// Write the live file `bytes` of `name` to `sync-conflicts/` before it is replaced. Whether that worked.

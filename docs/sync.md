@@ -100,6 +100,7 @@ you typed it, so enter it again on another one). The three AI settings (`ai_loca
   The copy is the whole file; nothing is merged. The same rule covers both ways a staged file reaches its place (below).
   A server version that does not count past the one a device recorded (the server was restored, or serves an older file)
   is still taken, but the local file is copied to `sync-conflicts/` first and listed as a conflict (never the secrets).
+  The same copy is kept when a download would not load (another version, a damaged file) and the file it replaces does.
 - **What is applied at once:** after every run the app moves into place what it does not own: the themes, the widgets
   and the texts of the note widgets (`themes/*.json`, `widgets/*.json`, `widget_notes.json`). A theme is announced to
   every window, so the theme list shows it and a selected theme that was replaced is drawn again in the panes; a widget
