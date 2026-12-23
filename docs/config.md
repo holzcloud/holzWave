@@ -1368,7 +1368,7 @@ are accepted): `version` (1), `id` (default: the file name; lowercase letters, d
 ```
 
 An item has either a one-line `command` (put on the prompt, never run) or an `http`/`https` `url`. A list has 1 to 50 items,
-at most 24 widgets are shown, a file is at most 64 KiB. A file that is not valid is left out and the sidebar shows why.
+at most 24 widgets are shown, at most 64 files are read (in name order), a file is at most 64 KiB. A file that is not valid is left out and the sidebar shows why.
 `widget_notes.json` holds the texts of the note widgets (at most 64 KiB each). A notes file that is damaged, cannot be
 read or holds an entry that is not a note is moved to `widget_notes.json.bad` before a note is saved over it. Both are synced; a downloaded one is
 applied right after the run that downloaded it, and the sidebar shows it at its next refresh (every 10 seconds while it is
@@ -1389,8 +1389,8 @@ What a schema cannot say, and the loader still checks:
 - an id taken from the file name (a file without an `id`) must follow the id rule too;
 - a command or a link with a character that hides or reorders text (a direction override, a zero-width space) is refused,
   so what you read is what is pasted; emoji sequences and right-to-left scripts are not affected;
-- the limits that lie outside one document: at most 24 widgets are shown (the two built-in ones count) and a file is at most
-  64 KiB.
+- the limits that lie outside one document: at most 24 widgets are shown (the two built-in ones count), at most 64 files are
+  read and a file is at most 64 KiB.
 
 ## The server configuration
 

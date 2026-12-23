@@ -108,5 +108,5 @@ These are fixed in the source and are not in a release yet. 0.0.2 and earlier do
 - A command removed from the history stayed readable in the journal beside `history.db` for some time.
 - Where the home folder was open to other users of the computer, they could read the notes, the layout, the working
   directories and the settings. The data folder is now closed to them, at the next start for one that exists.
-
 - The `.bad` copy of a damaged file was written through a link or a pipe found at its name.
+- Every file of `widgets/` was read at each opening of the sidebar, however many there were.

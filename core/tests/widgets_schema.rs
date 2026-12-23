@@ -1387,3 +1387,19 @@ fn every_note_at_its_limit_stays_readable_after_the_save() {
         fs::remove_dir_all(dir).expect("remove the scratch directory");
     }
 }
+
+#[test]
+fn only_the_first_64_widget_files_are_read_and_the_rest_is_said_once() {
+    let dir = scratch_widgets("widgets-many");
+    let folder = dir.join(widgets::DIR);
+    for n in 0..200 {
+        fs::write(folder.join(format!("w{n:03}.json")), "not a widget").expect("a widget file");
+    }
+    let (defs, notes) = widgets::load(&dir);
+    fs::remove_dir_all(&dir).expect("remove the scratch directory");
+    assert_eq!(defs.len(), 2, "the built-ins");
+    assert_eq!(notes.len(), 65, "one note a file that was read and one for the rest");
+    assert!(notes[0].contains("200") && notes[0].contains("64"), "{}", notes[0]);
+    assert!(notes.iter().any(|n| n.starts_with("widgets/w063.json")));
+    assert!(!notes.iter().any(|n| n.starts_with("widgets/w064.json")));
+}

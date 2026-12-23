@@ -10,7 +10,7 @@
 //! and nothing else. Nothing in a widget runs: no script, no HTML, no URL scheme but http and https. A command and a link
 //! hold no character that hides or reorders text ([`crate::safetext`]), so what the person reads is what is pasted.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io;
 use std::path::Path;
@@ -24,6 +24,9 @@ pub const DIR: &str = "widgets";
 pub const NOTES_FILE: &str = "widget_notes.json";
 /// The most widgets shown, and the most items in a list.
 pub const MAX_WIDGETS: usize = 24;
+/// The most widget files read, in name order: far above what can be shown, so that a folder of thousands (the sync brings
+/// what another computer has) costs no more than this.
+pub const MAX_WIDGET_FILES: usize = 64;
 pub const MAX_ITEMS: usize = 50;
 /// The largest widget file and the largest note.
 pub const MAX_FILE: u64 = 64 * 1024;
@@ -183,13 +186,27 @@ pub fn builtin() -> Vec<WidgetDef> {
 pub fn load(dir: &Path) -> (Vec<WidgetDef>, Vec<String>) {
     let mut defs = builtin();
     let mut notes = Vec::new();
-    let Ok(read) = fs::read_dir(dir.join(DIR)) else { return (defs, notes) };
-    let mut files: Vec<_> = read.flatten().filter(|e| e.path().extension().is_some_and(|x| x == "json")).collect();
-    files.sort_by_key(fs::DirEntry::file_name);
-    for entry in files {
-        let name = entry.file_name().to_string_lossy().into_owned();
+    let folder = dir.join(DIR);
+    let Ok(read) = fs::read_dir(&folder) else { return (defs, notes) };
+    // Only the first names in sorted order are kept, however many the folder holds.
+    let mut files = BTreeSet::new();
+    let mut found = 0usize;
+    for entry in read.flatten() {
+        if Path::new(&entry.file_name()).extension().is_some_and(|x| x == "json") {
+            found += 1;
+            files.insert(entry.file_name());
+            if files.len() > MAX_WIDGET_FILES {
+                files.pop_last();
+            }
+        }
+    }
+    if found > MAX_WIDGET_FILES {
+        notes.push(format!("{DIR}: {found} widget files found, only the first {MAX_WIDGET_FILES} in name order are read"));
+    }
+    for file in files {
+        let name = file.to_string_lossy().into_owned();
         let stem = name.trim_end_matches(".json");
-        let text = match read_limited(&entry.path(), MAX_FILE) {
+        let text = match read_limited(&folder.join(&file), MAX_FILE) {
             Ok(Some(b)) => String::from_utf8(b).map_err(|_| "not UTF-8 text".to_owned()),
             Ok(None) => continue,
             Err(e) => Err(e.to_string()),
