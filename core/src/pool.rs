@@ -919,7 +919,8 @@ pub struct ForwardGuard {
 
 impl std::fmt::Debug for ForwardGuard {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ForwardGuard").field("path", &self.path).finish_non_exhaustive()
+        // The path authorises a connection to the socket, so it is not printed.
+        f.debug_struct("ForwardGuard").field("open", &self.open()).finish_non_exhaustive()
     }
 }
 

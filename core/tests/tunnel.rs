@@ -73,6 +73,17 @@ fn a_forwarded_channel_reaches_the_sink_and_comes_back() {
 }
 
 #[test]
+fn the_debug_text_of_a_forward_holds_no_socket_path() {
+    let _serial = serial();
+    let server = ssh_server::start(Options::password().forward());
+    let connection = connect(&server);
+    let guard = forward(&connection, Arc::new(Upper)).unwrap();
+    let text = format!("{guard:?}");
+    assert!(!text.contains("0123456789abcdef") && !text.contains("/tmp/"), "{text}");
+    drop(guard);
+}
+
+#[test]
 fn a_forwarded_channel_for_an_unknown_path_is_rejected() {
     let _serial = serial();
     let server = ssh_server::start(Options::password().forward());
