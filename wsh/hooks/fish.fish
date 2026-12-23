@@ -18,6 +18,9 @@ if test -n "$HOLZWAVE_IPC"; and not set -q __holzwave_hook
       set -e __holzwave_ran
       printf '\033]133;D;%d\033\\\\' $s
     end
-    printf '%s\0' $s $PWD "$argv[1]" | wsh hist add --stdin >/dev/null 2>&1 &
+    # Private mode and a leading blank both ask for the line not to be kept.
+    if not set -q fish_private_mode; and not string match -q ' *' -- "$argv[1]"
+      printf '%s\0' $s $PWD "$argv[1]" | wsh hist add --stdin >/dev/null 2>&1 &
+    end
   end
 end

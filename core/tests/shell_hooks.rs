@@ -837,6 +837,20 @@ fn bash_hook_does_not_report_a_line_that_starts_with_a_blank() {
     }
 }
 
+#[test]
+fn zsh_hook_does_not_report_a_line_that_starts_with_a_blank() {
+    if let Some(sh) = shell(Kind::Zsh) {
+        does_not_report_a_line_that_starts_with_a_blank(&sh);
+    }
+}
+
+#[test]
+fn fish_hook_does_not_report_a_line_that_starts_with_a_blank() {
+    if let Some(sh) = shell(Kind::Fish) {
+        does_not_report_a_line_that_starts_with_a_blank(&sh);
+    }
+}
+
 fn does_nothing_outside_holzwave(sh: &Shell) {
     let mut p = boot(sh, false, None);
     let rc = p.dir().join("rc");

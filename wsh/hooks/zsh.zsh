@@ -5,7 +5,12 @@ if [[ -n "${HOLZWAVE_IPC-}" && -z "${__holzwave_hook-}" ]]; then
   typeset -g __holzwave_hook=1
   typeset -g __holzwave_ran= __holzwave_cmd=
   __holzwave_preexec() {
-    __holzwave_cmd=$1
+    # A leading blank asks for the line not to be kept.
+    if [[ $1 == ' '* ]]; then
+      __holzwave_cmd=
+    else
+      __holzwave_cmd=$1
+    fi
     __holzwave_ran=1
     builtin printf '\033]133;B\033\\\033]133;C\033\\'
   }

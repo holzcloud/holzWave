@@ -282,6 +282,14 @@ mod tests {
     }
 
     #[test]
+    fn the_fish_hook_reports_nothing_of_private_mode_or_after_a_leading_blank() {
+        // By its text: the shell tests run it only where a fish is installed.
+        let h = hook("fish").unwrap();
+        let guard = h.find("if not set -q fish_private_mode; and not string match -q ' *' -- \"$argv[1]\"").expect("the guard");
+        assert!(guard < h.find("wsh hist add").expect("the report"), "the guard stands before the report");
+    }
+
+    #[test]
     fn the_bash_hook_is_guarded_and_marks_four_points() {
         let h = hook("bash").unwrap();
         assert!(h.contains("__holzwave_hook"), "an idempotence guard");

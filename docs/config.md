@@ -981,7 +981,7 @@ The command history (SQLite, in the app data folder, readable by the user only, 
 arrive from the shell through `wsh`: add `eval "$(wsh init bash)"` to `~/.bashrc`, `eval "$(wsh init zsh)"` to `~/.zshrc`
 or `wsh init fish | source` to `~/.config/fish/config.fish`. The hook does nothing outside a holzWave pane and never makes
 the prompt wait. A command is **not** written down when it starts with a space (the shells' own "do not remember"
-convention), holds control characters other than a tab or is over 4096 bytes, or contains `password`, `passwd`, `secret`,
+convention), is typed in a `fish` in private mode, holds control characters other than a tab or is over 4096 bytes, or contains `password`, `passwd`, `secret`,
 `token`, `api_key`, `api-key`, `apikey`, `authorization`, `bearer ` or `sshpass` (in any case). That filter is best effort
 and no guarantee: a secret typed in another form is kept, so use a leading space for such a line, and `Clear all` or
 `Shift+Delete` in the history dialog forgets. When more than 100,000 uses are kept, the oldest tenth is dropped; this is
