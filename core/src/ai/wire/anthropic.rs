@@ -21,7 +21,8 @@
 //! - **The assistant turn is kept as the provider sent it.** Reasoning blocks with their signatures, redacted reasoning,
 //!   text and tool uses are assembled from the stream into [`Completion::native`] as an [`Opaque`] with the wire tag
 //!   `anthropic` whose JSON is the array of content blocks, and the next request carries them unchanged and in order. A
-//!   stored turn that is not in that shape is ignored and the normalised parts are written instead.
+//!   stored turn that is not in that shape is ignored and the normalised parts are written instead. A request without
+//!   the binding controls carries the reasoning of the open exchange only, since an earlier one has been rewritten.
 //! - **The answer is read into typed events.** Text is borrowed from the frame while it is parsed. Unknown event types,
 //!   unknown delta types and unknown extra fields are ignored; the structure the adapter depends on is checked, and a
 //!   stream that breaks it fails the turn with a fixed phrase that holds no stream text.
@@ -456,12 +457,28 @@ fn pair_tools(list: &mut Vec<Rendered>) {
 }
 
 /// The messages of the request, written by side. The list is never empty and ends with a user message.
-fn render(req: &ChatRequest) -> Result<Vec<WireMessage>, AiError> {
+///
+/// A reasoning block is only good in the history it was made in, and an earlier exchange does not stay as it was: a
+/// context note becomes a marker line, old results are trimmed, other tools are declared. With the binding controls
+/// (`bound`) the service drops what no longer fits. Without them the newest models refuse the whole request, so only the
+/// exchange that is still open, from the last thing the user wrote, keeps its reasoning; leaving the older blocks out is
+/// allowed by the service.
+fn render(req: &ChatRequest, bound: bool) -> Result<Vec<WireMessage>, AiError> {
+    let open = match req.messages.iter().rposition(|message| message.role == Role::User) {
+        Some(index) if !bound => index,
+        _ => 0,
+    };
     let mut list: Vec<Rendered> = Vec::with_capacity(req.messages.len());
-    for message in &req.messages {
+    for (index, message) in req.messages.iter().enumerate() {
         match message.role {
             Role::User | Role::Tool => push_merged(&mut list, Side::User, user_blocks(req, message)),
-            Role::Assistant => push_merged(&mut list, Side::Assistant, assistant_blocks(message)),
+            Role::Assistant => {
+                let mut blocks = assistant_blocks(message);
+                if index < open {
+                    blocks.retain(|block| !matches!(block_type(block), Some("thinking" | "redacted_thinking")));
+                }
+                push_merged(&mut list, Side::Assistant, blocks);
+            }
         }
     }
     pair_tools(&mut list);
@@ -543,7 +560,7 @@ impl WireAdapter for AnthropicAdapter {
             max_tokens,
             stream: true,
             system: &req.system,
-            messages: render(req)?,
+            messages: render(req, thinking.is_some())?,
             tools: declared_tools(&req.tools)?,
             thinking,
         };

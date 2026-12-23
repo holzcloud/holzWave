@@ -72,6 +72,7 @@ pub use history::{Repair, repair_dangling};
 use history::{fit, fixed_bytes, message_bytes, strip_stored};
 
 use super::types::{Capabilities, Message, MessageStatus, Part, Role, Size, StopReason, ToolCall, ToolResult, Usage};
+use super::wire::Wire;
 
 /// The most provider requests one turn makes.
 pub const MAX_ROUNDS: u32 = 20;
@@ -439,6 +440,7 @@ impl<'a> Agent<'a> {
             spent: 0,
             request_size: 0,
             announced: (0, 0),
+            rebound: 0,
             taint_recorded: false,
         };
         run.turn_start = run.messages.len() - 1;
@@ -584,6 +586,8 @@ struct Run<'r> {
     request_size: usize,
     /// The counts of the last `Trimmed` event, so an event is sent only when they change.
     announced: (u32, u32),
+    /// The messages before this place were written when the request held another history than it does now.
+    rebound: usize,
     /// Whether what the turn already holds (context, earlier tool output) has been told to the approval table.
     taint_recorded: bool,
 }
@@ -718,6 +722,17 @@ impl Run<'_> {
         let Ok(trim) = fit(&mut request.messages, self.turn_start, &pinned, budget, fixed) else {
             return Next::End(TurnEnd::Failed(AiError::ContextLength));
         };
+        // A trim that changed between two rounds rewrites what the model has read in this turn: the reasoning of the
+        // rounds before is bound to the old history, and on a route that cannot be told to drop it the request would be
+        // refused. The other wires need their stored turn inside a loop and are left alone.
+        if self.rounds > 0 && (trim.results, trim.exchanges) != self.announced {
+            self.rebound = self.messages.len();
+        }
+        let since = self.messages.len().saturating_sub(self.turn_start);
+        let open = request.messages.len().saturating_sub(since);
+        for message in request.messages.iter_mut().skip(open).take(self.rebound.saturating_sub(self.turn_start)) {
+            message.native.take_if(|native| native.wire == Wire::Anthropic.tag());
+        }
         self.request_size = fixed.saturating_add(request.messages.iter().map(message_bytes).sum::<usize>());
         if let Err(error) = request.check_consent(provider.id()) {
             return Next::End(TurnEnd::Failed(error));

@@ -118,3 +118,5 @@ These are fixed in the source and are not in a release yet. 0.0.2 and earlier do
 - An AI provider address whose host name ends in a dot was looked up a second time, past the check of the address,
   so it could be reached where "Local only" or the rule for plain `http` forbids it.
 - An AI provider that sent back part of its key, cut or split, got that part into the error text.
+- A chat over a gateway or a local server in the Anthropic dialect stopped working with the newest models after terminal
+  context had been sent: every later request carried reasoning of a history that had since changed, and was refused.

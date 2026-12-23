@@ -1104,6 +1104,45 @@ fn trimmed_events(played: &Played) -> Vec<(u32, u32)> {
 }
 
 #[test]
+fn a_trim_between_two_rounds_drops_the_reasoning_bound_to_the_earlier_history() {
+    // A window of 3500 tokens with 500 reserved for the answer leaves 9000 bytes. The first request fits; after the
+    // model read a file the old results must be replaced, so what it reasoned before belongs to another history.
+    let signed = |wire: &str| Opaque { wire: wire.to_owned(), json: json!([{ "type": "thinking", "signature": wire }]) };
+    let run = |wire: &str, read_bytes: usize| {
+        let mut history = Vec::new();
+        for index in 0..3 {
+            history.extend(exchange(index, 2000));
+        }
+        history.push(user("now", "read the file"));
+        let world = World::new(
+            FakeHost::new().with_file("/srv/app/big.txt", &plain_text(read_bytes)),
+            ScriptedProvider::new("scripted")
+                .with_capabilities(capabilities(true, Some(3500), Some(500)))
+                .with_turn(read_script("call_1", "/srv/app/big.txt").native(signed(wire)))
+                .with_turn(Script::reply("ok")),
+        );
+        let played = play(&world, request("t1", history), &CancelToken::new(), &mut allow_all);
+        assert_eq!(played.outcome.end, TurnEnd::Done(StopReason::EndTurn));
+        let requests = world.provider.requests();
+        assert_eq!(requests.len(), 2);
+        let trimmed = |request: &ChatRequest| measure(request);
+        assert!(trimmed(&requests[1]) <= 9000, "{} bytes", trimmed(&requests[1]));
+        let calling = requests[1]
+            .messages
+            .iter()
+            .find(|m| m.parts.iter().any(|p| matches!(p, Part::ToolCall(call) if call.id == "call_1")))
+            .expect("the message that asked for the file")
+            .native
+            .clone();
+        (played.events.iter().filter(|e| matches!(e, AgentEvent::Trimmed { .. })).count(), calling)
+    };
+
+    assert_eq!(run("anthropic", 100), (0, Some(signed("anthropic"))), "an unchanged history keeps it");
+    assert_eq!(run("anthropic", 4000), (1, None), "a changed one does not");
+    assert_eq!(run("gemini", 4000), (1, Some(signed("gemini"))), "a wire that needs its signature keeps it");
+}
+
+#[test]
 fn old_tool_output_is_trimmed_first_then_old_exchanges_and_the_trim_is_announced() {
     // A window of 3500 tokens with 500 reserved for the answer leaves (3500 - 500) * 3 = 9000 bytes.
     let small_window =

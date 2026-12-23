@@ -840,6 +840,49 @@ fn a_native_turn_is_checked_and_reconciled_with_the_parts() {
     );
 }
 
+#[test]
+fn without_binding_controls_only_the_current_tool_loop_keeps_its_reasoning() {
+    // Reasoning is bound to the history it was made in, and an earlier exchange does not stay as it was: its context
+    // note becomes a marker line, its results may be trimmed and other tools may be declared. A route that cannot be
+    // told to drop such a block would refuse the whole request, so the adapter leaves it out itself.
+    let thinking = |signature: &str| json!({ "type": "thinking", "thinking": "T", "signature": signature });
+    let redacted = json!({ "type": "redacted_thinking", "data": "OPAQUE==" });
+    let words = json!({ "type": "text", "text": "one" });
+    let call = json!({ "type": "tool_use", "id": "toolu_NOW", "name": "read_file", "input": { "path": "n" } });
+    let messages = vec![
+        Message::user_text("u1", "first", 1),
+        with_native(assistant("a1", vec![said("one")]), json!([thinking("OLD"), redacted, words])),
+        Message::user_text("u2", "second", 3),
+        with_native(assistant("a2", vec![said("two")]), json!([thinking("ONLY"), { "type": "text", "text": "two" }])),
+        Message::user_text("u3", "now", 5),
+        with_native(
+            assistant("a3", vec![calling("toolu_NOW", "read_file", json!({ "path": "n" }))]),
+            json!([thinking("NEW"), call]),
+        ),
+        tool_message("t3", "toolu_NOW", "ok", false),
+    ];
+    let request_of = |model: &str| {
+        let mut request = ChatRequest::new(model);
+        request.messages = messages.clone();
+        request
+    };
+
+    for (flavor, model) in [(Flavor::Gateway, "claude-opus-5-6"), (Flavor::FirstParty, "claude-next-9")] {
+        let body = wire_body(flavor, &request_of(model));
+        assert!(body.get("thinking").is_none(), "{flavor:?} {model}: no binding controls");
+        let sent = body["messages"].as_array().expect("messages");
+        assert_eq!(sent[1]["content"], json!([words]), "{flavor:?} {model}: an earlier exchange has no reasoning");
+        assert_eq!(sent[3]["content"], json!([{ "type": "text", "text": "two" }]), "{flavor:?} {model}");
+        assert_eq!(sent[5]["content"], json!([thinking("NEW"), call]), "{flavor:?} {model}: the open loop keeps it");
+        assert_eq!(sent.len(), 7, "{flavor:?} {model}: {body}");
+    }
+
+    // With the binding controls the service drops what no longer fits, so every stored block is sent.
+    let body = wire_body(Flavor::FirstParty, &request_of("claude-opus-5-6"));
+    assert_eq!(body["messages"][1]["content"], json!([thinking("OLD"), redacted, words]));
+    assert_eq!(body["messages"][3]["content"], json!([thinking("ONLY"), { "type": "text", "text": "two" }]));
+}
+
 // ---- what the request asks for ----------------------------------------------------------------------------
 
 #[test]
