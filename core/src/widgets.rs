@@ -12,11 +12,12 @@
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::io;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::persist::{read_limited, write_atomic};
+use crate::persist::{bad_path, read_limited, write_atomic};
 use crate::{Error, Result, safetext};
 
 pub const DIR: &str = "widgets";
@@ -211,16 +212,27 @@ pub fn load(dir: &Path) -> (Vec<WidgetDef>, Vec<String>) {
 
 /// The saved texts of the note widgets, by widget id. A damaged file is no notes.
 pub fn load_notes(dir: &Path) -> BTreeMap<String, String> {
-    let bytes = match read_limited(&dir.join(NOTES_FILE), MAX_NOTES_FILE) {
-        Ok(Some(b)) => b,
-        _ => return BTreeMap::new(),
-    };
-    let mut map: BTreeMap<String, String> = serde_json::from_slice(&bytes).unwrap_or_default();
-    map.retain(|id, text| valid_id(id) && text.len() <= MAX_NOTE);
-    map
+    read_notes(&dir.join(NOTES_FILE)).0
 }
 
-/// Save the text of the note widget `id`. An empty text removes it.
+/// The notes of the file, and whether it holds more than them: something that a save of these notes would destroy (a
+/// file that is damaged, over the limit or cannot be read, or an entry that is not a note).
+fn read_notes(file: &Path) -> (BTreeMap<String, String>, bool) {
+    let bytes = match read_limited(file, MAX_NOTES_FILE) {
+        Ok(Some(b)) => b,
+        Ok(None) => return (BTreeMap::new(), false),
+        // Not a regular file: a folder stops the write by itself, and a pipe holds nothing of the person's.
+        Err(e) => return (BTreeMap::new(), e.kind() != io::ErrorKind::InvalidInput),
+    };
+    let Ok(mut map) = serde_json::from_slice::<BTreeMap<String, String>>(&bytes) else { return (BTreeMap::new(), true) };
+    let before = map.len();
+    map.retain(|id, text| valid_id(id) && text.len() <= MAX_NOTE);
+    let lossy = map.len() != before;
+    (map, lossy)
+}
+
+/// Save the text of the note widget `id`. An empty text removes it. A notes file that holds more than the notes it
+/// loads as is moved to `widget_notes.json.bad` first; when it cannot be kept, nothing is written.
 pub fn save_note(dir: &Path, id: &str, text: &str) -> Result<()> {
     if !valid_id(id) {
         return Err(Error::Unsupported("not a widget id".into()));
@@ -228,7 +240,8 @@ pub fn save_note(dir: &Path, id: &str, text: &str) -> Result<()> {
     if text.len() > MAX_NOTE {
         return Err(Error::Unsupported(format!("a note is at most {} KiB", MAX_NOTE / 1024)));
     }
-    let mut map = load_notes(dir);
+    let file = dir.join(NOTES_FILE);
+    let (mut map, lossy) = read_notes(&file);
     if text.is_empty() {
         map.remove(id);
     } else if map.len() >= MAX_WIDGETS && !map.contains_key(id) {
@@ -236,7 +249,10 @@ pub fn save_note(dir: &Path, id: &str, text: &str) -> Result<()> {
     } else {
         map.insert(id.to_owned(), text.to_owned());
     }
-    Ok(write_atomic(&dir.join(NOTES_FILE), &serde_json::to_vec_pretty(&map).unwrap_or_default())?)
+    if lossy {
+        fs::rename(&file, bad_path(&file))?;
+    }
+    Ok(write_atomic(&file, &serde_json::to_vec_pretty(&map).unwrap_or_default())?)
 }
 
 #[cfg(test)]

@@ -1329,6 +1329,49 @@ fn config_md_names_every_gap_and_the_version_policy() {
 // ---------------------------------------------------------------------------------------------------------------------
 
 #[test]
+fn a_notes_file_that_does_not_load_is_kept_before_a_note_is_written_over_it() {
+    let oversized = "x".repeat((8 * widgets::MAX_NOTE * MAX_WIDGETS) + 1);
+    let cases: [(&str, &str); 4] = [
+        ("cut", r#"{"notes":"buy wood"#),
+        ("not an object", r#"["buy wood"]"#),
+        ("an entry that is not a note", r#"{"notes":"buy wood","old note!":"kept by hand"}"#),
+        ("oversized", &oversized),
+    ];
+    for (what, original) in cases {
+        let dir = common::scratch_dir("notes-unusable");
+        let file = dir.join(widgets::NOTES_FILE);
+        fs::write(&file, original).expect("the notes file");
+        widgets::save_note(&dir, "scratch", "new").expect("a save");
+        let kept = fs::read(dir.join(format!("{}.bad", widgets::NOTES_FILE))).unwrap_or_default();
+        assert!(kept == original.as_bytes(), "{what}: the file as it was is kept");
+        assert_eq!(widgets::load_notes(&dir).get("scratch").map(String::as_str), Some("new"), "{what}");
+        fs::remove_dir_all(dir).expect("remove the scratch directory");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_notes_file_that_cannot_be_read_is_kept_and_a_folder_in_its_place_stops_the_save() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = common::scratch_dir("notes-unreadable");
+    let file = dir.join(widgets::NOTES_FILE);
+    fs::write(&file, r#"{"notes":"buy wood"}"#).expect("the notes file");
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o000)).expect("close the file");
+    // Root reads anything: there is nothing to show then.
+    if fs::read(&file).is_err() {
+        widgets::save_note(&dir, "scratch", "new").expect("a save");
+        let bad = dir.join(format!("{}.bad", widgets::NOTES_FILE));
+        fs::set_permissions(&bad, fs::Permissions::from_mode(0o600)).expect("open the copy");
+        assert_eq!(fs::read_to_string(&bad).expect("the copy"), r#"{"notes":"buy wood"}"#);
+    }
+    fs::remove_file(&file).ok();
+    fs::create_dir(&file).expect("a folder");
+    assert!(widgets::save_note(&dir, "scratch", "new").is_err());
+    assert!(file.is_dir(), "the folder stays");
+    fs::remove_dir_all(dir).expect("remove the scratch directory");
+}
+
+#[test]
 fn every_note_at_its_limit_stays_readable_after_the_save() {
     // A control character is six bytes in JSON and a line break two.
     for (what, c) in [("line breaks", '\n'), ("control characters", '\u{1}'), ("plain text", 'a')] {
