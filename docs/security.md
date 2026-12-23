@@ -37,6 +37,7 @@ These are fixed in the source and are not in a release yet. 0.0.2 and earlier do
 - A resize during a search in a large history could freeze a pane.
 - A connection list that was changed outside the connection form could send a saved password or passphrase to
   another host.
+- A save of a connection that kept its secret and could not write the file could delete the secret.
 - A damaged file of which pane runs which connection was dropped and written anew without a copy.
 - A connection list file over its size limit was not kept, and the next saved connection wrote over all of them.
 - A connection list file could carry characters that hide or reorder text in a host or a user name, so the question

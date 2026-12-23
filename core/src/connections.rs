@@ -397,18 +397,23 @@ impl Connections {
             self.generation.fetch_add(1, Ordering::SeqCst);
             return Ok(ProfileView { profile, has_secret: false });
         }
-        let previous_secret = self.secrets.get(&account).ok().flatten();
+        // With `Keep` the keychain is not touched, so there is nothing to read and nothing to put back.
+        let changes = !matches!(secret, SecretChange::Keep);
+        let previous_secret = if changes { self.secrets.get(&account).ok().flatten() } else { None };
         match &secret {
             SecretChange::Keep => {}
             SecretChange::Set { value } if !value.is_empty() => self.secrets.set(&account, value)?,
             SecretChange::Set { .. } | SecretChange::Clear => self.secrets.delete(&account)?,
         }
         if let Err(e) = next.save(&self.dir) {
-            // Put the keychain back as it was.
-            let _ = match &previous_secret {
-                Some(old) => self.secrets.set(&account, old),
-                None => self.secrets.delete(&account),
-            };
+            // Put the keychain back as it was. A secret that could not be read before is not put back and the new one does
+            // not stay: it was typed for a connection that was not saved.
+            if changes {
+                let _ = match &previous_secret {
+                    Some(old) => self.secrets.set(&account, old),
+                    None => self.secrets.delete(&account),
+                };
+            }
             return Err(Error::Io(e));
         }
         // Only a new secret moves the record: with `Keep` the old one stays where it was saved for.
@@ -904,6 +909,47 @@ mod tests {
         again.assign(1, &other).unwrap();
         assert_eq!(fs::read(d.join("pane_connections.json.bad")).unwrap(), assigned, "the list's copy has its assignments beside it");
         let _ = fs::remove_dir_all(&d);
+    }
+
+    /// A store whose next read can be refused, as a keychain does when the person does not allow it.
+    #[derive(Default)]
+    struct RefusesARead {
+        refuse: std::sync::atomic::AtomicBool,
+        inner: MemoryStore,
+    }
+
+    impl SecretStore for RefusesARead {
+        fn get(&self, account: &str) -> Result<Option<String>> {
+            if self.refuse.swap(false, Ordering::SeqCst) {
+                return Err(Error::Unsupported("refused".into()));
+            }
+            self.inner.get(account)
+        }
+
+        fn set(&self, account: &str, secret: &str) -> Result<()> {
+            self.inner.set(account, secret)
+        }
+
+        fn delete(&self, account: &str) -> Result<()> {
+            self.inner.delete(account)
+        }
+    }
+
+    #[test]
+    fn a_save_that_cannot_write_the_file_leaves_a_secret_it_did_not_change() {
+        for refuse in [false, true] {
+            let d = dir(&format!("rollback-{refuse}"));
+            let secrets = Arc::new(RefusesARead::default());
+            let (c, _) = Connections::load(&d, secrets.clone(), None, &[]);
+            let saved = c.save(profile("Talos"), SecretChange::Set { value: "pw".into() }).unwrap().profile;
+            // The file cannot be written: a folder stands in its place.
+            fs::remove_file(d.join("connections.json")).unwrap();
+            fs::create_dir_all(d.join("connections.json").join("in-the-way")).unwrap();
+            secrets.refuse.store(refuse, Ordering::SeqCst);
+            assert!(c.save(saved, SecretChange::Keep).is_err());
+            assert_eq!(secrets.inner.get("ssh:talos").unwrap().as_deref(), Some("pw"), "refuse={refuse}");
+            let _ = fs::remove_dir_all(&d);
+        }
     }
 
     #[test]
