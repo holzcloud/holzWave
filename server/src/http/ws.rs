@@ -556,6 +556,36 @@ fn present<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<V
     Value::deserialize(deserializer).map(Some)
 }
 
+/// The most values of one command frame. A tree of JSON costs many times the text of small values, so a frame with more is
+/// refused before one is built; no command of the page sends a fraction of this.
+const MAX_FRAME_VALUES: usize = 100_000;
+
+/// Whether the frame holds more than [`MAX_FRAME_VALUES`] values. Every value but the first follows a `,`, a `[` or a `{`;
+/// those inside strings do not count.
+fn too_many_values(text: &str) -> bool {
+    if text.len() <= MAX_FRAME_VALUES {
+        return false;
+    }
+    let (mut values, mut string, mut escaped) = (0usize, false, false);
+    for byte in text.bytes() {
+        if string {
+            match byte {
+                _ if escaped => escaped = false,
+                b'\\' => escaped = true,
+                b'"' => string = false,
+                _ => {}
+            }
+        } else {
+            match byte {
+                b'"' => string = true,
+                b',' | b'[' | b'{' => values += 1,
+                _ => {}
+            }
+        }
+    }
+    values > MAX_FRAME_VALUES
+}
+
 /// The id of a frame that is not a command, if it has a readable one: for the answer to the sender.
 #[derive(Deserialize)]
 struct IdOnly {
@@ -644,6 +674,13 @@ impl<P: SessionPort> Machine<'_, P> {
             return if self.refusals >= self.settings.refusals { Err(Exit::Close(1008, reason::POLICY)) } else { Ok(()) };
         }
         self.refusals = 0;
+        if too_many_values(&text) {
+            self.violation(now)?;
+            if let Some(id) = lenient_id(&text) {
+                self.text(transport, answer_err(id, ANSWER_TOO_LARGE)).await?;
+            }
+            return Ok(());
+        }
         let envelope = match serde_json::from_str::<Object<Envelope>>(&text) {
             Ok(Object(envelope)) if matches!(envelope.args, None | Some(Value::Object(_))) => envelope,
             _ => {

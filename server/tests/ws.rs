@@ -1006,3 +1006,30 @@ async fn opening_the_socket_is_no_activity_of_the_session() {
     assert!(socket.event_where("hw-session", ws_env::PATIENCE, |p| p["state"] == "ok").await.is_some());
     assert_eq!(seen(), before);
 }
+
+/// A frame of very many small values costs far more as a tree than as text, so it is refused before one is built.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_of_very_many_values_is_refused_before_it_is_parsed() {
+    let env = ws_env::WsEnv::start().await;
+    let alice = env.person("alice");
+    let rig = ws_env::Rig::start(&env, &alice, |_| {}).await;
+    let zeros = "0,".repeat(200_000);
+    rig.text(&format!(r#"{{"id":1,"cmd":"no_such_command","args":{{"a":[{zeros}0]}}}}"#));
+    let commas = ",".repeat(200_000);
+    rig.text(&format!(r#"{{"id":2,"cmd":"no_such_command","args":{{"a":"{commas}\"[{{"}}}}"#));
+    let deadline = tokio::time::Instant::now() + ws_env::PATIENCE;
+    let answers = loop {
+        let answers: Vec<String> = rig.sent().into_iter().filter_map(|sent| match sent {
+            ws_env::Sent::Text(text) if text.contains("\"err\"") => Some(text),
+            _ => None,
+        }).collect();
+        if answers.len() == 2 || tokio::time::Instant::now() > deadline {
+            break answers;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    };
+    assert_eq!(answers.len(), 2, "{answers:?}");
+    use holzwave_server::http::ws::{ANSWER_TOO_LARGE, ANSWER_UNKNOWN};
+    let expected = |id: u64, text: &str| format!(r#"{{"id":{id},"err":"{text}"}}"#);
+    assert_eq!(answers, [expected(1, ANSWER_TOO_LARGE), expected(2, ANSWER_UNKNOWN)], "what a string holds is no value");
+}

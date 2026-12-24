@@ -300,7 +300,7 @@ store and makes a new recovery code.
 
 ## Sessions and limits
 
-A JSON request body has 60 seconds to arrive in full, and one connection holds at most four requests whose body is still
+A command of the page may hold at most 100,000 values. A JSON request body has 60 seconds to arrive in full, and one connection holds at most four requests whose body is still
 coming; a fifth is answered busy. The upload of a file and the write of the sync target have their own times.
 
 What has ended (sessions, device requests, invitations, devices and failure counts) is removed from the database at start and
