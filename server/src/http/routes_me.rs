@@ -732,9 +732,46 @@ struct PassphraseBody {
     passphrase: Option<Value>,
 }
 
+/// Replaces the unlock method of `kind`: the database takes the row first, then the seam sets its slot, and a slot that
+/// cannot be set puts the old row back. A write that fails at either side leaves the old passphrase or recovery code working.
+async fn replace_unlock(
+    services: &Shared,
+    account: AccountId,
+    kind: UnlockKind,
+    salt: [u8; SALT_BYTES],
+    params: String,
+    key: ProvisionKey,
+) -> Result<(), Refusal> {
+    let store = services.app.store.clone();
+    let old = blocking(move || {
+        store.write(|tx| {
+            let old = tx.unlock_list(account)?.into_iter().find(|method| method.kind == kind);
+            tx.unlock_replace(account, kind, &salt, &params, None)?;
+            Ok(old)
+        })
+    })
+    .await?
+    .map_err(|_| busy())?;
+    if let Err(refused) = seam(services.secrets.set_slot(account, key, None)).await {
+        let store = services.app.store.clone();
+        let back = blocking(move || {
+            store.write(|tx| match &old {
+                Some(old) => tx.unlock_replace(account, kind, &old.salt, &old.params, None).map(|_| ()),
+                None => tx.unlock_remove_kinds(account, &[kind]).map(|_| ()),
+            })
+        })
+        .await;
+        if !matches!(back, Ok(Ok(()))) {
+            log::event(Level::Error, "me.unlock_row_not_restored", &[]);
+        }
+        return Err(seam_refusal(refused));
+    }
+    Ok(())
+}
+
 /// `PUT /api/me/passphrase`: sets the passphrase that unlocks the secret store. It needs the store open (423 otherwise); the
 /// text is held to the policy of passwords (400 on `passphrase`), gets its own salt and one derivation through the gate, and
-/// the seam sets its slot before the database takes the row. A row that cannot be written takes the slot back.
+/// [`replace_unlock`] puts it in place.
 async fn passphrase_route(
     State(services): State<Shared>,
     authed: Authed,
@@ -753,14 +790,7 @@ async fn passphrase_route(
     drop(text);
 
     let key = ProvisionKey::new(UnlockKind::Passphrase, None, &kek);
-    seam(services.secrets.set_slot(account, key, None)).await.map_err(seam_refusal)?;
-    let store = services.app.store.clone();
-    let params = params_text(&kdf);
-    let stored = blocking(move || store.write(|tx| tx.unlock_replace(account, UnlockKind::Passphrase, &salt, &params, None))).await?;
-    if stored.is_err() {
-        let _ = seam(services.secrets.remove_slot(account, UnlockKind::Passphrase, None)).await;
-        return Err(busy());
-    }
+    replace_unlock(&services, account, UnlockKind::Passphrase, salt, params_text(&kdf), key).await?;
     services.record(
         &Event::new(Action::AuthPassphraseSet, Outcome::Ok, Actor::Account(account), Some(authed.client)).target(account),
         "me.audit_failed",
@@ -769,7 +799,7 @@ async fn passphrase_route(
 }
 
 /// `POST /api/me/recovery`: replaces the recovery code of the secret store. The new code is in this answer and nowhere else, and
-/// only after the seam has set its slot and the database has taken its row. It needs the store open (423 otherwise).
+/// only after the database has taken its row and the seam has set its slot. It needs the store open (423 otherwise).
 async fn recovery_route(
     State(services): State<Shared>,
     authed: Authed,
@@ -783,14 +813,7 @@ async fn recovery_route(
     let text = recovery.display();
 
     let key = ProvisionKey::new(UnlockKind::Recovery, None, &kek);
-    seam(services.secrets.set_slot(account, key, None)).await.map_err(seam_refusal)?;
-    let store = services.app.store.clone();
-    let stored =
-        blocking(move || store.write(|tx| tx.unlock_replace(account, UnlockKind::Recovery, &salt, HKDF_PARAMS, None))).await?;
-    if stored.is_err() {
-        let _ = seam(services.secrets.remove_slot(account, UnlockKind::Recovery, None)).await;
-        return Err(busy());
-    }
+    replace_unlock(&services, account, UnlockKind::Recovery, salt, HKDF_PARAMS.to_owned(), key).await?;
     services.record(
         &Event::new(Action::RecoveryReplace, Outcome::Ok, Actor::Account(account), Some(authed.client)).target(account),
         "me.audit_failed",

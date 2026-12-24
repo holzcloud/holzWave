@@ -1267,7 +1267,7 @@ async fn passphrase_a_seam_that_cannot_do_it_and_a_row_that_cannot_be_written_le
     env.break_writes("hw_broken", "INSERT", "unlock_methods", "");
     assert_code(&set_passphrase(&env, &bob, NEW_PASSPHRASE).await, 503, json!({"code": "busy"}), "the row");
     assert_eq!(env.credential_dump(bob.account), before);
-    assert_eq!(env.secrets.removes(), [(bob.account, UnlockKind::Passphrase, None)], "the slot that was set is taken back");
+    assert_eq!(env.secrets.removes(), [], "the row is written before the slot, so there is no slot to take back");
     assert_eq!(env.count("auth.passphrase.set"), 0);
 }
 
@@ -1348,7 +1348,7 @@ async fn recovery_a_locked_store_a_failing_seam_and_a_failing_row_give_no_code()
     let broken = replace_recovery(&env, &bob).await;
     assert_code(&broken, 503, json!({"code": "busy"}), "the row");
     assert_eq!(env.credential_dump(bob.account), before);
-    assert_eq!(env.secrets.removes(), [(bob.account, UnlockKind::Recovery, None)]);
+    assert_eq!(env.secrets.removes(), []);
     assert_eq!(env.count("recovery.replace"), 0, "no success was written down");
 }
 
@@ -2664,4 +2664,21 @@ async fn canary_a_secret_in_every_input_appears_in_no_answer_header_or_audit_lin
     assert!(!audit.contains(CANARY) && !audit.contains(&recovery) && !audit.contains(&shown) && !audit.contains(NEW_PASSWORD));
     assert!(!env.credential_dump(id).contains(CANARY), "the stored forms hold nothing readable");
     println!("Canary: {} answers and the whole audit directory hold neither the canary (as password, new password, passphrase, name, code, id, handle, role, days) nor the recovery code nor the authenticator secret shown once", seen.len());
+}
+
+#[tokio::test]
+async fn a_row_that_cannot_be_written_leaves_the_old_passphrase_and_its_slot_in_place() {
+    let env = ApiEnv::new();
+    let bob = env.member_with_password("bob").await;
+    assert_no_content(&set_passphrase(&env, &bob, NEW_PASSPHRASE).await, "the first passphrase");
+    let before = env.credential_dump(bob.account);
+    let slots = env.secrets.sets().len();
+
+    env.break_writes("hw_broken", "INSERT", "unlock_methods", "");
+    let second = set_passphrase(&env, &bob, "a second passphrase for the store").await;
+    assert_code(&second, 503, json!({"code": "busy"}), "the row");
+
+    assert_eq!(env.credential_dump(bob.account), before, "the old row is there");
+    assert_eq!(env.secrets.removes(), [], "and its slot was not removed");
+    assert_eq!(env.secrets.sets().len(), slots, "no new slot was set over it");
 }
