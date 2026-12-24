@@ -85,6 +85,10 @@ pub struct Behaviour {
     pub omit_id_token: bool,
     pub discovery_issuer: Option<String>,
     pub discovery_status: u16,
+    /// The seconds the clock moves on before the discovery document is answered.
+    pub discovery_takes: i64,
+    /// Whether the document says that the callback names the issuer.
+    pub advertise_iss: bool,
     pub unreachable: bool,
     pub at_hash: AtHash,
     pub preferred_username: Option<String>,
@@ -113,6 +117,8 @@ impl Default for Behaviour {
             omit_id_token: false,
             discovery_issuer: None,
             discovery_status: 200,
+            discovery_takes: 0,
+            advertise_iss: false,
             unreachable: false,
             at_hash: AtHash::Absent,
             preferred_username: None,
@@ -371,13 +377,16 @@ impl TestProvider {
     fn discovery(&self) -> Response {
         self.discovery_requests.fetch_add(1, Ordering::SeqCst);
         let behaviour = self.lock().behaviour.clone();
+        self.clock.advance(behaviour.discovery_takes);
         if behaviour.discovery_status != 200 {
             return json_response(behaviour.discovery_status, &json!({"error": "server_error"}));
         }
         let issuer = behaviour.discovery_issuer.unwrap_or_else(|| self.issuer.clone());
+        let advertise_iss = behaviour.advertise_iss;
         json_response(
             200,
             &json!({
+                "authorization_response_iss_parameter_supported": advertise_iss,
                 "issuer": issuer,
                 "authorization_endpoint": format!("{}/authorize", self.issuer),
                 "token_endpoint": format!("{}/token", self.issuer),

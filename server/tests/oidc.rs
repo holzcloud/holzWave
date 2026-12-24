@@ -1243,3 +1243,39 @@ async fn adapter_proxy_probe() {
     let answer = plain_client().call(request).await.expect("the request goes direct, not through the proxy");
     println!("proxy probe: {}", answer.status().as_u16());
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// A provider that does not answer, and the advertised issuer parameter
+// ---------------------------------------------------------------------------------------------------------------------
+
+#[tokio::test]
+async fn cache_the_pause_after_a_slow_failed_discovery_starts_when_it_failed() {
+    let f = fixture("c-backoff-slow");
+    f.provider.set(|b| {
+        b.discovery_status = 500;
+        b.discovery_takes = 10;
+    });
+    assert!(f.service.start("corp", ADDR).await.is_err());
+    assert!(f.service.start("corp", ADDR).await.is_err());
+    assert_eq!(requests(&f).0, 1, "the second start came right after the failure and made no request");
+}
+
+#[tokio::test]
+async fn matrix_a_callback_without_the_issuer_the_provider_promises_is_refused() {
+    let f = fixture("m-iss-promised");
+    f.provider.set(|b| b.advertise_iss = true);
+    let (start, callback) = f.begin().await;
+    let parameters = OidcCallback { code: Some(callback.code.clone()), state: Some(callback.state.clone()), ..OidcCallback::default() };
+    let result = f.service.finish(start.transaction.expose(), parameters, ADDR, DEVICE).await;
+    f.assert_failed(result, "provider", 0, 0);
+    assert_eq!(f.provider.token_requests.load(Ordering::SeqCst), 0, "the code was not even sent");
+
+    let (start, callback) = f.begin().await;
+    let parameters = OidcCallback {
+        code: Some(callback.code.clone()),
+        state: Some(callback.state.clone()),
+        iss: Some(ISSUER.to_owned()),
+        ..OidcCallback::default()
+    };
+    f.service.finish(start.transaction.expose(), parameters, ADDR, DEVICE).await.expect("the issuer is named");
+}

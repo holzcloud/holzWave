@@ -25,7 +25,7 @@ use std::time::SystemTime;
 
 use openidconnect::core::{
     CoreAuthDisplay, CoreAuthPrompt, CoreAuthenticationFlow, CoreErrorResponseType, CoreGenderClaim, CoreJsonWebKey,
-    CoreJweContentEncryptionAlgorithm, CoreJwsSigningAlgorithm, CoreProviderMetadata, CoreRevocableToken,
+    CoreJweContentEncryptionAlgorithm, CoreJwsSigningAlgorithm, CoreRevocableToken,
     CoreRevocationErrorResponse, CoreTokenIntrospectionResponse, CoreTokenType,
 };
 use openidconnect::{
@@ -253,6 +253,32 @@ type Fields =
     IdTokenFields<Extra, EmptyExtraTokenFields, CoreGenderClaim, CoreJweContentEncryptionAlgorithm, CoreJwsSigningAlgorithm>;
 type Tokens = StandardTokenResponse<Fields, CoreTokenType>;
 
+/// What the discovery document says beyond the fields the library knows.
+#[derive(Debug, Clone, Default, serde::Deserialize, serde::Serialize)]
+struct Advertised {
+    /// The provider names itself in the callback (RFC 9207), so a callback that does not is not its own.
+    #[serde(default)]
+    authorization_response_iss_parameter_supported: bool,
+}
+
+impl openidconnect::AdditionalProviderMetadata for Advertised {}
+
+/// The provider's discovery document with its keys.
+type Metadata = openidconnect::ProviderMetadata<
+    Advertised,
+    openidconnect::core::CoreAuthDisplay,
+    openidconnect::core::CoreClientAuthMethod,
+    openidconnect::core::CoreClaimName,
+    openidconnect::core::CoreClaimType,
+    openidconnect::core::CoreGrantType,
+    CoreJweContentEncryptionAlgorithm,
+    openidconnect::core::CoreJweKeyManagementAlgorithm,
+    CoreJsonWebKey,
+    openidconnect::core::CoreResponseMode,
+    openidconnect::core::CoreResponseType,
+    openidconnect::core::CoreSubjectIdentifierType,
+>;
+
 /// The client type of the library with this module's claims.
 type OClient<
     HasAuthUrl = EndpointNotSet,
@@ -366,7 +392,7 @@ impl Transactions {
 
 /// What is fetched from a provider and kept for an hour.
 struct Loaded {
-    metadata: Arc<CoreProviderMetadata>,
+    metadata: Arc<Metadata>,
     fetched: i64,
 }
 
@@ -492,7 +518,7 @@ impl<H: Http> OidcService<H> {
     // ---- the provider's documents ----
 
     /// The provider's discovery document with its key set: fetched on first use and again after an hour.
-    async fn snapshot(&self, provider: &Provider) -> Result<Arc<CoreProviderMetadata>, Reason> {
+    async fn snapshot(&self, provider: &Provider) -> Result<Arc<Metadata>, Reason> {
         let mut cache = provider.cache.lock().await;
         let now = self.clock.unix();
         if let Some(loaded) = &cache.loaded
@@ -504,7 +530,7 @@ impl<H: Http> OidcService<H> {
             return Err(Reason::Provider);
         }
         let issuer = IssuerUrl::new(provider.issuer.clone()).map_err(|_| Reason::Provider)?;
-        match CoreProviderMetadata::discover_async(issuer, &self.http).await {
+        match Metadata::discover_async(issuer, &self.http).await {
             Ok(metadata) => {
                 let metadata = Arc::new(metadata);
                 cache.loaded = Some(Loaded { metadata: metadata.clone(), fetched: now });
@@ -513,14 +539,15 @@ impl<H: Http> OidcService<H> {
             }
             Err(error) => {
                 cache.loaded = None;
-                cache.failed = Some(now);
+                // The clock again: a provider that did not answer has used up the time since the start of the request.
+                cache.failed = Some(self.clock.unix());
                 log::event(Level::Warn, "oidc.discovery_failed", &[("kind", discovery_kind(&error))]);
                 Err(Reason::Provider)
             }
         }
     }
 
-    fn client(&self, provider: &Provider, metadata: &CoreProviderMetadata) -> OClient<
+    fn client(&self, provider: &Provider, metadata: &Metadata) -> OClient<
         openidconnect::EndpointSet,
         EndpointNotSet,
         EndpointNotSet,
@@ -634,6 +661,9 @@ impl<H: Http> OidcService<H> {
         let code = callback.code.ok_or(Reason::Provider)?;
 
         let mut metadata = self.snapshot(provider).await?;
+        if callback.iss.is_none() && metadata.additional_metadata().authorization_response_iss_parameter_supported {
+            return Err(Reason::Provider);
+        }
         let client = self.client(provider, &metadata);
         let response: Tokens = client
             .exchange_code(AuthorizationCode::new(code))
@@ -699,7 +729,7 @@ impl<H: Http> OidcService<H> {
     /// The verifier of a provider's ID tokens: a public-client verifier (so that no symmetric algorithm is ever accepted, even
     /// where a client secret exists), the provider's published keys, the configured issuer and client id, the algorithms of
     /// [`ALLOWED_ALGS`] and the time of the server's clock.
-    fn verifier<'a>(&self, provider: &Provider, metadata: &CoreProviderMetadata) -> IdTokenVerifier<'a, CoreJsonWebKey> {
+    fn verifier<'a>(&self, provider: &Provider, metadata: &Metadata) -> IdTokenVerifier<'a, CoreJsonWebKey> {
         let clock = self.clock.clone();
         IdTokenVerifier::new_public_client(
             ClientId::new(provider.client_id.clone()),
@@ -726,8 +756,8 @@ impl<H: Http> OidcService<H> {
     async fn refetch_keys(
         &self,
         provider: &Provider,
-        current: &Arc<CoreProviderMetadata>,
-    ) -> Option<Arc<CoreProviderMetadata>> {
+        current: &Arc<Metadata>,
+    ) -> Option<Arc<Metadata>> {
         let mut cache = provider.cache.lock().await;
         let now = self.clock.unix();
         let held = cache.loaded.as_ref()?.metadata.clone();
@@ -737,7 +767,7 @@ impl<H: Http> OidcService<H> {
         }
         cache.last_refetch = Some(now);
         let keys = JsonWebKeySet::fetch_async(held.jwks_uri(), &self.http).await.ok()?;
-        let fresh = Arc::new(CoreProviderMetadata::clone(&held).set_jwks(keys));
+        let fresh = Arc::new(Metadata::clone(&held).set_jwks(keys));
         if let Some(loaded) = cache.loaded.as_mut() {
             loaded.metadata = fresh.clone();
         }
