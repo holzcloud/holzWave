@@ -1138,3 +1138,26 @@ async fn the_server_closes_a_challenge_connection_without_serving_http() {
     task.abort();
     assert_eq!(String::from_utf8_lossy(&answer), "", "no HTTP on a challenge connection");
 }
+
+#[tokio::test]
+async fn manager_the_back_off_grows_although_the_cache_cannot_be_written() {
+    use std::os::unix::fs::PermissionsExt;
+    let rig = rig();
+    let dir = rig.manager.cache().dir().to_path_buf();
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o500)).expect("read only");
+    let calls = AtomicUsize::new(0);
+
+    let first = step_counting(&rig.manager, &calls, || Ok(fresh(&[NAME]))).await;
+    assert!(first.error.is_some(), "a certificate that cannot be stored is a failed order");
+    assert_eq!(first.wait.as_secs(), 60);
+    assert_eq!(rig.manager.decide().action, Action::Wait, "the pause holds without a file");
+    rig.clock.advance(60);
+    let second = step_counting(&rig.manager, &calls, || Ok(fresh(&[NAME]))).await;
+    assert_eq!(second.wait.as_secs(), 120, "and it grows");
+
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).expect("writable again");
+    rig.clock.advance(120);
+    let third = step_counting(&rig.manager, &calls, || Ok(fresh(&[NAME]))).await;
+    assert!(third.error.is_none() && rig.manager.ready(), "{third:?}");
+    assert_eq!(rig.manager.cache().read_meta().expect("read").expect("present").failures, 0);
+}

@@ -904,6 +904,9 @@ pub struct AcmeManager {
     jitter_permille: u32,
     /// The planned renewal moment of the certificate that was stored at the first value.
     planned: Mutex<Option<(i64, i64)>>,
+    /// The failures in a row and the next attempt, kept here too: a data volume that is full or read only takes neither the
+    /// certificate nor the count of its failures.
+    failed: Mutex<Option<(u32, i64)>>,
 }
 
 impl fmt::Debug for AcmeManager {
@@ -926,7 +929,7 @@ impl AcmeManager {
         let mut random = [0u8; 2];
         getrandom::fill(&mut random).map_err(|_| AcmeError::new("the operating system gave no random bytes"))?;
         let jitter_permille = u32::from(u16::from_le_bytes(random)) % (JITTER_MAX_PERMILLE + 1);
-        Ok(AcmeManager { settings, resolver, cache, clock, jitter_permille, planned: Mutex::new(None) })
+        Ok(AcmeManager { settings, resolver, cache, clock, jitter_permille, planned: Mutex::new(None), failed: Mutex::new(None) })
     }
 
     /// Replaces the drawn jitter (thousandths of the remaining time, at most 100). For tests.
@@ -988,7 +991,8 @@ impl AcmeManager {
                 None
             }
         };
-        let hold_until = meta.map_or(0, |m| m.next_attempt);
+        let held = self.failed.lock().unwrap_or_else(PoisonError::into_inner).map_or(0, |(_, next)| next);
+        let hold_until = meta.map_or(0, |m| m.next_attempt).max(held);
         let until = |moment: i64| StdDuration::from_secs(u64::try_from((moment - now_s).max(1)).unwrap_or(1)).min(CHECK_INTERVAL);
         match self.load_cached(now, meta.as_ref()) {
             Ok(Some((key, validity, stored_at))) => {
@@ -1028,15 +1032,19 @@ impl AcmeManager {
         self.cache.write_certificate(&issued.chain, &issued.key_pkcs8, &Meta::new(now_s, 0, next))?;
         self.resolver.set_certified_key(Arc::new(key));
         *self.planned.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        *self.failed.lock().unwrap_or_else(PoisonError::into_inner) = None;
         Ok(())
     }
 
     /// Remembers a failed order: one more failure, and the next attempt after the back-off. The old certificate stays.
     fn record_failure(&self, now_s: i64) -> StdDuration {
         let previous = self.cache.read_meta().ok().flatten();
-        let failures = previous.map_or(0, |m| m.failures).saturating_add(1);
+        let mut failed = self.failed.lock().unwrap_or_else(PoisonError::into_inner);
+        let failures = previous.map_or(0, |m| m.failures).max(failed.map_or(0, |(count, _)| count)).saturating_add(1);
         let wait = backoff(failures);
         let next = now_s.saturating_add(i64::try_from(wait.as_secs()).unwrap_or(i64::MAX));
+        *failed = Some((failures, next));
+        drop(failed);
         let meta = Meta::new(previous.map_or(0, |m| m.stored_at), failures, next);
         if let Err(e) = self.cache.write_meta(&meta) {
             log::event(Level::Warn, "acme_meta_failed", &[("reason", e.sentence())]);
