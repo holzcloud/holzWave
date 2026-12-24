@@ -803,3 +803,19 @@ fn a_verb_is_found_by_its_id_only() {
         assert!(TOY.verb(id).is_none(), "an id that is no verb of the spec");
     }
 }
+
+/// A terminal launch does not pass the gate for batch files, so a tool that is a batch file on Windows has no terminal
+/// verb that takes an argument.
+#[test]
+fn a_batch_tool_opens_no_terminal_with_an_argument() {
+    use holzwave_core::integrate::{azure, gam, kube, talos};
+    let mut batch_tools = 0;
+    for spec in [&kube::SPEC, &talos::SPEC, &azure::SPEC, &gam::SPEC] {
+        let batch = spec.windows_binaries.iter().any(|name| name.ends_with(".cmd") || name.ends_with(".bat"));
+        batch_tools += usize::from(batch);
+        for verb in spec.verbs.iter().filter(|verb| verb.output == Output::Terminal) {
+            assert!(!batch || verb.args.is_empty(), "{} {}", spec.label, verb.id);
+        }
+    }
+    assert_eq!(batch_tools, 1, "the Azure tool is the batch file");
+}
