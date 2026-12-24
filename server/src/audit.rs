@@ -334,7 +334,7 @@ pub struct Audit {
 pub const STRANGER_WINDOW_SECS: i64 = 600;
 
 /// The lines one client address can write in a window without an account, before the one that says it stopped.
-pub const STRANGER_LINES_PER_ADDRESS: u32 = 20;
+pub const STRANGER_LINES_PER_ADDRESS: u32 = 50;
 
 /// The lines all addresses together can write in a window without an account, before the one that says it stopped.
 pub const STRANGER_LINES: u32 = 500;

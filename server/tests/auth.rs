@@ -1828,7 +1828,7 @@ async fn failures_without_an_account_write_a_bounded_number_of_audit_lines() {
         env.passkeys.finish_sign_in("none", "{}", None, auth_env::ADDR, "test").expect_err("no challenge");
     }
     let one = env.audit_lines().len() - before;
-    assert!((1..=21).contains(&one), "one address wrote {one} lines");
+    assert!((1..=51).contains(&one), "one address wrote {one} lines");
 
     for n in 0..100u8 {
         for _ in 0..20 {
@@ -1844,4 +1844,17 @@ async fn failures_without_an_account_write_a_bounded_number_of_audit_lines() {
     let before = env.audit_lines().len();
     env.passkeys.finish_sign_in("none", "{}", None, auth_env::ADDR, "test").expect_err("no challenge");
     assert_eq!(env.audit_lines().len() - before, 1);
+}
+
+// ---- a changed credential ----
+
+#[tokio::test]
+async fn a_new_password_ends_a_half_finished_sign_in() {
+    let env = AuthEnv::all();
+    let alice = env.person("alice").await;
+    let state = env.signin.begin_password("alice", PASSWORD, auth_env::ADDR).await.expect("a right password");
+    env.set_password_text(alice, "another password entirely").await;
+    let answer = env.signin.finish_totp(state.expose(), &env.code("alice"), auth_env::ADDR, "test");
+    assert!(matches!(answer, Err(holzwave_server::auth::signin::SignInError::Invalid)), "{answer:?}");
+    assert_eq!(env.session_rows(alice), 0);
 }

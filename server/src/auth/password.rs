@@ -486,6 +486,11 @@ impl StoredPassword {
     pub fn account(&self) -> AccountId {
         self.account
     }
+
+    /// The salt of the password row. It is new at every change of the password.
+    pub fn salt(&self) -> &[u8] {
+        &self.credential.salt
+    }
 }
 
 impl fmt::Debug for StoredPassword {

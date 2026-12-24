@@ -185,6 +185,8 @@ struct Entry {
     in_flight: bool,
     /// The key the typed name is counted under; the second step counts and clears it.
     account_key: String,
+    /// The salt of the password that was proven: a later change of the password ends this state.
+    salt: Vec<u8>,
     material: UnlockMaterial,
 }
 
@@ -431,6 +433,7 @@ impl SignIn {
             let stored = if usable { lookup_password(tx, &folded)? } else { None };
             Ok((Some(account.id), stored))
         })?;
+        let salt = stored.as_ref().map(|found| found.salt().to_vec()).unwrap_or_default();
         match verify_password(&self.gate, stored, password).await {
             Ok(verified) => {
                 let (token, hash) = new_token().map_err(|_| SignInError::Internal)?;
@@ -440,6 +443,7 @@ impl SignIn {
                     attempts_left: CODE_ATTEMPTS,
                     in_flight: false,
                     account_key: account.clone(),
+                    salt,
                     material: UnlockMaterial { kek: verified.kek, wiped: self.wiped.clone() },
                 };
                 let mut map = self.lock();
@@ -502,6 +506,20 @@ impl SignIn {
                 return Err(SignInError::Internal);
             }
         };
+        // A password that was changed since the first step leaves nothing to finish.
+        let salt = self.store.read(|tx| Ok(tx.password_get(account)?.map(|credential| credential.salt)));
+        let proven = self.lock().get(&hash).map(|entry| entry.salt.clone());
+        match salt {
+            Ok(salt) if salt == proven => {}
+            Ok(_) => {
+                self.discard(&hash);
+                return Err(self.fail(Stage::Totp, Some(account), who, now, SignInError::Invalid));
+            }
+            Err(_) => {
+                self.release(&hash);
+                return Err(SignInError::Internal);
+            }
+        }
         if let Some(hook) = &self.code_hook {
             hook();
         }
