@@ -842,7 +842,8 @@ not in the app's. On Windows these checks of who can write are not made.
 **What is cleaned.** A name is validated before it can be an argument (a leading dash, control, direction and format
 characters are refused, and a refusal never quotes the input). Cell text, fault text and card text are cleaned and capped in
 the core and cleaned again in the page. A kubeconfig is never shown as text and no type of the integrations has a member for
-a token or a credential. A secret never reaches a card, a fault, a `Debug` text or a log.
+a token or a credential. A secret never reaches a card, a fault, a `Debug` text or a log; where a tool prints one of
+the values it was given (four bytes or more), it is shown as `***` in views, faults and notes, not in a pane.
 
 **Who can decide.** Only the window, by a press that a person made on a card with the exact argument list and a hash; the
 core resolves the request again at the press and runs it once. On a production context the button needs a second press.

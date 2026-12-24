@@ -1205,3 +1205,24 @@ fn a_folder_that_anyone_can_write_is_not_in_the_path_of_a_tool() {
     assert!(!folders.contains(&open.to_str().expect("text")), "{path}");
     assert!(folders.contains(&rig.bin.to_str().expect("text")), "{path}");
 }
+
+#[test]
+fn a_secret_that_a_tool_echoes_is_not_shown() {
+    let rig = Rig::new();
+    let service = rig.service();
+    service.save_profile(aws_profile()).expect("a profile");
+    service.set_secret("aws-prod", "AWS_SECRET_ACCESS_KEY", CANARY).expect("a value in the keychain");
+    let with_profile = Selection { profile: Some("aws-prod".into()), ..Selection::default() };
+    service.select("kube", Some(3), &with_profile).expect("a selection");
+
+    let echo = format!("bad credential {CANARY} for this cluster");
+    let _fake = FakeCli::new(&rig.bin, "kubectl").prints_stderr(&echo).exits(1);
+    let fault = service.run_view("kube", "namespaces", Some(3), &args(&[])).expect_err("a failure");
+    assert!(!fault.text.contains(CANARY), "{}", fault.text);
+    assert!(fault.text.contains("bad credential *** for this cluster"), "{}", fault.text);
+
+    let _fake = FakeCli::new(&rig.bin, "kubectl").prints(&format!("pod deleted with {CANARY}\n"));
+    let card = service.prepare("kube", "delete_pod", Some(3), &args(&[("pod", "api-0")])).expect("a card");
+    let Done::Ran { note } = service.confirm(&card.ticket, &card.hash).expect("it runs") else { panic!("a run") };
+    assert_eq!(note, "pod deleted with ***");
+}

@@ -76,6 +76,11 @@ pub struct Env {
 }
 
 impl Env {
+    /// Copies of the secret values, to take them out of what a tool prints; wiped when dropped.
+    pub(crate) fn hidden(&self) -> Vec<Zeroizing<String>> {
+        self.secrets.iter().map(|(_, value)| value.clone()).collect()
+    }
+
     /// The names, sorted, secret names included (a name is no secret).
     pub fn names(&self) -> Vec<&str> {
         let mut names: Vec<&str> = self

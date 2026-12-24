@@ -1253,10 +1253,12 @@ impl IntegrationService {
         let (verb, validated, selection) = (request.verb, &request.validated, &request.resolved.selection);
         let argv = request.integration.argv(verb, validated, selection).map_err(arg_fault)?;
         let env = self.build_env(request.tool, &request.resolved, &found, pane, EnvMode::Run)?;
-        let result = self
+        let hidden = env.hidden();
+        let mut result = self
             .runner
             .run_argv(Path::new(&found.path), &argv, env, &self.limits, &RunCancel::default())
             .map_err(|error| self.run_fault(error))?;
+        hide(&mut result, &hidden);
         let stdout = self.finish(request.integration.spec().label, request.verb.exit_is_state, result)?;
         self.learn_default(request, &stdout);
         let view = match request.integration.view(request.verb, &stdout) {
@@ -1664,7 +1666,8 @@ impl IntegrationService {
         let found = self.found(tool)?;
         let env = self.build_env(tool, &resolved, &found, approved.pane(), EnvMode::Run)?;
         let _hold = self.hold_pane(approved.pane())?;
-        let result = self
+        let hidden = env.hidden();
+        let mut result = self
             .runner
             .run_argv(Path::new(&found.path), approved.argv(), env, &GATED_LIMITS, &RunCancel::default())
             .map_err(|error| self.run_fault(error))?;
@@ -1672,6 +1675,7 @@ impl IntegrationService {
         // no longer to be trusted either way.
         self.changed(tool);
         let label = self.integration(tool).spec().label;
+        hide(&mut result, &hidden);
         let stdout = self.finish(label, false, result)?;
         Ok(first_line(&stdout).unwrap_or_else(|| format!("{} done.", verb.label)))
     }
@@ -2183,6 +2187,27 @@ impl Resolve for IntegrationService {
             }
         }
         Ok(Resolution { verb: request.verb, argv, program, target, production: request.resolved.production.clone() })
+    }
+}
+
+/// Takes the values of the secret variables out of what a tool printed, before anything of it is read or shown. A
+/// value shorter than four bytes is left, since it would be found all over an answer and is no credential.
+fn hide(result: &mut RunResult, secrets: &[Zeroizing<String>]) {
+    for secret in secrets.iter().map(|secret| secret.as_bytes()).filter(|secret| secret.len() >= 4) {
+        for text in [&mut result.stdout, &mut result.stderr] {
+            let mut kept = Vec::with_capacity(text.len());
+            let mut at = 0;
+            while at < text.len() {
+                if text[at..].starts_with(secret) {
+                    kept.extend_from_slice(b"***");
+                    at += secret.len();
+                } else {
+                    kept.push(text[at]);
+                    at += 1;
+                }
+            }
+            *text = kept;
+        }
     }
 }
 
