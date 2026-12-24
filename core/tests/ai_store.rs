@@ -586,7 +586,7 @@ fn titles_are_scrubbed_of_control_and_bidi_characters() {
     );
     assert!(!title.contains("  "), "white space is collapsed");
     assert!(title.chars().count() <= MAX_DETAIL + 1, "{} characters", title.chars().count());
-    assert!(title.starts_with("bad [2J line rtl zw tag"), "{title:?}");
+    assert!(title.starts_with("bad [2J linertlzwtag"), "{title:?}");
 
     // The scrub is idempotent, so a saved chat saved again changes no byte.
     let first = bytes_of(&dir, "title");

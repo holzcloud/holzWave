@@ -39,8 +39,10 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use serde::de::{self, Deserializer, IgnoredAny};
 use serde::{Deserialize, Serialize, Serializer};
 
-use super::provider::Detail;
+use super::provider::MAX_DETAIL;
 use super::types::{Message, Part, Size};
+use crate::engine::MAX_EVENT_BYTES;
+use crate::safetext;
 use crate::persist::{bad_path, read_limited, remove_temps, write_atomic_private};
 
 /// The version of the file form this build writes and reads.
@@ -228,7 +230,7 @@ pub enum ContextStorage {
 pub struct Conversation {
     /// The id, which is the file name.
     pub id: ConversationId,
-    /// The title shown in the chat list. The store scrubs it of control and bidirectional characters.
+    /// The title shown in the chat list. The store scrubs it of control characters and of what hides or reorders text.
     pub title: String,
     /// When the chat was started.
     pub created: i64,
@@ -461,9 +463,22 @@ fn prepare(conversation: &Conversation, storage: ContextStorage) -> Result<Conve
         return Err(StoreError::Invalid("profile or model is not a short plain label"));
     }
     let mut stored = conversation.clone();
-    stored.title = Detail::new(&stored.title).as_str().to_owned();
+    stored.title = plain_title(&stored.title);
     apply_storage(&mut stored, storage);
     Ok(stored)
+}
+
+/// A chat title as it is kept and listed: a control character is a gap, what hides or reorders text is gone (a joiner
+/// stays where it joins), white space is one space, and the line is at most [`MAX_DETAIL`] characters.
+pub(crate) fn plain_title(text: &str) -> String {
+    let line = safetext::clean_line(text, MAX_EVENT_BYTES);
+    let mut out = line.split_whitespace().collect::<Vec<_>>().join(" ");
+    if let Some((at, _)) = out.char_indices().nth(MAX_DETAIL) {
+        out.truncate(at);
+        out.truncate(out.trim_end().len());
+        out.push('\u{2026}');
+    }
+    out
 }
 
 /// The conversation as the bytes of its file: compact JSON and one newline. Over [`MAX_CHAT_BYTES`] is refused here,
@@ -536,7 +551,7 @@ fn decode(bytes: &[u8], expected: &ConversationId) -> Result<Conversation, Store
     }
     Ok(Conversation {
         id: file.id,
-        title: Detail::new(&file.title).as_str().to_owned(),
+        title: plain_title(&file.title),
         created: file.created,
         updated: file.updated,
         profile: file.profile,
@@ -562,7 +577,7 @@ fn decode_summary(bytes: &[u8], expected: &ConversationId) -> Result<Conversatio
     }
     Ok(ConversationSummary {
         id: file.id,
-        title: Detail::new(&file.title).as_str().to_owned(),
+        title: plain_title(&file.title),
         created: file.created,
         updated: file.updated,
         profile: file.profile,

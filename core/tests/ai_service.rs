@@ -2355,3 +2355,19 @@ fn the_first_settings_of_a_run_finish_a_rewrite_of_the_chats_that_did_not_end() 
     // It ended, so nothing is owed at the start after that.
     assert!(!rig.service().apply_settings(&setting(false, false)).scrub_started);
 }
+
+#[test]
+fn a_title_keeps_the_joiners_that_join() {
+    let coder = "\u{1f469}\u{200d}\u{1f4bb}";
+    assert_eq!(title_from(&format!("{coder} fix\u{202e} it")), format!("{coder} fix it"));
+    assert_eq!(title_from("a\u{200b}b\u{200d} c\u{ad}d"), "ab cd");
+
+    // What is stored and listed keeps it too.
+    let rig = Rig::on_disk("svc-title-joiner");
+    let mut chat = Conversation::new(ConversationId::parse("joined").expect("an id"), 10);
+    chat.title = format!("{coder} a\u{202e}b");
+    rig.store.save(&chat, ContextStorage::default()).expect("saved");
+    let stored = rig.store.load(&chat.id).expect("read").expect("a chat");
+    assert_eq!(stored.title, format!("{coder} ab"));
+    assert_eq!(rig.store.list().expect("a list").chats[0].title, stored.title);
+}

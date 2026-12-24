@@ -19,7 +19,7 @@ use std::fmt;
 use serde::Serialize;
 
 use crate::ai::provider::Detail;
-use crate::ai::store::Conversation;
+use crate::ai::store::{Conversation, plain_title};
 use crate::ai::tools::Pending;
 use crate::ai::types::{ContextKind, Locality, Message, MessageStatus, Part, Role, Size, Usage};
 
@@ -48,16 +48,16 @@ fn one_line(text: &str, max: usize) -> String {
 /// characters on a character boundary, with an ellipsis after the cut. Blank text gives an empty title.
 pub fn title_from(text: &str) -> String {
     for line in text.lines() {
-        let scrubbed = Detail::new(line);
-        let line = scrubbed.as_str();
+        let line = plain_title(line);
         if line.is_empty() {
             continue;
         }
         if line.chars().count() <= TITLE_CHARS {
-            return line.to_owned();
+            return line;
         }
         let mut cut: String = line.chars().take(TITLE_CHARS).collect();
-        cut.truncate(cut.trim_end().len());
+        // A joiner the cut left at the end joins nothing.
+        cut.truncate(cut.trim_end_matches(['\u{200c}', '\u{200d}']).trim_end().len());
         cut.push('\u{2026}');
         return cut;
     }
