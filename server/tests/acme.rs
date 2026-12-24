@@ -1161,3 +1161,62 @@ async fn manager_the_back_off_grows_although_the_cache_cannot_be_written() {
     assert!(third.error.is_none() && rig.manager.ready(), "{third:?}");
     assert_eq!(rig.manager.cache().read_meta().expect("read").expect("present").failures, 0);
 }
+
+/// A CA whose directory answer is far over the bound: the order ends there, and nothing else is asked of it.
+#[tokio::test]
+async fn an_answer_of_the_authority_over_the_bound_is_refused() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let (chain, key) = issue(&["localhost"], ts(2020, 1, 1, 0, 0, 0), ts(2089, 1, 1, 0, 0, 0));
+    let dir = Scratch::new("acme-huge");
+    let mut root = String::from("-----BEGIN CERTIFICATE-----\n");
+    use base64::Engine as _;
+    for line in base64::engine::general_purpose::STANDARD.encode(chain[1].as_ref()).as_bytes().chunks(64) {
+        root.push_str(std::str::from_utf8(line).expect("ascii"));
+        root.push('\n');
+    }
+    root.push_str("-----END CERTIFICATE-----\n");
+    let ca_file = dir.write_file("ca.pem", root.as_bytes(), 0o644);
+
+    let config = rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .expect("versions")
+        .with_no_client_auth()
+        .with_single_cert(vec![chain[0].clone()], rustls::pki_types::PrivatePkcs8KeyDer::from(key).into())
+        .expect("the pair");
+    let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let base = format!("https://localhost:{}", listener.local_addr().expect("address").port());
+    let asked = Arc::new(AtomicUsize::new(0));
+    let (seen, url) = (asked.clone(), base.clone());
+    let task = tokio::spawn(async move {
+        loop {
+            let Ok((stream, _)) = listener.accept().await else { return };
+            let Ok(mut tls) = acceptor.accept(stream).await else { continue };
+            let (seen, url) = (seen.clone(), url.clone());
+            tokio::spawn(async move {
+                let mut head = [0u8; 4096];
+                while matches!(tls.read(&mut head).await, Ok(n) if n > 0) {
+                    seen.fetch_add(1, Ordering::SeqCst);
+                    let body = format!(
+                        "{{\"newNonce\":\"{url}/n\",\"newAccount\":\"{url}/a\",\"newOrder\":\"{url}/o\"}}{}",
+                        " ".repeat(600 * 1024)
+                    );
+                    let answer = format!("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n{body}", body.len());
+                    if tls.write_all(answer.as_bytes()).await.is_err() {
+                        return;
+                    }
+                }
+            });
+        }
+    });
+
+    let settings = AcmeSettings::new(&format!("{base}/dir"), "ops@example.test", &[NAME.to_owned()], Some(ca_file), true, Some(NAME))
+        .expect("settings");
+    let manager = AcmeManager::new(settings, Arc::new(AcmeResolver::new()), &server_key(5), dir.path(), Arc::new(ManualClock::new(now0())))
+        .expect("manager");
+    let refused = tokio::time::timeout(Duration::from_secs(20), manager.order_once()).await.expect("ends");
+    task.abort();
+    assert!(refused.is_err());
+    assert_eq!(asked.load(Ordering::SeqCst), 1, "nothing follows the answer that was too large: {refused:?}");
+}

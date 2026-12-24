@@ -23,12 +23,23 @@ use std::io::{Read, Write};
 use std::net::IpAddr;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::{Duration as StdDuration, SystemTime};
 
-use instant_acme::{Account, AccountBuilder, AccountCredentials, AuthorizationStatus, ChallengeType, Identifier, NewAccount, NewOrder, OrderStatus};
+use http_body_util::Limited;
+use hyper::Request;
+use hyper::body::Bytes;
+use hyper_rustls::{HttpsConnector, HttpsConnectorBuilder};
+use hyper_util::client::legacy::Client as HyperClient;
+use hyper_util::client::legacy::connect::HttpConnector;
+use hyper_util::rt::TokioExecutor;
+use instant_acme::{
+    Account, AccountBuilder, AccountCredentials, AuthorizationStatus, BodyWrapper, BytesResponse, ChallengeType, HttpClient, Identifier,
+    NewAccount, NewOrder, OrderStatus,
+};
 use rcgen::{CertificateParams, CustomExtension, DistinguishedName, KeyPair};
-use rustls::RootCertStore;
+use rustls::{ClientConfig, RootCertStore};
 use rustls::client::WebPkiServerVerifier;
 use rustls::client::danger::ServerCertVerifier;
 use rustls::crypto::CryptoProvider;
@@ -89,6 +100,47 @@ impl std::error::Error for AcmeError {}
 /// The crypto provider: ring, and nothing else.
 fn provider() -> Arc<CryptoProvider> {
     Arc::new(rustls::crypto::ring::default_provider())
+}
+
+/// The most bytes of one answer of the certificate authority, the size a certificate chain may have.
+const MAX_ANSWER_BYTES: usize = 256 * 1024;
+
+/// The HTTPS client of the ACME exchange: the library's own client reads an answer whole, whatever its size.
+struct CaClient(HyperClient<HttpsConnector<HttpConnector>, BodyWrapper<Bytes>>);
+
+impl CaClient {
+    fn new(ca_file: Option<&Path>) -> Result<CaClient, AcmeError> {
+        let failed = || AcmeError::new("the connection to the CA cannot be prepared");
+        let builder = match ca_file {
+            Some(path) => {
+                let root = CertificateDer::from_pem_file(path).map_err(|_| AcmeError::new("the CA root file cannot be read"))?;
+                let mut roots = RootCertStore::empty();
+                roots.add(root).map_err(|_| AcmeError::new("the CA root file holds no usable certificate"))?;
+                let tls = ClientConfig::builder_with_provider(provider())
+                    .with_safe_default_protocol_versions()
+                    .map_err(|_| failed())?
+                    .with_root_certificates(roots)
+                    .with_no_client_auth();
+                HttpsConnectorBuilder::new().with_tls_config(tls)
+            }
+            None => HttpsConnectorBuilder::new().with_provider_and_platform_verifier(provider()).map_err(|_| failed())?,
+        };
+        let connector = builder.https_only().enable_http1().enable_http2().build();
+        Ok(CaClient(HyperClient::builder(TokioExecutor::new()).build(connector)))
+    }
+}
+
+impl HttpClient for CaClient {
+    fn request(
+        &self,
+        request: Request<BodyWrapper<Bytes>>,
+    ) -> Pin<Box<dyn Future<Output = Result<BytesResponse, instant_acme::Error>> + Send>> {
+        let answer = self.0.request(request);
+        Box::pin(async move {
+            let answer = answer.await.map_err(|e| instant_acme::Error::Other(Box::new(e)))?;
+            Ok(BytesResponse::from(answer.map(|body| Limited::new(body, MAX_ANSWER_BYTES))))
+        })
+    }
 }
 
 /// A certified key from a generated key pair and the DER of its certificate.
@@ -1094,11 +1146,8 @@ impl AcmeManager {
     /// The connection to the CA: the platform's trust, or only `ca_file` when one is named (a private CA). The root file is
     /// used for the CA connection and for nothing else.
     fn builder(&self) -> Result<AccountBuilder, AcmeError> {
-        let built = match &self.settings.ca_file {
-            Some(path) => Account::builder_with_root(path),
-            None => Account::builder(),
-        };
-        built.map_err(|e| ca_error("the connection to the CA cannot be prepared", &e))
+        let client = CaClient::new(self.settings.ca_file.as_deref())?;
+        Ok(Account::builder_with_http(Box::new(client)))
     }
 
     /// The account: from the sealed cache when it is there and for this directory, otherwise a new one (with the contact and
