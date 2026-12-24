@@ -507,10 +507,12 @@ fn hostile_names() -> Vec<Hostile> {
         out.push(refused_everywhere("tag", format!("a{}b", ch(code))));
     }
     out.push(refused_everywhere("tag", [0xe0041, 0xe0042].iter().map(|c| ch(*c)).collect::<String>()));
-    // These look blank or combine with the character before: the invariant is asserted, the outcome is not.
-    for code in [0x034f, 0x115f, 0x1160, 0x17b4, 0x17b5, 0x2800, 0x3164, 0xfe00, 0xfe0f, 0xffa0, 0xe0100] {
-        out.push(any_outcome("blank_or_combining", format!("a{}b", ch(code))));
+    // Letters and marks that draw nothing: the card would have to spell them out, so no name may hold one.
+    for code in [0x034f, 0x115f, 0x1160, 0x17b4, 0x17b5, 0x3164, 0xfe00, 0xfe0f, 0xffa0, 0xe0100] {
+        out.push(refused_everywhere("unseen", format!("a{}b", ch(code))));
     }
+    // A blank braille cell is a printed character: the invariant is asserted, the outcome is not.
+    out.push(any_outcome("blank_or_combining", format!("a{}b", ch(0x2800))));
     // NUL, empty and padded.
     for value in ["a\0b", "\0", "x\0", "\0x"] {
         out.push(refused_everywhere("nul", value));

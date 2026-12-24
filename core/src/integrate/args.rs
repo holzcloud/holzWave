@@ -14,6 +14,7 @@ use std::fmt;
 use std::net::IpAddr;
 
 use crate::ai::tools::is_hidden;
+use crate::safetext;
 
 /// Why a value was refused. No variant carries text, so no error can hold the input.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,10 +62,10 @@ impl fmt::Display for ArgError {
 impl std::error::Error for ArgError {}
 
 /// Whether a name may never hold the character: everything the approval card has to spell out (control, direction,
-/// zero-width, format and tag characters) and every space-like character other than the plain space, which looks like
-/// one and is not.
+/// zero-width, format and tag characters and the other ones that draw nothing) and every space-like character other than
+/// the plain space, which looks like one and is not.
 pub(crate) fn never_in_a_name(c: char) -> bool {
-    is_hidden(c) || (c.is_whitespace() && c != ' ')
+    is_hidden(c) || safetext::in_ranges(c, safetext::UNSEEN) || (c.is_whitespace() && c != ' ')
 }
 
 /// The checks every kind starts with, in this order: not empty, within `max` bytes, no hidden character, no leading
