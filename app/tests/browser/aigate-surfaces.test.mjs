@@ -8,6 +8,7 @@ import { PROFILE, SAVED_A, VIEW_CHAT_ONLY, boot, chatBlock, openAi, openDialog, 
 import {
   HOSTILE, POLLUTION_JSON, armGuards, chars, finish, readWatch, surface, surfaceContext, watchDom,
 } from "./aigate-lib.mjs";
+import { cleanBlock } from "../../dist/safetext.js";
 
 const TEXT = HOSTILE.map((h) => h.text);
 const JOINED = TEXT.join("\n");
@@ -52,8 +53,8 @@ async function streamRun({ page, url }, probe) {
   await page.waitForFunction(() => document.querySelector('.chat-msg[data-role="assistant"][data-status="complete"]') && !document.querySelector(".chat-partial"), null, { timeout: 30000 });
   await page.waitForFunction(() => document.querySelector(".chat-md"));
   const said = await page.locator('.chat-msg[data-role="assistant"] .chat-text').textContent();
-  // The HTML parser drops a NUL in text (the page copies the core's HTML through it), so the message has all but that one.
-  const expected = JOINED.replaceAll(String.fromCodePoint(0), "");
+  // A message is drawn without what hides or reorders it (safetext), so it has the strings minus exactly that.
+  const expected = cleanBlock(JOINED);
   if (said !== expected) probe.fail(`the finished message is not the streamed text (${said.length} of ${expected.length} characters)`);
   for (const line of await readWatch(page)) probe.fail(`while it streamed: ${line}`);
   return { scope: ".chat-log", shown: true };
