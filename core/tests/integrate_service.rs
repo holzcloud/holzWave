@@ -471,6 +471,8 @@ fn every_local_verb_names_what_it_changes() {
         let _ = FakeCli::new(&rig.bin, program);
     }
     let service = rig.service();
+    // A card names the context it acts on, and none was read from these fakes: the person picks one.
+    service.select("kube", None, &with_context("dev")).expect("a pick");
     let cases = [
         ("kube", "use_context", args(&[("context", "dev")])),
         ("kube", "set_namespace", args(&[("namespace", "payments")])),
@@ -758,7 +760,7 @@ fn a_secret_variable_reaches_the_child_environment_only() {
     let service = rig.service_over(rig.facts());
     service.save_profile(aws_profile()).expect("a profile");
     service.set_secret("aws-prod", "AWS_SECRET_ACCESS_KEY", CANARY).expect("a value in the keychain");
-    let with_profile = Selection { profile: Some("aws-prod".into()), ..Selection::default() };
+    let with_profile = Selection { profile: Some("aws-prod".into()), ..with_context("dev") };
     service.select("kube", Some(3), &with_profile).expect("a selection");
 
     let answer = service.run_view("kube", "pods", Some(3), &args(&[])).expect("a read");
@@ -1059,6 +1061,7 @@ fn a_card_that_was_closed_can_be_cancelled() {
     let rig = Rig::new();
     let fake = counted(FakeCli::new(&rig.bin, "kubectl").prints("deleted\n"));
     let service = rig.service();
+    service.select("kube", None, &with_context("dev")).expect("a pick");
     let card = service.prepare("kube", "delete_pod", None, &args(&[("pod", "api-0")])).expect("a card");
     assert!(service.cancel(&card.ticket), "there was a ticket");
     assert!(!service.cancel(&card.ticket), "and now there is none");
@@ -1151,6 +1154,7 @@ fn a_confirmed_ticket_says_which_tool_verb_and_pane_it_was_for() {
     assert!(matches!(done, Done::Launch(_)), "an exec verb launches");
     assert_eq!(origin, Origin { tool: ToolId::Kube, verb: "exec", pane: Some(3) });
 
+    service.select("kube", None, &with_context("dev")).expect("a pick");
     let card = service.prepare("kube", "delete_pod", None, &args(&[("pod", "api-0")])).expect("a card");
     let (done, origin) = service.confirm_from(&card.ticket, &card.hash).expect("confirmed");
     assert!(matches!(done, Done::Ran { .. }));
@@ -1212,7 +1216,7 @@ fn a_secret_that_a_tool_echoes_is_not_shown() {
     let service = rig.service();
     service.save_profile(aws_profile()).expect("a profile");
     service.set_secret("aws-prod", "AWS_SECRET_ACCESS_KEY", CANARY).expect("a value in the keychain");
-    let with_profile = Selection { profile: Some("aws-prod".into()), ..Selection::default() };
+    let with_profile = Selection { profile: Some("aws-prod".into()), ..with_context("dev") };
     service.select("kube", Some(3), &with_profile).expect("a selection");
 
     let echo = format!("bad credential {CANARY} for this cluster");
@@ -1269,4 +1273,103 @@ fn a_card_does_not_run_with_another_profile_or_program_than_it_was_made_for() {
     // The new program was asked for its version and nothing else.
     assert_eq!(runs(&second), 1, "the version probe");
     assert!(!argv_of(&second).join(" ").contains("delete"), "{:?}", argv_of(&second));
+}
+
+// ---- a card from a pane that chose no context -----------------------------------------------------------------------
+
+/// A fake `kubectl` that answers `config view` with the recorded kubeconfig, and a service that has read it once, so it
+/// knows the tool's current context (`dev`, which names no namespace).
+fn read_once(rig: &Rig) -> (FakeCli, IntegrationService) {
+    let fake = counted(FakeCli::new(&rig.bin, "kubectl").prints(&fixture("kubectl/config_view.json")));
+    let service = rig.service();
+    service.run_view("kube", "contexts", None, &args(&[])).expect("the read of the tool's own state");
+    (fake, service)
+}
+
+#[test]
+fn a_card_from_a_pane_without_a_context_names_the_tools_current_one() {
+    let rig = Rig::new();
+    let (fake, service) = read_once(&rig);
+    let mut profile = IntegrationProfile::new(ProfileId::parse("prod-eu").expect("an id"), ToolId::Kube, "Prod EU");
+    profile.context = Some(ContextName::parse("dev").expect("a name"));
+    profile.production = true;
+    service.save_profile(profile).expect("a profile");
+    service.open_pane(3, "kube", "pods").expect("a block pane that chose nothing");
+
+    let cases = [
+        ("delete_pod", args(&[("pod", "api-0")])),
+        ("exec", args(&[("pod", "api-0")])),
+        ("set_namespace", args(&[("namespace", "payments")])),
+    ];
+    for (verb, request) in cases {
+        let card = service.prepare("kube", verb, Some(3), &request).unwrap_or_else(|e| panic!("{verb}: {e}"));
+        assert!(card.target.contains(&("context".to_owned(), "dev".to_owned())), "{verb}: {:?}", card.target);
+        assert_eq!(card.guard.production.as_deref(), Some("Prod EU"), "{verb}: the current context is production");
+        let named = card.argv.iter().any(|arg| arg == "--context=dev" || arg == "dev");
+        assert!(named, "{verb}: the argument list names the context: {:?}", card.argv);
+    }
+    let card = service.prepare("kube", "delete_pod", Some(3), &args(&[("pod", "api-0")])).expect("a card");
+    assert!(card.target.contains(&("namespace".to_owned(), "default".to_owned())), "{:?}", card.target);
+    assert!(card.argv.contains(&"--namespace=default".to_owned()), "{:?}", card.argv);
+    service.confirm(&card.ticket, &card.hash).expect("the confirm runs it");
+    assert_eq!(argv_of(&fake), card.argv, "what ran is what the card showed");
+
+    // A pane that chose a context and no namespace: the namespace that context names is on the card.
+    service.select("kube", Some(4), &Selection { context: Some("kind-test".into()), ..Selection::default() }).expect("one");
+    let card = service.prepare("kube", "delete_pod", Some(4), &args(&[("pod", "api-0")])).expect("a card");
+    assert!(card.target.contains(&("namespace".to_owned(), "test".to_owned())), "{:?}", card.target);
+    assert!(card.argv.contains(&"--namespace=test".to_owned()), "{:?}", card.argv);
+}
+
+#[test]
+fn a_card_is_refused_while_the_tools_current_context_is_not_known() {
+    let rig = Rig::new();
+    let fake = counted(FakeCli::new(&rig.bin, "kubectl").prints(&fixture("kubectl/config_view.json")));
+    let _talosctl = FakeCli::new(&rig.bin, "talosctl");
+    let service = rig.service();
+
+    // Nothing was read yet: there is no context to name, so there is no card.
+    for (tool, verb, request) in [
+        ("kube", "delete_pod", args(&[("pod", "api-0")])),
+        ("kube", "exec", args(&[("pod", "api-0")])),
+        ("kube", "set_namespace", args(&[("namespace", "payments")])),
+        ("talos", "dashboard", args(&[])),
+    ] {
+        let fault = service.prepare(tool, verb, Some(3), &request).expect_err("no context to name");
+        assert_eq!(fault.code, FaultCode::Refused, "{tool} {verb}");
+        assert!(fault.text.contains("context"), "{tool} {verb}: {}", fault.text);
+    }
+    assert_eq!(runs(&fake), 0);
+
+    // A card was made, then the tool's current context became one that cannot be named: the card is not good any more.
+    service.run_view("kube", "contexts", None, &args(&[])).expect("a read");
+    let card = service.prepare("kube", "delete_pod", Some(3), &args(&[("pod", "api-0")])).expect("a card");
+    let unnamed = fixture("kubectl/config_view.json").replace("\"current-context\": \"dev\"", "\"current-context\": \"-x\"");
+    assert_ne!(unnamed, fixture("kubectl/config_view.json"), "the fixture was changed");
+    let fake = counted(FakeCli::new(&rig.bin, "kubectl").prints(&unnamed));
+    service.run_view("kube", "contexts", Some(9), &args(&[])).expect("a read");
+    let before = runs(&fake);
+    let fault = service.confirm(&card.ticket, &card.hash).expect_err("the context is not known any more");
+    assert_eq!(fault.code, FaultCode::Ticket);
+    let fault = service.prepare("kube", "delete_pod", Some(3), &args(&[("pod", "api-0")])).expect_err("no card");
+    assert_eq!(fault.code, FaultCode::Refused);
+    assert_eq!(runs(&fake), before, "nothing ran");
+}
+
+#[test]
+fn a_switch_of_the_current_context_is_not_named_from_before() {
+    let rig = Rig::new();
+    let (_, service) = read_once(&rig);
+    let card = service.prepare("kube", "use_context", None, &args(&[("context", "kind-test")])).expect("a card");
+    service.confirm(&card.ticket, &card.hash).expect("the switch");
+
+    // Until the tool is read again the remembered context is the one from before the switch: no card names it.
+    let fault = service.prepare("kube", "delete_pod", Some(3), &args(&[("pod", "api-0")])).expect_err("not known yet");
+    assert_eq!(fault.code, FaultCode::Refused);
+
+    let switched = fixture("kubectl/config_view.json").replace("\"current-context\": \"dev\"", "\"current-context\": \"kind-test\"");
+    let _fake = FakeCli::new(&rig.bin, "kubectl").prints(&switched);
+    service.run_view("kube", "contexts", Some(9), &args(&[])).expect("a read");
+    let card = service.prepare("kube", "delete_pod", Some(3), &args(&[("pod", "api-0")])).expect("a card");
+    assert!(card.argv.contains(&"--context=kind-test".to_owned()), "{:?}", card.argv);
 }

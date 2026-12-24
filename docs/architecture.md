@@ -639,6 +639,10 @@ runs it once. A card waits 120 s, three wrong hashes drop it and at most eight w
 nothing of it exists on the `wsh` socket, nothing is remembered, and the AI chat reaches no integration. A context
 that a profile marks as production shows its name and the word production on the card and needs a second press, for
 every verb that has a card; a press within half a second of the card appearing or of the first press is ignored.
+A pane that chose no context follows the tool's own. Its card takes the tool's current context (and namespace) as
+last read, names it, applies the production mark to it and passes it in the argument list, so what runs is what the card
+named even if the tool was switched outside holzWave since (the read is at most about a minute old while the window is
+shown). While no current context is known, or after a confirmed switch until the tool is read again, there is no card.
 
 **Terminal blocks.** Exec in a pod, logs, node messages, the Talos dashboard and `az login` are a pane whose program
 is the tool. A failing start is held on screen until you press Enter, so the error can be read. The pane gets no

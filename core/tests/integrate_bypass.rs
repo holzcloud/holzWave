@@ -33,7 +33,7 @@ use std::time::{Duration, Instant};
 
 use holzwave_core::ai::tools::ToolName;
 use holzwave_core::integrate::service::{Done, FaultCode, HostFacts, IntegrationService};
-use holzwave_core::integrate::{spec_of, ArgKind, Output, ToolId, VerbEffect};
+use holzwave_core::integrate::{spec_of, ArgKind, Output, Selection, ToolId, VerbEffect};
 use holzwave_core::secrets::MemoryStore;
 
 use common::scratch_dir;
@@ -95,6 +95,11 @@ impl Machine {
         let facts = HostFacts::for_tests(&root, std::slice::from_ref(&bin), &home, &data);
         let clock = Clock::new();
         let service = IntegrationService::new(&data, Arc::new(MemoryStore::default()), facts, &[]).with_clock(clock.reader()).shared();
+        // A card names the context it acts on, and these fakes answer no kubeconfig: the person picks one.
+        for tool in ["kube", "talos"] {
+            let pick = Selection { context: Some("own".into()), ..Selection::default() };
+            service.select(tool, None, &pick).expect("a pick");
+        }
         Machine { root, fakes, service, clock }
     }
 

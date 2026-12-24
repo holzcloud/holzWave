@@ -955,6 +955,8 @@ mod tests {
         let machine = Machine::new("card");
         let fake = counted(fake_cli::FakeCli::new(&machine.bin, "kubectl").prints("pod \"api-0\" deleted\n"));
         let (core, rec) = machine.core();
+        // A card names the context it acts on, and none was read from this fake: the person picks one.
+        core.integration_select("kube", None, &with_context("dev")).expect("a pick");
         let pod = args(&[("pod", "api-0")]);
 
         let card = core.integration_prepare("kube", "delete_pod", Some(3), &pod).expect("a card");
@@ -1015,6 +1017,8 @@ mod tests {
         let machine = Machine::new("cancel");
         let fake = counted(fake_cli::FakeCli::new(&machine.bin, "kubectl").prints("deleted\n"));
         let (core, _rec) = machine.core();
+        // A card names the context it acts on, and none was read from this fake: the person picks one.
+        core.integration_select("kube", None, &with_context("dev")).expect("a pick");
         let card = core.integration_prepare("kube", "delete_pod", None, &args(&[("pod", "api-0")])).expect("a card");
         core.integration_cancel(&card.ticket);
         core.integration_cancel(&card.ticket);
@@ -1679,6 +1683,8 @@ mod tests {
         let (core, _rec) = machine.core();
         let pod = serde_json::json!({"tool": "kube", "verb": "delete_pod", "pane": 3, "args": {"pod": "api-0"}});
 
+        // A card names the context it acts on, and none was read from this fake: the person picks one.
+        core.integration_select("kube", None, &with_context("dev")).expect("a pick");
         let card = row_ok(row(&core, "integration_prepare", pod.clone()));
         let (ticket, hash) = (card["ticket"].as_str().expect("a ticket").to_owned(), card["hash"].as_str().expect("a hash").to_owned());
         assert_eq!((card["tool"].as_str(), card["verb"].as_str()), (Some("kube"), Some("delete_pod")));

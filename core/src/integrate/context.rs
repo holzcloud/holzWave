@@ -252,6 +252,8 @@ pub struct PaneSelection {
 struct ToolDefault {
     selection: Selection,
     stale: bool,
+    /// The tool's own selection is known to have moved since this was read, so it is shown but never acted on.
+    outdated: bool,
 }
 
 #[derive(Default)]
@@ -611,7 +613,8 @@ impl ContextState {
     /// A fixed sentence when the selection is not valid for the tool.
     pub fn set_default(&self, tool: ToolId, selection: &Selection) -> Result<bool, ContextError> {
         selection.check(tool)?;
-        let stored = ToolDefault { selection: Selection { profile: None, ..selection.clone() }, stale: false };
+        let selection = Selection { profile: None, ..selection.clone() };
+        let stored = ToolDefault { selection, stale: false, outdated: false };
         let mut inner = self.lock();
         if inner.defaults.get(&slot(tool)) == Some(&stored) {
             return Ok(false);
@@ -632,6 +635,28 @@ impl ContextState {
             }
             _ => false,
         }
+    }
+
+    /// Marks the tool's own selection as stale and no longer to be acted on: a switch was confirmed, or a read found
+    /// no current value that can be named. The next [`ContextState::set_default`] clears it.
+    pub(crate) fn mark_outdated(&self, tool: ToolId) {
+        let mut inner = self.lock();
+        if let Some(default) = inner.defaults.get_mut(&slot(tool)).filter(|default| !default.outdated) {
+            default.stale = true;
+            default.outdated = true;
+            inner.seq += 1;
+        }
+    }
+
+    /// The tool's own current selection, when it is known and not outdated.
+    pub(crate) fn current_of(&self, tool: ToolId) -> Option<Selection> {
+        let inner = self.lock();
+        inner.defaults.get(&slot(tool)).filter(|default| !default.outdated).map(|default| default.selection.clone())
+    }
+
+    /// [`ContextState::selection_for`], and whether it is the tool's own current selection.
+    pub(crate) fn chosen_for(&self, tool: ToolId, pane: Option<PaneId>) -> (Selection, bool) {
+        self.lock().chosen(tool, pane)
     }
 
     /// The tool's own current selection as last read, and whether it is stale.

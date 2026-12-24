@@ -58,7 +58,7 @@ use super::ticket::{bound_hash, Approved, Card, Resolution, Resolve, TicketError
 use super::view::{clean_cell, text_fallback, ViewModel};
 use crate::ai::redact;
 use super::{
-    CheckedSelection, Integration, IntegrationSpec, LaunchProgram, Output, ParseError, SelectKind, Selection, ToolId,
+    ArgKind, CheckedSelection, Integration, IntegrationSpec, LaunchProgram, Output, ParseError, SelectKind, Selection, ToolId,
     Validated, Verb, VerbEffect,
 };
 use crate::layout::PaneId;
@@ -1317,8 +1317,15 @@ impl IntegrationService {
         if !tools_own {
             return;
         }
-        if read.selection != Selection::default() {
-            let _ = self.context.set_default(request.tool, &read.selection);
+        // A cluster tool with no current context, or with one that cannot be named, has moved on from what was
+        // remembered: the old value is not acted on any more.
+        let cluster = matches!(request.tool, ToolId::Kube | ToolId::Talos);
+        let unnamed = cluster && read.selection.context.is_none();
+        let refused = !unnamed
+            && read.selection != Selection::default()
+            && self.context.set_default(request.tool, &read.selection).is_err();
+        if unnamed || refused {
+            self.context.mark_outdated(request.tool);
         }
         {
             let mut state = self.lock();
@@ -1595,12 +1602,56 @@ impl IntegrationService {
     ) -> Result<Card, Fault> {
         self.ensure_enabled()?;
         let tool = self.parse_tool(tool)?;
-        let selection = self.context.selection_for(tool, pane);
+        let selection = self.card_selection(tool, verb, pane)?;
         // The same checks that the table makes, first, so that a wrong lane, a bad argument or a missing program is
         // reported as itself and not as a card that could not be made.
         self.request(tool, verb, args, &selection, Lane::Card)?;
         self.found(tool)?;
         self.tickets.prepare(self, tool, verb, pane, args).map_err(ticket_fault)
+    }
+
+    /// The selection a card is made from. A pane that chose no context leaves a cluster tool to its own, so the card
+    /// would name no cluster and the production rule would see none, while the tool still acts on one. The current
+    /// context (and its namespace) is put in: the card names it, the production rule applies to it and the argument
+    /// list passes it. Without a known one there is no card. A verb that names its context itself is left as it is.
+    fn card_selection(&self, tool: ToolId, verb: &str, pane: Option<PaneId>) -> Result<Selection, Fault> {
+        let (mut selection, from_default) = self.context.chosen_for(tool, pane);
+        let cluster = matches!(tool, ToolId::Kube | ToolId::Talos);
+        let verb = self.integration(tool).spec().verb(verb).filter(|verb| verb.effect != VerbEffect::Read);
+        let Some(verb) = verb.filter(|_| cluster) else { return Ok(selection) };
+        if verb.args.iter().any(|arg| arg.kind == ArgKind::Context) {
+            return Ok(selection);
+        }
+        let current = self.context.current_of(tool);
+        if from_default {
+            selection = current.clone().unwrap_or_default();
+        }
+        let (chosen, contexts) = {
+            let state = self.lock();
+            let resolved = context::resolve(&state.profiles, tool, &selection).map_err(context_fault)?;
+            (resolved.selection, state.contexts[slot_of(tool)].clone())
+        };
+        let current_context = current.as_ref().and_then(|current| current.context.clone());
+        let context = match chosen.context.as_ref() {
+            Some(context) => context.as_str().to_owned(),
+            None => {
+                let text = "The tool's current context is not known. Choose a context for this pane.";
+                let context = current_context.clone().ok_or_else(|| Fault::refused("context", text))?;
+                selection.context = Some(context.clone());
+                context
+            }
+        };
+        if tool == ToolId::Kube && chosen.namespace.is_none() {
+            // What the kubeconfig names for that context; a context that names none means `default`.
+            let named = if current_context.as_deref() == Some(context.as_str()) {
+                Some(current.and_then(|current| current.namespace))
+            } else {
+                let entry = contexts.iter().find(|entry| entry.name() == context);
+                entry.map(|entry| entry.namespace().map(str::to_owned))
+            };
+            selection.namespace = named.map(|namespace| namespace.unwrap_or_else(|| "default".to_owned()));
+        }
+        Ok(selection)
     }
 
     /// Drops the ticket of a card that was closed; says whether there was one.
@@ -1633,7 +1684,8 @@ impl IntegrationService {
     /// production name is the same and so is every selection fact of a verb that does not name its own.
     fn unchanged(&self, approved: &Approved) -> Result<Resolved, Fault> {
         let changed = || Fault::new(FaultCode::Ticket, "changed", "The request is not the one the card showed.");
-        let selection = self.context.selection_for(approved.tool(), approved.pane());
+        let selection =
+            self.card_selection(approved.tool(), approved.verb().id, approved.pane()).map_err(|_| changed())?;
         let resolved = {
             let state = self.lock();
             context::resolve(&state.profiles, approved.tool(), &selection).map_err(|_| changed())?
@@ -1674,6 +1726,9 @@ impl IntegrationService {
         // The tool may have changed something even when it then failed or was cut off, so what was read before is
         // no longer to be trusted either way.
         self.changed(tool);
+        if verb.effect == VerbEffect::Local {
+            self.switched(tool);
+        }
         let label = self.integration(tool).spec().label;
         hide(&mut result, &hidden);
         let stdout = self.finish(label, false, result)?;
@@ -1685,6 +1740,13 @@ impl IntegrationService {
     fn changed(&self, tool: ToolId) {
         self.context.mark_stale(tool);
         self.drop_cached(Some(tool), None);
+    }
+
+    /// After a verb that switches the tool's own selection: the remembered one is not acted on until it is read again,
+    /// and it is due at the next ask.
+    fn switched(&self, tool: ToolId) {
+        self.context.mark_outdated(tool);
+        self.status.lock().unwrap_or_else(PoisonError::into_inner)[slot_of(tool)].read_at = None;
     }
 
     /// The launch of a confirmed exec verb.
@@ -1775,7 +1837,11 @@ impl IntegrationService {
     /// `from` (the pane the person acted in), or the pick or the tool's own when there is none.
     pub fn note_launch(&self, pane: PaneId, tool: &str, verb: &str, from: Option<PaneId>) -> Result<(), Fault> {
         let id = self.parse_tool(tool)?;
-        let selection = self.context.selection_for(id, from);
+        // An exec verb was launched with the selection of its card.
+        let selection = match self.card_selection(id, verb, from) {
+            Ok(selection) => selection,
+            Err(_) => self.context.selection_for(id, from),
+        };
         self.note_pane(pane, tool, verb, &selection)
     }
 
@@ -2171,7 +2237,7 @@ impl Resolve for IntegrationService {
         pane: Option<PaneId>,
         args: &BTreeMap<String, String>,
     ) -> Result<Resolution, TicketError> {
-        let selection = self.context.selection_for(tool, pane);
+        let selection = self.card_selection(tool, verb, pane).map_err(|_| TicketError::Refused)?;
         let request = self.request(tool, verb, args, &selection, Lane::Card).map_err(|_| TicketError::Refused)?;
         let Detection::Found(found) = self.locate(tool) else { return Err(TicketError::Refused) };
         let argv = request

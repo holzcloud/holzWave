@@ -2122,6 +2122,11 @@ while one is shown waits behind it and is counted in the head (`1 of 2`); the co
 Control, bidirectional, zero-width and tag characters in a name were written as escapes (`\u{202e}`) by the core and are shown
 as they came; nothing is dropped, and a long value wraps.
 
+**A pane that chose no context** follows the tool's own. Its card still has the `context` row (and `namespace` for
+Kubernetes): the tool's current one as the core last read it, which the arguments then pass and the guard line is decided
+by. While the core knows no current context there is no card, and the pane says `The tool's current context is not known.
+Choose a context for this pane.`
+
 **Effect lines.**
 
 | Effect | Words |

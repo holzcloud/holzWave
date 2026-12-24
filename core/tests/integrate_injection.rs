@@ -52,6 +52,11 @@ impl Machine {
         let fakes = programs.iter().map(|(tool, name)| (*tool, FakeCli::new(&bin, name).prints("{}\n"))).collect();
         let facts = HostFacts::for_tests(&root, std::slice::from_ref(&bin), &home, &data);
         let service = IntegrationService::new(&data, Arc::new(MemoryStore::default()), facts, &[]);
+        // A card names the context it acts on, and these fakes answer no kubeconfig: the person picks one.
+        for tool in ["kube", "talos"] {
+            let pick = Selection { context: Some("own".into()), ..Selection::default() };
+            service.select(tool, None, &pick).expect("a pick");
+        }
         Machine { root, fakes, service }
     }
 
@@ -351,10 +356,14 @@ fn exercise(m: &Machine, slot: Slot, value: &str) -> Result<Vec<String>, Fault> 
             for own in slot.verb.args.iter().filter(|own| own.required) {
                 args.insert(own.name.to_owned(), harmless_arg(own.kind).to_owned());
             }
-            let selection = match slot.what {
+            let mut selection = match slot.what {
                 What::Select(field) => selection_with(field, value),
                 _ => Selection { profile: Some(value.to_owned()), ..Selection::default() },
             };
+            // A pane of a cluster tool with a namespace or a node has its context too: a card names one.
+            if matches!(slot.tool, ToolId::Kube | ToolId::Talos) && !matches!(slot.what, What::Select(SelectKind::Context)) {
+                selection.context.get_or_insert_with(|| "own".to_owned());
+            }
             let pane = next_pane();
             m.clear();
             let result = match m.service.select(slot.tool.as_str(), Some(pane), &selection) {
