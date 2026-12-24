@@ -1063,6 +1063,12 @@ fn matrix_a_sign_in_method_is_required_and_a_provider_must_be_complete() {
         "oidc",
         &with_oidc,
         vec![
+            ("33 providers", vec![Edit::Set("auth.oidc", serde_json::Value::Array((0..33).map(|n| json!({"id": format!("p{n}"), "name": "P",
+                "issuer": "https://login.example.test", "client_id": "abc", "client_secret_file": "/secrets/oidc"})).collect()))], "more than 32 providers"),
+            ("empty provider name", vec![Edit::Set("auth.oidc", json!([{"id": "corp", "name": " ", "issuer": "https://login.example.test",
+                "client_id": "abc", "client_secret_file": "/secrets/oidc"}]))], "a name of 1 to 64 characters"),
+            ("provider name of 65 characters", vec![Edit::Set("auth.oidc", json!([{"id": "corp", "name": "n".repeat(65), "issuer": "https://login.example.test",
+                "client_id": "abc", "client_secret_file": "/secrets/oidc"}]))], "a name of 1 to 64 characters"),
             ("unreadable secret file", vec![Edit::Set("auth.oidc", json!([{"id": "corp", "name": "Corp", "issuer": "https://login.example.test",
                 "client_id": "abc", "client_secret_file": "/secrets/none"}]))], "client secret file"),
             ("issuer over http", vec![Edit::Set("auth.oidc", json!([{"id": "corp", "name": "Corp", "issuer": "http://login.example.test",

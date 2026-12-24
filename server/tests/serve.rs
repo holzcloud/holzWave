@@ -1111,3 +1111,32 @@ async fn assemble_removes_what_ended_before_the_start() {
     }
     stop(running).await;
 }
+
+#[test]
+fn a_configuration_file_that_is_not_utf8_is_refused() {
+    let site = Site::new();
+    let env = site.env();
+    std::fs::write(site.scratch.join("config.json"), [b'{', 0xff, 0xfe, b'}']).expect("the file is rewritten");
+    let refusal = config::prepare(&env, &RealProbe).expect_err("not text");
+    assert!(refusal.sentence().ends_with("is not UTF-8 text"), "{}", refusal.sentence());
+}
+
+/// What the operator's `SIGHUP` does: the certificate files are read again, and a bad pair changes nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn reloading_takes_a_renewed_certificate_and_keeps_it_when_the_next_pair_is_broken() {
+    let mut site = Site::new();
+    let running = site.start().await;
+    assert_eq!(site.get(running.addr, "/").await.status, 200);
+
+    let renewed = rcgen::generate_simple_self_signed(vec![edge::HOST.to_owned()]).expect("a certificate");
+    std::fs::write(site.scratch.join("cert.pem"), renewed.cert.pem()).expect("the new certificate");
+    std::fs::write(site.scratch.join("cert-key.pem"), renewed.signing_key.serialize_pem()).expect("the new key");
+    assert_eq!(running.reload_certificates().map_err(|r| r.sentence().to_owned()), Ok(true));
+    site.der = renewed.cert.der().clone();
+    assert_eq!(site.get(running.addr, "/").await.status, 200, "the new certificate is served");
+
+    std::fs::write(site.scratch.join("cert.pem"), "not a certificate").expect("a broken file");
+    assert!(running.reload_certificates().is_err());
+    assert_eq!(site.get(running.addr, "/").await.status, 200, "the certificate from before stays");
+    stop(running).await;
+}

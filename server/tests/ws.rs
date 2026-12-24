@@ -1033,3 +1033,19 @@ async fn a_command_of_very_many_values_is_refused_before_it_is_parsed() {
     let expected = |id: u64, text: &str| format!(r#"{{"id":{id},"err":"{text}"}}"#);
     assert_eq!(answers, [expected(1, ANSWER_TOO_LARGE), expected(2, ANSWER_UNKNOWN)], "what a string holds is no value");
 }
+
+/// Fragments that never end a message are no sign of life: the silence time runs on.
+#[tokio::test(flavor = "multi_thread")]
+async fn endless_fragments_without_a_whole_message_are_closed_as_silence() {
+    let env = WsEnv::start_with(WsOptions { tune: Some(quick), ..WsOptions::default() }).await;
+    let alice = env.person("alice");
+    let mut socket = env.connect_as(&alice.signed).await;
+    let began = tokio::time::Instant::now();
+    socket.send_frame(TEXT, b"").await;
+    while began.elapsed() < Duration::from_secs(3) {
+        socket.send_frame(CONTINUATION, b"").await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(socket.close_code(ws_env::PATIENCE).await.map(|(code, _)| code), Some(1001));
+    env.eventually("the socket is detached", |e| e.counts(&alice).sockets == 0).await;
+}

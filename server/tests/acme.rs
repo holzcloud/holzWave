@@ -1220,3 +1220,27 @@ async fn an_answer_of_the_authority_over_the_bound_is_refused() {
     assert!(refused.is_err());
     assert_eq!(asked.load(Ordering::SeqCst), 1, "nothing follows the answer that was too large: {refused:?}");
 }
+
+/// A CA that accepts and never answers: the order ends at its time limit.
+#[tokio::test]
+async fn an_order_with_an_authority_that_never_answers_ends_at_the_time_limit() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let base = format!("https://localhost:{}", listener.local_addr().expect("address").port());
+    let held = tokio::spawn(async move {
+        let mut open = Vec::new();
+        while let Ok((stream, _)) = listener.accept().await {
+            open.push(stream);
+        }
+    });
+    let dir = Scratch::new("acme-silent");
+    let settings = AcmeSettings::new(&format!("{base}/dir"), "ops@example.test", &[NAME.to_owned()], None, true, Some(NAME))
+        .expect("settings");
+    let manager = AcmeManager::new(settings, Arc::new(AcmeResolver::new()), &server_key(5), dir.path(), Arc::new(ManualClock::new(now0())))
+        .expect("manager");
+    tokio::time::pause();
+    let began = tokio::time::Instant::now();
+    let refused = manager.order_once().await.expect_err("no answer");
+    held.abort();
+    assert_eq!(refused.sentence(), "the order did not finish within 5 minutes; the certificate in use stays");
+    assert!(began.elapsed() >= acme::ORDER_LIMIT);
+}
