@@ -684,6 +684,11 @@ user ids of the people are kept, put the key file back where `HOLZWAVE_SERVER_KE
 same `public_url`. A volume restored without its key, or with another one, cannot read the authenticator secrets of the people
 who use a password and a code. These commands have not been run by the author on a second host.
 
+A restore brings back everything as it was when the backup was made. Devices and sessions revoked since then work again,
+accounts deleted or disabled since then are back, invitations redeemed since then can be redeemed again, and the passwords
+and recovery codes of that day are in force. After a restore, revoke, disable and delete again what you ended since the
+backup.
+
 ## Updates
 
 Pull the image of the new version (or build the new image from the new source), back up as above, then `docker compose up -d`
