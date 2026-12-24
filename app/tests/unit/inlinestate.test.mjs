@@ -104,6 +104,9 @@ test("a code block of a reply is a command only when it is one clean line", () =
   assert.deepEqual(commandVerdict(`${CLEAN}\r\n`), { kind: "command", text: CLEAN });
   assert.deepEqual(commandVerdict("  git status  "), { kind: "command", text: "git status" });
   assert.deepEqual(commandVerdict("echo héllo"), { kind: "command", text: "echo héllo" });
+  // The selector that chooses how an emoji or a keycap is drawn is seen, so a line that holds one is clean.
+  const drawn = 'git commit -m "\u2714\ufe0f \u2764\ufe0f 1\ufe0f\u20e3"';
+  assert.deepEqual(commandVerdict(drawn), { kind: "command", text: drawn });
   const edge = "a".repeat(MAX_COMMAND);
   assert.deepEqual(commandVerdict(edge), { kind: "command", text: edge });
   const astral = "\u{1f600}".repeat(600);
@@ -139,6 +142,12 @@ test("a code block of a reply is a command only when it is one clean line", () =
     "a lone surrogate": "\ud800",
     "NEL": "a\u0085b",
     "a null byte": "a\u0000b",
+    "a variation selector": "echo a\ufe00b",
+    "a supplementary variation selector": "echo a\u{e0101}",
+    "the emoji selector after a letter": "echo a\ufe0f",
+    "a Hangul filler": "rm a\u3164b",
+    "the combining grapheme joiner": "a\u034fb",
+    "a Mongolian variation selector": "a\u180bb",
   };
   for (const [what, text] of Object.entries(hidden)) assert.deepEqual(commandVerdict(text), { kind: "hidden" }, what);
   // The hidden rule comes before the multi-line rule; ordinary multi-line text stays none.

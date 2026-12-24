@@ -1574,8 +1574,9 @@ sends no key press at all, so the person reads the line at the prompt and presse
 ![Command from description](design/ai-describe.png)
 
 A hidden character is a control character (an escape sequence, a carriage return, a C1 control, DEL), a bidirectional
-control, a zero-width, tag or private-use character, a line or paragraph separator, or a space that is not the plain space.
-A reply gets at most 16 buttons and notes.
+control, a zero-width, tag or private-use character, a line or paragraph separator, a space that is not the plain space, or
+any other character that draws nothing, variation selectors and Hangul fillers among them; the selector that chooses how an
+emoji or a keycap is drawn is not hidden. A reply gets at most 16 buttons and notes.
 
 **Narrow screens (640 px and narrower).** `Insert at prompt` is at least 44 px high, and the prepared message in the composer
 is at least 16 px like all composer text; the context card keeps its own 44 px rules. On a narrow screen the click also shows

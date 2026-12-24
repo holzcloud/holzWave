@@ -91,10 +91,14 @@ const MAX_SCAN = 65536;
 /**
  * A character that is not shown or that changes what is shown: a control character (the line feed and the tab are looked at
  * apart), a format character (bidirectional controls, zero-width and tag characters, the soft hyphen), a private-use character,
- * an unpaired surrogate, a line or paragraph separator, and a space that is not the plain space. Unicode categories, so no list
- * of code points can fall behind.
+ * an unpaired surrogate, a line or paragraph separator, a space that is not the plain space, and every other character that
+ * Unicode says draws nothing (the variation selectors and the Hangul fillers among them). Unicode properties, so no list of
+ * code points can fall behind.
  */
-const HIDDEN = /(?![\n\t ])[\p{Cc}\p{Cf}\p{Co}\p{Cs}\p{Zl}\p{Zp}\p{Zs}]/u;
+const HIDDEN = /(?![\n\t ])[\p{Cc}\p{Cf}\p{Co}\p{Cs}\p{Zl}\p{Zp}\p{Zs}\p{Default_Ignorable_Code_Point}]/u;
+
+/** The emoji selector where it is seen: after a pictograph, and between the base of a keycap and its mark. */
+const DRAWN_SELECTOR = /(\p{Extended_Pictographic})\uFE0F|([#*0-9])\uFE0F(?=\u20E3)/gu;
 
 /**
  * What a code block of a reply is for the button under it: `command` when it is one clean line that may go to a prompt (the
@@ -107,7 +111,7 @@ export function commandVerdict(code: string): Verdict {
   let text = code;
   if (text.endsWith("\r\n")) text = text.slice(0, -2);
   else if (text.endsWith("\n")) text = text.slice(0, -1);
-  if (HIDDEN.test(text)) return { kind: "hidden" };
+  if (HIDDEN.test(text.replace(DRAWN_SELECTOR, "$1$2"))) return { kind: "hidden" };
   if (text.includes("\n") || text.includes("\t")) return { kind: "none" };
   const line = text.replace(/^ +| +$/g, "");
   if (line === "") return { kind: "none" };

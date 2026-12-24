@@ -137,3 +137,4 @@ These are fixed in the source and are not in a release yet. 0.0.2 and earlier do
   acted on this computer, or on the new host, while the pane still showed the old one.
 - An approval card showed some characters that draw nothing, variation selectors among them, as nothing, so a command
   could carry text the person did not see.
+- `Insert at prompt` offered a line of a reply that held characters that draw nothing, such as variation selectors.
