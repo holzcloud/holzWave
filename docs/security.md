@@ -135,6 +135,7 @@ These are fixed in the source and are not in a release yet. 0.0.2 and earlier do
 - A pane title could write a context marker into the line that stands for earlier terminal context in a chat.
 - After the connection of a running pane was removed or pointed at another host, or one of its jump hosts was, the
   assistant's file and command tools acted on this computer, or on another host, while the pane still showed the old one.
+  After a jump host was edited, `wsh` requests and the install of `wsh` were still accepted for such a pane.
 - An approval card showed some characters that draw nothing, variation selectors among them, as nothing, so a command
   could carry text the person did not see.
 - `Insert at prompt` offered a line of a reply that held characters that draw nothing, such as variation selectors.

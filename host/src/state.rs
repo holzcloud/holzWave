@@ -1956,7 +1956,8 @@ impl AppCore {
         use holzwave_ipc::{Cmd, REMOTE_REFUSED};
         let label = lock(&self.routes).live.get(&pane).map(|l| l.to_string()).ok_or(WSH_PANE_GONE)?;
         let profile = self.wsh_profile(pane)?;
-        if !target.is(&profile) {
+        // The second half sees a jump host that was edited, which the connection itself does not show.
+        if !target.is(&profile) || matches!(self.pane_runs(pane), PaneRuns::Elsewhere) {
             return Err(WSH_TARGET_CHANGED.into());
         }
         let (label, view) = match cmd {
@@ -2071,7 +2072,7 @@ impl AppCore {
         let recorded = lock(&self.pane_targets).get(&pane).cloned();
         let profile = self.connections.profile_of(pane).filter(|p| p.kind == ConnectionKind::Ssh);
         let (Some(profile), Some(recorded)) = (profile, recorded) else { return Err(say(INSTALL_NOT_SSH)) };
-        if !recorded.is(&profile) {
+        if !recorded.is(&profile) || matches!(self.pane_runs(pane), PaneRuns::Elsewhere) {
             return Err(say(INSTALL_TARGET_CHANGED));
         }
         let connection = self.connections.session(&profile.id).map_err(|_| say(INSTALL_NO_CONNECTION))?;
@@ -13014,12 +13015,17 @@ mod tests {
         edit_connection(&t, |p| p.jump = Some("bastion".into()));
         started_and_focused(&t, t.remote);
         assert!(t.core.tool_file_target(t.remote).is_some_and(|target| target.remote));
+        let tunnel = crate::wsh_tunnel::tunnel_for(&t.core, t.remote).expect("a ticked connection gets a tunnel");
+        assert_eq!(through(&tunnel, json!({"cmd": "ping"}))["ok"], true);
 
         // The connection of the pane stays as it was; the host in front of it now leads into another network.
         t.core.connections.save(bastion("other.example.invalid"), SecretChange::Keep).expect("saves");
 
         assert!(t.core.tool_file_target(t.remote).is_none(), "the session of the pane goes through the old host");
         assert_eq!(t.core.tool_terminal(t.remote).expect("still readable").label, "another computer");
+        let refused = json!({"ok": false, "message": WSH_TARGET_CHANGED});
+        assert_eq!(through(&tunnel, json!({"cmd": "ping"})), refused, "a path would be read behind the new host");
+        assert_eq!(t.core.wsh_install(t.remote), Err(INSTALL_TARGET_CHANGED.to_owned()));
     }
 
     #[test]
