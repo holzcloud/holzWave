@@ -924,24 +924,29 @@ pub(crate) fn is_hidden(c: char) -> bool {
 
 fn escape(text: &str, keep_lines: bool) -> String {
     let mut out = String::with_capacity(text.len());
-    for c in text.chars() {
+    let mut chars = text.chars();
+    let mut before = None;
+    while let Some(c) = chars.next() {
         match c {
+            '\u{fe0f}' if safetext::takes_presentation(before, chars.clone().next()) => out.push(c),
             '\\' => out.push_str("\\\\"),
             '\n' if keep_lines => out.push('\n'),
             '\t' if keep_lines => out.push('\t'),
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
-            c if is_hidden(c) => out.push_str(&format!("\\u{{{:x}}}", u32::from(c))),
+            // A card also spells out the letters and marks that draw nothing, which other places keep.
+            c if is_hidden(c) || safetext::in_ranges(c, safetext::UNSEEN) => out.push_str(&format!("\\u{{{:x}}}", u32::from(c))),
             c => out.push(c),
         }
+        before = Some(c);
     }
     out
 }
 
 /// `text` as the card shows a one-line value: a backslash is doubled, a line break, carriage return and tab are
-/// written `\n`, `\r` and `\t`, and every other control, direction, zero-width, format and tag character is written
-/// `\u{hex}`. Two different texts never give the same output.
+/// written `\n`, `\r` and `\t`, and every other control, direction, zero-width, format and tag character, and every other
+/// one that draws nothing ([`safetext::UNSEEN`]), is written `\u{hex}`. Two different texts never give the same output.
 pub fn visible(text: &str) -> String {
     escape(text, false)
 }

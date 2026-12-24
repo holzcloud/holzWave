@@ -146,12 +146,6 @@ fn invisible_rule(c: char) -> Option<usize> {
     own.or_else(|| safetext::is_invisible(c).then_some(ZERO_WIDTH))
 }
 
-/// Whether U+FE0F after `before` and in front of `after` changes what is seen: it follows an emoji, or it makes a
-/// keycap of a digit, `#` or `*`.
-fn takes_presentation(before: Option<char>, after: Option<char>) -> bool {
-    before.is_some_and(|c| safetext::in_ranges(c, safetext::EMOJI) && (!c.is_ascii() || after == Some('\u{20e3}')))
-}
-
 /// How many parameter characters of a control sequence are consumed before the scan gives up on its final byte.
 const MAX_CSI_PARAMS: usize = 256;
 
@@ -317,7 +311,7 @@ fn sanitise_into(text: &str, tally: &mut Tally) -> String {
                 tally.add(CONTROL_CHARS);
             }
             '\u{fe0f}' => {
-                if takes_presentation(out.chars().next_back(), chars.clone().next()) {
+                if safetext::takes_presentation(out.chars().next_back(), chars.clone().next()) {
                     out.push(c);
                 } else {
                     tally.add(ZERO_WIDTH);

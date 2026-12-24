@@ -85,6 +85,14 @@ pub const VARIATION_SELECTORS: &[(u32, u32)] = &[
     (0x180B, 0x180D), (0x180F, 0x180F), (0xFE00, 0xFE0F), (0xE0100, 0xE01EF),
 ];
 
+/// The default-ignorable characters that are letters or marks and no format characters: the combining grapheme joiner, the
+/// Hangul fillers, the Khmer inherent vowels and the variation selectors. Text keeps them; a card spells them out.
+#[rustfmt::skip]
+pub const UNSEEN: &[(u32, u32)] = &[
+    (0x034F, 0x034F), (0x115F, 0x1160), (0x17B4, 0x17B5), (0x180B, 0x180D), (0x180F, 0x180F), (0x3164, 0x3164),
+    (0xFE00, 0xFE0F), (0xFFA0, 0xFFA0), (0xE0100, 0xE01EF),
+];
+
 /// The characters with the property `Emoji`.
 #[rustfmt::skip]
 pub const EMOJI: &[(u32, u32)] = &[
@@ -142,6 +150,12 @@ pub fn in_ranges(c: char, ranges: &[(u32, u32)]) -> bool {
     let c = u32::from(c);
     let after = ranges.partition_point(|&(first, _)| first <= c);
     after > 0 && c <= ranges[after - 1].1
+}
+
+/// Whether U+FE0F after `before` and in front of `after` changes what is seen: it follows an emoji, or it makes a keycap of
+/// a digit, `#` or `*`.
+pub(crate) fn takes_presentation(before: Option<char>, after: Option<char>) -> bool {
+    before.is_some_and(|c| in_ranges(c, EMOJI) && (!c.is_ascii() || after == Some(KEYCAP)))
 }
 
 /// Whether `c` is a format character, a line or paragraph separator or a reserved default-ignorable code point.
