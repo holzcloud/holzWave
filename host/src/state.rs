@@ -1071,9 +1071,10 @@ pub struct AppCore {
     /// Where the saved SSH connection of each running pane pointed when the pane started, so that a connection edited
     /// afterwards to another host is never answered for as the old one (see [`crate::wsh_tunnel::Target`]).
     pane_targets: Mutex<HashMap<PaneId, crate::wsh_tunnel::Target>>,
-    /// The saved connection, of any kind, that each pane was started on, as it was then. The program of a pane stays where it
-    /// was started whatever is done to the list of connections afterwards (see [`AppCore::pane_runs`]).
-    pane_places: Mutex<HashMap<PaneId, Profile>>,
+    /// The saved connection, of any kind, that each pane was started on, with the jump hosts in front of it, as they were
+    /// then. The program of a pane stays where it was started whatever is done to the list of connections afterwards (see
+    /// [`AppCore::pane_runs`]).
+    pane_places: Mutex<HashMap<PaneId, Vec<Profile>>>,
     /// The resource folder of the app, where the bundled `wsh` builds for Linux hosts are (set once at start; none in a test
     /// and in a build made without them).
     resource_dir: Mutex<Option<PathBuf>>,
@@ -2111,7 +2112,8 @@ impl AppCore {
     /// `LOCAL_HOST` for every other pane (and for no pane, and for one the app does not know).
     fn history_host(&self, pane: Option<PaneId>) -> String {
         // Where the pane was started comes first: that is where the command ran, whatever became of the connection.
-        let runs = pane.and_then(|pane| lock(&self.pane_places).get(&pane).cloned().or_else(|| self.connections.profile_of(pane)));
+        let started = |pane| lock(&self.pane_places).get(&pane).and_then(|route| route.first().cloned());
+        let runs = pane.and_then(|pane| started(pane).or_else(|| self.connections.profile_of(pane)));
         runs.map_or_else(|| LOCAL_HOST.to_owned(), |p| host_label(&p))
     }
 
@@ -3827,15 +3829,16 @@ impl AppCore {
     }
 
     /// The saved connection `pane` runs on. What the pane was started on decides: a connection removed or pointed to
-    /// another host afterwards moves no program, so such a pane is neither the connection nor this computer.
+    /// another host afterwards, or one of its jump hosts, moves no program, so such a pane is neither the connection nor
+    /// this computer.
     fn pane_runs(&self, pane: PaneId) -> PaneRuns {
         let saved = self.connections.profile_of(pane);
+        let route = saved.as_ref().map(|saved| self.connections.route_of(&saved.id)).unwrap_or_default();
+        let same = |(then, now): (&Profile, &Profile)| then.kind == now.kind && crate::wsh_tunnel::Target::of(then).is(now);
         match (lock(&self.pane_places).get(&pane), saved) {
             (None, None) => PaneRuns::Unsaved,
             (None, Some(saved)) => PaneRuns::On(Box::new(saved)),
-            (Some(started), Some(saved))
-                if saved.kind == started.kind && crate::wsh_tunnel::Target::of(started).is(&saved) =>
-            {
+            (Some(started), Some(saved)) if started.len() == route.len() && started.iter().zip(&route).all(same) => {
                 PaneRuns::On(Box::new(saved))
             }
             (Some(_), _) => PaneRuns::Elsewhere,
@@ -4191,12 +4194,12 @@ impl AppCore {
         // A pane that starts again starts over. Read before the connection is made up: a connection removed in between
         // leaves a pane that is taken for another computer, never one taken for this one.
         lock(&self.pane_places).remove(&pane);
-        let started = self.connections.profile_of(pane);
+        let started = self.connections.profile_of(pane).map(|profile| self.connections.route_of(&profile.id));
         let applied = self.connections.apply(pane, spec);
         if applied.is_ok()
-            && let Some(profile) = started
+            && let Some(route) = started
         {
-            lock(&self.pane_places).insert(pane, profile);
+            lock(&self.pane_places).insert(pane, route);
         }
         match applied {
             // The pane is a local shell then, so what it was already told (its sandbox) stays after the new line.
@@ -12996,6 +12999,27 @@ mod tests {
         let terminal = t.core.tool_terminal(t.remote).expect("the terminal can still be read");
         assert!(terminal.remote);
         assert_eq!(terminal.label, "another computer");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_pane_whose_jump_host_was_edited_to_another_machine_offers_the_tools_no_machine_to_act_on() {
+        let t = ticked(&[]);
+        let bastion = |host: &str| Profile {
+            user: "holz".into(),
+            key_path: "/nonexistent/holzwave-test-key".into(),
+            ..Profile::new("bastion", "bastion", host)
+        };
+        t.core.connections.save(bastion("bastion.example.invalid"), SecretChange::Keep).expect("saves");
+        edit_connection(&t, |p| p.jump = Some("bastion".into()));
+        started_and_focused(&t, t.remote);
+        assert!(t.core.tool_file_target(t.remote).is_some_and(|target| target.remote));
+
+        // The connection of the pane stays as it was; the host in front of it now leads into another network.
+        t.core.connections.save(bastion("other.example.invalid"), SecretChange::Keep).expect("saves");
+
+        assert!(t.core.tool_file_target(t.remote).is_none(), "the session of the pane goes through the old host");
+        assert_eq!(t.core.tool_terminal(t.remote).expect("still readable").label, "another computer");
     }
 
     #[test]

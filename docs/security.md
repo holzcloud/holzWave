@@ -133,8 +133,8 @@ These are fixed in the source and are not in a release yet. 0.0.2 and earlier do
   server: an approval asked before it stayed valid.
 - Some invisible characters reached an AI provider, and a key split by one of them was not redacted.
 - A pane title could write a context marker into the line that stands for earlier terminal context in a chat.
-- After the connection of a running pane was removed or pointed at another host, the assistant's file and command tools
-  acted on this computer, or on the new host, while the pane still showed the old one.
+- After the connection of a running pane was removed or pointed at another host, or one of its jump hosts was, the
+  assistant's file and command tools acted on this computer, or on another host, while the pane still showed the old one.
 - An approval card showed some characters that draw nothing, variation selectors among them, as nothing, so a command
   could carry text the person did not see.
 - `Insert at prompt` offered a line of a reply that held characters that draw nothing, such as variation selectors.

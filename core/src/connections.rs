@@ -24,7 +24,7 @@ use crate::pane::PaneSpec;
 use crate::platform::Os;
 use crate::pool::{Connection, SessionPool};
 use crate::persist::{backup_bad, read_limited, write_atomic_private};
-use crate::profiles::{Auth, Kind, Profile, Profiles, keep_unread, no_connection};
+use crate::profiles::{Auth, Kind, MAX_JUMPS, Profile, Profiles, keep_unread, no_connection};
 use crate::secret_targets::SecretTargets;
 use crate::secrets::SecretStore;
 use crate::ssh::{HostKeyAnswer, HostKeyRound, PromptAnswer, PromptRound, Prompter, SshAuth, SshTarget};
@@ -483,6 +483,14 @@ impl Connections {
     pub fn profile_of(&self, pane: PaneId) -> Option<Profile> {
         let id = self.panes().get(&pane).cloned()?;
         self.profiles().get(&id).cloned()
+    }
+
+    /// The connection `id` and the jump hosts in front of it, nearest first, as they are saved now. Empty for an unknown
+    /// id and never longer than a login may be.
+    pub fn route_of(&self, id: &str) -> Vec<Profile> {
+        let profiles = self.profiles();
+        let next = |p: &&Profile| p.jump.as_deref().and_then(|jump| profiles.get(jump));
+        std::iter::successors(profiles.get(id), next).take(MAX_JUMPS + 1).cloned().collect()
     }
 
     /// Turn `spec` into the pane of connection `pane` is assigned to. A pane without one is left as it is. Fails when
