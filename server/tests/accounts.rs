@@ -1150,3 +1150,21 @@ fn the_bootstrap_token_lives_one_hour() {
     f.clock.set(NOW + 3_599);
     f.accounts.redeem_bootstrap(&token, &person("a", "A"), None, ok).expect("one second before the end");
 }
+
+#[test]
+fn only_so_many_invitations_are_open_at_once() {
+    let f = fixture("accounts-invite-cap");
+    let root = first_admin(&f);
+    for _ in 0..holzwave_server::accounts::MAX_OPEN_INVITATIONS {
+        f.accounts.invite_create(root.id, None, None, Role::Member).expect("invite");
+    }
+    assert_eq!(
+        f.accounts.invite_create(root.id, None, None, Role::Member).expect_err("full"),
+        AccountError::TooManyInvitations
+    );
+    assert_eq!(
+        f.accounts.create_account(root.id, None, "late", "Late", Role::Member).expect_err("full"),
+        AccountError::TooManyInvitations
+    );
+    assert_eq!(f.store.read(|tx| tx.account_list()).expect("accounts").len(), 1, "a refused invitation makes no account");
+}

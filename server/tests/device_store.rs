@@ -816,6 +816,13 @@ fn a_grant_is_stored_by_hashes_found_by_either_decided_once_and_taken_once() {
     assert!(store.write(|tx| tx.grant_approve(gone.id, carol.id, NOW + 1)).expect("approve"));
     store.write(|tx| tx.account_delete(carol.id)).expect("delete");
     assert_eq!(store.read(|tx| tx.grant_by_device_code(&gone_code.hash())).expect("find"), None, "deleted with the account");
+
+    // An approver that was disabled afterwards: the grant is not taken.
+    let (off_code, _, off) = grant(&store, "off", "192.0.2.8", NOW);
+    let dan = make(&store, "dan", Role::Member);
+    assert!(store.write(|tx| tx.grant_approve(off.id, dan.id, NOW + 1)).expect("approve"));
+    store.write(|tx| tx.account_set_state(dan.id, AccountState::Disabled)).expect("disable");
+    assert_eq!(store.write(|tx| tx.grant_take(&off_code.hash(), NOW + 2)).expect("take"), None);
 }
 
 #[test]
