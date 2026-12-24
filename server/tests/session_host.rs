@@ -137,6 +137,16 @@ impl Rec {
     }
 }
 
+/// Lets a held client go when it is dropped. A test that holds a client and then fails would otherwise never end: its
+/// host, while it is dropped, waits for the reader that is blocked in that client. Declare it after the host.
+struct Release(Arc<Rec>);
+
+impl Drop for Release {
+    fn drop(&mut self) {
+        self.0.hold.store(false, Ordering::SeqCst);
+    }
+}
+
 impl Attachment for Rec {
     fn snapshot_chunk(&self, _session: u32, seq: u32, bytes: &[u8]) -> bool {
         assert!(bytes.len() <= CHUNK_BYTES, "a chunk is at most {CHUNK_BYTES} bytes");
@@ -1172,8 +1182,9 @@ fn ending_a_running_session_kills_its_program_once_and_an_unknown_id_is_not_foun
 
 #[test]
 fn an_attachment_whose_tap_overflows_is_told_to_resync_and_the_others_and_the_session_are_not_affected() {
-    // 64 bursts of 64 KiB, 10 ms apart: 4 MiB against a queue of 128 KiB per attachment.
-    let flood = "i=0; while [ $i -lt 64 ]; do yes abcdefghijklmnopqrstuvwxyz | head -c 65536; sleep 0.01; i=$((i+1)); done; echo finished; sleep 60";
+    // 64 bursts of 8 KiB, 30 ms apart: 512 KiB against a queue of 128 KiB per attachment. The held client overflows four
+    // times over; a client that reads has 16 bursts, half a second, of slack, so that a busy machine does not overflow it.
+    let flood = "i=0; while [ $i -lt 64 ]; do yes abcdefghijklmnopqrstuvwxyz | head -c 8192; sleep 0.03; i=$((i+1)); done; echo finished; sleep 60";
     let programs = Programs::new(flood);
     let host = SessionHost::start(
         programs.clone(),
@@ -1182,6 +1193,7 @@ fn an_attachment_whose_tap_overflows_is_told_to_resync_and_the_others_and_the_se
     );
     let slow = Rec::new();
     slow.hold.store(true, Ordering::SeqCst);
+    let _release = Release(slow.clone());
     let fast = Rec::new();
     let id = started(&host, &slow);
     // The slow client's reader blocks in its first live push, so its queue fills.

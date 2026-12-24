@@ -363,6 +363,8 @@ async fn race_a_sign_in_against_a_sign_out_never_ends_with_a_live_session_and_a_
                 assert!(Instant::now() < deadline, "round {round}: nobody is left and the store stays open");
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
+            // The line is written after the store turns locked: wait for it, then give a second one the time to show up.
+            env.eventually("the lock line", || env.lock_lines() > before).await;
             tokio::time::sleep(Duration::from_millis(40)).await;
             assert_eq!(env.live_sessions(&alice), 0, "round {round}");
             assert_eq!(env.lock_lines() - before, 1, "round {round}: one line for two sessions ending together");
