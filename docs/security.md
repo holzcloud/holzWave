@@ -138,3 +138,5 @@ These are fixed in the source and are not in a release yet. 0.0.2 and earlier do
 - An approval card showed some characters that draw nothing, variation selectors among them, as nothing, so a command
   could carry text the person did not see.
 - `Insert at prompt` offered a line of a reply that held characters that draw nothing, such as variation selectors.
+- A pane stayed shared with the AI chat when the provider's interface or the path of its address was changed, although
+  a gateway path picks the account and the service behind it.

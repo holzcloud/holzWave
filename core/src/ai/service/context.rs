@@ -7,7 +7,7 @@
 //! Terminal and file text reaches a provider in four steps, and each step is a call of [`AiService`](super::AiService):
 //!
 //! 1. **share**: the user shares a pane for a chat. The service records the pane against the chat and the route (the
-//!    profile, the model and the origin of the base address). The record is the permission to read that pane into an
+//!    profile, the model, the wire and the base address). The record is the permission to read that pane into an
 //!    offer; nothing is read yet.
 //! 2. **preview**: the service reads the kinds the user asked for through a [`ContextSource`], hands the text to the
 //!    gate and answers an [`OfferView`]: labels, sizes and what the gate removed. The view has no text member.
@@ -238,15 +238,15 @@ impl std::error::Error for ContextRefusal {}
 
 // ---- the route ------------------------------------------------------------------------------------------------------
 
-/// The route a share is bound to: the provider profile, the model and the scope of its base address. A call on another
-/// route removes the share, so a different provider, model or address asks again.
+/// The route a share is bound to: the provider profile, the model, the wire and the base address. A call on another
+/// route removes the share, so a different provider, model, wire or address asks again.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ShareKey {
     /// The profile id, or the id of a registered provider.
     pub profile: String,
     /// The model.
     pub model: String,
-    /// The origin (scheme, host and port) of the base address, or a fixed word for a registered provider.
+    /// The wire and the base address, or a fixed word for a registered provider.
     pub scope: String,
 }
 

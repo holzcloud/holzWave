@@ -948,7 +948,7 @@ first) and the results of the tool calls you allowed on their own cards, and not
 only after you share that pane: every send shows chips with exactly what goes out, the page never holds the text of a
 chip, and secrets of known shapes are replaced by a marker before the preview. That is best effort and no guarantee: a
 secret in another form can still be sent. A pane is shared once, and the sharing ends when you change the provider,
-the model or the address, and when the pane or the chat closes. `ai_local_context` decides whether a provider on this
+the model, the interface or the address, and when the pane or the chat closes. `ai_local_context` decides whether a provider on this
 computer, or the Apple model, asks the same way (`ask`, the default) or not (`auto`), and `ai_local_only` refuses
 every destination that leaves the computer. Provider keys are in the operating system keychain only, are never shown
 again, are bound to the address they were saved for and are never synced. `ai.json` holds the providers without keys.

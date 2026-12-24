@@ -664,6 +664,12 @@ impl Inner {
 /// The scope word of a provider that was registered by id: it has no base address.
 const REGISTERED_SCOPE: &str = "registered";
 
+/// The address part of a route: the wire and the base address as the profile holds them. The origin alone is not enough:
+/// on a gateway the path picks the account and the service behind it.
+fn address_scope(profile: &Profile) -> String {
+    format!("{} {}", profile.wire.tag(), profile.base_url)
+}
+
 /// What a context call knows about its route before it looks at the destination: no lookup and no keychain.
 struct ContextRoute {
     profile: String,
@@ -696,9 +702,9 @@ impl Inner {
         }
         let found = lock(&self.config).config.get(profile).cloned();
         let found = found.ok_or(ServiceError::Profile(ProfileError::UnknownProfile))?;
-        let address = found.address().map_err(|_| ServiceError::Context(ContextRefusal::Destination))?;
+        found.address().map_err(|_| ServiceError::Context(ContextRefusal::Destination))?;
         let model = pick_model(&[requested, pinned, Some(found.model.as_str())]).unwrap_or_default();
-        let key = ShareKey { profile: profile.to_owned(), model: model.clone(), scope: address.scope };
+        let key = ShareKey { profile: profile.to_owned(), model: model.clone(), scope: address_scope(&found) };
         Ok(ContextRoute { profile: profile.to_owned(), model, key, target: RouteTarget::Profile(Box::new(found)) })
     }
 

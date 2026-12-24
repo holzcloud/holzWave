@@ -520,6 +520,36 @@ fn a_pane_share_ends_on_every_change_of_route_and_on_every_close() {
                 rig.service().save_profile(back).expect("the profile is back");
             },
         ),
+        (
+            "another path of the address",
+            |rig, chat, _| {
+                let mut moved = local_input(rig.fake(), "test-model");
+                moved.id = Some(PROFILE.to_owned());
+                moved.base_url = format!("{}/other/v1", rig.fake().base());
+                rig.service().save_profile(moved).expect("a moved profile");
+                rig.service().context_state(chat, PANE, Some(PROFILE), None).expect("a state");
+            },
+            |rig, _, _| {
+                let mut back = local_input(rig.fake(), "test-model");
+                back.id = Some(PROFILE.to_owned());
+                rig.service().save_profile(back).expect("the profile is back");
+            },
+        ),
+        (
+            "another wire",
+            |rig, chat, _| {
+                let mut other = local_input(rig.fake(), "test-model");
+                other.id = Some(PROFILE.to_owned());
+                other.wire = Some(Wire::OpenAiResponses);
+                rig.service().save_profile(other).expect("another wire");
+                rig.service().context_state(chat, PANE, Some(PROFILE), None).expect("a state");
+            },
+            |rig, _, _| {
+                let mut back = local_input(rig.fake(), "test-model");
+                back.id = Some(PROFILE.to_owned());
+                rig.service().save_profile(back).expect("the profile is back");
+            },
+        ),
         ("chat closed", |rig, chat, _| rig.service().chat_closed(chat), |_, _, _| {}),
         (
             "chat deleted",
