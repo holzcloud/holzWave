@@ -1268,8 +1268,13 @@ applies to the whole file before anything is used:
   `ENV`, `IFS`, `PATH`), not one the app sets itself (`KUBECONFIG`, `TALOSCONFIG`, `AZURE_CONFIG_DIR`, `GAMCFGDIR`,
   `GAMCFGSECTION`) and not one that makes a tool start another program or read another start file (`BROWSER`, `EDITOR`,
   `VISUAL`, `PAGER`, `SHELL`, `SHELLOPTS`, `BASHOPTS`, `PROMPT_COMMAND`, `ZDOTDIR`, `HOME`, `XDG_CONFIG_HOME`,
-  `KUBE_EDITOR`, `KUBECTL_EXTERNAL_DIFF`, `AZURE_EXTENSION_DIR`, `SSLKEYLOGFILE`); names are compared without regard to case,
-  because Windows does, so the file is valid on every platform or on none;
+  `KUBE_EDITOR`, `KUBECTL_EXTERNAL_DIFF`, `AZURE_EXTENSION_DIR`, `SSLKEYLOGFILE`, `COMSPEC`, `SYSTEMROOT`, `WINDIR`,
+  `PATHEXT`, `AZ_PYTHON`, `CLOUDSDK_PYTHON`, `AZURE_EXTENSION_INDEX_URL`, `AZURE_EXTENSION_USE_DYNAMIC_INSTALL`,
+  `AWS_CONFIG_FILE`, `AWS_SHARED_CREDENTIALS_FILE`, `KUBERC`, `TALOS_EDITOR`, `PERL5OPT`, `PERL5LIB`, `RUBYOPT`,
+  `RUBYLIB`, `JAVA_TOOL_OPTIONS`, `JDK_JAVA_OPTIONS`, `_JAVA_OPTIONS`) and not one that switches the check of a TLS
+  certificate off (`AZURE_CLI_DISABLE_CONNECTION_VERIFICATION`, `ADAL_PYTHON_SSL_NO_VERIFY`); names are compared without
+  regard to case, because Windows does, so the file is valid on every platform or on none. Set in your own environment,
+  these variables still reach a tool;
 - a plain value is not a path: it does not start with `/`, `~/`, two backslashes or a drive letter and a separator. Paths of
   one computer belong in `integration_local.json`;
 - a value holds no control, direction, zero-width or other invisible character;

@@ -65,10 +65,12 @@ pub const MAX_SECRET: usize = 1024;
 /// Names that a synced profile may not set because they make a tool, a pager or the shell of a pane start another
 /// program, read another start-up file or load another piece of code (a tool opens the editor for a diff, a pager
 /// runs a command, the shell reads the file `ZDOTDIR` names, `AZURE_EXTENSION_DIR` is Python code the Azure tool
-/// imports, `SSLKEYLOGFILE` writes the keys of every connection to a file). They are refused in the values and the
+/// imports, `SSLKEYLOGFILE` writes the keys of every connection to a file, `ComSpec`, `SystemRoot` and `PATHEXT` steer
+/// what a Windows batch file starts, `KUBERC` and the AWS files can name commands, the Perl, Ruby and Java options load
+/// code into every such program of a shell pane) or that switch the check of a TLS certificate off. They are refused in the values and the
 /// secret names of a synced profile only: the runner's own deny rule ([`EnvPolicy::is_denied`]) leaves them alone, so
 /// the person's own `EDITOR` or `HOME` still reaches the child from the inherited environment.
-pub const PROGRAM_NAMES: [&str; 15] = [
+pub const PROGRAM_NAMES: [&str; 36] = [
     "BROWSER",
     "EDITOR",
     "VISUAL",
@@ -84,6 +86,27 @@ pub const PROGRAM_NAMES: [&str; 15] = [
     "KUBECTL_EXTERNAL_DIFF",
     "AZURE_EXTENSION_DIR",
     "SSLKEYLOGFILE",
+    "COMSPEC",
+    "SYSTEMROOT",
+    "WINDIR",
+    "PATHEXT",
+    "AZURE_CLI_DISABLE_CONNECTION_VERIFICATION",
+    "ADAL_PYTHON_SSL_NO_VERIFY",
+    "AZURE_EXTENSION_INDEX_URL",
+    "AZURE_EXTENSION_USE_DYNAMIC_INSTALL",
+    "AZ_PYTHON",
+    "CLOUDSDK_PYTHON",
+    "AWS_CONFIG_FILE",
+    "AWS_SHARED_CREDENTIALS_FILE",
+    "KUBERC",
+    "TALOS_EDITOR",
+    "PERL5OPT",
+    "PERL5LIB",
+    "RUBYOPT",
+    "RUBYLIB",
+    "JAVA_TOOL_OPTIONS",
+    "JDK_JAVA_OPTIONS",
+    "_JAVA_OPTIONS",
 ];
 
 /// The names the app sets itself from its own state (the isolation of a pane, the pinned selection). The runner refuses
