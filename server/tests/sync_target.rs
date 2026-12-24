@@ -1198,3 +1198,71 @@ async fn an_answer_that_is_not_taken_is_dropped_after_the_body_time() {
     let taken = held.remove(0).into_body().collect().await;
     assert!(taken.is_err(), "what was not taken in time is gone");
 }
+
+/// A request body whose second half is sent when the test says so.
+struct Halves {
+    first: Option<axum::body::Bytes>,
+    /// Told when the server waits for the second half, which it does only after it knows who is asking.
+    waiting: Option<tokio::sync::oneshot::Sender<()>>,
+    rest: Option<tokio::sync::oneshot::Receiver<axum::body::Bytes>>,
+}
+
+impl hyper::body::Body for Halves {
+    type Data = axum::body::Bytes;
+    type Error = std::convert::Infallible;
+
+    fn poll_frame(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Result<hyper::body::Frame<Self::Data>, Self::Error>>> {
+        use std::task::Poll;
+        if let Some(first) = self.first.take() {
+            return Poll::Ready(Some(Ok(hyper::body::Frame::data(first))));
+        }
+        if let Some(waiting) = self.waiting.take() {
+            let _ = waiting.send(());
+        }
+        let Some(rest) = self.rest.as_mut() else { return Poll::Ready(None) };
+        std::pin::Pin::new(rest).poll(cx).map(|sent| {
+            self.rest = None;
+            sent.ok().map(|bytes| Ok(hyper::body::Frame::data(bytes)))
+        })
+    }
+}
+
+/// An upload is checked when it starts and written when its last byte is there: what ended in between stores nothing.
+#[tokio::test]
+async fn an_upload_that_outlives_its_account_or_its_device_stores_nothing() {
+    use tower::ServiceExt as _;
+    let env = ApiEnv::new();
+    let body = blob(1, 7, 1000);
+    for case in ["deleted", "disabled", "revoked"] {
+        let who = person(&env, case).await;
+        let account = who.who.account;
+        let mut request = put_if_absent("files/settings.json.hwx", &who.token, Vec::new()).build();
+        request.headers_mut().remove("content-length");
+        let (waiting_sender, waiting) = tokio::sync::oneshot::channel();
+        let (rest_sender, rest) = tokio::sync::oneshot::channel();
+        let (first, second) = body.split_at(500);
+        *request.body_mut() = axum::body::Body::new(Halves {
+            first: Some(first.to_vec().into()),
+            waiting: Some(waiting_sender),
+            rest: Some(rest),
+        });
+        let upload = tokio::spawn(env.router().oneshot(request));
+        waiting.await.expect("the server reads the body");
+
+        let ended = env.app.store.write(|tx| match case {
+            "deleted" => tx.account_delete(account),
+            "disabled" => tx.account_set_state(account, holzwave_server::store::AccountState::Disabled),
+            _ => tx.device_revoke(account, who.device_id).map(|gone| assert!(gone)),
+        });
+        ended.expect("ended");
+        rest_sender.send(second.to_vec().into()).expect("the upload still waits");
+
+        let answer = upload.await.expect("the request ends").expect("the router never fails");
+        assert_eq!(answer.status(), 401, "{case}");
+        let stored = env.app.store.read(|tx| tx.blob_list(account, "files/")).expect("the list");
+        assert!(stored.is_empty(), "{case}: nothing is kept");
+    }
+}

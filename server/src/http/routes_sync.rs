@@ -49,6 +49,7 @@ use super::routes_auth::{Refusal, answer, blocking};
 use super::routes_files::{Permit, Slots};
 use super::routes_me::no_content;
 use crate::limits::SYNC_BODY_TIMEOUT;
+use crate::store::StoreError;
 use crate::sync_target::{self, BlobPath, Bounds, Folder, Written};
 
 const ENSURE: &str = "/sync/v1/ensure/";
@@ -270,10 +271,18 @@ async fn put_route(
         Ok(Err(ReadError::TooLarge)) => return Err(Refusal(ApiError::TooLarge)),
         Ok(Err(ReadError::Broken)) | Err(_) => return Err(bad()),
     };
-    let (account, now) = (who.account.id, app.clock.unix());
-    let written = blocking(move || app.store.write(|tx| sync_target::put(tx, account, &path, &bytes, &cond, &bounds, now)))
-        .await?
-        .map_err(|_| busy())?;
+    let (account, token, now) = (who.account.id, who.token_hash, app.clock.unix());
+    // The body may have taken long: the device and its account are looked at again in the transaction that writes, so
+    // that nothing is kept for one that was deleted, disabled or revoked meanwhile.
+    let written = blocking(move || {
+        app.store.write(|tx| match tx.device_lookup(&token, now)? {
+            Some(_) => sync_target::put(tx, account, &path, &bytes, &cond, &bounds, now).map(Some),
+            None => Ok::<_, StoreError>(None),
+        })
+    })
+    .await?
+    .map_err(|_| busy())?
+    .ok_or(Refusal(ApiError::Invalid))?;
     let (status, etag) = match written {
         Written::Created(etag) => (StatusCode::CREATED, etag),
         Written::Replaced(etag) => (StatusCode::OK, etag),
