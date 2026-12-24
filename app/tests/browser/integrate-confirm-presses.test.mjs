@@ -4,12 +4,13 @@
 // appearing, a click a script made and a key a script made are ignored, Deny works at any time for a real press, and Escape with the
 // focus inside the card denies and hands the keyboard back to the terminal. The card never takes the focus when it appears.
 import assert from "node:assert/strict";
-import { HASH, TICKET, allow, calls, cardNode, gone, modeOf, openConfirm, outcome, show, wait } from "./integrate-confirm-lib.mjs";
+import { HASH, TICKET, allow, calls, cardNode, gone, modeOf, openConfirm, outcome, prodCard, show, wait } from "./integrate-confirm-lib.mjs";
 
 export default async function ({ engine, page, url, errors }) {
   page.setDefaultTimeout(5000);
   await an_early_scripted_or_keyboard_synthetic_press_is_ignored(page, url);
   await escape_denies_and_returns_the_focus(page, url, engine);
+  await a_held_key_is_one_press(page, url);
   assert.deepEqual(errors, [], "the page reported errors");
 }
 
@@ -100,4 +101,28 @@ async function escape_denies_and_returns_the_focus(page, url, engine) {
   await outcome(page);
   await page.waitForFunction(() => document.querySelector("section.ic") === null);
   assert.equal(await listed(), false, "the entry is gone with the card");
+}
+
+// The system repeats the key down of a held key, and a button clicks on each. That is one press, not the two that production wants.
+async function a_held_key_is_one_press(page, url) {
+  await openConfirm(page, url, { cards: { "kube/delete_pod": prodCard() } });
+  await page.waitForSelector(".block-integration .ig-table tbody tr");
+  await show(page);
+  await wait(page, 600);
+  await page.evaluate(() => document.querySelector("section.ic .ic-yes").focus());
+
+  await page.keyboard.down("Enter");
+  assert.equal(await modeOf(page), "armed", "the first key down arms the card");
+  await wait(page, 700);
+  await page.keyboard.down("Enter");
+  await page.keyboard.down("Enter");
+  await wait(page, 100);
+  assert.equal((await calls(page, "integration_confirm")).length, 0, "a held key sent nothing");
+  assert.equal(await modeOf(page), "armed");
+
+  // Let go and press again: that is the second press.
+  await page.keyboard.up("Enter");
+  await page.keyboard.press("Enter");
+  assert.equal((await outcome(page)).kind, "done");
+  assert.deepEqual(await calls(page, "integration_confirm"), [{ ticket: TICKET, hash: HASH }]);
 }

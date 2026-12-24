@@ -162,6 +162,10 @@ function build(item: Item, count: number, index: number): HTMLElement {
     no.addEventListener("click", (e) => step(item, { type: "deny", trusted: e.isTrusted }));
     no.disabled = item.mode === "sending";
     if (card !== null && yes !== null) {
+      // The system repeats the key down of a held key and a button clicks on each one: a held key is one press.
+      yes.addEventListener("keydown", (e) => {
+        if (e.repeat) e.preventDefault();
+      });
       yes.addEventListener("click", (e) =>
         step(item, { type: "allow", now: Date.now(), shownAt: item.shownAt, armedAt: item.armedAt, trusted: e.isTrusted, production: card.production !== null }),
       );

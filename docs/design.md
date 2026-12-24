@@ -2169,6 +2169,7 @@ covers) is `cannot`.
 | `Space`, `Enter` on a button | decides |
 | `Escape` with the focus inside the card | denies (the ticket is cancelled) and returns the focus to the terminal pane that had it; `Escape` elsewhere does nothing to the card |
 | a press on `Allow once` within half a second of the card appearing, also of a card drawn again after a changed request, and a second press on an armed card within half a second of the first | ignored (a click aimed at what moved cannot allow an action) |
+| the repeats of a key that is held down on `Allow once` | ignored: a held key is one press, so it cannot make the second press on production |
 | a click or key press made by a script | ignored; `Deny` works at any time for a real press |
 | the palette entry `Answer the integration request` | moves the keyboard to `Deny`; the entry is there only while a card waits |
 
