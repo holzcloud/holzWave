@@ -290,7 +290,8 @@ store and makes a new recovery code.
 
 ## Sessions and limits
 
-A session ends after 30 minutes without input or a day in total, and changing a credential asks for a sign-in within the last
+What has ended (sessions, device requests, invitations, devices and failure counts) is removed from the database at start and
+hourly. A session ends after 30 minutes without input or a day in total, and changing a credential asks for a sign-in within the last
 5 minutes; the keys `sessions.idle`, `sessions.absolute` and `sessions.step_up` change these. A person has at most eight
 sockets, 64 panes (the default), two uploads and eight downloads at a time; the socket of an app that shows remote sessions
 counts as one of the eight, and a remote session as one of the 64 panes. Every size, rate and time of the server has a name, a
@@ -310,6 +311,10 @@ Known limits of this rule, calculated and not measured. With many addresses gues
 nearly every attempt, and the owner of the name then gets in with a password only by chance; a passkey or single sign-on still
 works. Someone who already knows the password and guesses one-time codes from many addresses has a chance of about 2.6 % per day
 to hit one. A larger `limits.password_account_spacing` lowers that chance and makes the wait longer.
+
+An attempt counts from the moment it is let through, so attempts sent at the same moment do not pass a limit together; one
+that finds as many in work as a limit leaves is answered busy. One address holds at most half of the waiting places of the
+password hashing. Unlock passphrases and the codes of a device are counted the same way.
 
 A refused sign-in says how long to wait and costs the server no password hashing. An unknown name behaves like a known one, and
 passkeys and single sign-on are not throttled. An administrator can lift the locks of a name; the list of people shows a name as
@@ -639,7 +644,9 @@ the reset, unlock and lock of the secret store, a device approved (`device.appro
 device that a newer sign-in of the same installation took the place of), and a change of a switch of the
 device features (`device_access.change`, with the switch and its new value). The sync target and the remote sessions write no
 line per request. A line holds the time, the action, the result, the actor and the target
-as account numbers, the address and a few typed details. Nothing a person types can enter a line. The server does not rotate or
+as account numbers, the address and a few typed details. Nothing a person types can enter a line. Failed passkey and single
+sign-on requests need no account, so their lines are bounded: in ten minutes one address writes at most 50 and all addresses
+together 500, then one `signin.locked` line, then nothing until the ten minutes are over. The server does not rotate or
 delete the files: move or remove the files of earlier days yourself, and copy them to where you keep logs.
 
 ## The data volume: back up and restore

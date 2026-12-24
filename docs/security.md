@@ -29,6 +29,11 @@ a problem is in the [security policy](../SECURITY.md).
 These are fixed in the source and are not in a release yet. 0.0.2 and earlier do not have the fixes.
 
 - A refused clipboard request wrote text of the program's own choosing back into the input.
+- Server: sign-in, unlock and device code limits could be passed by sending many attempts at the same moment.
+- Server: anyone could fill the data volume with audit lines of failed passkey and single sign-on requests.
+- Server: a half-finished password sign-in survived a change of the password.
+- Server: a device named with blanks made the device lists unreadable, so no device could be revoked there.
+- Server: a new recovery code on screen could be thrown away by another button, and a failed replacement removed the old one.
 - A flood of small pictures filled a pane's picture store for good.
 - The pictures of all panes together had no bound.
 - Titles and names kept characters that hide or reorder text.
