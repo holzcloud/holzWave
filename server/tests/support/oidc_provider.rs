@@ -89,6 +89,8 @@ pub struct Behaviour {
     pub discovery_takes: i64,
     /// Whether the document says that the callback names the issuer.
     pub advertise_iss: bool,
+    /// The authorization address the document names instead of the provider's own.
+    pub authorization_endpoint: Option<String>,
     pub unreachable: bool,
     pub at_hash: AtHash,
     pub preferred_username: Option<String>,
@@ -119,6 +121,7 @@ impl Default for Behaviour {
             discovery_status: 200,
             discovery_takes: 0,
             advertise_iss: false,
+            authorization_endpoint: None,
             unreachable: false,
             at_hash: AtHash::Absent,
             preferred_username: None,
@@ -383,12 +386,13 @@ impl TestProvider {
         }
         let issuer = behaviour.discovery_issuer.unwrap_or_else(|| self.issuer.clone());
         let advertise_iss = behaviour.advertise_iss;
+        let authorization = behaviour.authorization_endpoint.unwrap_or_else(|| format!("{}/authorize", self.issuer));
         json_response(
             200,
             &json!({
                 "authorization_response_iss_parameter_supported": advertise_iss,
                 "issuer": issuer,
-                "authorization_endpoint": format!("{}/authorize", self.issuer),
+                "authorization_endpoint": authorization,
                 "token_endpoint": format!("{}/token", self.issuer),
                 "jwks_uri": format!("{}/jwks", self.issuer),
                 "response_types_supported": ["code"],

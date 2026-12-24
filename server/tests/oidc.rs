@@ -1279,3 +1279,10 @@ async fn matrix_a_callback_without_the_issuer_the_provider_promises_is_refused()
     };
     f.service.finish(start.transaction.expose(), parameters, ADDR, DEVICE).await.expect("the issuer is named");
 }
+
+#[tokio::test]
+async fn cache_an_authorization_address_that_is_not_https_is_never_followed() {
+    let f = fixture("c-plain-authorize");
+    f.provider.set(|b| b.authorization_endpoint = Some("http://idp.example.test/authorize".to_owned()));
+    assert!(f.service.start("corp", ADDR).await.is_err(), "the browser is not sent to it");
+}
