@@ -30,10 +30,6 @@ use std::time::{Duration as StdDuration, SystemTime};
 use http_body_util::Limited;
 use hyper::Request;
 use hyper::body::Bytes;
-use hyper_rustls::{HttpsConnector, HttpsConnectorBuilder};
-use hyper_util::client::legacy::Client as HyperClient;
-use hyper_util::client::legacy::connect::HttpConnector;
-use hyper_util::rt::TokioExecutor;
 use instant_acme::{
     Account, AccountBuilder, AccountCredentials, AuthorizationStatus, BodyWrapper, BytesResponse, ChallengeType, HttpClient, Identifier,
     NewAccount, NewOrder, OrderStatus,
@@ -105,28 +101,34 @@ fn provider() -> Arc<CryptoProvider> {
 /// The most bytes of one answer of the certificate authority, the size a certificate chain may have.
 const MAX_ANSWER_BYTES: usize = 256 * 1024;
 
-/// The HTTPS client of the ACME exchange: the library's own client reads an answer whole, whatever its size.
-struct CaClient(HyperClient<HttpsConnector<HttpConnector>, BodyWrapper<Bytes>>);
+/// The HTTPS client of the ACME exchange: the library's own client reads an answer whole, whatever its size. It is the
+/// server's usual client, with no redirect and no proxy, as the library's is.
+struct CaClient(reqwest::Client);
 
 impl CaClient {
     fn new(ca_file: Option<&Path>) -> Result<CaClient, AcmeError> {
         let failed = || AcmeError::new("the connection to the CA cannot be prepared");
-        let builder = match ca_file {
+        let tls = match ca_file {
             Some(path) => {
                 let root = CertificateDer::from_pem_file(path).map_err(|_| AcmeError::new("the CA root file cannot be read"))?;
                 let mut roots = RootCertStore::empty();
                 roots.add(root).map_err(|_| AcmeError::new("the CA root file holds no usable certificate"))?;
-                let tls = ClientConfig::builder_with_provider(provider())
+                ClientConfig::builder_with_provider(provider())
                     .with_safe_default_protocol_versions()
                     .map_err(|_| failed())?
                     .with_root_certificates(roots)
-                    .with_no_client_auth();
-                HttpsConnectorBuilder::new().with_tls_config(tls)
+                    .with_no_client_auth()
             }
-            None => HttpsConnectorBuilder::new().with_provider_and_platform_verifier(provider()).map_err(|_| failed())?,
+            None => holzwave_core::ai::http::tls_config().map_err(|_| failed())?,
         };
-        let connector = builder.https_only().enable_http1().enable_http2().build();
-        Ok(CaClient(HyperClient::builder(TokioExecutor::new()).build(connector)))
+        let client = reqwest::Client::builder()
+            .tls_backend_preconfigured(tls)
+            .redirect(reqwest::redirect::Policy::none())
+            .https_only(true)
+            .no_proxy()
+            .build()
+            .map_err(|_| failed())?;
+        Ok(CaClient(client))
     }
 }
 
@@ -135,9 +137,11 @@ impl HttpClient for CaClient {
         &self,
         request: Request<BodyWrapper<Bytes>>,
     ) -> Pin<Box<dyn Future<Output = Result<BytesResponse, instant_acme::Error>> + Send>> {
-        let answer = self.0.request(request);
+        let client = self.0.clone();
         Box::pin(async move {
-            let answer = answer.await.map_err(|e| instant_acme::Error::Other(Box::new(e)))?;
+            let other = |e: reqwest::Error| instant_acme::Error::Other(Box::new(e));
+            let request = reqwest::Request::try_from(request.map(reqwest::Body::wrap)).map_err(other)?;
+            let answer = http::Response::<reqwest::Body>::from(client.execute(request).await.map_err(other)?);
             Ok(BytesResponse::from(answer.map(|body| Limited::new(body, MAX_ANSWER_BYTES))))
         })
     }

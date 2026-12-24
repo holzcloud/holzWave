@@ -38,7 +38,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"
 tokio-util = { version = "=0.7.20", features = ["codec"] }
 axum = { version = "=0.8.9", default-features = false, features = ["http1", "tokio", "json", "query", "ws"] }
 hyper = { version = "=1.13.1", default-features = false, features = ["http1", "server"] }
-hyper-util = { version = "=0.1.22", default-features = false, features = ["tokio", "server", "http1", "service", "client-legacy"] }
+hyper-util = { version = "=0.1.22", default-features = false, features = ["tokio", "server", "http1", "service"] }
 http = "=1.6.0"
 http-body-util = "=0.1.5"
 tower = { version = "=0.5.3", default-features = false, features = ["util"] }
@@ -51,9 +51,6 @@ tokio-rustls = { version = "=0.26.6", default-features = false, features = ["rin
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
 rustls-pki-types = "=1.16.0"
 instant-acme = { version = "=0.8.6", default-features = false, features = ["ring", "hyper-rustls"] }
-# The connection to the certificate authority, built here so that its answers have a bound. Both crates are what instant-acme
-# uses itself.
-hyper-rustls = { version = "=0.27.11", default-features = false, features = ["http1", "http2", "tls12", "ring", "rustls-platform-verifier"] }
 rcgen = { version = "=0.14.12", default-features = false, features = ["ring", "pem"] }
 
 # Sign-in. The default features of openidconnect select reqwest 0.12 with aws-lc-rs, so they are off and the HTTP exchange
