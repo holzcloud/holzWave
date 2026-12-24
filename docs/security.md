@@ -30,6 +30,7 @@ These are fixed in the source and are not in a release yet. 0.0.2 and earlier do
 
 - A refused clipboard request wrote text of the program's own choosing back into the input.
 - Server: a signed-in device could make the server hold synced files in memory without bound.
+- Server: a web window that reconnected by itself kept its session alive past the idle time.
 - Server chart: in the `acme` mode the first certificate could never be issued, and a `LoadBalancer` or `NodePort` Service
   could hide the address of each client from the limits per address.
 - Server: anyone who reaches the port could make it hold unfinished request bodies without bound, until memory ran out.
