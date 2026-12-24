@@ -931,3 +931,19 @@ fn chats_are_not_carried_by_the_sync() {
     assert!(!allowed("chats.chat-one.json"));
     assert!(!allowed("chat-one.json"));
 }
+
+#[test]
+fn scrubbing_removes_what_an_interrupted_write_left_behind() {
+    let dir = scratch_dir("ai-store-scrub-temps");
+    let store = store(&dir);
+    store.save(&private_chat("kept"), ContextStorage::Marker).unwrap();
+    let chats = chats_dir(&dir);
+    plant(&dir, "kept.json.123.1.hw-tmp", CANARY.as_bytes());
+    plant(&dir, "never-finished.json.5.2.hw-tmp", CANARY.as_bytes());
+    plant(&dir, "somebody-else.hw-tmp", b"not ours");
+
+    store.scrub_private_text().unwrap();
+
+    assert_eq!(names(&chats), ["kept.json", "somebody-else.hw-tmp"]);
+    std::fs::remove_dir_all(&dir).unwrap();
+}

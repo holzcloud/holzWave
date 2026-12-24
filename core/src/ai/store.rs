@@ -28,7 +28,7 @@
 //! [`ConversationStore::delete`] is an unlink. It removes the files of a chat; it does not overwrite their blocks, so
 //! it makes no promise that the bytes are unrecoverable from the disk.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::fmt;
 use std::fs;
@@ -735,6 +735,25 @@ impl JsonDirStore {
         Ok((ids, false))
     }
 
+    /// The chats that have a temporary file in the directory. No write is under way while the caller holds the write
+    /// lock, so each of those files is a leftover.
+    fn temp_owners(&self) -> Result<BTreeSet<ConversationId>, StoreError> {
+        let entries = match fs::read_dir(&self.dir) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(BTreeSet::new()),
+            Err(e) => return Err(e.into()),
+        };
+        let mut owners = BTreeSet::new();
+        for entry in entries {
+            let name = entry?.file_name();
+            let stem = name.to_str().and_then(|name| name.split_once(".json.")).map(|(stem, _)| stem);
+            if let Some(Ok(id)) = stem.map(ConversationId::parse) {
+                owners.insert(id);
+            }
+        }
+        Ok(owners)
+    }
+
     /// Writes finished bytes. The caller holds the write lock, which the parameter proves. A chat that does not exist
     /// yet is refused when the directory already holds as many as it may; one that exists can always be saved.
     fn write_bytes(&self, _held: &MutexGuard<'_, ()>, id: &ConversationId, bytes: &[u8]) -> Result<(), StoreError> {
@@ -803,6 +822,10 @@ impl ConversationStore for JsonDirStore {
     /// [`delete`](ConversationStore::delete) removes it.
     fn scrub_private_text(&self) -> Result<Scrub, StoreError> {
         let held = lock(&self.write);
+        // What an interrupted write left behind holds the chat's text too, also when the chat was never finished.
+        for id in self.temp_owners()? {
+            remove_temps(&self.path_of(&id))?;
+        }
         let (ids, truncated) = self.chat_ids()?;
         let mut scrub = Scrub::default();
         for id in ids {

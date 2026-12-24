@@ -148,3 +148,4 @@ These are fixed in the source and are not in a release yet. 0.0.2 and earlier do
   be used, for example right after "Local only" was switched on.
 - A program in a pane could void the context you were about to send to the AI chat by asking with `wsh ai` again and
   again.
+- Switching "keep terminal context in saved chats" off left the text in the temporary files of interrupted writes.
