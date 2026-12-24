@@ -561,6 +561,28 @@ fn a_pane_that_never_reads_holds_the_files_only_until_the_stall_limit() {
     Box::new(link).close().unwrap();
 }
 
+/// The first request of a kind opens its channel, and behind a paused pane the answer to that open is held like any
+/// other. The open waits longer than a pane may hold it, so it is answered when the stall ends the shell.
+#[test]
+fn a_first_file_request_behind_a_paused_pane_is_answered_after_the_stall() {
+    let w = World::new("flood-first", |o| o.shell_flood(64 * 1024 * 1024), true, "pw");
+    let listed = w.files();
+    assert_eq!(names(&listed, w.root()).len(), 2);
+    // Its own channel is not open yet: nothing has asked it for more than a listing.
+    let asked = w.files();
+    let mut link = SshLink::attach(w.connection(), 80, 24).unwrap();
+    let _reader = link.take_reader().unwrap();
+    let mut input = link.take_writer().unwrap();
+    wait_until("the shell", 10, || link.backlog_bytes() > 0);
+    input.write_all(b"flood\n").unwrap();
+    wait_until("the pause", 20, || link.backlog_bytes() >= HIGH_WATER);
+
+    let listing = a_listing_that_waits(listed, w.root());
+    asked.stat(w.root()).expect("a request behind a paused pane");
+    assert_eq!(listing.recv_timeout(STALL_LIMIT + Duration::from_secs(20)).expect("the listing"), 2);
+    assert_eq!(w.logins(), 1);
+}
+
 #[test]
 fn the_pane_attach_and_the_standalone_connect_both_work() {
     // `connect` makes a connection of its own and ends its login when the pane closes; `attach` leaves the login.

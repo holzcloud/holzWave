@@ -70,6 +70,9 @@ pub const COOLDOWN_LOST: Duration = Duration::from_secs(3);
 /// How long one login (connect, host key, authentication, jump hosts) may take, when no person has to answer a question.
 /// A login that does (see [`crate::ssh::SshTarget::asks_a_person`]) gets this and the time of every round of questions.
 pub const OPEN_TIMEOUT: Duration = Duration::from_secs(20);
+/// How long opening a channel for files or listings may take. A paused pane holds the whole connection, the answer to
+/// this open included, for up to [`STALL_LIMIT`](crate::ssh::STALL_LIMIT), so the open waits longer than that.
+const FILE_CHANNEL_TIMEOUT: Duration = crate::ssh::STALL_LIMIT.saturating_add(Duration::from_secs(10));
 /// How often, and how far apart, a refused SFTP channel is asked for again after the other one was ended: the server
 /// frees the place a moment after the close.
 const CHANNEL_WAITS: u32 = 10;
@@ -499,7 +502,7 @@ impl Connection {
                 if let Some(sftp) = slot.as_ref() {
                     return Ok(sftp.clone());
                 }
-                let opened = tokio::time::timeout(OPEN_TIMEOUT, async {
+                let opened = tokio::time::timeout(FILE_CHANNEL_TIMEOUT, async {
                     let channel = on.sftp_channel(Other::Lister).await?;
                     SftpSession::new(channel.into_stream()).await.map_err(|e| sftp_said(&e))
                 })
@@ -531,7 +534,7 @@ impl Connection {
                 if let Some(lister) = slot.as_ref() {
                     return Ok(lister.clone());
                 }
-                let opened = tokio::time::timeout(OPEN_TIMEOUT, async {
+                let opened = tokio::time::timeout(FILE_CHANNEL_TIMEOUT, async {
                     let channel = on.sftp_channel(Other::Files).await?;
                     let raw = RawSftpSession::new(channel.into_stream());
                     raw.init().await.map_err(|e| sftp_said(&e))?;

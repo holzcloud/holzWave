@@ -694,7 +694,8 @@ renamed over).
 The shell is slowed down instead of cut. It stops taking output while more than 4 MiB wait for its pane and goes on below
 1 MiB, so the remote program is held back the way a local program is by its terminal, and no byte is lost. The SSH library
 grants a channel's window when data arrives, so the pause holds the whole connection: a file read, a monitor sample or a
-command on the same saved connection waits while a pane catches up (and can run into its own time limit). A pause in which
+command on the same saved connection waits while a pane catches up (and can run into its own time limit). Opening the
+channel for files or listings waits 40 s, longer than a pause can stall, so it does not fail just before the pause ends. A pause in which
 the pane takes nothing for 30 s ends that shell, which says why, so the others go on. A pane that is slow but still moving
 is not ended, and the others wait for it as long as it takes. Keys and size changes still reach the server during a pause.
 A 16 MiB cap remains and only ends a shell whose server goes on sending into a pause. This is tested against an in-process
