@@ -157,5 +157,7 @@ These are fixed in the source and are not in a release yet. 0.0.2 and earlier do
 - `Share pane` of the AI chat also acted on a press that a script of the page made.
 - The preview of terminal context kept saying how the text would be saved after "keep terminal context in saved chats"
   had been changed. The change now ends the preview.
+- Sharing the preview of a file on another computer with the AI chat followed a link, also into a place that holds
+  secrets.
 - A `settings.json` that could not be used, or a wrong value of `ai_local_only` in it, switched "Local only" off. It now
   stays on until the file or the settings say otherwise.

@@ -40,7 +40,7 @@ use serde::{Deserialize, Serialize, Serializer};
 
 use crate::ai_ask::ShellAskNotify;
 use crate::ai_device::{DEVICE_ID, DEVICE_MODEL, DeviceSource, DeviceState, DeviceView, fill_model};
-use crate::ai_tools::{CoreTargets, ShellTools};
+use crate::ai_tools::{CoreTargets, ShellTools, join_remote, split_remote};
 use crate::ai_write::UndoFault;
 use crate::locked::{SECRETS_LOCKED, Watched, watching};
 use crate::state::{AppCore, Out, Sink, Target};
@@ -801,22 +801,36 @@ impl ShellContext {
         self.core.get().and_then(Weak::upgrade)
     }
 
-    /// The path of the file of `block` when the deny list lets it be read: the resolved path for this computer, the
-    /// path as spelled for a saved connection. Nothing is opened before this answers.
-    fn readable_path(&self, block: &Block) -> Result<String, ReadRefusal> {
+    /// The path of the file of `block` when the deny list lets it be read, resolved on the computer that holds it. No file
+    /// is opened before this answers.
+    ///
+    /// Another computer is asked as the file tools ask it: it resolves the folder, a link in the last position is
+    /// refused because its target cannot be judged, and the resolved path is checked again.
+    fn readable_path(&self, block: &Block, source: &dyn FileSource) -> Result<String, ReadRefusal> {
         if block.source == LOCAL {
             let local = Path::new(&block.path);
             let resolved = self.deny.check_local(local, Access::Read).map_err(|_| ReadRefusal::Denied)?;
             return resolved.to_str().map(str::to_owned).ok_or(ReadRefusal::Denied);
         }
-        self.deny.check(Style::Posix, FsKind::Remote, &block.path, Access::Read).map_err(|_| ReadRefusal::Denied)?;
-        Ok(block.path.clone())
+        let judge = |path: &str| {
+            self.deny.check(Style::Posix, FsKind::Remote, path, Access::Read).map_err(|_| ReadRefusal::Denied)
+        };
+        judge(&block.path)?;
+        let (folder, name) = split_remote(&block.path);
+        let listing = source.list(folder).map_err(|_| ReadRefusal::Unreadable)?;
+        let entry = listing.entries.iter().find(|entry| entry.name == name).ok_or(ReadRefusal::Unreadable)?;
+        if entry.link {
+            return Err(ReadRefusal::Denied);
+        }
+        let real = join_remote(&listing.path, name);
+        judge(&real)?;
+        Ok(real)
     }
 
     /// Reads at most `limit` bytes of the file a preview pane shows and says what it is: Markdown is a `Preview`, other
     /// text a `File`, anything else is not text.
     fn read_file(&self, block: &Block, source: &dyn FileSource, limit: usize) -> Result<FileRead, ReadRefusal> {
-        let path = self.readable_path(block)?;
+        let path = self.readable_path(block, source)?;
         let entry = source.stat(&path).map_err(|_| ReadRefusal::Unreadable)?;
         if entry.kind != FileKind::File {
             return Err(ReadRefusal::NotText);
@@ -1999,6 +2013,77 @@ mod tests {
             assert!(!wire.contains(text), "{text:?} is in an event or a view");
         }
         assert!(wire.contains(&format!("Screen of pane {pane}")));
+    }
+
+    /// A file source of another computer: the folders it lists and the bytes it reads, following links as a server does.
+    struct FarFiles {
+        folders: std::collections::HashMap<&'static str, (&'static str, Vec<(&'static str, bool)>)>,
+        reads: Mutex<Vec<String>>,
+    }
+
+    impl FarFiles {
+        fn entry(name: &str, link: bool) -> holzwave_core::files::Entry {
+            let (name, kind) = (name.to_owned(), FileKind::File);
+            holzwave_core::files::Entry { name, kind, link, size: 8, modified: None, hidden: false }
+        }
+    }
+
+    impl FileSource for FarFiles {
+        fn label(&self) -> String {
+            "far".to_owned()
+        }
+
+        fn home(&self) -> holzwave_core::Result<String> {
+            Ok("/home/u".to_owned())
+        }
+
+        fn list(&self, path: &str) -> holzwave_core::Result<holzwave_core::files::Listing> {
+            let (real, names) = self.folders.get(path).ok_or_else(|| CoreError::Unsupported("no folder".into()))?;
+            let entries = names.iter().map(|(name, link)| FarFiles::entry(name, *link)).collect();
+            Ok(holzwave_core::files::Listing { path: (*real).to_owned(), parent: None, entries, truncated: false })
+        }
+
+        fn stat(&self, path: &str) -> holzwave_core::Result<holzwave_core::files::Entry> {
+            Ok(FarFiles::entry(path.rsplit('/').next().unwrap_or(path), false))
+        }
+
+        fn read(&self, path: &str, limit: u64) -> holzwave_core::Result<Vec<u8>> {
+            self.read_range(path, 0, limit)
+        }
+
+        fn read_range(&self, path: &str, _offset: u64, _len: u64) -> holzwave_core::Result<Vec<u8>> {
+            self.reads.lock().expect("reads").push(path.to_owned());
+            Ok(b"# notes\n".to_vec())
+        }
+
+        fn write(&self, _path: &str, _bytes: &[u8]) -> holzwave_core::Result<()> {
+            Err(CoreError::Unsupported("read only".into()))
+        }
+    }
+
+    #[test]
+    fn a_preview_of_another_computer_is_not_shared_through_a_link() {
+        let far = FarFiles {
+            folders: [
+                ("/home/u", ("/home/u", vec![("notes.md", false), ("linked.md", true)])),
+                ("/home/u/keys", ("/home/u/.ssh", vec![("config", false)])),
+            ]
+            .into_iter()
+            .collect(),
+            reads: Mutex::new(Vec::new()),
+        };
+        let context = ShellContext::new(&[]);
+        let read = |path: &str| {
+            let block = Block { kind: BlockKind::Preview, source: "c1".to_owned(), path: path.to_owned(), edit: false };
+            context.read_file(&block, &far, 64).map(|file| file.name)
+        };
+
+        assert_eq!(read("/home/u/notes.md"), Ok("notes.md".to_owned()));
+        // The file is a link, and its target may be anything; the folder is a link into a protected place.
+        assert_eq!(read("/home/u/linked.md"), Err(ReadRefusal::Denied));
+        assert_eq!(read("/home/u/keys/config"), Err(ReadRefusal::Denied));
+        assert_eq!(read("/home/u/gone.md"), Err(ReadRefusal::Unreadable));
+        assert_eq!(*far.reads.lock().expect("reads"), ["/home/u/notes.md"], "nothing refused was read");
     }
 
     #[test]
