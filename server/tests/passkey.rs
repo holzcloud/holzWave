@@ -1400,3 +1400,42 @@ fn a_canary_in_the_names_shows_up_nowhere_it_should_not() {
         .collect::<String>();
     assert!(!audit.is_empty() && !audit.contains(CANARY), "the audit file has no name");
 }
+
+#[test]
+fn a_step_up_judges_the_counter_against_the_row_as_it_is_now() {
+    let f = fixture("counter-stepup");
+    let (alice, handle) = f.account("alice");
+    let (mut key, id) = f.register("alice", handle, "Key");
+    f.sign_in(&mut key, None).expect("counter 1");
+    let mut session = f.session(alice);
+    let (options, token) = f.passkeys.start_step_up(&session).expect("starts");
+    let options: Value = serde_json::from_str(&options).expect("JSON");
+
+    // Between the start and the finish a newer use moved the stored counter ahead.
+    let row = f.store.read(|tx| tx.passkey_list(alice)).expect("rows").remove(0);
+    let mut stored: Value = serde_json::from_str(&row.passkey_json).expect("JSON");
+    stored["passkey"]["cred"]["counter"] = json!(9);
+    f.store.write(|tx| tx.passkey_update_json(alice, id, &stored.to_string())).expect("write");
+
+    let response = key.authenticate(&options, &f.origin).expect("answers").to_string();
+    let result = f.passkeys.finish_step_up(token.expose(), &response, &mut session, ADDR);
+    assert_eq!(result.err(), Some(PasskeyError::Invalid));
+    assert_eq!(f.count("session.step_up"), 0);
+}
+
+#[test]
+fn anonymous_starts_do_not_push_out_the_step_up_of_a_signed_in_person() {
+    let f = fixture("cap-signed-in");
+    let (alice, handle) = f.account("alice");
+    let (mut key, _) = f.register("alice", handle, "Key");
+    let mut session = f.session(alice);
+    let (options, token) = f.passkeys.start_step_up(&session).expect("starts");
+    let options: Value = serde_json::from_str(&options).expect("JSON");
+
+    for n in 0..1_100 {
+        f.passkeys.start_sign_in(addr_n(100 + n / 16)).expect("starts");
+    }
+
+    let response = key.authenticate(&options, &f.origin).expect("answers").to_string();
+    f.passkeys.finish_step_up(token.expose(), &response, &mut session, ADDR).expect("the step-up is still open");
+}

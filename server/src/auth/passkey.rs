@@ -459,8 +459,18 @@ impl Challenges {
                 None => break,
             };
         }
-        while self.map.len() >= MAX_CHALLENGES {
-            let oldest = self.map.iter().min_by_key(|(_, entry)| entry.sequence).map(|(hash, _)| *hash);
+        // Anonymous sign-ins and the ceremonies of people who are signed in or enrolling have room of their own, so that a
+        // flood of anonymous starts cannot push out a step-up or a new passkey.
+        let anonymous = ceremony.kind() == Kind::SignIn;
+        while self.map.values().filter(|entry| (entry.ceremony.kind() == Kind::SignIn) == anonymous).count()
+            >= MAX_CHALLENGES
+        {
+            let oldest = self
+                .map
+                .iter()
+                .filter(|(_, entry)| (entry.ceremony.kind() == Kind::SignIn) == anonymous)
+                .min_by_key(|(_, entry)| entry.sequence)
+                .map(|(hash, _)| *hash);
             match oldest {
                 Some(hash) => self.map.remove(&hash),
                 None => break,
@@ -1035,6 +1045,11 @@ impl Passkeys {
             let Ok(result) = self.webauthn.finish_passkey_authentication(&credential, &state) else {
                 return Ok(Err(PasskeyError::Invalid));
             };
+            // The library compared the counter with the copy taken at the start. A newer use may have moved the row since.
+            let held = stored_counter(&row.passkey_json);
+            if (result.counter() != 0 || held != 0) && u64::from(result.counter()) <= held {
+                return Ok(Err(PasskeyError::Invalid));
+            }
             if result.cred_id().as_slice() != row.credential_id.as_slice()
                 || stored.passkey.update_credential(&result).is_none()
             {
@@ -1049,6 +1064,14 @@ impl Passkeys {
         })??;
         self.sessions.reauth(session, now).map_err(|_| PasskeyError::Internal)
     }
+}
+
+/// The signature counter of a stored row, 0 when it names none.
+fn stored_counter(passkey_json: &str) -> u64 {
+    serde_json::from_str::<serde_json::Value>(passkey_json)
+        .ok()
+        .and_then(|row| row.pointer("/passkey/cred/counter")?.as_u64())
+        .unwrap_or(0)
 }
 
 /// The audit reason of a refusal. The same word for every cause of [`PasskeyError::Invalid`].
