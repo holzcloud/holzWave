@@ -1434,6 +1434,10 @@ impl AiService {
         shared: bool,
     ) -> Result<ContextState, ServiceError> {
         let inner = &self.inner;
+        // Ending a share needs no destination: it must work also when the one of the chat may not or cannot be used.
+        if !shared {
+            inner.discard_all(inner.shares.unshare(conversation.as_str(), pane));
+        }
         let (route, destination) = self.context_call(conversation, profile, model)?;
         let kinds = inner.source.kinds(pane);
         if shared {
@@ -1441,8 +1445,6 @@ impl AiService {
                 return Err(ServiceError::Context(ContextRefusal::NothingToShare));
             }
             inner.discard_all(inner.shares.record(conversation.as_str(), pane, &route.key));
-        } else {
-            inner.discard_all(inner.shares.unshare(conversation.as_str(), pane));
         }
         Ok(self.state_of(conversation, pane, &route, &destination, kinds))
     }

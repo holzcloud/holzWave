@@ -22,11 +22,11 @@ use holzwave_core::ai::http::{Http, HttpConfig};
 use holzwave_core::ai::profiles::{AiConfig, KeySlot, KeyVault, Preset, ProfileInput};
 use holzwave_core::ai::provider::{AiError, CancelToken, ChatRequest, Flow, Provider};
 use holzwave_core::ai::redact::{SourceText, prepare};
-use holzwave_core::ai::scripted::Script;
+use holzwave_core::ai::scripted::{Script, ScriptedProvider};
 use holzwave_core::ai::service::{AskFault, AskInput, AskLimits, AskVerdict, SendRequest, ServiceError};
 use holzwave_core::ai::store::NOT_STORED;
 use holzwave_core::ai::tools::{Decision, DenyPolicy};
-use holzwave_core::ai::types::{ApiKey, ContextKind, ContextNote, Locality, Message, Part, Role};
+use holzwave_core::ai::types::{ApiKey, Capabilities, ContextKind, ContextNote, Locality, Message, Part, Role};
 use holzwave_core::ai::wire::Wire;
 use holzwave_core::ai::wire::openai_chat::OpenAiChatAdapter;
 use holzwave_core::secrets::{MemoryStore, SecretStore};
@@ -907,4 +907,21 @@ fn nothing_the_assistant_writes_is_in_the_sync_allow_list() {
     assert!(source.write("secrets.json", hostile).is_err(), "an ai account can be written by the sync");
     // The key is still in the vault and nothing the sync did changed it.
     assert!(rig.vault().get("ai:local").expect("a read").is_some_and(|record| record.contains(&api_key())));
+}
+
+// ---- ending a share, and the offers of asks ---------------------------------------------------------------------------------
+
+#[test]
+fn a_share_ends_also_while_its_destination_may_not_be_used() {
+    let rig = Rig::new(RigOptions { source: pane_entries(), ..RigOptions::default() });
+    let service = rig.service();
+    let far = ScriptedProvider::new("far").with_capabilities(Capabilities::conservative(Locality::Cloud));
+    service.register_provider("far", Arc::new(far)).expect("registered");
+    let chat = rig.chat();
+    service.context_share(&chat, PANE, Some("far"), None, true).expect("a share");
+    assert!(service.is_shared(&chat, PANE));
+
+    service.apply_settings(&settings(|settings| settings.ai_local_only = true));
+    let _ = service.context_share(&chat, PANE, Some("far"), None, false);
+    assert!(!service.is_shared(&chat, PANE), "the share survived");
 }

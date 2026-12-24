@@ -144,3 +144,5 @@ These are fixed in the source and are not in a release yet. 0.0.2 and earlier do
   address the chat was switched to later.
 - A model that runs in Ollama's cloud, behind an address on this computer, counted as this computer: "Local only" let
   it through and `auto` shared a pane with it without asking.
+- Ending the share of a pane with the AI chat failed, and the pane stayed shared, while the chat's destination could not
+  be used, for example right after "Local only" was switched on.
