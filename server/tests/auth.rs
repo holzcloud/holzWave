@@ -1767,3 +1767,30 @@ async fn wrong_codes_sent_at_the_same_moment_stay_within_the_limit_of_a_name() {
 
     assert!((1..=5).contains(&checked), "the limit of a name is 5, {checked} codes were checked");
 }
+
+#[tokio::test]
+async fn one_address_holds_only_a_few_places_of_the_password_queue() {
+    let env = std::sync::Arc::new(AuthEnv::build(auth_env::Methods::ALL, slow(2)));
+    let mut set = tokio::task::JoinSet::new();
+    for n in 0..34 {
+        let env = env.clone();
+        set.spawn(async move {
+            env.send(env.post("/auth/password", &json!({"username": format!("nobody{n}"), "password": WRONG}))).await
+        });
+    }
+    // Let the posts reach the gate.
+    for _ in 0..50 {
+        tokio::task::yield_now().await;
+    }
+    let waiting = env.argon.waiting();
+    let other = auth_env::ADDR.to_string().replace(".7", ".8").parse().expect("an address");
+    let post = env.post("/auth/password", &json!({"username": "somebody", "password": WRONG})).peer(other);
+    let answer = env.send(post).await;
+    while let Some(done) = set.join_next().await {
+        done.expect("the task finished");
+    }
+
+    assert!(waiting >= 1, "the gate was never full, so the test shows nothing");
+    assert!(waiting <= 16, "one address holds {waiting} of the 32 waiting places");
+    assert_eq!(answer.status, 401, "another address still gets its password checked: {}", answer.text());
+}

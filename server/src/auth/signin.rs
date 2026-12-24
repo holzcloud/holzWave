@@ -322,9 +322,12 @@ impl SignIn {
     }
 
     /// The claim of a password attempt, or the error of one that is locked out, not due yet or over what may be in work.
-    /// Nothing is counted and no line is written, so a flood of refused attempts grows nothing.
+    /// Nothing is counted and no line is written, so a flood of refused attempts grows nothing. One address holds at most the
+    /// running places of the password queue and half of the waiting ones, so that it cannot keep all others out.
     fn admit_password(&self, account: &str, address: &str, now: i64) -> Result<Claim, SignInError> {
-        match self.throttle.admit_signin(account, address, Step::Password, i64::MAX, now) {
+        let share = self.gate.permits().saturating_add(self.gate.max_waiting() / 2);
+        let share = i64::try_from(share).unwrap_or(i64::MAX);
+        match self.throttle.admit_signin(account, address, Step::Password, share, now) {
             Ok(Admitted::Pass(claim)) => Ok(claim),
             Ok(Admitted::Locked(retry_seconds) | Admitted::Spaced(retry_seconds)) => {
                 Err(SignInError::Throttled { retry_seconds })
