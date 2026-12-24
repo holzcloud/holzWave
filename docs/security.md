@@ -161,3 +161,16 @@ These are fixed in the source and are not in a release yet. 0.0.2 and earlier do
   secrets.
 - A `settings.json` that could not be used, or a wrong value of `ai_local_only` in it, switched "Local only" off. It now
   stays on until the file or the settings say otherwise.
+- An approval card of an integration did not hold the profile's variables, its isolation or the path of the program, so
+  a change of them after the card was shown still ran.
+- A synced integration profile could set variables that switch the check of a TLS certificate off, choose an
+  interpreter or load code.
+- A tool in a folder below one that anyone can write was used, such folders stayed in the `PATH` a tool got, and a tool
+  ran in the app's working folder.
+- On Windows the check of the arguments of a batch file missed a name that ends in dots or spaces, and a `%` in its
+  path was let through.
+- A tool that printed a secret it was given got it into the fault, the note or the view.
+- A card of a Kubernetes or Talos action from a pane that had chosen no context named no cluster, had no production
+  mark and passed no context, while the tool acted on its current one.
+- A row name that had been cleaned, cut or numbered for display could select another object.
+- A held `Enter` on a production card made both presses.
