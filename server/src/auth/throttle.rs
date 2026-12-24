@@ -167,10 +167,15 @@ pub enum Step {
 pub struct InWork(Arc<Mutex<HashMap<String, i64>>>);
 
 /// The places one attempt holds. Dropping it gives them back, so keep it until the outcome of the attempt is counted.
-#[derive(Debug)]
 pub struct Claim {
     in_work: InWork,
     keys: Vec<String>,
+}
+
+impl std::fmt::Debug for Claim {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Claim(..)")
+    }
 }
 
 impl InWork {
