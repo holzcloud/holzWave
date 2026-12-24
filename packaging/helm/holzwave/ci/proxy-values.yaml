@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 holzcloud.ch
 # SPDX-License-Identifier: GPL-3.0-only
-# Plain HTTP inside the cluster behind an Ingress; only the pod network of the proxies may connect.
+# Plain HTTP inside the cluster behind an Ingress; only the pod network of the proxies may connect. Every address listed in
+# trusted_proxies is trusted to say who the client is, so name a narrower range where the proxies have one.
 image:
   repository: registry.example.net/holzwave/holzwave-server
 config:

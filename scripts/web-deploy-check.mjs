@@ -257,7 +257,36 @@ export function checkChart(objects) {
     if (deployment.spec?.strategy?.type !== "Recreate") found.push(["strategy", at]);
     checkPod(deployment, found);
   }
+  checkServices(all, found);
   return unique(found);
+}
+
+// The mode of the server configuration the chart renders, or "" when it cannot be read (checkConfigMap says why).
+function tlsMode(all) {
+  for (const object of all) {
+    if (object?.kind !== "ConfigMap" || object.data?.["server.json"] === undefined) continue;
+    try {
+      return String(JSON.parse(object.data["server.json"]).tls?.mode ?? "");
+    } catch {
+      return "";
+    }
+  }
+  return "";
+}
+
+// What the Service must do for each TLS mode. In the `acme` mode the pod is not ready before its first certificate, and the
+// certificate authority reaches it through the Service. Where the server ends TLS itself and is reached from outside, it
+// must see the address of the client, which the limits per address count. Plain HTTP stays inside the cluster.
+function checkServices(all, found) {
+  const mode = tlsMode(all);
+  for (const service of all.filter((object) => object?.kind === "Service")) {
+    const at = `Service ${service.metadata?.name ?? "?"}`;
+    const spec = service.spec ?? {};
+    const outside = (spec.type ?? "ClusterIP") !== "ClusterIP";
+    if (mode === "acme" && spec.publishNotReadyAddresses !== true) found.push(["acme-unreachable", at]);
+    if (mode === "proxy" && outside) found.push(["plain-http-exposed", at]);
+    if (mode !== "proxy" && outside && spec.externalTrafficPolicy !== "Local") found.push(["source-address", at]);
+  }
 }
 
 function checkConfigMap(map, found) {
@@ -366,6 +395,7 @@ function cleanChart() {
 }
 
 const clone = (value) => structuredClone(value);
+const serviceOf = (spec) => ({ apiVersion: "v1", kind: "Service", metadata: { name: "holzwave" }, spec });
 const deploymentOf = (objects) => objects.find((object) => object.kind === "Deployment");
 const containerOf = (objects) => deploymentOf(objects).spec.template.spec.containers[0];
 const initOf = (objects) => deploymentOf(objects).spec.template.spec.initContainers[0];
@@ -420,6 +450,9 @@ const CHART_CASES = [
   ["config-runtime-dir", (o) => { const c = configOf(o); c.config.runtime_dir = "/tmp"; c.save(); }],
   ["trusted-proxies", (o) => { const c = configOf(o); c.config.tls.trusted_proxies = []; c.save(); }],
   ["config-secret", (o) => { const c = configOf(o); c.config.auth.oidc[0].client_secret = "x"; c.save(); }],
+  ["acme-unreachable", (o) => { const c = configOf(o); c.config.tls = { mode: "acme" }; c.save(); o.push(serviceOf({ type: "ClusterIP" })); }],
+  ["source-address", (o) => { const c = configOf(o); c.config.tls = { mode: "files" }; c.save(); o.push(serviceOf({ type: "LoadBalancer" })); }],
+  ["plain-http-exposed", (o) => { o.push(serviceOf({ type: "NodePort", externalTrafficPolicy: "Local" })); }],
 ];
 
 function names(found) {

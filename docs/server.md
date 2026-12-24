@@ -193,6 +193,11 @@ capabilities of the helper from working; the server then refuses to start and sa
 the helper. A pod that fails with that sentence has been given a security context of your own or an admission policy that adds one. The chart's
 security context is fixed and is not a value, on purpose. That it fails closed on a real cluster has not been seen.
 
+A `LoadBalancer` or `NodePort` Service gets `externalTrafficPolicy: Local` (the value `service.externalTrafficPolicy`), so the
+server sees the address of each client; only the node that runs the pod answers then. In the `acme` mode the Service also
+sends traffic to the pod before it is ready (`publishNotReadyAddresses`), because the first certificate is issued through it.
+In the `proxy` mode the chart takes a `ClusterIP` Service only.
+
 The chart has no replica value and the schema refuses one. A key and a certificate are mounted as single files; after a
 renewal of the certificate in the `files` mode, restart the pod. An upgrade stops the old pod before it starts the new one.
 
@@ -202,6 +207,10 @@ own `check-config`, but it has never been applied to a cluster.
 ## TLS: three modes
 
 The server speaks TLS 1.3 only, with HTTP/2 for the page and HTTP/1.1 for the WebSocket. There is no plain-HTTP mode.
+
+In the `files` and `acme` modes the server must see the real address of each client: wrong passwords and connections are
+limited per address, and behind a translation of addresses (a `Cluster` traffic policy, rootless Docker, Docker Desktop)
+everybody counts as one.
 
 - `files`: your certificate and key. After a renewal the server reloads a changed pair without a restart on Compose, and a bad
   pair never replaces a good one. In the chart the files are single-file mounts, so restart the pod.
@@ -213,7 +222,8 @@ The server speaks TLS 1.3 only, with HTTP/2 for the page and HTTP/1.1 for the We
 - `proxy`: the server listens for plain HTTP from the addresses in `tls.trusted_proxies` only, and a reverse proxy or ingress
   controller ends TLS. The server believes `X-Forwarded-For` and `X-Forwarded-Proto` from those addresses and from no one else,
   and the proxy must pass the WebSocket upgrades for `/ws` (the page) and `/ws/device` (the apps' remote sessions) and keep
-  them open. **No real proxy of yours was tried.** On 9 December 2026 the device socket and three network cases were run through
+  them open. Every listed address is trusted to say who the client is, so list the proxies and nothing wider.
+  **No real proxy of yours was tried.** On 9 December 2026 the device socket and three network cases were run through
   a stand-in, not a public proxy or CA: `sh scripts/server-standin.sh up` builds the server image from the committed tree and puts
   Caddy 2 in front of it on one computer, on Docker's network, with a certificate authority that is made for the run, may name
   one host only and is thrown away with it; `sh scripts/server-standin.sh drive <row>` runs the app's own core as a headless

@@ -44,7 +44,8 @@ config:
   tls:
     # files: a TLS secret (`tls.existingSecret`); acme: the server gets its certificate (set contact, domains and
     # terms_agreed, which is your agreement to the terms of the certificate authority and has no default); proxy: plain HTTP
-    # inside the cluster behind an Ingress, for the addresses in `trusted_proxies` only (required, not empty).
+    # inside the cluster behind an Ingress, for the addresses in `trusted_proxies` only (required, not empty). Every listed
+    # address is trusted to say who the client is: list the proxies, not more.
     mode: files
     # trusted_proxies: []
     # contact: mailto:admin@example.org
@@ -85,7 +86,11 @@ persistence:
   existingClaim: ""
 
 service:
+  # In the `proxy` mode only ClusterIP is taken.
   type: ClusterIP
+  # For NodePort and LoadBalancer. `Local` passes the address of the client on to the server, which counts wrong passwords
+  # and connections per address; `Cluster` may replace it by the address of a node, so that everybody counts as one.
+  externalTrafficPolicy: Local
   # The port of the Service. The server listens on 8443; with `acme` the certificate authority must reach port 443.
   port: 8443
   annotations: {}

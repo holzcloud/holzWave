@@ -1187,6 +1187,8 @@ img_chart() {
     img_reject "a missing config.public_url" public_url --set config.public_url=null
     img_reject "image.tag=latest" "image/tag" --set image.tag=latest
     img_reject "a chart-owned key (config.data_dir)" data_dir --set config.data_dir=/elsewhere
+    img_reject "the proxy mode behind a NodePort" ClusterIP --set config.tls.mode=proxy \
+        --set-json 'config.tls.trusted_proxies=["10.0.0.0/8"]' --set service.type=NodePort
     out=$(helm template holzwave "$chart" -f "$chart/ci/proxy-values.yaml" --set-json 'config.tls.trusted_proxies=[]' 2>&1) &&
         img_fail "the proxy mode rendered with an empty list of trusted proxies"
     echo "$out" | grep -q 'trusted_proxies is required' || img_fail "the proxy refusal does not name trusted_proxies: $out"

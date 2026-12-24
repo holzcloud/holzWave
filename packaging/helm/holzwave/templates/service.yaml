@@ -2,6 +2,9 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 {{- $mode := include "holzwave.mode" . }}
+{{- if and (eq $mode "proxy") (ne .Values.service.type "ClusterIP") }}
+{{- fail "service.type must be ClusterIP in the proxy mode: plain HTTP stays inside the cluster" }}
+{{- end }}
 apiVersion: v1
 kind: Service
 metadata:
@@ -14,6 +17,14 @@ metadata:
   {{- end }}
 spec:
   type: {{ .Values.service.type }}
+  {{- if eq $mode "acme" }}
+  # The pod is not ready before its first certificate, and the certificate authority validates through this Service.
+  publishNotReadyAddresses: true
+  {{- end }}
+  {{- if ne .Values.service.type "ClusterIP" }}
+  # `Local` keeps the address of the client, which the limits per address count.
+  externalTrafficPolicy: {{ .Values.service.externalTrafficPolicy }}
+  {{- end }}
   ports:
     - name: {{ if eq $mode "proxy" }}http{{ else }}https{{ end }}
       port: {{ .Values.service.port }}
