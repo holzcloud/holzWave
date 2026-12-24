@@ -356,9 +356,9 @@ enum Outcome {
     Busy,
 }
 
-/// Looks the cookie value up, touches the session and reads the account. It blocks on the database, so it runs on the
-/// blocking pool.
-fn resolve_blocking(app: &App, value: &str, client: IpAddr) -> Outcome {
+/// Looks the cookie value up, touches the session when the request counts as activity, and reads the account. It blocks on the
+/// database, so it runs on the blocking pool.
+fn resolve_blocking(app: &App, value: &str, client: IpAddr, activity: bool) -> Outcome {
     let manager = &app.session_manager;
     let now = app.clock.unix();
     let mut session = match manager.lookup(value, now) {
@@ -369,10 +369,12 @@ fn resolve_blocking(app: &App, value: &str, client: IpAddr) -> Outcome {
     let seconds = seconds_left(&session, &app.sessions, now);
     let step_up = step_up_left(&session, &app.sessions, now);
     let fresh = manager.step_up_fresh(&session, now);
-    match manager.touch(&mut session, now) {
-        Ok(_) => {}
-        Err(SessionError::Unknown) => return Outcome::Stale,
-        Err(_) => return Outcome::Busy,
+    if activity {
+        match manager.touch(&mut session, now) {
+            Ok(_) => {}
+            Err(SessionError::Unknown) => return Outcome::Stale,
+            Err(_) => return Outcome::Busy,
+        }
     }
     let account = match app.store.account_get(session.account_id) {
         Ok(Some(account)) => account,
@@ -384,8 +386,8 @@ fn resolve_blocking(app: &App, value: &str, client: IpAddr) -> Outcome {
     Outcome::Live(Box::new(Authed { session, account, csrf, client, locked, seconds, step_up, fresh }))
 }
 
-async fn resolve_value(app: Arc<App>, value: String, client: IpAddr) -> Outcome {
-    match tokio::task::spawn_blocking(move || resolve_blocking(&app, &value, client)).await {
+async fn resolve_value(app: Arc<App>, value: String, client: IpAddr, activity: bool) -> Outcome {
+    match tokio::task::spawn_blocking(move || resolve_blocking(&app, &value, client, activity)).await {
         Ok(outcome) => outcome,
         Err(_) => Outcome::Busy,
     }
@@ -439,7 +441,8 @@ async fn guard(State(guard): State<Guard>, mut request: Request, next: Next) -> 
         None => Outcome::Anonymous,
         Some(value) => {
             let client = request.extensions().get::<ClientAddr>().map_or(IpAddr::from([0u8; 4]), |c| c.0);
-            resolve_value(app.clone(), value, client).await
+            // The upgrade of the socket is no input of the person: a window that reconnects by itself would otherwise never idle.
+            resolve_value(app.clone(), value, client, access != Access::Socket).await
         }
     };
     match outcome {

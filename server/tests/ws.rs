@@ -993,3 +993,16 @@ async fn a_session_that_ended_while_the_socket_was_attached_is_closed_with_4401_
     let said: Vec<_> = rig.sent().into_iter().filter(|sent| matches!(sent, ws_env::Sent::Text(text) if !text.contains("ended"))).collect();
     assert_eq!(said, [], "the socket never said it was open");
 }
+
+/// Opening the socket is not input: a window that reconnects by itself must not keep its session alive.
+#[tokio::test(flavor = "multi_thread")]
+async fn opening_the_socket_is_no_activity_of_the_session() {
+    let env = ws_env::WsEnv::start().await;
+    let alice = env.person("alice");
+    let seen = || env.test.store.read(|tx| tx.session_get(&alice.signed.session.id_hash)).expect("read").expect("the session").last_seen;
+    env.test.clock.advance(10 * 60);
+    let before = seen();
+    let mut socket = env.connect_as(&alice.signed).await;
+    assert!(socket.event_where("hw-session", ws_env::PATIENCE, |p| p["state"] == "ok").await.is_some());
+    assert_eq!(seen(), before);
+}
