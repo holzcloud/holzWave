@@ -33,7 +33,7 @@ use holzwave_core::ai::service::events::{
     title_from,
 };
 use holzwave_core::ai::service::{
-    AiService, AiSink, MAX_TURN_THREADS, SYSTEM_PROMPT, SendRequest, ServiceError, TurnTicket,
+    AiService, AiSink, ContextRefusal, MAX_TURN_THREADS, SYSTEM_PROMPT, SendRequest, ServiceError, TurnTicket,
 };
 use holzwave_core::ai::store::{
     ContextStorage, Conversation, ConversationId, ConversationStore, JsonDirStore, Listing, MemoryStore as ChatMemory,
@@ -47,7 +47,7 @@ use holzwave_core::ai::types::{
 use holzwave_core::ai::wire::Wire;
 use holzwave_core::layout::PaneId;
 use holzwave_core::secrets::{MemoryStore, SecretStore};
-use holzwave_core::settings::Settings;
+use holzwave_core::settings::{AiLocalContext, Settings};
 use serde_json::{Value, json};
 
 /// The key of every test. It appears in test code only: a hit anywhere else is a leak.
@@ -2272,4 +2272,30 @@ fn tool_output_of_an_earlier_turn_goes_only_to_the_destination_that_saw_it() {
     assert!(rig.sink.wait_ended(&chat, 4, Duration::from_secs(5)));
     assert!(last_messages(&first).contains(OUTPUT));
     assert!(chat_file(&rig, &chat).contains(OUTPUT), "the stored chat is not rewritten");
+}
+
+#[test]
+fn a_model_that_runs_in_a_cloud_behind_a_loopback_address_is_not_this_computer() {
+    let fake = FakeHttp::start(vec![answer(&["Hello"], Duration::ZERO)]);
+    let rig = Rig::new("svc-cloud-model");
+    rig.profile(&format!("{}/v1", fake.base()), "gpt-oss:120b-cloud", None);
+    let service = rig.service();
+    let chat = service.new_conversation().expect("a chat id");
+    let auto = Settings { ai_local_context: AiLocalContext::Auto, ..Settings::default() };
+    service.apply_settings(&auto);
+
+    for model in [None, Some("glm-5:cloud"), Some("Qwen3:480B-CLOUD")] {
+        let state = service.context_state(&chat, 1, Some("local"), model).expect("a state");
+        assert_eq!((state.locality, state.required), (Locality::Cloud, true), "{model:?}");
+    }
+    let state = service.context_state(&chat, 1, Some("local"), Some("llama3:8b")).expect("a state");
+    assert_eq!((state.locality, state.required), (Locality::Loopback, false), "a model of this computer");
+
+    service.apply_settings(&Settings { ai_local_only: true, ..auto });
+    let refused = service.context_state(&chat, 1, Some("local"), None);
+    assert!(matches!(refused, Err(ServiceError::Context(ContextRefusal::LocalOnly))), "{refused:?}");
+    rig.say(&service, &chat, "hello");
+    let end = rig.sink.last_end(&chat);
+    assert_eq!(end.error.map(|error| error.text).as_deref(), Some("local only is on"));
+    assert_eq!(fake.accepted(), 0, "a request left while local only is on");
 }

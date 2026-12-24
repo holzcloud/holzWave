@@ -77,6 +77,15 @@ impl Locality {
     }
 }
 
+/// Whether the name of a model says that it runs in a provider's cloud although the server that answers for it may be
+/// this computer: Ollama passes a model named `name:cloud` or `name:size-cloud` on to its own service
+/// (`docs.ollama.com/cloud`). Such a model is never treated as local, whatever its address. A model that was renamed is
+/// not recognised: nothing is asked of the server.
+pub fn runs_in_cloud(model: &str) -> bool {
+    let model = model.trim().to_ascii_lowercase();
+    model.ends_with(":cloud") || model.ends_with("-cloud")
+}
+
 /// What a model can do. A value says what the caller may rely on, so an unknown model gets the conservative record.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Capabilities {

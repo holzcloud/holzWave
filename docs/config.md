@@ -174,7 +174,9 @@ and nothing animates, so nothing is drawn, while the screen is idle.
 `ai_local_only` refuses an AI request before any connection is made unless the destination is this computer; it also blocks
 the local network, so a server on another machine of your own is refused too. `ai_local_context` is `"ask"` or `"auto"`: with
 `"ask"` a model that runs on this computer asks before shared terminal content goes to it, the same way a cloud provider does;
-with `"auto"` it does not ask again. `ai_persist_context` set to `false` keeps a marker instead of the terminal text and the
+with `"auto"` it does not ask again. A model whose name ends in `:cloud` or `-cloud` runs in Ollama's cloud although
+the server that answers is on this computer, so it counts as leaving it. A renamed model, or a proxy or tunnel on this
+computer that passes text on, cannot be seen from the address. `ai_persist_context` set to `false` keeps a marker instead of the terminal text and the
 tool output of a chat in the chat's file; `true` keeps the text there. The three keys are part of `settings.json`, but each
 computer keeps its own: the settings sync never sets them ([sync.md](sync.md#what-is-synced)).
 

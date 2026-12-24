@@ -67,7 +67,7 @@ use crate::ai::store::{
 use crate::ai::tools::{
     ApprovalTable, DenyPolicy, Resolved as ToolResolved, Scope, Ticket, Tool, ToolError, ToolHost, ToolName, ToolOutput,
 };
-use crate::ai::types::{ApiKey, ContextKind, ContextNote, Locality, Message, Opaque, Part, Role, Usage};
+use crate::ai::types::{ApiKey, ContextKind, ContextNote, Locality, Message, Opaque, Part, Role, Usage, runs_in_cloud};
 use crate::ai::wire::HttpProvider;
 use crate::layout::{LoadStatus, PaneId};
 use crate::settings::{AiLocalContext, Settings};
@@ -780,7 +780,8 @@ impl Inner {
                 // The switch is applied here and not inside the policy, so a refusal for it is never confused with
                 // one for an address the chokepoint will not use.
                 let policy = NetworkPolicy::new(profile.allow_lan_http, false);
-                let locality = self.classify_apart(&target, &policy)?;
+                let near = self.classify_apart(&target, &policy)?;
+                let locality = if runs_in_cloud(&route.model) { Locality::Cloud } else { near };
                 refuse(locality)?;
                 Ok(Destination { host: address.host, locality })
             }
@@ -1881,7 +1882,8 @@ fn turn_body(inner: &Arc<Inner>, turn: &Arc<Turn>, emitter: &Emitter, job: Job) 
 
     // The provider is recorded before the setting is read: a switch that comes in later finds the provider and stops
     // the turn, and a switch that came in earlier is seen here. A provider built from a profile is judged by the
-    // chokepoint when "local only" was already on at resolution; a registered provider has no chokepoint to do it.
+    // chokepoint when "local only" was already on at resolution; a registered provider has no chokepoint to do it, and
+    // the chokepoint judges an address and knows nothing of a model that runs in a cloud behind a near one.
     let capabilities = chosen.provider.capabilities(&model);
     {
         let mut info = lock(&turn.info);
@@ -1889,7 +1891,7 @@ fn turn_body(inner: &Arc<Inner>, turn: &Arc<Turn>, emitter: &Emitter, job: Job) 
         info.model = Some(model.clone());
     }
     if inner.local_only.load(Ordering::SeqCst)
-        && (chosen.registered || !chosen.local_only)
+        && (chosen.registered || !chosen.local_only || runs_in_cloud(&model))
         && capabilities.locality.leaves_device()
     {
         return refused(ErrorClass::Policy, "local only is on", true);

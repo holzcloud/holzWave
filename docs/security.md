@@ -142,3 +142,5 @@ These are fixed in the source and are not in a release yet. 0.0.2 and earlier do
   a gateway path picks the account and the service behind it.
 - With "keep terminal context in saved chats" on, the output of earlier tool calls of a chat went to a provider, model or
   address the chat was switched to later.
+- A model that runs in Ollama's cloud, behind an address on this computer, counted as this computer: "Local only" let
+  it through and `auto` shared a pane with it without asking.

@@ -28,7 +28,7 @@ use super::http::{Call, Frame, Framing, Header, Http, NetworkPolicy, Outcome, Re
 use super::provider::{AiError, CancelToken, ChatRequest, Completion, Detail, Flow, Provider, StreamEvent};
 use super::redact::{clean_label, neutralise_markers};
 use super::sse::StreamEnd;
-use super::types::{Capabilities, ContextKind, ContextNote, Locality, Message, Size};
+use super::types::{Capabilities, ContextKind, ContextNote, Locality, Message, Size, runs_in_cloud};
 
 /// The dialects a provider can speak.
 ///
@@ -361,7 +361,8 @@ impl Provider for HttpProvider {
     }
 
     fn capabilities(&self, model: &str) -> Capabilities {
-        self.adapter.capabilities(model, self.locality())
+        let locality = if runs_in_cloud(model) { Locality::Cloud } else { self.locality() };
+        self.adapter.capabilities(model, locality)
     }
 
     fn stream(
