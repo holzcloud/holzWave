@@ -19,7 +19,7 @@ use std::fmt;
 use std::fs::{File, OpenOptions, Permissions};
 use std::io::Write;
 use std::net::IpAddr;
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -407,6 +407,7 @@ impl Audit {
 
     fn open_file(&self, date: &str) -> Result<File, AuditError> {
         let file = OpenOptions::new()
+            .read(true)
             .append(true)
             .create(true)
             .mode(0o600)
@@ -421,6 +422,7 @@ impl Audit {
             // A file that was copied in with another mode is made private before a line goes into it.
             file.set_permissions(Permissions::from_mode(0o600)).map_err(|_| AuditError("the day's file cannot be made private"))?;
         }
+        end_last_line(&file, meta.len())?;
         Ok(file)
     }
 
@@ -478,6 +480,18 @@ impl Audit {
         }
         written
     }
+}
+
+/// Ends a last line that was written only in part, before a new one is appended behind it. `len` is the size of the file,
+/// which is opened to append. A short write drops the file, so the next line opens it again and passes here.
+fn end_last_line(mut file: &File, len: u64) -> Result<(), AuditError> {
+    let Some(last) = len.checked_sub(1) else { return Ok(()) };
+    let mut byte = [0u8];
+    file.read_exact_at(&mut byte, last).map_err(|_| AuditError("the day's file cannot be read"))?;
+    if byte[0] != b'\n' {
+        file.write_all(b"\n").map_err(|_| AuditError("the write failed"))?;
+    }
+    Ok(())
 }
 
 /// Writes the whole buffer with one `write`; only an interrupted call is repeated. A short write is an error, because a

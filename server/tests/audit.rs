@@ -282,3 +282,19 @@ fn a_day_file_with_a_loose_mode_is_made_private_before_a_line_goes_in() {
     audit.record(&plain(Action::Signout)).expect("record");
     assert_eq!(std::fs::metadata(&file).expect("metadata").permissions().mode() & 0o7777, 0o600);
 }
+
+/// A line that was written only in part (a full disk) stays a line of its own: the next event does not join it.
+#[test]
+fn a_line_left_unfinished_is_ended_before_the_next_one() {
+    let scratch = Scratch::new("audit-fragment");
+    let (_clock, audit) = audit_in(&scratch, NOW);
+    let path = scratch.write_file("server/audit/audit-2026-03-01.jsonl", b"{\"ts\":\"2026-03", 0o600);
+    audit.record(&plain(Action::Signout)).expect("the line is written");
+    audit.record(&plain(Action::Signout)).expect("and the next");
+    let text = std::fs::read_to_string(&path).expect("read");
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 3, "{text}");
+    assert_eq!(lines[0], "{\"ts\":\"2026-03", "what was there stays");
+    assert!(lines[1].starts_with("{\"ts\":\"2026-03-01T") && lines[1].ends_with('}'), "{text}");
+    assert!(text.ends_with('\n') && !text.contains("\n\n"), "no empty line: {text:?}");
+}
