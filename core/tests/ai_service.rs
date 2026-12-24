@@ -1989,7 +1989,7 @@ fn revoking_a_profile_or_switching_local_only_on_cancels_the_turns_it_forbids() 
     assert!(common::wait_until(Duration::from_secs(5), || cloud.calls() == 1 && device.calls() == 1));
     let effect = service.apply_settings(&setting(true, false));
     // The first settings of a run, with kept context off, also look at the chats once.
-    assert_eq!((effect.cancelled, effect.scrub_started), (1, true));
+    assert_eq!((effect.cancelled, effect.scrub_started), (1, false));
     assert!(rig.sink.wait_ended(&cloud_chat, 1, Duration::from_secs(1)));
     assert_eq!(rig.sink.last_end(&cloud_chat).end, "cancelled");
     assert_eq!(rig.sink.ended(&device_chat), 0, "an on-device turn keeps running");
@@ -2301,22 +2301,57 @@ fn a_model_that_runs_in_a_cloud_behind_a_loopback_address_is_not_this_computer()
     assert_eq!(fake.accepted(), 0, "a request left while local only is on");
 }
 
-#[test]
-fn the_first_settings_of_a_run_finish_a_rewrite_of_the_chats_that_did_not_end() {
-    const LEFT: &str = "zq-left-canary-2e6d91";
-    let rig = Rig::on_disk("svc-scrub-start");
-    let mut stored = Conversation::new(ConversationId::parse("left").expect("an id"), 10);
-    let result = Part::ToolResult(ToolResult { call_id: "c1".to_owned(), content: LEFT.to_owned(), is_error: false });
+/// A chat on disk whose one message is a tool result that holds `text`, as kept context stores it.
+fn stored_result(rig: &Rig, id: &str, text: &str) -> ConversationId {
+    let mut stored = Conversation::new(ConversationId::parse(id).expect("an id"), 10);
+    let result = Part::ToolResult(ToolResult { call_id: "c1".to_owned(), content: text.to_owned(), is_error: false });
     let mut message = Message::user_text("m1", "x", 11);
     message.role = Role::Tool;
     message.parts = vec![result];
     stored.messages.push(message);
     rig.store.save(&stored, ContextStorage::Text).expect("saved");
+    stored.id
+}
 
+#[test]
+fn the_first_settings_of_a_run_keep_saved_text_when_no_rewrite_is_owed() {
+    const KEPT: &str = "zq-kept-canary-9c41a7";
+    // The setting may be off only because the settings file could not be read: nothing a person did asks for a rewrite.
+    let rig = Rig::on_disk("svc-scrub-none");
+    let chat = stored_result(&rig, "kept", KEPT);
     let service = rig.service();
-    let effect = service.apply_settings(&setting(false, false));
-    assert!(effect.scrub_started);
+    assert!(!service.apply_settings(&setting(false, false)).scrub_started);
+    assert!(chat_file(&rig, &chat).contains(KEPT));
+}
+
+#[test]
+fn the_first_settings_of_a_run_finish_a_rewrite_of_the_chats_that_did_not_end() {
+    const LEFT: &str = "zq-left-canary-2e6d91";
+    let rig = Rig::on_disk("svc-scrub-start");
+    let broken = rig.dir.join("chats").join("broken.json");
+
+    // The setting is switched off while one file cannot be looked at: the rewrite ends as failed and is still owed.
+    stored_result(&rig, "first", "x");
+    fs::write(&broken, b"{ not a chat").expect("a damaged file");
+    let service = rig.service();
+    service.apply_settings(&setting(false, true));
+    assert!(service.apply_settings(&setting(false, false)).scrub_started);
     assert!(common::wait_until(Duration::from_secs(5), || service.scrub_report().is_some()));
-    assert!(!chat_file(&rig, &stored.id).contains(LEFT));
+    assert!(service.scrub_report().expect("a report").failed);
+    drop(service);
+
+    // A chat that the rewrite did not reach, and the next start of the app.
+    let chat = stored_result(&rig, "left", LEFT);
+    let _ = fs::remove_file(&broken);
+    let _ = fs::remove_file(broken.with_extension("json.bad"));
+    let service = rig.service();
+    assert!(service.apply_settings(&setting(false, false)).scrub_started);
+    assert!(common::wait_until(Duration::from_secs(5), || service.scrub_report().is_some()));
+    assert!(!service.scrub_report().expect("a report").failed);
+    assert!(!chat_file(&rig, &chat).contains(LEFT));
     assert!(!service.apply_settings(&setting(false, false)).scrub_started, "once");
+    drop(service);
+
+    // It ended, so nothing is owed at the start after that.
+    assert!(!rig.service().apply_settings(&setting(false, false)).scrub_started);
 }

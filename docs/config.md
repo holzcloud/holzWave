@@ -59,6 +59,7 @@ against scratch directories and never touch the real one.
 | `pane_blocks.json` | which pane shows a file browser, a preview, the system monitor or a chat, of which source and path (for a chat the path is the id of its conversation and the messages are not in this file) | when it changes | yes (the blocks of a saved connection and the monitor travel inside the layout, see [sync.md](sync.md)) |
 | `ai.json` | the AI provider profiles, without keys | when a profile is saved or deleted | yes |
 | `chats/<id>.json` | one AI chat per file, readable by you only; terminal context is a marker unless `ai_persist_context` is on | when a message is stored | yes |
+| `ai-scrub.pending` | empty; says that taking kept terminal context out of the saved chats has not ended well, so the next start takes it up again | while `ai_persist_context` is switched off and until the chats are rewritten | yes |
 | `history.db` | the command history, with the host each command ran on | when a command is reported | yes |
 | `integrations.json` | the integration profiles: names and flags for Kubernetes, Talos, Azure and GAM7, never a credential or a path | when a profile is saved or deleted in the dialog, and by you | no (synced, see [sync.md](sync.md)) |
 | `integration_local.json` | where each tool's program is on this computer, and the configuration files you list for it | when you set a path in a block, and by you | yes |
@@ -957,7 +958,8 @@ computer, or the Apple model, asks the same way (`ask`, the default) or not (`au
 every destination that leaves the computer. Provider keys are in the operating system keychain only, are never shown
 again, are bound to the address they were saved for and are never synced. `ai.json` holds the providers without keys.
 `chats/` holds one file per chat, readable by you only, with terminal context stored as a marker unless
-`ai_persist_context` is on (then the cleaned text is stored; turning it off removes it from existing chats). Neither
+`ai_persist_context` is on (then the cleaned text is stored; turning it off while the app runs removes it from existing
+chats). Neither
 is synced. The answer of a model is untrusted text and never runs, and every tool action needs your approval on its
 own card. holzWave asks OpenAI not to store a request (`store: false`) and OpenRouter not to collect it
 (`data_collection: deny`) and cannot promise more: what a provider keeps is that provider's own policy.

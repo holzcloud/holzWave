@@ -45,6 +45,7 @@ pub mod events;
 
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
+use std::fs;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -70,6 +71,7 @@ use crate::ai::tools::{
 use crate::ai::types::{ApiKey, ContextKind, ContextNote, Locality, Message, Opaque, Part, Role, Usage, runs_in_cloud};
 use crate::ai::wire::HttpProvider;
 use crate::layout::{LoadStatus, PaneId};
+use crate::persist::write_atomic_private;
 use crate::settings::{AiLocalContext, Settings};
 
 pub use events::{
@@ -110,6 +112,9 @@ const MAX_LABEL: usize = 256;
 /// The tag under which a message of tool results records, in its `native` slot, the route it was sent on. No wire has
 /// this tag, so no adapter replays it.
 const ROUTE_TAG: &str = "route";
+
+/// The empty file in the data directory that says a rewrite of the saved chats was started and has not ended well.
+const SCRUB_PENDING: &str = "ai-scrub.pending";
 /// What stands for the output of a tool in a request to a destination that did not get it when it was made.
 pub const WITHHELD_RESULT: &str = "[tool output from an earlier message is not sent to another destination]";
 
@@ -1536,8 +1541,10 @@ impl AiService {
     ///
     /// Switching "local only" on stops the running turns whose destination leaves the device. Switching "keep terminal
     /// context in saved chats" off rewrites the chat files without it, on a thread of its own; the result is read with
-    /// [`AiService::scrub_report`]. The first call of a run does the same when the setting is off, so a rewrite that did
-    /// not end, because the app was closed, is taken up again.
+    /// [`AiService::scrub_report`]. A rewrite that did not end well, because the app was closed or a file could not be
+    /// rewritten, is taken up again by the first call of a later run while the setting is off. Without that, the first
+    /// call rewrites nothing: the setting may be off only because the settings file could not be read, and what a
+    /// rewrite takes out is gone for good.
     pub fn apply_settings(&self, settings: &Settings) -> SettingsEffect {
         let inner = &self.inner;
         let was_local = inner.local_only.swap(settings.ai_local_only, Ordering::SeqCst);
@@ -1548,7 +1555,11 @@ impl AiService {
         if !was_local && settings.ai_local_only {
             effect.cancelled = inner.stop_leaving();
         }
-        if (was_persisting || first) && !settings.ai_persist_context {
+        let owed = inner.config_dir.join(SCRUB_PENDING);
+        if settings.ai_persist_context {
+            // The person keeps the text again, so no rewrite is owed.
+            let _ = fs::remove_file(&owed);
+        } else if was_persisting || (first && owed.exists()) {
             effect.scrub_started = start_scrub(inner);
         }
         effect
@@ -1696,6 +1707,10 @@ fn start_scrub(inner: &Arc<Inner>) -> bool {
         return false;
     }
     *lock(&inner.scrub_report) = None;
+    // Written before the thread starts, so an app that is closed during the rewrite finds it again. A note that cannot
+    // be written does not stop the rewrite.
+    let owed = inner.config_dir.join(SCRUB_PENDING);
+    let _ = write_atomic_private(&owed, b"");
     let worker = Arc::clone(inner);
     let started = thread::Builder::new().name("ai-scrub".to_owned()).spawn(move || {
         let report = {
@@ -1705,6 +1720,9 @@ fn start_scrub(inner: &Arc<Inner>) -> bool {
                 Err(_) => ScrubReport { rewritten: 0, failed: true },
             }
         };
+        if !report.failed {
+            let _ = fs::remove_file(&owed);
+        }
         *lock(&worker.scrub_report) = Some(report);
         worker.scrubbing.store(false, Ordering::SeqCst);
     });
