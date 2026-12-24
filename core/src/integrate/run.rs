@@ -562,6 +562,10 @@ mod spawn {
     ) -> Result<RunResult, RunError> {
             let mut command = Command::new(program);
             command.args(args).env_clear().stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+            // Not the app's working folder: a batch file looks there first for a command named without a path.
+            if let Some(folder) = program.parent() {
+                command.current_dir(folder);
+            }
             for (name, value) in &env.vars {
                 command.env(name, value);
             }

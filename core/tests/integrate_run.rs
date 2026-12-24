@@ -55,6 +55,15 @@ mod unix {
     }
 
     #[test]
+    fn a_program_runs_in_its_own_folder_and_not_in_that_of_the_app() {
+        let result = Runner::new(true)
+            .run_argv(std::path::Path::new("/bin/pwd"), &[os("-P")], plain_env(), &RunLimits::default(), &RunCancel::default())
+            .expect("pwd runs");
+        let own = std::fs::canonicalize("/bin").expect("the folder of the program");
+        assert_eq!(String::from_utf8_lossy(&result.stdout).trim_end(), own.to_str().expect("text"));
+    }
+
+    #[test]
     fn arguments_reach_the_program_exactly_as_given() {
         let dir = Scratch::new();
         let fake = FakeCli::new(&dir.0, "kubectl").prints("ok");
