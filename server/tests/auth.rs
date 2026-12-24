@@ -1815,3 +1815,33 @@ async fn wrong_passphrases_sent_at_the_same_moment_stay_within_the_limit() {
     let tried = env.gate.unlocks().len();
     assert!((1..=5).contains(&tried), "the limit is 5, {tried} passphrases reached the gate");
 }
+
+// ---- what a stranger can write into the audit log ----
+
+#[tokio::test]
+async fn failures_without_an_account_write_a_bounded_number_of_audit_lines() {
+    let env = AuthEnv::all();
+    env.person("alice").await;
+    let before = env.audit_lines().len();
+
+    for _ in 0..200 {
+        env.passkeys.finish_sign_in("none", "{}", None, auth_env::ADDR, "test").expect_err("no challenge");
+    }
+    let one = env.audit_lines().len() - before;
+    assert!((1..=21).contains(&one), "one address wrote {one} lines");
+
+    for n in 0..100u8 {
+        for _ in 0..20 {
+            let from = std::net::IpAddr::from([198, 51, 100, n]);
+            env.passkeys.finish_sign_in("none", "{}", None, from, "test").expect_err("no challenge");
+        }
+    }
+    let all = env.audit_lines().len() - before;
+    assert!(all <= 501, "all addresses together wrote {all} lines");
+
+    // The next window takes lines again.
+    env.clock.advance(601);
+    let before = env.audit_lines().len();
+    env.passkeys.finish_sign_in("none", "{}", None, auth_env::ADDR, "test").expect_err("no challenge");
+    assert_eq!(env.audit_lines().len() - before, 1);
+}

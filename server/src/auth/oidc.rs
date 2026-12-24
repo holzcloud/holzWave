@@ -481,11 +481,12 @@ impl<H: Http> OidcService<H> {
     }
 
     fn record_failure(&self, reason: Reason, addr: IpAddr) {
-        self.record(
-            &Event::new(Action::SigninFail, Outcome::Fail, Actor::Anonymous, Some(addr))
-                .detail(DetailKey::Method, DetailValue::Text(Method::Oidc.as_str()))
-                .detail(DetailKey::Reason, DetailValue::Text(reason.as_str())),
-        );
+        let event = Event::new(Action::SigninFail, Outcome::Fail, Actor::Anonymous, Some(addr))
+            .detail(DetailKey::Method, DetailValue::Text(Method::Oidc.as_str()))
+            .detail(DetailKey::Reason, DetailValue::Text(reason.as_str()));
+        if self.audit.record_stranger(addr, event).is_err() {
+            log::event(Level::Error, "oidc.audit_failed", &[]);
+        }
     }
 
     // ---- the provider's documents ----

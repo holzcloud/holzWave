@@ -795,11 +795,12 @@ impl Passkeys {
                 Err(PasskeyError::Internal)
             }
             Err(error) => {
-                self.record(
-                    &Event::new(Action::SigninFail, Outcome::Fail, Actor::Anonymous, Some(addr))
-                        .detail(DetailKey::Method, DetailValue::Text(METHOD.as_str()))
-                        .detail(DetailKey::Reason, DetailValue::Text("invalid")),
-                );
+                let event = Event::new(Action::SigninFail, Outcome::Fail, Actor::Anonymous, Some(addr))
+                    .detail(DetailKey::Method, DetailValue::Text(METHOD.as_str()))
+                    .detail(DetailKey::Reason, DetailValue::Text("invalid"));
+                if self.audit.record_stranger(addr, event).is_err() {
+                    log::event(Level::Error, "passkey.audit_failed", &[]);
+                }
                 Err(error)
             }
         }

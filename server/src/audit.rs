@@ -14,6 +14,7 @@
 //! the target are account numbers, and every member of `detail` is a key from a closed enum with a number, a boolean or a
 //! static string as value. A password typed into a username box, a token or a username therefore has no way into the file.
 
+use std::collections::HashMap;
 use std::fmt;
 use std::fs::{File, OpenOptions, Permissions};
 use std::io::Write;
@@ -26,6 +27,7 @@ use serde::Serialize;
 use serde::ser::SerializeMap;
 
 use crate::clock::{Clock, rfc3339, utc_date};
+use crate::proxy::key_of;
 use crate::store::{AccountId, SERVER_DIR, ensure_private_dir};
 
 /// The name of the audit directory inside `<data dir>/server`.
@@ -325,6 +327,55 @@ pub struct Audit {
     dir: PathBuf,
     clock: Arc<dyn Clock>,
     current: Mutex<Option<Current>>,
+    strangers: Mutex<Strangers>,
+}
+
+/// The window over which failures of strangers are counted, in seconds.
+pub const STRANGER_WINDOW_SECS: i64 = 600;
+
+/// The lines one client address can write in a window without an account, before the one that says it stopped.
+pub const STRANGER_LINES_PER_ADDRESS: u32 = 20;
+
+/// The lines all addresses together can write in a window without an account, before the one that says it stopped.
+pub const STRANGER_LINES: u32 = 500;
+
+/// The lines of strangers in the current window. The map holds at most [`STRANGER_LINES`] addresses.
+#[derive(Default)]
+struct Strangers {
+    since: i64,
+    all: u32,
+    by_address: HashMap<String, u32>,
+}
+
+/// What becomes of the line of one failure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Verdict {
+    Write,
+    Stopped,
+    Drop,
+}
+
+impl Strangers {
+    fn admit(&mut self, address: String, now: i64) -> Verdict {
+        if !(0..STRANGER_WINDOW_SECS).contains(&now.saturating_sub(self.since)) {
+            *self = Strangers { since: now, ..Strangers::default() };
+        }
+        if self.all > STRANGER_LINES {
+            return Verdict::Drop;
+        }
+        if self.all == STRANGER_LINES {
+            self.all += 1;
+            return Verdict::Stopped;
+        }
+        let held = self.by_address.entry(address).or_insert(0);
+        if *held > STRANGER_LINES_PER_ADDRESS {
+            return Verdict::Drop;
+        }
+        let line = if *held == STRANGER_LINES_PER_ADDRESS { Verdict::Stopped } else { Verdict::Write };
+        *held += 1;
+        self.all += 1;
+        line
+    }
 }
 
 impl fmt::Debug for Audit {
@@ -341,7 +392,7 @@ impl Audit {
         let dir = server.join(AUDIT_DIR);
         ensure_private_dir(&server).map_err(|_| AuditError("the server directory cannot be prepared"))?;
         ensure_private_dir(&dir).map_err(|_| AuditError("the audit directory cannot be prepared"))?;
-        Ok(Audit { dir, clock, current: Mutex::new(None) })
+        Ok(Audit { dir, clock, current: Mutex::new(None), strangers: Mutex::default() })
     }
 
     /// The directory of the audit files.
@@ -371,6 +422,23 @@ impl Audit {
             file.set_permissions(Permissions::from_mode(0o600)).map_err(|_| AuditError("the day's file cannot be made private"))?;
         }
         Ok(file)
+    }
+
+    /// Writes the line of a failed sign-in that anybody can cause without an account and without a limit of its own. Only a
+    /// bounded number is written in a window, for one address and for all of them; then one `signin.locked` line, then
+    /// nothing until the window ends. Nothing is refused by this: it only stops the files from growing.
+    pub fn record_stranger(&self, addr: IpAddr, mut event: Event) -> Result<(), AuditError> {
+        let now = self.clock.unix();
+        let address = key_of(addr).to_string();
+        let line = self.strangers.lock().unwrap_or_else(PoisonError::into_inner).admit(address, now);
+        match line {
+            Verdict::Write => self.record(&event),
+            Verdict::Stopped => {
+                event.action = Action::SigninLocked;
+                self.record(&event)
+            }
+            Verdict::Drop => Ok(()),
+        }
     }
 
     /// Writes one line. The day comes from the clock; a day change opens the next file. On a failure nothing is cached, so
