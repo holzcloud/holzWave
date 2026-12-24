@@ -53,8 +53,6 @@ export interface RowView {
   canDelete: boolean;
 }
 
-/** Control, direction and zero-width characters: the ones that can hide or reorder text. */
-
 /** `text` on one line: unsafe characters become blanks, blanks collapse, cut at `max` characters. */
 function oneLine(text: string, max: number): string {
   return Array.from(cleanLine(text).replace(/\s+/g, " ").trim()).slice(0, max).join("");
