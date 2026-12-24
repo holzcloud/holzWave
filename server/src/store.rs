@@ -2069,7 +2069,7 @@ impl Tx<'_> {
             _ => return Err(StoreError::NotFound),
         }
         let name = clean_text(new.name, crate::device::MAX_DEVICE_NAME);
-        if name.is_empty() {
+        if name.trim().is_empty() {
             return Err(StoreError::Invalid("a device needs a name"));
         }
         let platform = clean_text(new.platform, crate::device::MAX_PLATFORM);
@@ -2230,7 +2230,7 @@ impl Tx<'_> {
     /// transaction.
     pub fn grant_create(&self, new: &NewGrant<'_>) -> Result<Grant> {
         let name = clean_text(new.name, crate::device::MAX_DEVICE_NAME);
-        if name.is_empty() {
+        if name.trim().is_empty() {
             return Err(StoreError::Invalid("a device needs a name"));
         }
         let platform = clean_text(new.platform, crate::device::MAX_PLATFORM);

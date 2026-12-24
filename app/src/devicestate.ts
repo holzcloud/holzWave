@@ -129,10 +129,14 @@ export interface DeviceRow {
   owner: string | null;
 }
 
+/** The word for a stored device name that shows nothing. A server of 0.0.2 took a name of blanks. */
+export const UNNAMED_DEVICE = "Unnamed device";
+
 function readDevice(raw: unknown, admin: boolean): DeviceRow | null {
   if (!isObject(raw)) return null;
   const id = wholeId(raw.id, MAX_ID);
-  const name = shown(raw.name, MAX_NAME);
+  // A name with nothing to show gets a word: one row must not hide the whole list, or no device could be revoked.
+  const name = shown(raw.name, MAX_NAME) ?? (typeof raw.name === "string" && raw.name !== "" ? UNNAMED_DEVICE : null);
   const platform = platformWord(raw.platform);
   if (id === null || id === "" || name === null || platform === null) return null;
   if (time(raw.created_at) === null) return null;

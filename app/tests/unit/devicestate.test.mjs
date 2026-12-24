@@ -265,3 +265,10 @@ test("the Devices group and the Account dialog do not import each other", () => 
   assert.ok(imports("account.ts").includes("devices"), "the Account dialog builds the Devices group");
   assert.ok(!imports("devices.ts").includes("account"), "so the Devices group takes the button that asks twice from dom.ts");
 });
+
+test("a stored device name that is blank gets a word and does not refuse the list", () => {
+  const rows = readDevices({ devices: [device({ name: "   " }), device({ id: 8 })] }, false);
+  assert.equal(rows?.length, 2);
+  assert.equal(rows[0].name, "Unnamed device");
+  assert.equal(readDevices({ devices: [device({ name: 5 })] }, false), null, "a name that is no text is still refused");
+});

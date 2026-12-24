@@ -832,6 +832,8 @@ async fn a_bad_start_is_refused_and_stores_nothing() {
         json!({ "name": "Laptop", "platform": "linux", "extra": true }),
         json!({ "name": "\u{7}\u{0}", "platform": "linux" }),
         json!({ "name": "", "platform": "linux" }),
+        json!({ "name": "   ", "platform": "linux" }),
+        json!({ "name": "\u{a0}\u{3000}", "platform": "linux" }),
         json!(["Laptop", "linux"]),
     ];
     for body in cases {
