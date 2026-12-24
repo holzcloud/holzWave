@@ -39,6 +39,8 @@ These are fixed in the source and are not in a release yet. 0.0.2 and earlier do
 - Server: a half-finished password sign-in survived a change of the password.
 - Server: a device named with blanks made the device lists unreadable, so no device could be revoked there.
 - Server: a new recovery code on screen could be thrown away by another button, and a failed replacement removed the old one.
+- Server: an upload still under way when its account was deleted or disabled, or its device revoked, was stored.
+- Server: an administrator could end the only account able to sign in as one, if another had been invited and never enrolled.
 - A flood of small pictures filled a pane's picture store for good.
 - The pictures of all panes together had no bound.
 - Titles and names kept characters that hide or reorder text.
