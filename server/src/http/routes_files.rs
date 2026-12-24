@@ -102,7 +102,7 @@ fn folder_of(dir: &Path) -> Option<String> {
 
 /// Counts the transfers of each person and of the whole server. A person's transfer holds a [`Permit`] for as long as it
 /// runs; the place goes back when the permit drops, wherever the transfer ended.
-struct Slots {
+pub(super) struct Slots {
     per_person: usize,
     total: usize,
     held: Mutex<Held>,
@@ -115,13 +115,13 @@ struct Held {
 }
 
 impl Slots {
-    fn new(per_person: u32, total: u32) -> Arc<Slots> {
+    pub(super) fn new(per_person: u32, total: u32) -> Arc<Slots> {
         let size = |n: u32| usize::try_from(n).unwrap_or(usize::MAX);
         Arc::new(Slots { per_person: size(per_person), total: size(total), held: Mutex::new(Held::default()) })
     }
 
     /// A place for `account`, or none when the person or the server is full.
-    fn take(self: &Arc<Slots>, account: AccountId) -> Option<Permit> {
+    pub(super) fn take(self: &Arc<Slots>, account: AccountId) -> Option<Permit> {
         let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
         let mine = held.by_person.get(&account).copied().unwrap_or(0);
         if held.all >= self.total || mine >= self.per_person {
@@ -135,7 +135,7 @@ impl Slots {
 }
 
 /// A place in [`Slots`].
-struct Permit {
+pub(super) struct Permit {
     slots: Arc<Slots>,
     account: AccountId,
 }

@@ -516,7 +516,9 @@ The four routes (`POST /sync/v1/ensure/{dir}`, `GET /sync/v1/list/{dir}`, `GET` 
 token, never a cookie, and every query is the device's own person's. A path is `meta.json`, `files/<name>` or `backups/<name>`
 and nothing else. The bounds are per person: `sync.quota_mib` (64), `sync.max_files` (512), `sync.backups_keep` (20) and
 `sync.max_blob_bytes` (8 MiB). A write past the space or the count is refused with 507 and the code `quota` and stores nothing, a
-file over the size with 413 and `too_large` before its body is read past the bound, a lost race with 412. The files are rows of
+file over the size with 413 and `too_large` before its body is read past the bound, a lost race with 412. The server holds at
+most four files at once for one person and 16 for all, uploads and downloads together; one more is answered busy, and a
+download that is not taken within 120 seconds is dropped. The files are rows of
 `server.sqlite3` (written with `secure_delete`), are part of the backup of the volume, and are deleted with the person's account.
 A server can serve an older valid file instead of the newest, and nothing in the format notices (no rollback protection), as with
 a WebDAV server.

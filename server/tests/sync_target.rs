@@ -1147,3 +1147,54 @@ async fn the_client_works_over_plain_http_on_loopback_and_refuses_a_self_made_ce
     .await;
     assert_eq!(fault.as_deref(), Some(holzwave_core::server_link::Fault::Certificate.sentence()), "a refused certificate is its own fault");
 }
+
+/// A download holds its file until the client has taken it, and an upload holds its body. A person has four places for both
+/// together, so that a client that takes nothing cannot make the server hold files without number.
+#[tokio::test]
+async fn a_person_has_a_few_places_for_sync_bodies_and_the_next_request_is_answered_busy() {
+    use tower::ServiceExt as _;
+    let env = ApiEnv::new();
+    let alice = person(&env, "alice").await;
+    let bob = person(&env, "bob").await;
+    let body = blob(1, 7, 1000);
+    for who in [&alice, &bob] {
+        assert_eq!(env.send(put_if_absent("files/settings.json.hwx", &who.token, body.clone())).await.status, 201);
+    }
+
+    let ask = || env.router().oneshot(get("files/settings.json.hwx", &alice.token).build());
+    let mut held = Vec::new();
+    for _ in 0..4 {
+        let answer = ask().await.expect("the router never fails");
+        assert_eq!(answer.status(), 200);
+        held.push(answer);
+    }
+    assert_eq!(answer(&env.send(get("files/settings.json.hwx", &alice.token)).await), (503, "busy".to_owned()));
+    assert_eq!(answer(&env.send(put("files/other.hwx", &alice.token, body.clone())).await), (503, "busy".to_owned()));
+    assert_eq!(env.send(get("files/settings.json.hwx", &bob.token)).await.status, 200, "another person has places of their own");
+
+    held.pop();
+    assert_eq!(env.send(get("files/settings.json.hwx", &alice.token)).await.status, 200, "an answer that is gone gives its place back");
+}
+
+/// A client that never takes an answer does not keep it, or its place, past the time of a body.
+#[tokio::test]
+async fn an_answer_that_is_not_taken_is_dropped_after_the_body_time() {
+    use http_body_util::BodyExt as _;
+    use tower::ServiceExt as _;
+    let env = ApiEnv::new();
+    let alice = person(&env, "alice").await;
+    let body = blob(1, 7, 200_000);
+    assert_eq!(env.send(put_if_absent("files/settings.json.hwx", &alice.token, body.clone())).await.status, 201);
+
+    let mut held = Vec::new();
+    for _ in 0..4 {
+        held.push(env.router().oneshot(get("files/settings.json.hwx", &alice.token).build()).await.expect("answered"));
+    }
+    tokio::time::pause();
+    tokio::time::sleep(holzwave_server::limits::SYNC_BODY_TIMEOUT + std::time::Duration::from_secs(1)).await;
+    tokio::time::resume();
+
+    assert_eq!(env.send(get("files/settings.json.hwx", &alice.token)).await.status, 200, "the places are free");
+    let taken = held.remove(0).into_body().collect().await;
+    assert!(taken.is_err(), "what was not taken in time is gone");
+}

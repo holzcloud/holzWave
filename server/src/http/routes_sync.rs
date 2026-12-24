@@ -23,12 +23,15 @@
 //! - **The body is read by this route, and only as far as it may go.** The device guard buffers nothing. A declared length over
 //!   the file's cap is refused before a byte is read, a body without a length is read only up to the cap, and the read has a time
 //!   limit, so a slow sender holds a connection for a bounded time and never memory beyond one file.
+//! - **The files held at once are bounded.** An upload and a download take a place, a few for one person and a few more for
+//!   all; a download gives its bytes and its place up after the time of a body, taken or not.
 //! - **Nothing is written down.** No path, no name, no tag and no byte of a body reaches a log or the audit log; a request that
 //!   is refused is answered with a fixed word and nothing the caller sent.
 //! - **Every store call runs off the async threads**, and the write is one immediate transaction.
 
-use std::sync::Arc;
-use std::time::Duration;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::task::{Context, Poll};
 
 use axum::body::{Body, Bytes};
 use axum::http::header::{self, HeaderMap, HeaderValue};
@@ -37,11 +40,13 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Extension, Router};
 use http_body_util::BodyExt;
+use hyper::body::{Body as HttpBody, Frame, SizeHint};
 use serde_json::json;
 
 use super::app::App;
 use super::router::{Access, ApiError, DeviceAuthed, Part};
 use super::routes_auth::{Refusal, answer, blocking};
+use super::routes_files::{Permit, Slots};
 use super::routes_me::no_content;
 use crate::limits::SYNC_BODY_TIMEOUT;
 use crate::sync_target::{self, BlobPath, Bounds, Folder, Written};
@@ -109,13 +114,19 @@ async fn list_route(Extension(app): Extension<Arc<App>>, uri: Uri, who: DeviceAu
 }
 
 /// `GET /sync/v1/blob/{path}`.
-async fn get_route(Extension(app): Extension<Arc<App>>, uri: Uri, who: DeviceAuthed) -> Result<Response, Refusal> {
+async fn get_route(
+    Extension(app): Extension<Arc<App>>,
+    Extension(places): Extension<Arc<Slots>>,
+    uri: Uri,
+    who: DeviceAuthed,
+) -> Result<Response, Refusal> {
     let path = path_of(&uri)?;
     let account = who.account.id;
+    let place = places.take(account).ok_or_else(busy)?;
     let key = path.key();
     let found = blocking(move || app.store.read(|tx| tx.blob_get(account, &key))).await?.map_err(|_| busy())?;
     let Some(blob) = found else { return Err(Refusal(ApiError::NotFound)) };
-    let mut response = (StatusCode::OK, Bytes::from(blob.body)).into_response();
+    let mut response = (StatusCode::OK, Body::new(Download::new(Bytes::from(blob.body), place))).into_response();
     let headers = response.headers_mut();
     headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/octet-stream"));
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
@@ -155,10 +166,87 @@ fn refused(refusal: sync_target::Refusal) -> Refusal {
     })
 }
 
+/// The most bytes of one frame of a download.
+const FRAME: usize = 64 * 1024;
+
+/// What is left of a download.
+enum Left {
+    /// The bytes still to give, and the place they hold.
+    Some(Bytes, Permit),
+    /// Every byte was given.
+    None,
+    /// The time of a body ran out before the client had taken it.
+    Late,
+}
+
+/// The body of a download. A client that takes nothing would otherwise hold the file for as long as its connection lives, so
+/// after [`SYNC_BODY_TIMEOUT`] what was not taken is dropped, whether or not anybody asks for more.
+struct Download {
+    left: Arc<Mutex<Left>>,
+    expiry: tokio::task::AbortHandle,
+}
+
+impl Download {
+    fn new(bytes: Bytes, place: Permit) -> Download {
+        let left = Arc::new(Mutex::new(Left::Some(bytes, place)));
+        let held = left.clone();
+        let expiry = tokio::spawn(async move {
+            tokio::time::sleep(SYNC_BODY_TIMEOUT).await;
+            let mut left = held.lock().unwrap_or_else(PoisonError::into_inner);
+            if matches!(*left, Left::Some(..)) {
+                *left = Left::Late;
+            }
+        })
+        .abort_handle();
+        Download { left, expiry }
+    }
+}
+
+impl Drop for Download {
+    fn drop(&mut self) {
+        self.expiry.abort();
+    }
+}
+
+impl HttpBody for Download {
+    type Data = Bytes;
+    type Error = std::io::Error;
+
+    fn poll_frame(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Option<Result<Frame<Bytes>, std::io::Error>>> {
+        let mut left = self.left.lock().unwrap_or_else(PoisonError::into_inner);
+        Poll::Ready(match &mut *left {
+            Left::Some(bytes, _) => {
+                let frame = bytes.split_to(bytes.len().min(FRAME));
+                if bytes.is_empty() {
+                    *left = Left::None;
+                }
+                Some(Ok(Frame::data(frame)))
+            }
+            Left::None => None,
+            Left::Late => {
+                *left = Left::None;
+                Some(Err(std::io::Error::from(std::io::ErrorKind::TimedOut)))
+            }
+        })
+    }
+
+    fn is_end_stream(&self) -> bool {
+        matches!(*self.left.lock().unwrap_or_else(PoisonError::into_inner), Left::None)
+    }
+
+    fn size_hint(&self) -> SizeHint {
+        match &*self.left.lock().unwrap_or_else(PoisonError::into_inner) {
+            Left::Some(bytes, _) => SizeHint::with_exact(bytes.len() as u64),
+            _ => SizeHint::with_exact(0),
+        }
+    }
+}
+
 /// `PUT /sync/v1/blob/{path}`.
 async fn put_route(
     Extension(app): Extension<Arc<App>>,
     Extension(bounds): Extension<Bounds>,
+    Extension(places): Extension<Arc<Slots>>,
     uri: Uri,
     headers: HeaderMap,
     who: DeviceAuthed,
@@ -176,7 +264,8 @@ async fn put_route(
     if declared.is_some_and(|n| n > u64::try_from(cap).unwrap_or(u64::MAX)) {
         return Err(Refusal(ApiError::TooLarge));
     }
-    let bytes = match tokio::time::timeout(Duration::from_secs(SYNC_BODY_TIMEOUT.as_secs()), read_capped(body, cap)).await {
+    let _place = places.take(who.account.id).ok_or_else(busy)?;
+    let bytes = match tokio::time::timeout(SYNC_BODY_TIMEOUT, read_capped(body, cap)).await {
         Ok(Ok(bytes)) => bytes,
         Ok(Err(ReadError::TooLarge)) => return Err(Refusal(ApiError::TooLarge)),
         Ok(Err(ReadError::Broken)) | Err(_) => return Err(bad()),
@@ -196,12 +285,18 @@ async fn put_route(
     Ok(response)
 }
 
+/// How many files of the sync target the server holds at once for one person, and for all: every device of a person asks for
+/// one at a time.
+const PLACES_PER_PERSON: u32 = 4;
+const PLACES_IN_ALL: u32 = 16;
+
 /// The routes of this module: one part, a device with the sync switch on. `bounds` is what one person may keep.
 pub fn parts(bounds: Bounds) -> Vec<Part> {
     let sync = Router::new()
         .route("/sync/v1/ensure/{dir}", post(ensure_route))
         .route("/sync/v1/list/{dir}", get(list_route))
         .route("/sync/v1/blob/{*path}", get(get_route).put(put_route))
-        .layer(Extension(bounds));
+        .layer(Extension(bounds))
+        .layer(Extension(Slots::new(PLACES_PER_PERSON, PLACES_IN_ALL)));
     vec![Part { access: Access::Device, router: sync }]
 }
