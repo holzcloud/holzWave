@@ -1226,3 +1226,47 @@ fn a_secret_that_a_tool_echoes_is_not_shown() {
     let Done::Ran { note } = service.confirm(&card.ticket, &card.hash).expect("it runs") else { panic!("a run") };
     assert_eq!(note, "pod deleted with ***");
 }
+
+#[test]
+fn a_card_does_not_run_with_another_profile_or_program_than_it_was_made_for() {
+    let rig = Rig::new();
+    let fake = counted(FakeCli::new(&rig.bin, "kubectl").prints("deleted\n"));
+    let service = rig.service();
+    let profile = |id: &str, value: &str| {
+        let mut own = IntegrationProfile::new(ProfileId::parse(id).expect("an id"), ToolId::Kube, id);
+        own.env.insert("AWS_PROFILE".into(), value.into());
+        own
+    };
+    service.save_profile(profile("one", "a")).expect("a profile");
+    service.save_profile(profile("two", "b")).expect("a profile");
+    let with = |id: &str| Selection { profile: Some(id.into()), ..selecting("dev", "payments") };
+    let delete = args(&[("pod", "api-0")]);
+
+    // Another profile with the same context: its variables reach another cluster.
+    service.select("kube", Some(3), &with("one")).expect("a selection");
+    let card = service.prepare("kube", "delete_pod", Some(3), &delete).expect("a card");
+    service.select("kube", Some(3), &with("two")).expect("the other profile");
+    let fault = service.confirm(&card.ticket, &card.hash).expect_err("not what was approved");
+    assert_eq!(fault.code, FaultCode::Ticket);
+
+    // The same profile with other variables.
+    service.select("kube", Some(3), &with("one")).expect("a selection");
+    let card = service.prepare("kube", "delete_pod", Some(3), &delete).expect("a card");
+    service.save_profile(profile("one", "c")).expect("an edit");
+    let fault = service.confirm(&card.ticket, &card.hash).expect_err("not what was approved");
+    assert_eq!(fault.code, FaultCode::Ticket);
+
+    // The same name of a program in another place.
+    let card = service.prepare("kube", "delete_pod", Some(3), &delete).expect("a card");
+    let other = rig.root.join("other");
+    std::fs::create_dir(&other).expect("a folder");
+    let second = counted(FakeCli::new(&other, "kubectl").prints("deleted\n"));
+    service.set_binary("kube", second.path().to_str().expect("text")).expect("another program");
+    let fault = service.confirm(&card.ticket, &card.hash).expect_err("not what was approved");
+    assert_eq!(fault.code, FaultCode::Ticket);
+
+    assert_eq!(runs(&fake), 0, "nothing ran");
+    // The new program was asked for its version and nothing else.
+    assert_eq!(runs(&second), 1, "the version probe");
+    assert!(!argv_of(&second).join(" ").contains("delete"), "{:?}", argv_of(&second));
+}

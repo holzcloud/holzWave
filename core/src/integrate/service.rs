@@ -54,7 +54,7 @@ use super::run::{
     spawn_supported, Env, EnvExtra, EnvPolicy, Launch, RunCancel, RunEnd, RunError, RunLimits, RunResult, Runner,
     DEFAULT_STDOUT, DEFAULT_TIMEOUT, SLOT_WAIT,
 };
-use super::ticket::{Approved, Card, Resolution, Resolve, TicketError, TicketTable};
+use super::ticket::{bound_hash, Approved, Card, Resolution, Resolve, TicketError, TicketTable};
 use super::view::{clean_cell, text_fallback, ViewModel};
 use crate::ai::redact;
 use super::{
@@ -2186,7 +2186,15 @@ impl Resolve for IntegrationService {
                 target.push(("changes".to_owned(), sentence.to_owned()));
             }
         }
-        Ok(Resolution { verb: request.verb, argv, program, target, production: request.resolved.production.clone() })
+        let resolved = &request.resolved;
+        let fact = |name: &str, value: &str| (name.to_owned(), value.to_owned());
+        let mut bound = vec![fact("path", &found.path)];
+        bound.extend(resolved.profile.as_ref().map(|id| fact("profile", id.as_str())));
+        bound.extend(resolved.env_plain.iter().map(|(name, value)| fact(&format!("env {name}"), value)));
+        bound.extend(resolved.secret_names.iter().map(|name| fact("secret", name)));
+        bound.push(fact("isolated", if resolved.isolated { "yes" } else { "no" }));
+        let (bound, production) = (bound_hash(&bound), resolved.production.clone());
+        Ok(Resolution { verb: request.verb, argv, program, target, production, bound })
     }
 }
 

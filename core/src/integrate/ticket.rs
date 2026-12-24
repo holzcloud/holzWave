@@ -78,6 +78,14 @@ pub struct Resolution {
     pub target: Vec<(String, String)>,
     /// The name of the production context, when the resolved context is one.
     pub production: Option<String>,
+    /// What runs with the request and is not on the card: a [`bound_hash`] over the program's path and the profile. A
+    /// confirm that finds another one is refused.
+    pub bound: String,
+}
+
+/// The hash of facts that a ticket is bound to beside the card's fields.
+pub fn bound_hash(facts: &[(String, String)]) -> String {
+    hex(&payload_hash(facts))
 }
 
 /// The guard line of a card.
@@ -287,6 +295,7 @@ struct Entry {
     request: Request,
     fields: Vec<(String, String)>,
     hash: String,
+    bound: String,
     created: Instant,
     attempts: usize,
 }
@@ -471,6 +480,7 @@ impl TicketTable {
             request,
             fields: built.fields,
             hash: built.hash,
+            bound: resolution.bound,
             created: (self.clock)(),
             attempts: 0,
         });
@@ -506,7 +516,7 @@ impl TicketTable {
             .resolve(request.tool, &request.verb, request.pane, &request.args)
             .map_err(|_| TicketError::Changed)?;
         let built = build(request.tool, &resolution).map_err(|_| TicketError::Changed)?;
-        if built.fields != entry.fields || !same(&built.hash, &entry.hash) {
+        if built.fields != entry.fields || !same(&built.hash, &entry.hash) || resolution.bound != entry.bound {
             return Err(TicketError::Changed);
         }
         Ok(Approved::issue(request.tool, request.pane, entry.hash, resolution))

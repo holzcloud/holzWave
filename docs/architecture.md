@@ -846,7 +846,8 @@ a token or a credential. A secret never reaches a card, a fault, a `Debug` text 
 the values it was given (four bytes or more), it is shown as `***` in views, faults and notes, not in a pane.
 
 **Who can decide.** Only the window, by a press that a person made on a card with the exact argument list and a hash; the
-core resolves the request again at the press and runs it once. On a production context the button needs a second press.
+core resolves the request again at the press and runs it once, and refuses when the card, the program's path or the
+profile with its variables is no longer the one the card was made for. On a production context the button needs a second press.
 Nothing of this exists on the `wsh` socket and the AI chat has no integration tool.
 
 **Accepted residuals.** The value of a secret variable is in the environment of the tool it was given to, and a process of

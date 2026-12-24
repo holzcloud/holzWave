@@ -117,6 +117,7 @@ impl Resolve for Toy {
                         ("namespace".to_owned(), world.namespace.clone()),
                     ],
                     production: world.production.clone(),
+                    bound: String::new(),
                 })
             }
             "pods" => Ok(Resolution {
@@ -125,6 +126,7 @@ impl Resolve for Toy {
                 program: "kubectl".to_owned(),
                 target: Vec::new(),
                 production: None,
+                bound: String::new(),
             }),
             _ => Err(TicketError::Refused),
         }
@@ -273,6 +275,7 @@ fn base_resolution() -> Resolution {
         program: "kubectl".to_owned(),
         target: vec![("context".to_owned(), "prod".to_owned()), ("namespace".to_owned(), "payments".to_owned())],
         production: Some("prod".to_owned()),
+        bound: String::new(),
     }
 }
 
@@ -600,6 +603,7 @@ fn a_local_verb_names_the_file_it_changes() {
         program: "kubectl".to_owned(),
         target,
         production: None,
+        bound: String::new(),
     };
     let sentence = "the kubeconfig files named by KUBECONFIG, by default ~/.kube/config";
     let card = prepare_fixed(local(vec![("changes".to_owned(), sentence.to_owned())])).unwrap();
