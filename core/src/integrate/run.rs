@@ -278,16 +278,21 @@ fn batch_char(c: char) -> bool {
 
 /// A batch file on Windows is run by the command interpreter, which reads `%`, `^`, `&`, `|`, `<`, `>`, quotes and line
 /// feeds in an argument as its own syntax, and no quoting is safe. So a program that ends in `.cmd` or `.bat` (any
-/// case) on Windows gets only arguments of `[A-Za-z0-9._:/@=+,-]`, at least one character each; any other program or
-/// system gets any argument.
+/// case, trailing dots and spaces aside, as Windows reads names) on Windows gets only arguments of
+/// `[A-Za-z0-9._:/@=+,-]`, at least one character each, and its own path holds no `%`, which the interpreter expands
+/// even inside quotes; any other program or system gets any argument.
 ///
 /// # Errors
 ///
-/// [`RunError::BatchArgument`] for the first argument that is empty, not Unicode or has another character.
+/// [`RunError::BatchPath`] for a batch file whose path holds a `%`, and [`RunError::BatchArgument`] for the first
+/// argument that is empty, not Unicode or has another character.
 pub fn check_batch_args(program: &str, args: &[OsString], os: Os) -> Result<(), RunError> {
-    let lower = program.to_ascii_lowercase();
+    let lower = program.trim_end_matches(['.', ' ']).to_ascii_lowercase();
     if os != Os::Windows || !(lower.ends_with(".cmd") || lower.ends_with(".bat")) {
         return Ok(());
+    }
+    if program.contains('%') {
+        return Err(RunError::BatchPath);
     }
     for arg in args {
         match arg.to_str() {
@@ -407,6 +412,8 @@ pub enum RunError {
     TooManyVariables,
     /// An argument of a batch file on Windows has a character outside the allowed set.
     BatchArgument,
+    /// The path of a batch file on Windows holds a `%`.
+    BatchPath,
 }
 
 impl std::fmt::Display for RunError {
@@ -420,6 +427,7 @@ impl std::fmt::Display for RunError {
             Self::EnvValue => "an environment variable value is not allowed",
             Self::TooManyVariables => "too many environment variables",
             Self::BatchArgument => "an argument is not allowed for a batch file",
+            Self::BatchPath => "the path of a batch file holds a character the command interpreter reads",
         })
     }
 }

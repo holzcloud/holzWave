@@ -585,6 +585,19 @@ mod pure {
     }
 
     #[test]
+    fn the_batch_gate_reads_the_program_name_as_windows_does() {
+        // Windows drops trailing dots and spaces of a file name, so these are batch files too.
+        for program in ["C:\\Tools\\az.cmd.", "C:\\Tools\\az.cmd ", "C:\\Tools\\gam.bat. ."] {
+            let checked = check_batch_args(program, &[os("a&b")], Os::Windows);
+            assert_eq!(checked, Err(RunError::BatchArgument), "{program:?}");
+        }
+        // The command interpreter expands `%NAME%` in the path of the script itself.
+        let checked = check_batch_args("C:\\%TEMP%\\az.cmd", &[os("account")], Os::Windows);
+        assert_eq!(checked, Err(RunError::BatchPath));
+        assert!(check_batch_args("C:\\100%\\az.exe", &[os("account")], Os::Windows).is_ok(), "no interpreter");
+    }
+
+    #[test]
     fn the_spawn_decision_covers_mobile_and_a_flatpak_build() {
         assert!(!spawn_supported("ios", false), "no process may be started on iOS");
         assert!(!spawn_supported("android", false), "no process may be started on Android");
