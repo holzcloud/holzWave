@@ -536,6 +536,8 @@ struct Inner {
     local_only: AtomicBool,
     /// The setting "keep terminal context in saved chats".
     persist: AtomicBool,
+    /// Set by the first `apply_settings` of this run.
+    settled: AtomicBool,
     /// Set while a scrub of the chat files runs, so a second switch-off starts none.
     scrubbing: AtomicBool,
     scrub_report: Mutex<Option<ScrubReport>>,
@@ -1116,6 +1118,7 @@ impl ServiceBuilder {
             closing: AtomicBool::new(false),
             local_only: AtomicBool::new(false),
             persist: AtomicBool::new(false),
+            settled: AtomicBool::new(false),
             scrubbing: AtomicBool::new(false),
             scrub_report: Mutex::new(None),
         };
@@ -1533,18 +1536,19 @@ impl AiService {
     ///
     /// Switching "local only" on stops the running turns whose destination leaves the device. Switching "keep terminal
     /// context in saved chats" off rewrites the chat files without it, on a thread of its own; the result is read with
-    /// [`AiService::scrub_report`]. A change that is seen in this run only: text that an older run left in a chat file
-    /// stays until the setting is switched off again.
+    /// [`AiService::scrub_report`]. The first call of a run does the same when the setting is off, so a rewrite that did
+    /// not end, because the app was closed, is taken up again.
     pub fn apply_settings(&self, settings: &Settings) -> SettingsEffect {
         let inner = &self.inner;
         let was_local = inner.local_only.swap(settings.ai_local_only, Ordering::SeqCst);
         let was_persisting = inner.persist.swap(settings.ai_persist_context, Ordering::SeqCst);
         inner.local_auto.store(settings.ai_local_context == AiLocalContext::Auto, Ordering::SeqCst);
+        let first = !inner.settled.swap(true, Ordering::SeqCst);
         let mut effect = SettingsEffect { cancelled: 0, scrub_started: false };
         if !was_local && settings.ai_local_only {
             effect.cancelled = inner.stop_leaving();
         }
-        if was_persisting && !settings.ai_persist_context {
+        if (was_persisting || first) && !settings.ai_persist_context {
             effect.scrub_started = start_scrub(inner);
         }
         effect

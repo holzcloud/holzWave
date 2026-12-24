@@ -42,7 +42,7 @@ use holzwave_core::ai::store::{
 use holzwave_core::ai::tools::{Decision, Resolved, Scope, Ticket, Tool, ToolError, ToolHost, ToolName, ToolOutput};
 use holzwave_core::ai::types::{
     ApiKey, Capabilities, Consent, ContextKind, ContextNote, Locality, Message, MessageStatus, NoteItem, Opaque, Part,
-    Role, StopReason, ToolCall, Usage,
+    Role, StopReason, ToolCall, ToolResult, Usage,
 };
 use holzwave_core::ai::wire::Wire;
 use holzwave_core::layout::PaneId;
@@ -1988,7 +1988,8 @@ fn revoking_a_profile_or_switching_local_only_on_cancels_the_turns_it_forbids() 
     send_to(&service, &device_chat, "device", "hello", 2);
     assert!(common::wait_until(Duration::from_secs(5), || cloud.calls() == 1 && device.calls() == 1));
     let effect = service.apply_settings(&setting(true, false));
-    assert_eq!((effect.cancelled, effect.scrub_started), (1, false));
+    // The first settings of a run, with kept context off, also look at the chats once.
+    assert_eq!((effect.cancelled, effect.scrub_started), (1, true));
     assert!(rig.sink.wait_ended(&cloud_chat, 1, Duration::from_secs(1)));
     assert_eq!(rig.sink.last_end(&cloud_chat).end, "cancelled");
     assert_eq!(rig.sink.ended(&device_chat), 0, "an on-device turn keeps running");
@@ -2298,4 +2299,24 @@ fn a_model_that_runs_in_a_cloud_behind_a_loopback_address_is_not_this_computer()
     let end = rig.sink.last_end(&chat);
     assert_eq!(end.error.map(|error| error.text).as_deref(), Some("local only is on"));
     assert_eq!(fake.accepted(), 0, "a request left while local only is on");
+}
+
+#[test]
+fn the_first_settings_of_a_run_finish_a_rewrite_of_the_chats_that_did_not_end() {
+    const LEFT: &str = "zq-left-canary-2e6d91";
+    let rig = Rig::on_disk("svc-scrub-start");
+    let mut stored = Conversation::new(ConversationId::parse("left").expect("an id"), 10);
+    let result = Part::ToolResult(ToolResult { call_id: "c1".to_owned(), content: LEFT.to_owned(), is_error: false });
+    let mut message = Message::user_text("m1", "x", 11);
+    message.role = Role::Tool;
+    message.parts = vec![result];
+    stored.messages.push(message);
+    rig.store.save(&stored, ContextStorage::Text).expect("saved");
+
+    let service = rig.service();
+    let effect = service.apply_settings(&setting(false, false));
+    assert!(effect.scrub_started);
+    assert!(common::wait_until(Duration::from_secs(5), || service.scrub_report().is_some()));
+    assert!(!chat_file(&rig, &stored.id).contains(LEFT));
+    assert!(!service.apply_settings(&setting(false, false)).scrub_started, "once");
 }
