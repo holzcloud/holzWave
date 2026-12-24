@@ -546,6 +546,16 @@ impl Out {
     }
 }
 
+/// Where the program of a pane runs, as far as the saved connections can still say.
+enum PaneRuns {
+    /// On no saved connection: this computer, or a session of the server.
+    Unsaved,
+    /// On this saved connection, which still points where the pane was started.
+    On(Box<Profile>),
+    /// On a connection that was removed, or changed to point somewhere else, since the pane was started on it.
+    Elsewhere,
+}
+
 #[derive(Serialize)]
 struct TitlePayload<'a> {
     pane: PaneId,
@@ -1061,6 +1071,9 @@ pub struct AppCore {
     /// Where the saved SSH connection of each running pane pointed when the pane started, so that a connection edited
     /// afterwards to another host is never answered for as the old one (see [`crate::wsh_tunnel::Target`]).
     pane_targets: Mutex<HashMap<PaneId, crate::wsh_tunnel::Target>>,
+    /// The saved connection, of any kind, that each pane was started on, as it was then. The program of a pane stays where it
+    /// was started whatever is done to the list of connections afterwards (see [`AppCore::pane_runs`]).
+    pane_places: Mutex<HashMap<PaneId, Profile>>,
     /// The resource folder of the app, where the bundled `wsh` builds for Linux hosts are (set once at start; none in a test
     /// and in a build made without them).
     resource_dir: Mutex<Option<PathBuf>>,
@@ -1461,6 +1474,7 @@ impl AppCore {
                 history,
                 ipc: Mutex::new(None),
                 pane_targets: Mutex::new(HashMap::new()),
+                pane_places: Mutex::new(HashMap::new()),
                 resource_dir: Mutex::new(None),
                 saver,
                 writes,
@@ -1818,7 +1832,7 @@ impl AppCore {
             (self.view_in_set(&set, label)?, creator, created)
         };
         // What a pane of a connection reports is a directory of the far host: it is no start for a shell of this computer.
-        if let Some(pane) = created.filter(|_| self.connections.profile_of(creator).is_none()) {
+        if let Some(pane) = created.filter(|_| matches!(self.pane_runs(creator), PaneRuns::Unsaved)) {
             let known = lock(&self.last_cwd).get(&creator).cloned();
             let cwd = known.or_else(|| lock(&self.session).cwds.get(&creator).cloned());
             if let Some(cwd) = cwd {
@@ -2096,7 +2110,9 @@ impl AppCore {
     /// The host a command typed in `pane` is stored under: the label of the saved connection the pane runs, or
     /// `LOCAL_HOST` for every other pane (and for no pane, and for one the app does not know).
     fn history_host(&self, pane: Option<PaneId>) -> String {
-        pane.and_then(|pane| self.connections.profile_of(pane)).map_or_else(|| LOCAL_HOST.to_owned(), |p| host_label(&p))
+        // Where the pane was started comes first: that is where the command ran, whatever became of the connection.
+        let runs = pane.and_then(|pane| lock(&self.pane_places).get(&pane).cloned().or_else(|| self.connections.profile_of(pane)));
+        runs.map_or_else(|| LOCAL_HOST.to_owned(), |p| host_label(&p))
     }
 
     /// Forget one command (every use of it).
@@ -3284,6 +3300,7 @@ impl AppCore {
         lock(&self.last_title).remove(&pane);
         lock(&self.starts).remove(&pane);
         lock(&self.pane_targets).remove(&pane);
+        lock(&self.pane_places).remove(&pane);
         self.connections.forget(pane);
         self.remote_panes.forget(pane);
         // The selection, the held mark and the shell overlay of an integration pane, and the page is told.
@@ -3400,7 +3417,7 @@ impl AppCore {
             }
             let pane = pane.ok_or("a file link is only shown from a pane, and none was named")?;
             // A pane of a connection shows the files of another computer: its links never reach this one.
-            if self.connections.profile_of(pane).is_some() {
+            if !matches!(self.pane_runs(pane), PaneRuns::Unsaved) {
                 return Err("a file link in a pane of a connection names a file on another computer".into());
             }
             if self.shows_another_computer(pane) {
@@ -3809,6 +3826,22 @@ impl AppCore {
         self.host.sessions().is_none() && self.remote_panes.session_of(pane).is_some()
     }
 
+    /// The saved connection `pane` runs on. What the pane was started on decides: a connection removed or pointed to
+    /// another host afterwards moves no program, so such a pane is neither the connection nor this computer.
+    fn pane_runs(&self, pane: PaneId) -> PaneRuns {
+        let saved = self.connections.profile_of(pane);
+        match (lock(&self.pane_places).get(&pane), saved) {
+            (None, None) => PaneRuns::Unsaved,
+            (None, Some(saved)) => PaneRuns::On(Box::new(saved)),
+            (Some(started), Some(saved))
+                if saved.kind == started.kind && crate::wsh_tunnel::Target::of(started).is(&saved) =>
+            {
+                PaneRuns::On(Box::new(saved))
+            }
+            (Some(_), _) => PaneRuns::Elsewhere,
+        }
+    }
+
     /// What the files of `pane` are, for the tools that read files: whose they are, where a relative path starts and
     /// whether the machine is another one. Reads the tables only: no file system, no connection, no lock held across a
     /// call into another table. `None` for a pane that is not open, one that shows a block other than a file browser or
@@ -3833,19 +3866,19 @@ impl AppCore {
             return Some(FileTarget { source: block.source, label, remote, home, cwd });
         }
         let cwd = lock(&self.last_cwd).get(&pane).cloned();
-        match self.connections.profile_of(pane) {
-            None if self.shows_another_computer(pane) => None,
-            None => Some(FileTarget {
+        match self.pane_runs(pane) {
+            PaneRuns::Unsaved if self.shows_another_computer(pane) => None,
+            PaneRuns::Unsaved => Some(FileTarget {
                 source: LOCAL.to_owned(),
                 label: "This computer".to_owned(),
                 remote: false,
                 home: Some(self.blocks.home()),
                 cwd,
             }),
-            Some(profile) if profile.kind == ConnectionKind::Ssh => {
+            PaneRuns::On(profile) if profile.kind == ConnectionKind::Ssh => {
                 Some(FileTarget { source: profile.id, label: profile.name, remote: true, home: None, cwd })
             }
-            Some(_) => None,
+            PaneRuns::On(_) | PaneRuns::Elsewhere => None,
         }
     }
 
@@ -3874,13 +3907,14 @@ impl AppCore {
         if !self.pane_is_open(pane) || self.blocks.block_of(pane).is_some() {
             return None;
         }
-        Some(match self.connections.profile_of(pane) {
-            Some(profile) => TerminalTarget { label: profile.name, remote: true },
-            None if self.shows_another_computer(pane) => {
+        Some(match self.pane_runs(pane) {
+            PaneRuns::On(profile) => TerminalTarget { label: profile.name, remote: true },
+            PaneRuns::Elsewhere => TerminalTarget { label: "another computer".to_owned(), remote: true },
+            PaneRuns::Unsaved if self.shows_another_computer(pane) => {
                 let server = self.sessions.name();
                 TerminalTarget { label: if server.is_empty() { "the server".to_owned() } else { server }, remote: true }
             }
-            None => TerminalTarget { label: "This computer".to_owned(), remote: false },
+            PaneRuns::Unsaved => TerminalTarget { label: "This computer".to_owned(), remote: false },
         })
     }
 
@@ -4154,7 +4188,17 @@ impl AppCore {
     /// was made up and has `wsh` turned on gets a tunnel; its variables live in the tunnel and never in `spec.env`, whose
     /// `Debug` prints its values.
     fn apply_connection(&self, pane: PaneId, spec: &mut PaneSpec) {
-        match self.connections.apply(pane, spec) {
+        // A pane that starts again starts over. Read before the connection is made up: a connection removed in between
+        // leaves a pane that is taken for another computer, never one taken for this one.
+        lock(&self.pane_places).remove(&pane);
+        let started = self.connections.profile_of(pane);
+        let applied = self.connections.apply(pane, spec);
+        if applied.is_ok()
+            && let Some(profile) = started
+        {
+            lock(&self.pane_places).insert(pane, profile);
+        }
+        match applied {
             // The pane is a local shell then, so what it was already told (its sandbox) stays after the new line.
             Err(e) => {
                 let earlier = spec.notice.take();
@@ -12933,6 +12977,70 @@ mod tests {
         assert!(!debug.contains("web.example") && !debug.contains("holz"), "{debug}");
         t.core.forget_pane(t.remote);
         assert!(!lock(&t.core.pane_targets).contains_key(&t.remote));
+    }
+
+    // ---- what a pane runs, after its connection was changed or removed --------------------------------------------------
+
+    #[test]
+    #[cfg(unix)]
+    fn a_pane_whose_connection_was_edited_to_another_host_offers_the_tools_no_machine_to_act_on() {
+        let t = ticked(&[]);
+        started_and_focused(&t, t.remote);
+
+        // A new name moves nothing: the pane's session and the saved connection are still the same machine.
+        edit_connection(&t, |p| p.name = "Renamed".into());
+        assert!(t.core.tool_file_target(t.remote).is_some_and(|target| target.remote && target.label == "Renamed"));
+
+        edit_connection(&t, |p| p.host = "other.example.invalid".into());
+        assert!(t.core.tool_file_target(t.remote).is_none(), "the session of the pane is still on the old host");
+        let terminal = t.core.tool_terminal(t.remote).expect("the terminal can still be read");
+        assert!(terminal.remote);
+        assert_eq!(terminal.label, "another computer");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_pane_whose_connection_was_removed_is_never_taken_for_this_computer() {
+        let t = ticked(&[]);
+        started_and_focused(&t, t.remote);
+        lock(&t.core.last_cwd).insert(t.remote, "/srv/far".into());
+        t.core.connection_delete("web-1").expect("deleted");
+
+        assert!(t.core.tool_file_target(t.remote).is_none(), "no file or command tool acts here for what runs there");
+        let terminal = t.core.tool_terminal(t.remote).expect("the terminal can still be read");
+        assert!(terminal.remote);
+        assert_eq!(terminal.label, "another computer");
+        assert_ne!(t.core.history_host(Some(t.remote)), LOCAL_HOST, "a command typed there ran there");
+
+        set_schemes(&t.core, &["https", "file"]);
+        let file = real_dir(&t._dir, "removed-files").join("removed-file.txt");
+        std::fs::write(&file, "x").unwrap();
+        let refused = t.core.open_url(&file_url(&file), Some(t.remote)).expect_err("the link names a file over there");
+        assert!(refused.contains("another computer"), "{refused}");
+
+        // A pane split off it starts where a shell of this computer starts, not in the folder the far shell reported.
+        let made = t.core.split(true).focus;
+        assert!(!lock(&t.core.starts).contains_key(&made));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_pane_of_a_removed_container_connection_is_never_taken_for_this_computer() {
+        let t = ticked(&[]);
+        let mut docker = Profile::new("api", "API", "holzwave-test-no-such-container");
+        docker.kind = ConnectionKind::Docker;
+        t.core.connections.save(docker, SecretChange::Keep).unwrap();
+        let pane = t.core.split(true).focus;
+        t.core.connections.assign(pane, "api").unwrap();
+        // What starting the pane records, without a container runtime.
+        let mut spec = PaneSpec::new("sh", 80, 24);
+        t.core.apply_connection(pane, &mut spec);
+        assert!(t.core.tool_file_target(pane).is_none(), "no file tool reaches a container");
+
+        t.core.connection_delete("api").expect("deleted");
+
+        assert!(t.core.tool_file_target(pane).is_none(), "the shell of the pane is still the one in the container");
+        assert!(t.core.tool_terminal(pane).is_some_and(|terminal| terminal.remote));
     }
 
     /// Start the pane `pane` of `t` and focus it, as the person's act would find it.
