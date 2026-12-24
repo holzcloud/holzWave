@@ -925,3 +925,36 @@ fn a_share_ends_also_while_its_destination_may_not_be_used() {
     let _ = service.context_share(&chat, PANE, Some("far"), None, false);
     assert!(!service.is_shared(&chat, PANE), "the share survived");
 }
+
+#[test]
+fn asks_of_a_program_do_not_push_the_offer_of_the_person_out_of_the_gate() {
+    let limits = AskLimits { waiting: 1, ..AskLimits::default() };
+    let rig = Rig::new(RigOptions { source: pane_entries(), asks: Some(limits), ..RigOptions::default() });
+    let service = rig.service();
+    let chat = rig.chat();
+    service.context_share(&chat, PANE, Some(PROFILE), None, true).expect("a share");
+    let view = service.context_preview(&chat, PANE, Some(PROFILE), None, &[ContextKind::Screen]).expect("a preview");
+    let offer = OfferId::parse(&view.offer).expect("an offer id");
+
+    // Asks that leave before an answer, one after the other.
+    let cards = |count: usize| {
+        assert!(common::wait_until(Duration::from_secs(10), || rig.notes().waiting().len() == count), "a card waits");
+    };
+    for pane in 20..30 {
+        let run = start_ask(&rig, pane, "why", "piped text");
+        cards(pane as usize - 19);
+        run.cancel.cancel();
+        assert_eq!(reason_of(run.end().0), "gone");
+    }
+    // And asks that find the desk full.
+    let waiting = start_ask(&rig, 3, "why", "piped text");
+    cards(11);
+    for pane in 30..40 {
+        assert_eq!(reason_of(start_ask(&rig, pane, "why", "piped text").end().0), "too_many_waiting");
+    }
+
+    let send = SendRequest::new(chat.clone(), "hi".to_owned(), PANE).profile(PROFILE).offer(offer, vec![1]);
+    service.send(send).expect("the offer of the person is still there");
+    waiting.cancel.cancel();
+    let _ = waiting.end();
+}

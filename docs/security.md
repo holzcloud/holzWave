@@ -146,3 +146,5 @@ These are fixed in the source and are not in a release yet. 0.0.2 and earlier do
   it through and `auto` shared a pane with it without asking.
 - Ending the share of a pane with the AI chat failed, and the pane stayed shared, while the chat's destination could not
   be used, for example right after "Local only" was switched on.
+- A program in a pane could void the context you were about to send to the AI chat by asking with `wsh ai` again and
+  again.

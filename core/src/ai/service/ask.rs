@@ -38,7 +38,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::ai::gate::{Destination, OfferRequest, RequestItem};
+use crate::ai::gate::{Destination, OfferId, OfferRequest, RequestItem};
 use crate::ai::provider::CancelToken;
 use crate::ai::redact::{self, SourceText};
 use crate::ai::store::ConversationId;
@@ -776,7 +776,7 @@ impl Asks {
         let own = CancelToken::new();
         self.admit(&ask, pane, &own)?;
         // From here on every exit takes the ask off the desk. The conversation is made next and added to the guard.
-        let mut guard = Cleanup { asks: self, service, ask: ask.clone(), conversation: None };
+        let mut guard = Cleanup { asks: self, service, ask: ask.clone(), conversation: None, offer: None };
 
         let (profile, model) = self.route(service)?;
         let conversation = service.new_conversation().map_err(AskFault::from)?;
@@ -784,6 +784,11 @@ impl Asks {
 
         let state = service.context_state(&conversation, pane, Some(&profile), Some(&model)).map_err(AskFault::from)?;
         let destination = Destination { host: state.host.clone(), locality: state.locality };
+        // An ask that would find the desk full makes no offer: the gate holds a few, and a new one pushes out the
+        // oldest, which may be the one the person is looking at.
+        if state.required && self.asked() >= self.limits.waiting {
+            return Err(AskFault::TooManyWaiting);
+        }
 
         // The piped text goes through the gate as one item bound to this ask; its counts are read before it moves.
         let lines = piped.lines().count() as u64;
@@ -795,6 +800,7 @@ impl Asks {
             let request = OfferRequest::new(profile.clone(), destination, vec![item]).scoped(scope.clone());
             // An offer that is refused as empty means nothing is left of the piped text after cleaning.
             offered = service.gate().offer(request).ok();
+            guard.offer = offered.as_ref().map(|offer| offer.id().clone());
         }
         if cleaned.text.trim().is_empty() && offered.is_none() {
             return Err(AskFault::Empty);
@@ -876,6 +882,11 @@ impl Asks {
         }
         state.running.insert(ask.to_owned(), Running { pane, own: own.clone(), why: None });
         Ok(())
+    }
+
+    /// How many asks wait for an answer.
+    fn asked(&self) -> usize {
+        lock(&self.state).waiting.iter().filter(|entry| entry.verdict.is_none()).count()
     }
 
     /// Why the ask must stop now, if it must: the caller left, or the desk stopped it.
@@ -1050,11 +1061,16 @@ struct Cleanup<'a> {
     service: &'a AiService,
     ask: String,
     conversation: Option<ConversationId>,
+    offer: Option<OfferId>,
 }
 
 impl Drop for Cleanup<'_> {
     fn drop(&mut self) {
         self.asks.finish(&self.ask, self.conversation.as_ref());
+        // An offer nobody approved leaves with its ask; one that was approved is gone already.
+        if let Some(offer) = &self.offer {
+            self.service.gate().discard(offer);
+        }
         if let Some(conversation) = &self.conversation {
             self.service.cancel(conversation);
             self.service.approvals().cancel_conversation(conversation.as_str());
