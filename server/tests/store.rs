@@ -284,6 +284,26 @@ fn the_only_administrator_cannot_be_demoted_disabled_or_deleted() {
     );
 }
 
+/// An account that was made and never enrolled cannot sign in, so it does not stand in for the one that can.
+#[test]
+fn an_administrator_without_a_way_to_sign_in_does_not_count_for_the_last_one() {
+    let (_scratch, store) = open("store-last-able-admin");
+    let alice = make(&store, "alice", Role::Admin);
+    let invited = make(&store, "ivy", Role::Admin);
+    let password = PasswordCredential { verifier: vec![1; 32], salt: vec![2; 16], params: "test".to_owned(), changed_at: NOW };
+    store.write(|tx| tx.password_set(alice.id, &password)).expect("a password");
+    store.write(|tx| tx.totp_set(alice.id, &[3; 48])).expect("an authenticator");
+    assert_eq!(store.write(|tx| tx.account_set_role(alice.id, Role::Member)), Err(StoreError::LastAdmin));
+    assert_eq!(store.write(|tx| tx.account_set_state(alice.id, AccountState::Disabled)), Err(StoreError::LastAdmin));
+    assert_eq!(store.write(|tx| tx.account_delete(alice.id)), Err(StoreError::LastAdmin));
+
+    // A password alone signs nobody in; with the authenticator the second administrator counts.
+    store.write(|tx| tx.password_set(invited.id, &password)).expect("a password");
+    assert_eq!(store.write(|tx| tx.account_delete(alice.id)), Err(StoreError::LastAdmin));
+    store.write(|tx| tx.totp_set(invited.id, &[3; 48])).expect("an authenticator");
+    store.write(|tx| tx.account_set_role(alice.id, Role::Member)).expect("another administrator can sign in");
+}
+
 // ---- uids ----
 
 #[test]

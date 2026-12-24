@@ -1295,15 +1295,25 @@ impl Tx<'_> {
         )?)
     }
 
-    /// Fails with [`StoreError::LastAdmin`] when `id` is the only active administrator. It runs in the transaction of the
-    /// change it guards, so two changes cannot both pass.
+    /// Fails with [`StoreError::LastAdmin`] when `id` is the only active administrator, or the only one of them that can
+    /// sign in (a password with an authenticator, a passkey or a single sign-on identity): an account that was made and
+    /// never enrolled cannot administer anything. It runs in the transaction of the change it guards, so two changes
+    /// cannot both pass.
     fn require_other_admin(&self, id: AccountId) -> Result<()> {
-        let others: i64 = self.conn.query_row(
-            "SELECT count(*) FROM accounts WHERE role = 'admin' AND state = 'active' AND id != ?1",
+        let (others, able_others): (i64, i64) = self.conn.query_row(
+            "SELECT count(*), coalesce(sum( \
+                 EXISTS (SELECT 1 FROM passkeys p WHERE p.account_id = a.id) \
+                 OR EXISTS (SELECT 1 FROM oidc_identities o WHERE o.account_id = a.id) \
+                 OR (EXISTS (SELECT 1 FROM password_credentials c WHERE c.account_id = a.id) \
+                     AND EXISTS (SELECT 1 FROM totp t WHERE t.account_id = a.id))), 0) \
+             FROM accounts a WHERE a.role = 'admin' AND a.state = 'active' AND a.id != ?1",
             params![id.0],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
-        if others == 0 { Err(StoreError::LastAdmin) } else { Ok(()) }
+        let able = !self.passkey_list(id)?.is_empty()
+            || !self.oidc_list(id)?.is_empty()
+            || (self.password_get(id)?.is_some() && self.totp_get(id)?.is_some());
+        if others == 0 || (able && able_others == 0) { Err(StoreError::LastAdmin) } else { Ok(()) }
     }
 
     /// A live account (not deleted) by id, or [`StoreError::NotFound`].
