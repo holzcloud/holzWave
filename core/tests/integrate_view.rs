@@ -20,7 +20,7 @@ use std::sync::{LazyLock, OnceLock};
 
 use common::Xorshift64;
 
-use holzwave_core::integrate::args::ArgError;
+use holzwave_core::integrate::args::{ArgError, ContextName};
 use holzwave_core::integrate::view::{
     clean_cell, clean_text, text_fallback, text_view, KvBuilder, RowBuilder, TableBuilder, TextFormat, Tone, ViewModel,
     MAX_ACTIONS, MAX_ACTION_ARGS, MAX_CELL, MAX_COLUMNS, MAX_KEY, MAX_LABEL, MAX_ROWS, MAX_TEXT, MAX_TITLE,
@@ -295,7 +295,10 @@ fn a_hostile_cell_corpus_gives_only_printable_bounded_text() {
         assert_clean_line(name, view.title());
         assert!(view.title().len() <= MAX_TITLE, "{name}: the title is over its cap");
         assert_clean_line(name, view.columns()[0].label());
-        assert_clean_line(name, view.rows()[0].key());
+        // A key is the text as written, or a clean line with the space that marks it as no name.
+        let key = view.rows()[0].key();
+        assert!(key == text || key.ends_with(' '), "{name}: a changed key is not marked");
+        assert_clean_line(name, key.strip_suffix(' ').unwrap_or(key));
         assert!(view.rows()[0].key().len() <= MAX_KEY, "{name}: the key is over its cap");
         for cell in view.rows()[0].cells() {
             assert_clean_line(name, cell);
@@ -433,7 +436,7 @@ fn the_builders_enforce_every_cap() {
     assert_eq!(model.check(), Ok(()));
     let ViewModel::Table(view) = &model else { panic!("a table") };
     let keys: Vec<&str> = view.rows().iter().map(|row| row.key()).collect();
-    assert_eq!(&keys[..3], ["same", "same#2", "same#3"]);
+    assert_eq!(&keys[..3], ["same", "same#2 ", "same#3 "]);
     assert!(keys.iter().all(|key| key.len() <= MAX_KEY));
     assert_eq!(keys.iter().collect::<std::collections::HashSet<_>>().len(), keys.len());
     let cells: Vec<Vec<&str>> = view.rows().iter().map(|row| row.cells().collect()).collect();
@@ -1884,4 +1887,29 @@ fn the_schema_description_states_the_limits_and_the_gaps_with_the_types_numbers(
     assert_eq!(number("/oneOf/0/properties/title/maxLength"), MAX_TITLE as u64);
     assert_eq!(number("/$defs/column/properties/label/maxLength"), MAX_LABEL as u64);
     assert_eq!(number("/$defs/action/properties/args/propertyNames/maxLength"), MAX_LABEL as u64);
+}
+
+/// The page sends the key of a picked row back as the name. So a key is either the name exactly as it was written or a
+/// text that no name can be: it ends in a space, which every validator of `args.rs` refuses.
+#[test]
+fn a_row_key_that_is_not_the_name_as_written_is_no_name() {
+    let long = "c".repeat(MAX_KEY + 1);
+    let cut = format!("{}\u{2026}", "c".repeat(MAX_KEY - 3));
+    let mut table = TableBuilder::new("t");
+    table.column("a", "A");
+    for name in ["a b", "a  b", "pro\u{200b}d", "prod", " prod", "prod", long.as_str(), cut.as_str()] {
+        table.push(RowBuilder::new(name, &["x"]));
+    }
+    let ViewModel::Table(view) = table.finish() else { panic!("a table") };
+    let keys: Vec<&str> = view.rows().iter().map(|row| row.key()).collect();
+    assert_eq!(keys[0], "a b", "a name that is shown as written is its own key");
+    assert_eq!(keys[3], "prod", "and keeps it when a row before it only looks like it");
+    for (at, key) in keys.iter().enumerate() {
+        if ![0, 3, 7].contains(&at) {
+            assert!(key.ends_with(' '), "row {at}: {key:?}");
+            assert!(ContextName::parse(key).is_err(), "row {at} is no name: {key:?}");
+        }
+        assert!(key.len() <= MAX_KEY, "row {at}");
+    }
+    assert_eq!(keys.iter().collect::<HashSet<_>>().len(), keys.len(), "{keys:?}");
 }

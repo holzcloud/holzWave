@@ -297,7 +297,7 @@ fn nodes_view(bytes: &[u8]) -> ViewModel {
             let hostname = text(item, "/spec/hostname");
             let address_cell = list_cell(item.pointer("/spec/addresses"));
             let node = text(item, "/node");
-            let key = hostname.or(node).map_or_else(|| format!("object-{}", index + 1), str::to_owned);
+            let key = hostname.or(node).map_or_else(|| format!("object {}", index + 1), str::to_owned);
             let mut row = RowBuilder::new(
                 &key,
                 &[
@@ -349,7 +349,7 @@ fn services_view(bytes: &[u8]) -> ViewModel {
                 _ => "unknown",
             };
             let key = match (node, service) {
-                (None, None) => format!("object-{}", index + 1),
+                (None, None) => format!("object {}", index + 1),
                 _ => format!("{}/{}", cell(node), cell(service)),
             };
             let mut row = RowBuilder::new(&key, &[cell(node), cell(service), state, health]);
@@ -373,7 +373,7 @@ fn machine_status_view(bytes: &[u8]) -> ViewModel {
         |item, index| {
             let node = text(item, "/node");
             let ready = flag(item, "/spec/status/ready");
-            let key = node.map_or_else(|| format!("object-{}", index + 1), str::to_owned);
+            let key = node.map_or_else(|| format!("object {}", index + 1), str::to_owned);
             let ready_word = match ready {
                 Some(true) => "yes",
                 Some(false) => "no",

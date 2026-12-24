@@ -738,6 +738,19 @@ fn push_action(actions: &mut Vec<RowAction>, verb: &'static Verb, args: &[(&str,
     true
 }
 
+/// The key of a row. The page sends the key of a picked row back as the name, so a key is either the name exactly as
+/// it was written, or, when cleaning or the cap would change it, the cleaned text with a space at its end: no validator
+/// of [`super::args`] takes such a text, so a changed name can never stand for another one.
+fn row_key(text: &str) -> String {
+    let line = clean_line(text);
+    if line == text && line.len() <= MAX_KEY {
+        return line;
+    }
+    let mut key = cut(line, MAX_KEY - 1);
+    key.push(' ');
+    key
+}
+
 /// One row on its way into a [`TableBuilder`].
 #[derive(Debug, Clone)]
 pub struct RowBuilder {
@@ -748,11 +761,11 @@ pub struct RowBuilder {
 }
 
 impl RowBuilder {
-    /// A row with a key and its cells. Every text is cleaned; the key is cut to [`MAX_KEY`] bytes and each cell to
-    /// [`MAX_CELL`].
+    /// A row with a key and its cells. Every cell is cleaned and cut to [`MAX_CELL`]; a key that is not the text as
+    /// written within [`MAX_KEY`] bytes is cleaned, cut and marked as no name.
     pub fn new(key: &str, cells: &[&str]) -> Self {
         Self {
-            key: Capped::<MAX_KEY>::line(key).0,
+            key: row_key(key),
             cells: cells.iter().take(MAX_COLUMNS).map(|cell| clean_cell(cell)).collect(),
             tone: Tone::Normal,
             actions: Vec::new(),
@@ -810,7 +823,7 @@ impl TableBuilder {
     }
 
     /// Adds a row; the 2001st and later are dropped and counted. A row whose key is already taken gets `#2`, `#3` and
-    /// so on after it, so the keys stay unique.
+    /// so on after it, so the keys stay unique; a numbered key ends in a space, so it is no name either.
     pub fn push(&mut self, row: RowBuilder) -> &mut Self {
         if self.rows.len() + self.pending.len() >= MAX_ROWS {
             self.dropped_rows += 1;
@@ -825,7 +838,7 @@ impl TableBuilder {
             return key.to_owned();
         }
         for n in 2_usize.. {
-            let suffix = format!("#{n}");
+            let suffix = format!("#{n} ");
             let mut base = key.to_owned();
             let mut end = MAX_KEY - suffix.len();
             while !base.is_char_boundary(end.min(base.len())) {

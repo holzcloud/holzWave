@@ -269,7 +269,7 @@
         "key": {
           "type": "string",
           "maxLength": 253,
-          "description": "The identity of the row in its table: unique, and stable between two reads of the same list."
+          "description": "The identity of the row in its table: unique, and stable between two reads of the same list. The page sends it back as the name of the row, so it is that name as written; a key that had to be cleaned, cut or numbered ends in a space, which no name may."
         },
         "cells": {
           "type": "array",

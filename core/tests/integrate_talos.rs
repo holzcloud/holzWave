@@ -628,7 +628,7 @@ fn shapes_nobody_has_seen_degrade_to_unknown_cells() {
     );
     assert!(model.check().is_ok());
     let keys: Vec<&str> = table.rows().iter().map(|r| r.key()).collect();
-    assert_eq!(keys[0], "object-1");
+    assert_eq!(keys[0], "object 1", "a row with no name has a key that no node is called");
     assert_eq!(keys[2], "192.0.2.1");
 
     let model = view("services", odd.as_bytes());
