@@ -456,9 +456,19 @@ export async function openAccount(): Promise<void> {
 
   // ---- recovery code ------------------------------------------------------------------------------------------------------
 
+  /** Disable every button of the dialog outside `keep`; answers what turns them back on. */
+  function holdOthers(keep: HTMLElement): () => void {
+    const held = [...box.querySelectorAll("button")].filter((b) => !b.disabled && !keep.contains(b));
+    for (const b of held) b.disabled = true;
+    return () => {
+      for (const b of held) b.disabled = false;
+    };
+  }
+
   function recoveryForm(): void {
     const submit = async (): Promise<void> => {
-      if (busy) return;
+      // Enter must not ask for another code while one is shown: it would void the one the person is saving.
+      if (busy || onceOnly) return;
       working(form, true, "Make code");
       clearError(form);
       const r = await change(() => http("POST", "/api/me/recovery", {}));
@@ -469,19 +479,22 @@ export async function openAccount(): Promise<void> {
       }
       const code = readRecovery(r.value);
       if (code === null) return refuse(form, CHANGE_FAILED);
-      // The code is shown once, in the step of the sign-in page; the dialog cannot be left until it was confirmed.
+      // The code is shown once, in the step of the sign-in page; until it was confirmed the dialog cannot be left and no
+      // other control of it can throw the code away.
       form.body.textContent = "";
       onceOnly = true;
-      close.disabled = true;
-      const clear = showRecovery(form.body, code, () => {
+      const release = holdOthers(form.body);
+      const done = (): void => {
         onceOnly = false;
-        close.disabled = false;
+        release();
+      };
+      const clear = showRecovery(form.body, code, () => {
+        done();
         void made("recovery");
       });
       stepClear = () => {
         clear();
-        onceOnly = false;
-        close.disabled = false;
+        done();
       };
     };
     const form = openForm("recovery", "Make code", submit);

@@ -222,6 +222,16 @@ export default async function ({ page, url, errors }) {
     assert.equal(await dialog(page).getByRole("button", { name: "Close account", exact: true }).isDisabled(), true, "the dialog cannot be left");
     await page.keyboard.press("Escape");
     assert.equal(await dialog(page).count(), 1, "Escape does nothing while the code is shown");
+    // Nothing else of the dialog may throw the code away before it is saved: every other button waits, and Enter makes no new one.
+    const open = await page.evaluate(() =>
+      [...document.querySelectorAll(".account button")].filter((b) => !b.disabled && b.closest(".acc-form") === null).map((b) => b.textContent),
+    );
+    assert.deepEqual(open, [], "no other button can be pressed while the code is shown");
+    await page.getByLabel("I have saved this code").focus();
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(200);
+    assert.equal(server.count("POST", "/api/me/recovery"), 2, "Enter did not ask for another code");
+    assert.equal(await page.locator(".account .lg-code").textContent(), RECOVERY);
     const go = page.getByRole("button", { name: "Continue" });
     assert.equal(await go.isDisabled(), true);
     assert.equal(await page.locator(".account .lg-note").textContent(), "Tick the box to continue.");
@@ -232,6 +242,7 @@ export default async function ({ page, url, errors }) {
     assert.equal(await page.locator(".account .lg-code").count(), 0, "the code is not hidden but gone");
     assert.deepEqual(await holdsSecret(page, [RECOVERY, "ABCDEFGH", "ABCD-EFGH"]), [], "the code is nowhere in the page, storage, title or address");
     assert.equal(await dialog(page).getByRole("button", { name: "Close account", exact: true }).isDisabled(), false);
+    assert.equal(await page.locator('.account [data-group="password"] .acc-main').isDisabled(), false, "the buttons are back");
     assert.deepEqual(server.requests("POST", "/api/me/recovery").map((r) => r.json), [{}, {}]);
     await page.keyboard.press("Escape");
     await dialog(page).waitFor({ state: "detached" });
