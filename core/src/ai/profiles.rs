@@ -33,6 +33,7 @@ use super::types::{ApiKey, Capabilities, Locality};
 use super::wire::{Endpoint, HttpProvider, Wire, WireAdapter, WireRequest, WireTurn};
 use crate::layout::LoadStatus;
 use crate::persist::{backup_bad, bad_path, read_limited, write_atomic_private};
+use crate::safetext;
 use crate::secrets::{MAX_LEN, SecretStore};
 
 // ---- constants ------------------------------------------------------------------------------------------
@@ -521,14 +522,20 @@ fn is_reserved(id: &str) -> bool {
     RESERVED_IDS.contains(&id)
 }
 
-/// At most `max` characters and no control character.
+/// At most `max` characters and no control character: the rule of a saved record, which is loaded as it is.
 fn clean_text(text: &str, max: usize) -> bool {
     text.chars().count() <= max && !text.chars().any(char::is_control)
 }
 
-/// Whether a call may name `model`: the same rule as for the model of a profile.
+/// The rule of a new name, stricter than the one of a saved record: it holds nothing that hides or reorders text,
+/// which is what the one cleaner would take away. An emoji or a word of a joiner script keeps its joiners.
+fn new_text(text: &str, max: usize) -> bool {
+    clean_text(text, max) && safetext::clean(text) == text
+}
+
+/// Whether a call may name `model`: the same rule as for the model of a new profile.
 pub(crate) fn is_model_name(model: &str) -> bool {
-    clean_text(model, MAX_MODEL)
+    new_text(model, MAX_MODEL)
 }
 
 /// Whether the address still holds a part to fill in: a brace, or a percent-encoded brace in any case.
@@ -1064,11 +1071,11 @@ impl AiConfig {
             return Err(ProfileError::Wire);
         }
         let name = input.name.trim();
-        if name.is_empty() || !clean_text(name, MAX_NAME) {
+        if name.is_empty() || !new_text(name, MAX_NAME) {
             return Err(ProfileError::Name);
         }
         let model = input.model.trim();
-        if !clean_text(model, MAX_MODEL) {
+        if !new_text(model, MAX_MODEL) {
             return Err(ProfileError::Model);
         }
         // An empty address takes the default of the wire; a default that still has a part to fill in is refused like

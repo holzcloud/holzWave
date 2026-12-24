@@ -30,6 +30,7 @@ use holzwave_core::ai::profiles::{
 use holzwave_core::ai::provider::{
     AiError, CancelToken, ChatRequest, Collector, Completion, Detail, Flow, Provider, StreamEvent,
 };
+use holzwave_core::ai::service::{AiEvent, AiService, AiSink, SendRequest, ServiceError};
 use holzwave_core::ai::sse::StreamEnd;
 use holzwave_core::ai::types::{ApiKey, Capabilities, Locality, Message, Role, StopReason, Usage};
 use holzwave_core::ai::wire::{Wire, WireAdapter, WireRequest, WireTurn};
@@ -1841,4 +1842,60 @@ fn local_only_reaches_the_chokepoint() {
     outcome.result.expect("a loopback server is allowed with local only on");
     assert_eq!(outcome.text, "Hello");
     assert_eq!(fake.accepted(), 1);
+}
+
+#[test]
+fn a_new_name_with_hidden_characters_is_refused() {
+    // A soft hyphen, an Arabic letter mark, a Mongolian vowel separator, a tag character, a joiner that joins nothing
+    // and a direction override.
+    const HIDDEN: [char; 6] = ['\u{ad}', '\u{61c}', '\u{180e}', '\u{e0041}', '\u{200d}', '\u{202e}'];
+    let dir = common::scratch_dir("ai-profiles-hidden");
+    let mut config = AiConfig::default();
+    for hidden in HIDDEN {
+        let code = u32::from(hidden);
+        let mut named = input("https://one.example/v1");
+        named.name = format!("Wo{hidden}rk");
+        assert_eq!(config.upsert(named), Err(ProfileError::Name), "U+{code:04X} in a name");
+        let mut modelled = input("https://one.example/v1");
+        modelled.model = format!("mo{hidden}del");
+        assert_eq!(config.upsert(modelled), Err(ProfileError::Model), "U+{code:04X} in a model name");
+    }
+
+    // A call that names a model goes by the same rule.
+    let store = Arc::new(holzwave_core::ai::store::MemoryStore::new());
+    let service = AiService::builder(store, Arc::new(NoSink) as Arc<dyn AiSink>, &dir).build();
+    let chat = service.new_conversation().expect("a chat id");
+    for hidden in HIDDEN {
+        let model = format!("mo{hidden}del");
+        let send = SendRequest::new(chat.clone(), "hi".to_owned(), 1).profile("one").model(model);
+        let refused = service.send(send);
+        assert!(matches!(refused, Err(ServiceError::Profile(ProfileError::Model))), "{hidden:?}: {refused:?}");
+    }
+
+    // Emoji keep their joiner and their selector, and a joiner script keeps its joiner.
+    let mut emoji = input("https://one.example/v1");
+    emoji.name = "\u{1f3f3}\u{fe0f}\u{200d}\u{1f308} \u{645}\u{6cc}\u{200c}\u{634}\u{648}\u{62f}".to_owned();
+    config.upsert(emoji).expect("an emoji and a Persian word are a name");
+
+    // A record saved before is loaded as it is: nothing is rewritten and nothing is dropped.
+    let saved = "Wo\u{ad}rk";
+    let model = "mo\u{200d}del";
+    let mut record = valid_json("old");
+    record["name"] = json!(saved);
+    record["model"] = json!(model);
+    fs::write(dir.join(FILE), document(vec![record])).expect("a file");
+    let before = fs::read(dir.join(FILE)).expect("the file");
+    let (loaded, status) = AiConfig::load(&dir);
+    assert_eq!(status, LoadStatus::Clean);
+    let profile = loaded.get("old").expect("the profile is kept");
+    assert_eq!((profile.name.as_str(), profile.model.as_str()), (saved, model));
+    assert_eq!(fs::read(dir.join(FILE)).expect("the file"), before);
+    fs::remove_dir_all(&dir).expect("removed");
+}
+
+/// Takes the events of a service that makes none.
+struct NoSink;
+
+impl AiSink for NoSink {
+    fn emit(&self, _event: &AiEvent) {}
 }
