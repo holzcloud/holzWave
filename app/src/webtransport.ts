@@ -252,7 +252,6 @@ export function createTransport(deps: TransportDeps): Transport {
   const onOpen = (s: SocketLike) => {
     const resumed = everOpened;
     everOpened = true;
-    attempt = 0;
     cancel(firstTimer);
     firstTimer = undefined;
     lastMessageAt = deps.now();
@@ -316,6 +315,9 @@ export function createTransport(deps: TransportDeps): Transport {
 
   const onMessage = (s: SocketLike, data: unknown) => {
     lastMessageAt = deps.now();
+    // The server says something once the socket is attached. An upgrade alone does not start the count of attempts over: a
+    // server that accepts and then closes would be tried every half second for ever.
+    attempt = 0;
     if (typeof data === "string") {
       if (overBytes(data, MAX_MESSAGE_BYTES)) abandon(s, CLOSE_TOO_BIG);
       else onText(data);

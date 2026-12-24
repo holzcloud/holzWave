@@ -342,11 +342,26 @@ test("a lost connection rejects pending calls, backs off 0.5 s doubling to 30 s,
   assert.deepEqual(w.sockets[1].sent, [], "nothing from before the loss is sent again");
   w.c.advance(60_000);
   assert.deepEqual(w.sockets[1].sent, []);
-  // a loss after the reset starts again at the first delay
+  // a loss after the server said something starts again at the first delay
+  w.sockets[1].message('{"event":"hw-session","payload":{"state":"ok","seconds":60}}');
   w.sockets[1].lose(1006);
   assert.equal(w.states.at(-1).attempt, 1);
   w.c.advance(BACKOFF_FIRST_MS);
   assert.equal(w.sockets.length, 3);
+});
+
+test("a server that accepts and closes before it says anything is tried less and less often", () => {
+  const w = world();
+  connected(w).lose(1013);
+  for (let attempt = 1; attempt <= 5; attempt++) {
+    assert.equal(w.states.at(-1).attempt, attempt);
+    const delay = BACKOFF_FIRST_MS * 2 ** (attempt - 1);
+    w.c.advance(delay - 1);
+    assert.equal(w.sockets.length, attempt, `attempt ${attempt} came too early`);
+    w.c.advance(1);
+    w.sockets.at(-1).open();
+    w.sockets.at(-1).lose(1013);
+  }
 });
 
 test("the delays double up to the cap and stay inside the 20 percent band", () => {
