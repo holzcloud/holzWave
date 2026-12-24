@@ -835,6 +835,10 @@ the app opens; a read starts when a block that is shown or a status that the pag
 starts none. The integrations make no connection of their own: the tools do, and what they send is theirs, except that the
 Azure runs holzWave starts carry `AZURE_CORE_COLLECT_TELEMETRY=false`.
 
+**Where it is looked for and runs.** A tool is not used when anyone can write its file, its folder or a folder above it
+(a sticky folder such as `/tmp` aside), and such folders are left out of the `PATH` it gets. It runs in its own folder,
+not in the app's. On Windows these checks of who can write are not made.
+
 **What is cleaned.** A name is validated before it can be an argument (a leading dash, control, direction and format
 characters are refused, and a refusal never quotes the input). Cell text, fault text and card text are cleaned and capped in
 the core and cleaned again in the page. A kubeconfig is never shown as text and no type of the integrations has a member for

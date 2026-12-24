@@ -1024,7 +1024,13 @@ impl IntegrationService {
     fn child_path(&self, found: &Found) -> String {
         let process_path = self.facts.env("PATH").unwrap_or_default();
         let login = (self.facts.login_path)();
-        detect::child_path(self.facts.os, &found.dir, &process_path, &login)
+        let path = detect::child_path(self.facts.os, &found.dir, &process_path, &login);
+        // A tool looks its helpers up there (the credential plugins of kubectl), so no folder that anyone can add to.
+        let separator = if self.facts.os == Os::Windows { ";" } else { ":" };
+        self.detect_facts(|facts| {
+            let kept = path.split(separator).filter(|dir| !detect::others_can_add(facts, dir));
+            kept.collect::<Vec<_>>().join(separator)
+        })
     }
 
     // ---- reads -----------------------------------------------------------------------------------------------------

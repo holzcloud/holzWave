@@ -1185,3 +1185,23 @@ fn a_pane_that_a_launch_opened_gets_the_selection_the_launch_used() {
     service.forget_pane(9);
     assert!(service.pane_rows().iter().all(|row| row.pane != 9));
 }
+
+#[cfg(unix)]
+#[test]
+fn a_folder_that_anyone_can_write_is_not_in_the_path_of_a_tool() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let rig = Rig::new();
+    // Sticky like `/tmp`: nobody replaces a file of another there, but anybody can add one that a tool looks up.
+    let open = rig.root.join("open");
+    std::fs::create_dir(&open).expect("a folder");
+    std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o1777)).expect("its mode");
+    let fake = FakeCli::new(&rig.bin, "kubectl").prints(&fixture("kubectl/config_view.json"));
+    let facts = HostFacts::for_tests(&rig.root, &[rig.bin.clone(), open.clone()], &rig.home, &rig.data);
+    rig.service_over(facts).run_view("kube", "contexts", None, &args(&[])).expect("a read");
+
+    let path = fake.env()["PATH"].clone();
+    let folders: Vec<&str> = path.split(':').collect();
+    assert!(!folders.contains(&open.to_str().expect("text")), "{path}");
+    assert!(folders.contains(&rig.bin.to_str().expect("text")), "{path}");
+}
