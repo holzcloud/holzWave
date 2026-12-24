@@ -460,10 +460,14 @@ pub async fn assemble(prepared: Prepared, overrides: Overrides) -> Result<Runnin
         SignIn::new(store.clone(), clock.clone(), audit.clone(), sessions.clone(), argon.clone(), sealer.clone())
             .with_limits(prepared.limits),
     );
-    let passkeys = Arc::new(
-        Passkeys::new(prepared.origin.as_str(), "holzWave", store.clone(), sessions.clone(), audit.clone(), clock.clone())
-            .map_err(sentence)?,
-    );
+    // An address with an IP or a host without a dot cannot be a relying party. With passkeys off none is needed, and every
+    // passkey route refuses, so a reserved name stands in; with passkeys on such an address was refused before.
+    let relying_party = |url: &str| Passkeys::new(url, "holzWave", store.clone(), sessions.clone(), audit.clone(), clock.clone());
+    let passkeys = match relying_party(prepared.origin.as_str()) {
+        Err(_) if !prepared.auth.passkey => relying_party("https://passkeys-are-off.invalid"),
+        made => made,
+    };
+    let passkeys = Arc::new(passkeys.map_err(sentence)?);
     let oidc = single_sign_on(&prepared.auth, prepared.origin.as_str(), &accounts, &sessions, &audit, &clock, oidc_client)?;
     let gate = Arc::new(SupervisorGate::new(GateServices {
         supervisor: supervisor.clone(),

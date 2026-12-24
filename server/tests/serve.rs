@@ -230,6 +230,19 @@ async fn assemble_serves_the_page_over_tls_and_answers_the_health_check() {
     stop(running).await;
 }
 
+/// `check-config` takes such an address with passkeys off, and so does the start.
+#[tokio::test(flavor = "multi_thread")]
+async fn assemble_starts_without_passkeys_on_an_address_that_cannot_be_a_relying_party() {
+    for url in ["https://192.0.2.7:8443", "https://nas:8443"] {
+        let mut site = Site::new();
+        site.set("public_url", json!(url));
+        site.set("auth.passkey", json!(false));
+        let running = site.start().await;
+        assert!(running.readiness.ready());
+        stop(running).await;
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn assemble_lets_a_person_open_the_socket_and_call_a_command() {
     let site = Site::new();
