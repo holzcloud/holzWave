@@ -780,6 +780,16 @@ pub struct FakeTransport {
     stall_ping: Arc<AtomicBool>,
 }
 
+impl FakeTransport {
+    /// A transport whose peer says nothing, and the record of what was written to it.
+    pub fn silent() -> (FakeTransport, mpsc::UnboundedSender<Result<In, TransportError>>, Arc<Mutex<Vec<Sent>>>) {
+        let (frames, inbound) = mpsc::unbounded_channel();
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let off = || Arc::new(AtomicBool::new(false));
+        (FakeTransport { inbound, log: log.clone(), stall: off(), stall_ping: off() }, frames, log)
+    }
+}
+
 impl Transport for FakeTransport {
     async fn recv(&mut self) -> Result<In, TransportError> {
         match self.inbound.recv().await {
@@ -881,6 +891,11 @@ impl Rig {
     /// Attaches a socket of `person` and serves it over a fake transport with the settings of the limits in force, changed by
     /// `tune`.
     pub async fn start(env: &WsEnv, person: &Person, tune: fn(&mut SocketSettings)) -> Rig {
+        Rig::start_on(env, person, tune, FakePort::new()).await
+    }
+
+    /// As [`Rig::start`], over a port the test has set before the loop runs.
+    pub async fn start_on(env: &WsEnv, person: &Person, tune: fn(&mut SocketSettings), port: Arc<FakePort>) -> Rig {
         let mut settings = SocketSettings::from_limits(&Limits::DEFAULT, Sessions::default());
         tune(&mut settings);
         let (handle, rx) = env.supervisor.attach(person.key).await.expect("attach");
@@ -889,7 +904,6 @@ impl Rig {
         let stall = Arc::new(AtomicBool::new(false));
         let stall_ping = Arc::new(AtomicBool::new(false));
         let transport = FakeTransport { inbound, log: log.clone(), stall: stall.clone(), stall_ping: stall_ping.clone() };
-        let port = FakePort::new();
         let shutdown = Shutdown::new();
         let clock = env.test.app.clock.clone();
         let wiring = Wiring { port: PortHandle(port.clone()), clock, settings, shutdown: shutdown.clone() };
@@ -897,7 +911,7 @@ impl Rig {
         let task = tokio::spawn(serve_socket(transport, session, Attached { handle, rx }, wiring));
         // The loop listens for the end of sessions as soon as it runs; a test that announces one waits for that.
         let deadline = tokio::time::Instant::now() + PATIENCE;
-        while port.ended.receiver_count() == 0 {
+        while port.ended.receiver_count() == 0 && !task.is_finished() {
             assert!(tokio::time::Instant::now() < deadline, "the loop did not start");
             tokio::time::sleep(Duration::from_millis(5)).await;
         }

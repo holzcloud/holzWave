@@ -979,3 +979,17 @@ fn the_endpoint_sources_hold_no_log_call_no_print_and_no_library_type_outside_th
     let code: String = ws.lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
     assert!(!code.contains("COMMANDS"), "ws.rs holds no list of the commands of the worker");
 }
+
+/// An end of the session while the worker was being attached is announced before the loop listens: the loop looks once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_that_ended_while_the_socket_was_attached_is_closed_with_4401_at_once() {
+    let env = ws_env::WsEnv::start().await;
+    let alice = env.person("alice");
+    let port = ws_env::FakePort::new();
+    *port.check_answer.lock().expect("lock") = Err(holzwave_server::http::ws::PortError::Gone);
+    let mut rig = ws_env::Rig::start_on(&env, &alice, |_| {}, port).await;
+    assert!(rig.finished(Duration::from_secs(3)).await, "the loop ends");
+    assert_eq!(rig.closed_with(), Some((4401, "session".to_owned())));
+    let said: Vec<_> = rig.sent().into_iter().filter(|sent| matches!(sent, ws_env::Sent::Text(text) if !text.contains("ended"))).collect();
+    assert_eq!(said, [], "the socket never said it was open");
+}

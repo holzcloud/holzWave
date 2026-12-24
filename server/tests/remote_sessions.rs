@@ -1348,3 +1348,27 @@ async fn after_a_restart_each_person_counts_their_own_numbers_and_reaches_only_t
     a.type_into(hers, SUM.as_bytes()).await;
     a.until_live(hers, "hw-42", SHELL).await;
 }
+
+/// A token that ended while the worker was being attached is announced before the socket listens: the socket looks once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_token_that_ended_while_the_socket_was_attached_is_closed_with_4401_at_once() {
+    use holzwave_server::http::app::Shutdown;
+    use holzwave_server::http::router::DeviceAuthed;
+    use holzwave_server::http::ws_device::run_device_socket;
+
+    let env = env().await;
+    let alice = env.person("alice");
+    let minted = mint(&env, &alice, "quiet");
+    let hash = holzwave_server::device::DeviceToken::parse(&minted.token).expect("a token").hash();
+    let now = holzwave_server::clock::Clock::unix(&*env.test.clock);
+    let device = env.test.store.read(|tx| tx.device_lookup(&hash, now)).expect("read").expect("the device");
+    let account = env.test.store.read(|tx| tx.account_get(alice.key.id)).expect("read").expect("the account");
+    let who = DeviceAuthed { device, account, client: std::net::IpAddr::from([127, 0, 0, 1]), token_hash: hash };
+    assert!(env.test.store.write(|tx| tx.device_revoke(alice.key.id, minted.id)).expect("the row goes"));
+
+    let (transport, _frames, log) = ws_env::FakeTransport::silent();
+    let settings = SocketSettings::from_limits(&holzwave_server::limits::Limits::DEFAULT, Default::default());
+    let socket = run_device_socket(transport, who, env.state.app.clone(), env.supervisor.clone(), settings, Shutdown::new());
+    tokio::time::timeout(Duration::from_secs(3), socket).await.expect("the socket ends at once");
+    assert_eq!(*log.lock().expect("lock"), [ws_env::Sent::Close(4401, "revoked".to_owned())]);
+}

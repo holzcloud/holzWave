@@ -569,6 +569,12 @@ async fn drive<T: Transport>(m: &mut Machine<'_>, transport: &mut T, rx: &mut So
     recheck.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut last_inbound = started;
 
+    // A revocation that was announced while the worker was being attached reached nobody: the token is looked at once, now
+    // that the socket listens.
+    if !m.token_alive().await {
+        return Exit::Close(CLOSE_REVOKED);
+    }
+
     loop {
         let silent_at = last_inbound + settings.silence;
         let step: Result<(), Exit> = tokio::select! {

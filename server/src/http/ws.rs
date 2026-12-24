@@ -765,6 +765,11 @@ async fn drive<T: Transport, P: SessionPort>(
     recheck.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut last_inbound = started;
 
+    // An end that was announced while the worker was being attached reached nobody: the session is looked at once, now that
+    // the loop listens.
+    if matches!(m.port.check(&m.identity, m.clock.unix()).await, Err(PortError::Gone)) {
+        return m.ended_event(transport).await;
+    }
     // The first message is always `ok`; a store that is locked is told right after it.
     let now = m.clock.unix();
     let seconds = seconds_left(&m.session, &settings.lifetimes, now);
