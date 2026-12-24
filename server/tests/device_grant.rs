@@ -1421,3 +1421,26 @@ async fn a_device_made_without_an_installation_value_is_confirmed_from_the_start
     assert!(works(&env, &granted.token).await, "no ten-minute bound");
     assert!(devices_of(&env, account)[0].confirmed);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+async fn wrong_codes_sent_at_the_same_moment_stay_within_the_limit() {
+    let env = std::sync::Arc::new(env());
+    open(&env);
+    let alice = std::sync::Arc::new(env.member("alice"));
+
+    let mut set = tokio::task::JoinSet::new();
+    for _ in 0..60 {
+        let (env, alice) = (env.clone(), alice.clone());
+        set.spawn(async move { lookup_from(&env, &alice, NOBODY_MADE, peer(1)).await.status.as_u16() });
+    }
+    let mut looked_up = 0;
+    while let Some(status) = set.join_next().await {
+        match status.expect("the task finished") {
+            410 => looked_up += 1,
+            429 | 503 => {}
+            other => panic!("status {other}"),
+        }
+    }
+
+    assert!((1..=5).contains(&looked_up), "the limit is 5, {looked_up} codes were looked up");
+}

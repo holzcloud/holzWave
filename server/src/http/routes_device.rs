@@ -40,7 +40,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::audit::{Action, Actor, DetailKey, DetailValue, Event, Outcome};
-use crate::auth::throttle::scoped_key;
+use crate::auth::throttle::{Admitted, InWork, scoped_key};
 use crate::clock::{from_unix, rfc3339};
 use crate::device::{
     DeviceToken, GRANT_CAP_RETRY, GRANT_FAILURES, GRANT_TTL, GrantCode, MAX_PENDING, MAX_PENDING_PER_ADDR, MAX_PENDING_PER_NET,
@@ -513,12 +513,18 @@ struct CodeBody {
 /// The open grant a user code names. A code that is malformed, unknown or expired counts as a wrong code under the account and
 /// the address, and every further try is refused for a while once five were wrong; a code of a grant that was already decided
 /// is as gone as the rest but is not counted, because a person who presses twice is not guessing. All of them answer `gone`.
-fn open_grant(app: &App, account: AccountId, client: IpAddr, text: &str) -> Result<Grant, ApiError> {
+fn open_grant(app: &App, in_work: &InWork, account: AccountId, client: IpAddr, text: &str) -> Result<Grant, ApiError> {
     let now = app.clock.unix();
     let keys = person_keys(account, client);
-    if let Some(retry_seconds) = locked_for(app, &keys, now)? {
-        return Err(ApiError::Throttled { retry_seconds });
-    }
+    let rules: Vec<_> = keys.iter().map(|key| (key.as_str(), GRANT_FAILURES)).collect();
+    // Held until a wrong code is counted, so that codes sent at the same moment do not all pass.
+    let _claim = match in_work.admit(&app.store, &rules, now).map_err(|_| ApiError::Busy)? {
+        Admitted::Pass(claim) => claim,
+        Admitted::Locked(retry_seconds) | Admitted::Spaced(retry_seconds) => {
+            return Err(ApiError::Throttled { retry_seconds });
+        }
+        Admitted::Full => return Err(ApiError::Busy),
+    };
     let found = match UserCode::normalise(text) {
         Some(code) => app.store.read(|tx| tx.grant_by_user_code(&code.hash())).map_err(|_| ApiError::Busy)?,
         None => None,
@@ -549,11 +555,12 @@ fn code_text(body: CodeBody) -> Result<String, Refusal> {
 async fn lookup_route(
     Extension(app): Extension<Arc<App>>,
     who: Authed,
+    Extension(in_work): Extension<InWork>,
     ApiJson(Object(body)): ApiJson<Object<CodeBody>>,
 ) -> Result<Response, Refusal> {
     let text = code_text(body)?;
     let (account, client) = (who.account.id, who.client);
-    let grant = blocking(move || open_grant(&app, account, client, &text)).await?.map_err(Refusal)?;
+    let grant = blocking(move || open_grant(&app, &in_work, account, client, &text)).await?.map_err(Refusal)?;
     Ok(answer(
         StatusCode::OK,
         &json!({
@@ -571,13 +578,14 @@ async fn lookup_route(
 async fn approve_route(
     Extension(app): Extension<Arc<App>>,
     who: Authed,
+    Extension(in_work): Extension<InWork>,
     ApiJson(Object(body)): ApiJson<Object<CodeBody>>,
 ) -> Result<Response, Refusal> {
     let text = code_text(body)?;
     let (account, client) = (who.account.id, who.client);
     let worker = app.clone();
     let grant = blocking(move || -> Result<Grant, ApiError> {
-        let grant = open_grant(&worker, account, client, &text)?;
+        let grant = open_grant(&worker, &in_work, account, client, &text)?;
         let now = worker.clock.unix();
         let approved = worker.store.write(|tx| tx.grant_approve(grant.id, account, now)).map_err(|_| ApiError::Busy)?;
         if approved { Ok(grant) } else { Err(ApiError::Gone) }
@@ -594,13 +602,14 @@ async fn approve_route(
 async fn deny_route(
     Extension(app): Extension<Arc<App>>,
     who: Authed,
+    Extension(in_work): Extension<InWork>,
     ApiJson(Object(body)): ApiJson<Object<CodeBody>>,
 ) -> Result<Response, Refusal> {
     let text = code_text(body)?;
     let (account, client) = (who.account.id, who.client);
     let worker = app.clone();
     let grant = blocking(move || -> Result<Grant, ApiError> {
-        let grant = open_grant(&worker, account, client, &text)?;
+        let grant = open_grant(&worker, &in_work, account, client, &text)?;
         let now = worker.clock.unix();
         let denied = worker.store.write(|tx| tx.grant_deny(grant.id, now)).map_err(|_| ApiError::Busy)?;
         if denied { Ok(grant) } else { Err(ApiError::Gone) }
@@ -775,7 +784,8 @@ pub fn parts() -> Vec<Part> {
         .route("/api/device/approve", post(approve_route))
         .route("/api/device/deny", post(deny_route))
         .route("/api/me/devices", get(me_list_route))
-        .route("/api/me/devices/{id}", delete(me_revoke_route));
+        .route("/api/me/devices/{id}", delete(me_revoke_route))
+        .layer(Extension(InWork::default()));
     let admin = Router::new()
         .route("/api/admin/device-access", get(access_get_route).post(access_post_route))
         .route("/api/admin/devices", get(admin_list_route))
