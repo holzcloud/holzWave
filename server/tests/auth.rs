@@ -1794,3 +1794,24 @@ async fn one_address_holds_only_a_few_places_of_the_password_queue() {
     assert!(waiting <= 16, "one address holds {waiting} of the 32 waiting places");
     assert_eq!(answer.status, 401, "another address still gets its password checked: {}", answer.text());
 }
+
+#[tokio::test]
+async fn wrong_passphrases_sent_at_the_same_moment_stay_within_the_limit() {
+    let env = std::sync::Arc::new(AuthEnv::all());
+    env.person("alice").await;
+    let who = std::sync::Arc::new(signed(&env, "alice"));
+    env.gate.pause_ms.store(100, std::sync::atomic::Ordering::SeqCst);
+
+    let mut set = tokio::task::JoinSet::new();
+    for _ in 0..30 {
+        let (env, who) = (env.clone(), who.clone());
+        set.spawn(async move { env.send(env.post_as("/auth/unlock", &json!({"passphrase": "not the passphrase"}), &who)).await });
+    }
+    while let Some(done) = set.join_next().await {
+        let status = done.expect("the task finished").status.as_u16();
+        assert!([401, 429, 503].contains(&status), "status {status}");
+    }
+
+    let tried = env.gate.unlocks().len();
+    assert!((1..=5).contains(&tried), "the limit is 5, {tried} passphrases reached the gate");
+}

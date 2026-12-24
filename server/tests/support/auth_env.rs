@@ -168,6 +168,8 @@ pub struct FakeGate {
     pub fail_started: AtomicBool,
     /// `unlock_with` answers `Unavailable` when set.
     pub unavailable: AtomicBool,
+    /// `unlock_with` takes this many milliseconds to answer.
+    pub pause_ms: std::sync::atomic::AtomicU64,
 }
 
 impl FakeGate {
@@ -217,7 +219,11 @@ impl UnlockGate for FakeGate {
         if right {
             self.set_locked(account, false);
         }
+        let pause = self.pause_ms.load(Ordering::SeqCst);
         Box::pin(async move {
+            if pause > 0 {
+                tokio::time::sleep(Duration::from_millis(pause)).await;
+            }
             if unavailable {
                 Err(GateError::Unavailable)
             } else if right {

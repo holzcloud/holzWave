@@ -24,7 +24,7 @@ use zeroize::Zeroizing;
 
 use crate::auth::passkey::PrfMaterial;
 use crate::auth::signin::UnlockMaterial;
-use crate::auth::throttle::{Policy, Throttle, scoped_key};
+use crate::auth::throttle::{Admitted, Policy, Throttle, scoped_key};
 use crate::http::app::StoreView;
 use crate::http::router::{Access, ApiError, ApiJson, Authed, Part};
 use crate::proxy::key_of;
@@ -241,46 +241,52 @@ async fn unlock_route(
 
     let throttle = state.throttle.clone();
     let (a, i) = (account_key.clone(), address_key.clone());
-    let locked = blocking(move || throttle.check(Some(&a), &i, now))
-        .await?
-        .map_err(|_| ApiError::Busy)?;
-    if let Some(retry_seconds) = locked {
-        return Err(ApiError::Throttled { retry_seconds }.into());
-    }
-
-    let offered = match &secret {
-        Typed::Passphrase(text) => UnlockSecret::Passphrase(text.as_str()),
-        Typed::RecoveryCode(text) => UnlockSecret::RecoveryCode(text.as_str()),
+    let claim = match blocking(move || throttle.admit(&a, &i, now)).await?.map_err(|_| ApiError::Busy)? {
+        Admitted::Pass(claim) => claim,
+        Admitted::Locked(retry_seconds) | Admitted::Spaced(retry_seconds) => {
+            return Err(ApiError::Throttled { retry_seconds }.into());
+        }
+        Admitted::Full => return Err(ApiError::Busy.into()),
     };
-    let verdict = tokio::time::timeout(
-        GATE_TIMEOUT,
-        state.services.gate.unlock_with(account, offered),
-    )
-    .await
-    .unwrap_or(Err(GateError::Unavailable));
-    drop(secret);
 
-    match verdict {
-        Ok(()) => {
-            let throttle = state.throttle.clone();
-            // A failure to forget the old failures only leaves them counting; the person is unlocked all the same.
-            let _ = blocking(move || throttle.clear_account(&account_key)).await;
-            Ok(answer(
-                StatusCode::OK,
-                &serde_json::json!({ "state": "unlocked" }),
-                Vec::new(),
-            ))
+    // A task of its own: a client that drops the request after sending it does not escape the count.
+    let attempt = tokio::spawn(async move {
+        let _claim = claim;
+        let offered = match &secret {
+            Typed::Passphrase(text) => UnlockSecret::Passphrase(text.as_str()),
+            Typed::RecoveryCode(text) => UnlockSecret::RecoveryCode(text.as_str()),
+        };
+        let verdict = tokio::time::timeout(
+            GATE_TIMEOUT,
+            state.services.gate.unlock_with(account, offered),
+        )
+        .await
+        .unwrap_or(Err(GateError::Unavailable));
+        drop(secret);
+
+        match verdict {
+            Ok(()) => {
+                let throttle = state.throttle.clone();
+                // A failure to forget the old failures only leaves them counting; the person is unlocked all the same.
+                let _ = blocking(move || throttle.clear_account(&account_key)).await;
+                Ok(answer(
+                    StatusCode::OK,
+                    &serde_json::json!({ "state": "unlocked" }),
+                    Vec::new(),
+                ))
+            }
+            Err(GateError::Refused) => {
+                let throttle = state.throttle.clone();
+                // A failure that cannot be counted must not become a free guess.
+                blocking(move || throttle.record_failure(Some(&account_key), &address_key, now))
+                    .await?
+                    .map_err(|_| ApiError::Busy)?;
+                Err(Refusal::from(ApiError::Invalid))
+            }
+            Err(GateError::Unavailable) => Err(ApiError::Busy.into()),
         }
-        Err(GateError::Refused) => {
-            let throttle = state.throttle.clone();
-            // A failure that cannot be counted must not become a free guess.
-            blocking(move || throttle.record_failure(Some(&account_key), &address_key, now))
-                .await?
-                .map_err(|_| ApiError::Busy)?;
-            Err(ApiError::Invalid.into())
-        }
-        Err(GateError::Unavailable) => Err(ApiError::Busy.into()),
-    }
+    });
+    attempt.await.map_err(|_| Refusal::from(ApiError::Busy))?
 }
 
 /// The routes of the unlock: `POST /auth/unlock`, for a person with a session. It does not depend on a sign-in method.
