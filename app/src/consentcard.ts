@@ -33,7 +33,7 @@ export interface CardView {
 }
 
 /** A button of the card. */
-function button(parent: Element, cls: string, key: string, text: string, onClick: () => void): HTMLButtonElement {
+function button(parent: Element, cls: string, key: string, text: string, onClick: (e: Event) => void): HTMLButtonElement {
   const b = el("button", cls, parent);
   b.type = "button";
   b.dataset.field = "";
@@ -106,7 +106,10 @@ export function mountCard(host: HTMLElement, consent: Consent, view: CardView): 
       const goes = destinationWords(state);
       el("p", "consent-text", section).textContent = `Share ${paneWords} with ${via}? It goes to ${goes.host} (${goes.place}).`;
       el("p", "consent-text", section).textContent = m.viaAuto ? AUTO_ASK_WORDS : "You still see every item before a message is sent.";
-      button(actions, "consent-share", "share", `Share pane ${pane}`, () => void consent.share());
+      // The share is the consent: a press that a script made (`isTrusted` false) is ignored, as on the other cards.
+      button(actions, "consent-share", "share", `Share pane ${pane}`, (e) => {
+        if (e.isTrusted) void consent.share();
+      });
       button(actions, "consent-no", "no", "No", () => consent.close());
     } else if (m.mode === "pick" && state !== null) {
       if (!state.required) {

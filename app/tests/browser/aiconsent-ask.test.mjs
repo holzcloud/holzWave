@@ -28,6 +28,15 @@ async function askCase(page, url) {
 
   // Share, then stop sharing: the card asks again.
   await openContext(page);
+  // A press that a script made shares nothing.
+  await page.evaluate(() => {
+    const node = document.querySelector(".consent-share");
+    node.click();
+    node.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  await page.waitForTimeout(100);
+  assert.equal((await calls(page, "ai_context_share")).length, 0, "a script's press makes no call");
+  assert.equal(await page.locator(".chat-consent").getAttribute("data-mode"), "ask", "the card still asks");
   await page.locator(".consent-share").click();
   await page.waitForSelector('.chat-consent[data-mode="pick"]');
   await page.locator(".consent-unshare").click();
