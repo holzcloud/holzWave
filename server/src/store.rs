@@ -27,6 +27,8 @@ use holzwave_core::safetext;
 use rusqlite::{Connection, OpenFlags, TransactionBehavior, params};
 use sha2::{Digest, Sha256};
 
+use crate::accounts::is_shown_name;
+
 /// The value of `PRAGMA application_id`: the bytes `hwSV`. A database with another value is not ours.
 pub const APPLICATION_ID: i64 = 0x6877_5356;
 
@@ -318,10 +320,10 @@ pub fn valid_username(name: &str) -> bool {
         && !name.ends_with('.')
 }
 
-/// Whether `name` can be shown: 1 to 128 characters, none a control character.
+/// Whether `name` can be shown: 1 to 128 characters, none a control character or one that hides or reorders text.
 fn valid_display_name(name: &str) -> bool {
     let count = name.chars().count();
-    (1..=MAX_DISPLAY_NAME).contains(&count) && !name.chars().any(char::is_control)
+    (1..=MAX_DISPLAY_NAME).contains(&count) && is_shown_name(name)
 }
 
 /// The statements that make schema version 1.
@@ -792,7 +794,7 @@ impl Tx<'_> {
             ));
         }
         if !valid_display_name(new.display_name) {
-            return Err(StoreError::Invalid("a display name is 1 to 128 characters without control characters"));
+            return Err(StoreError::Invalid("a display name is 1 to 128 characters without control or hidden characters"));
         }
         let handle = match new.handle {
             Some(handle) => {
@@ -1349,7 +1351,7 @@ impl Tx<'_> {
     /// Changes the name shown to people.
     pub fn account_set_display_name(&self, id: AccountId, display_name: &str) -> Result<()> {
         if !valid_display_name(display_name) {
-            return Err(StoreError::Invalid("a display name is 1 to 128 characters without control characters"));
+            return Err(StoreError::Invalid("a display name is 1 to 128 characters without control or hidden characters"));
         }
         self.live_account(id)?;
         self.conn

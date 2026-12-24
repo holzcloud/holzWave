@@ -1038,6 +1038,13 @@ fn free_username(tx: &Tx<'_>, base: &str) -> Result<Option<String>, AccountError
     Ok(None)
 }
 
+/// Whether `name` may be stored as a name that is shown to people: it holds no control character and nothing that hides or
+/// reorders text, which is what the one cleaner would take away. Refused, never rewritten; an emoji or a word of a joiner
+/// script keeps its joiners. How long a name may be is each caller's own rule. A name that is stored already is not judged.
+pub(crate) fn is_shown_name(name: &str) -> bool {
+    safetext::clean(name) == name
+}
+
 /// The name to show: the claim without control or hidden characters, cut to 128 characters, or the username when nothing
 /// is left.
 fn shown_name(claim: Option<&str>, username: &str) -> String {

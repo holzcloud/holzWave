@@ -34,6 +34,7 @@ use webauthn_rs::prelude::{
 };
 use zeroize::Zeroizing;
 
+use crate::accounts::is_shown_name;
 use crate::audit::{Action, Actor, Audit, DetailKey, DetailValue, Event, Outcome};
 use crate::auth::session::{Created, Method, SessionManager};
 use crate::auth::throttle::address_key;
@@ -1065,25 +1066,15 @@ pub const MAX_NAME_CHARS: usize = 64;
 /// The most bytes of a name that are looked at: 64 characters of at most 4 bytes, with room for the spaces around them.
 const MAX_NAME_INPUT_BYTES: usize = 4 * MAX_NAME_CHARS + 64;
 
-/// Whether a character may be part of a name: not a control character and none of the invisible ones that change how text
-/// reads (zero-width spaces, direction marks and overrides, line and paragraph separators, the byte order mark).
-fn printable(c: char) -> bool {
-    !(c.is_control()
-        || matches!(
-            u32::from(c),
-            0x200B..=0x200F | 0x2028..=0x202E | 0x2060..=0x2064 | 0x2066..=0x206F | 0xFEFF | 0xFFF9..=0xFFFB
-        ))
-}
-
-/// The name a passkey is stored under: the text without the spaces around it when it is 1 to 64 printable characters,
-/// otherwise [`DEFAULT_NAME`]. A long name is not cut; it is replaced.
+/// The name a passkey is stored under: the text without the spaces around it when it is 1 to 64 characters that may be
+/// shown ([`is_shown_name`]), otherwise [`DEFAULT_NAME`]. A long name is not cut; it is replaced.
 pub fn clean_name(name: &str) -> String {
     if name.len() > MAX_NAME_INPUT_BYTES {
         return DEFAULT_NAME.to_owned();
     }
     let trimmed = name.trim();
     let length = trimmed.chars().count();
-    if length == 0 || length > MAX_NAME_CHARS || !trimmed.chars().all(printable) {
+    if length == 0 || length > MAX_NAME_CHARS || !is_shown_name(trimmed) {
         return DEFAULT_NAME.to_owned();
     }
     trimmed.to_owned()

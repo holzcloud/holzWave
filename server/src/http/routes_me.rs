@@ -31,6 +31,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use zeroize::Zeroizing;
 
+use crate::accounts::is_shown_name;
 use crate::audit::{Action, Actor, DetailKey, DetailValue, Event, Outcome};
 use crate::auth::passkey::{ChallengeToken, PasskeyError, Passkeys, RegistrationSubject};
 use crate::auth::password::{ArgonGate, PasswordError, check_policy, params_text, prepare_password, store_prepared};
@@ -576,12 +577,13 @@ fn passkey_refusal(error: PasskeyError) -> Refusal {
     })
 }
 
-/// The name a person gave a passkey: absent, or 1 to 64 characters without a control character.
+/// The name a person gave a passkey: absent, or up to 64 characters without a control character or one that hides or
+/// reorders text.
 fn passkey_name(value: Option<Value>) -> Result<String, Refusal> {
     match value {
         None => Ok(String::new()),
         Some(Value::String(name)) => {
-            if name.chars().count() > MAX_NAME_CHARS || name.chars().any(char::is_control) {
+            if name.chars().count() > MAX_NAME_CHARS || !is_shown_name(&name) {
                 Err(bad("name"))
             } else {
                 Ok(name)

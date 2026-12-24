@@ -26,7 +26,7 @@ use axum::routing::{delete, get, post};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::accounts::{AccountError, Accounts, INVITE_DAYS, MAX_INVITE_DAYS};
+use crate::accounts::{AccountError, Accounts, INVITE_DAYS, MAX_INVITE_DAYS, is_shown_name};
 use crate::auth::signin::{SignIn, SignInError};
 use crate::clock::{Clock, from_unix, rfc3339};
 use crate::http::app::PublicOrigin;
@@ -160,10 +160,11 @@ fn role_of(value: Option<Value>, field: &'static str) -> Result<Role, Refusal> {
     }
 }
 
-/// Whether `name` can be shown: 1 to [`MAX_DISPLAY_NAME`] characters, none a control character.
+/// Whether `name` can be shown: 1 to [`MAX_DISPLAY_NAME`] characters, none a control character or one that hides or reorders
+/// text.
 fn valid_shown_name(name: &str) -> bool {
     let count = name.chars().count();
-    (1..=MAX_DISPLAY_NAME).contains(&count) && !name.chars().any(char::is_control)
+    (1..=MAX_DISPLAY_NAME).contains(&count) && is_shown_name(name)
 }
 
 fn invitation_of(body: InvitationBody) -> Result<Invitation, Refusal> {

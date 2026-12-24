@@ -1012,7 +1012,18 @@ async fn display_names_outside_the_rules_are_refused_with_the_field() {
     let env = EnrolEnv::new();
     let token = env.bootstrap_token();
     let long = "n".repeat(65);
-    for name in [long.as_str(), "bad\u{7}name", "zero\u{200b}width", "line\nbreak", "bidi\u{202e}override"] {
+    for name in [
+        long.as_str(),
+        "bad\u{7}name",
+        "zero\u{200b}width",
+        "line\nbreak",
+        "bidi\u{202e}override",
+        "soft\u{ad}hyphen",
+        "arabic\u{61c}mark",
+        "vowel\u{180e}separator",
+        "tag\u{e0041}character",
+        "join\u{200d}nothing",
+    ] {
         let mut body = EnrolEnv::begin_password_body(&token, "alice", name, PASSWORD);
         body["display_name"] = json!(name);
         let refused = env.send(env.post(BOOTSTRAP, &body)).await;
@@ -1022,6 +1033,12 @@ async fn display_names_outside_the_rules_are_refused_with_the_field() {
     let mut body = EnrolEnv::begin_password_body(&token, "alice", &sixty_four, PASSWORD);
     body["display_name"] = json!(sixty_four);
     assert_eq!(env.send(env.post(BOOTSTRAP, &body)).await.status, 200, "64 characters are allowed");
+    // A family emoji keeps its joiners, and so does a word of a script that needs them.
+    for name in ["\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}", "\u{645}\u{6cc}\u{200c}\u{62e}\u{648}\u{627}\u{647}\u{645}"] {
+        let mut body = EnrolEnv::begin_password_body(&token, "alice", name, PASSWORD);
+        body["display_name"] = json!(name);
+        assert_eq!(env.send(env.post(BOOTSTRAP, &body)).await.status, 200, "{name:?}");
+    }
     assert_eq!(env.store.read(|tx| tx.account_count()).expect("count"), 0);
 }
 

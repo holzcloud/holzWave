@@ -2178,6 +2178,53 @@ async fn invitations_a_role_a_name_and_a_shown_name_are_checked_and_name_the_mem
 }
 
 #[tokio::test]
+async fn a_name_that_hides_or_reorders_text_is_refused_on_every_way_in() {
+    let env = ApiEnv::new();
+    let alice = env.admin_fresh("alice");
+    for name in ["Bob\u{e0041}", "Bob\u{ad}", "Bob\u{61c}", "Bob\u{180e}", "Bo\u{200d}b", "\u{202e}boB"] {
+        let body = json!({"role": "member", "username": "bob", "display_name": name});
+        let response = env.send(env.post_json("/api/admin/invitations", &body, &alice)).await;
+        assert_code(&response, 400, json!({"code": "bad_request", "field": "display_name"}), &format!("{name:?}"));
+    }
+    assert_eq!(env.store.account_by_username("bob").expect("read"), None, "no account was made");
+    assert_eq!(env.invitation_rows(), 0);
+
+    // No route changes the name of an account that exists; the store is where such a change arrives.
+    let dora = env.member_with_password("dora").await;
+    assert!(env.store.write(|tx| tx.account_set_display_name(dora.account, "Dora\u{e0041}")).is_err());
+    assert_eq!(env.store.account_get(dora.account).expect("read").expect("dora").display_name, "dora");
+
+    let response = env.send(env.post_json("/api/me/passkeys", &json!({"step": "begin", "name": "Key\u{61c}"}), &dora)).await;
+    assert_code(&response, 400, json!({"code": "bad_request", "field": "name"}), "a passkey name with a mark");
+
+    let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
+    let body = json!({"role": "member", "username": "fam", "display_name": family});
+    let response = env.send(env.post_json("/api/admin/invitations", &body, &alice)).await;
+    assert_eq!(response.status, 200, "an emoji keeps its joiners: {}", response.text());
+    assert_eq!(env.store.account_by_username("fam").expect("read").expect("fam").display_name, family);
+}
+
+#[tokio::test]
+async fn an_account_stored_with_such_a_name_still_loads_is_listed_and_signs_in() {
+    let env = ApiEnv::new();
+    let alice = env.admin_fresh("alice");
+    let bob = env.member_with_password("bob").await;
+    let old = "Bob\u{202e}\u{e0041}";
+    let written = rusqlite::Connection::open(env.store.path())
+        .expect("a second connection")
+        .execute("UPDATE accounts SET display_name = ?1 WHERE username = 'bob'", [old])
+        .expect("a row as an earlier version wrote it");
+    assert_eq!(written, 1);
+
+    let listed = env.send(env.get_as("/api/admin/accounts", &alice)).await;
+    assert_eq!(listed.status, 200, "{}", listed.text());
+    assert_eq!(by_name(&listed.json(), "bob")["display_name"], old);
+    assert!(sign_in_key(&env, "bob", PASSWORD, None).await.is_some(), "the person can still sign in");
+    let stored = env.store.account_get(bob.account).expect("read").expect("bob");
+    assert_eq!(stored.display_name, old, "nothing rewrote the name");
+}
+
+#[tokio::test]
 async fn invitations_a_name_makes_an_account_without_a_sign_in_method_and_the_link_enrols_it() {
     let env = ApiEnv::new();
     let alice = env.admin_fresh("alice");

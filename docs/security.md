@@ -175,3 +175,5 @@ These are fixed in the source and are not in a release yet. 0.0.2 and earlier do
   mark and passed no context, while the tool acted on its current one.
 - A row name that had been cleaned, cut or numbered for display could select another object.
 - A held `Enter` on a production card made both presses.
+- The server accepted a display name or a passkey name that holds characters that hide or reorder text. Such a name is
+  now refused; one that was stored before is kept as it is.

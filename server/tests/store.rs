@@ -681,6 +681,26 @@ fn hostile_text_is_refused_as_a_name_and_kept_as_data_elsewhere() {
 }
 
 #[test]
+fn a_display_name_that_hides_or_reorders_text_is_refused_on_create_and_change() {
+    let (_scratch, store) = open("store-shown-names");
+    let kept = store
+        .write(|tx| tx.account_create(&NewAccount::new("kim", Role::Member).display_name("Kim"), RANGE, NOW))
+        .expect("create");
+    for name in ["soft\u{ad}hyphen", "arabic\u{61c}mark", "vowel\u{180e}separator", "tag\u{e0041}", "a\u{200d}b", "flip\u{202e}"] {
+        let made = store.write(|tx| tx.account_create(&NewAccount::new("eve", Role::Member).display_name(name), RANGE, NOW));
+        assert!(matches!(made, Err(StoreError::Invalid(_))), "create {name:?}: {made:?}");
+        let changed = store.write(|tx| tx.account_set_display_name(kept.id, name));
+        assert!(matches!(changed, Err(StoreError::Invalid(_))), "change {name:?}: {changed:?}");
+    }
+    assert_eq!(store.read(|tx| tx.account_count()).expect("count"), 1);
+    assert_eq!(store.account_get(kept.id).expect("get").expect("row").display_name, "Kim");
+    for name in ["\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}", "\u{645}\u{6cc}\u{200c}\u{62e}\u{648}\u{627}\u{647}\u{645}"] {
+        store.write(|tx| tx.account_set_display_name(kept.id, name)).expect("a joiner that belongs there");
+        assert_eq!(store.account_get(kept.id).expect("get").expect("row").display_name, name);
+    }
+}
+
+#[test]
 fn accounts_are_found_by_every_key_and_listed_in_order() {
     let (_scratch, store) = open("store-lookup");
     let alice = make(&store, "alice", Role::Admin);

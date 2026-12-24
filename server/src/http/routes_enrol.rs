@@ -46,7 +46,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use zeroize::Zeroizing;
 
-use crate::accounts::{AccountError, Accounts, InviteTarget, NewAccount};
+use crate::accounts::{AccountError, Accounts, InviteTarget, NewAccount, is_shown_name};
 use crate::auth::passkey::{ChallengeToken, PasskeyError, RegistrationSubject, VerifiedPasskey};
 use crate::auth::password::{ArgonGate, PasswordError, Prepared, check_policy, prepare_password, store_prepared};
 use crate::auth::session::{generate_token, parse_token};
@@ -339,23 +339,13 @@ fn text(value: Value, field: &'static str, most: usize) -> Result<String, ApiErr
     }
 }
 
-/// Whether a character may be part of a display name: not a control character and none of the invisible ones that change how
-/// text reads (zero-width spaces, direction marks and overrides, line and paragraph separators, the byte order mark).
-fn printable(c: char) -> bool {
-    !(c.is_control()
-        || matches!(
-            u32::from(c),
-            0x200B..=0x200F | 0x2028..=0x202E | 0x2060..=0x2064 | 0x2066..=0x206F | 0xFEFF | 0xFFF9..=0xFFFB
-        ))
-}
-
-/// The display name a person typed, without the spaces around it: empty (the user name is used then) or 1 to 64 printable
-/// characters.
+/// The display name a person typed, without the spaces around it: empty (the user name is used then) or 1 to 64 characters
+/// that may be shown ([`is_shown_name`]).
 fn display_name(value: Option<Value>) -> Result<String, ApiError> {
     let Some(value) = value else { return Ok(String::new()) };
     let raw = text(value, "display_name", MAX_DISPLAY_INPUT_BYTES)?;
     let trimmed = raw.trim();
-    if trimmed.chars().count() > MAX_DISPLAY_CHARS || !trimmed.chars().all(printable) {
+    if trimmed.chars().count() > MAX_DISPLAY_CHARS || !is_shown_name(trimmed) {
         return Err(bad("display_name"));
     }
     Ok(trimmed.to_owned())

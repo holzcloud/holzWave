@@ -408,6 +408,13 @@ fn the_name_policy() {
         ("new\nline".into(), "Passkey".into()),
         ("zero\u{200B}width".into(), "Passkey".into()),
         ("flip\u{202E}text".into(), "Passkey".into()),
+        ("soft\u{AD}hyphen".into(), "Passkey".into()),
+        ("arabic\u{61C}mark".into(), "Passkey".into()),
+        ("vowel\u{180E}separator".into(), "Passkey".into()),
+        ("tag\u{E0041}character".into(), "Passkey".into()),
+        ("join\u{200D}nothing".into(), "Passkey".into()),
+        ("\u{1F468}\u{200D}\u{1F469}".into(), "\u{1F468}\u{200D}\u{1F469}".into()),
+        ("\u{645}\u{6CC}\u{200C}\u{62E}".into(), "\u{645}\u{6CC}\u{200C}\u{62E}".into()),
         ("Büro-Rechner".into(), "Büro-Rechner".into()),
         ("y".repeat(100_000), "Passkey".into()),
         (format!(" {long} "), long),
@@ -426,8 +433,9 @@ fn the_name_is_stored_cleaned() {
     f.register("alice", handle, &"z".repeat(65));
     f.register("alice", handle, &"z".repeat(64));
     f.register("alice", handle, "");
+    f.register("alice", handle, "tag\u{E0041}");
     let names: Vec<_> = f.passkeys.list(alice).expect("list").into_iter().map(|p| p.name).collect();
-    assert_eq!(names, ["Laptop", "Passkey", "Passkey", "z".repeat(64).as_str(), "Passkey"]);
+    assert_eq!(names, ["Laptop", "Passkey", "Passkey", "z".repeat(64).as_str(), "Passkey", "Passkey"]);
 }
 
 // ---- the PRF value ----
