@@ -140,3 +140,5 @@ These are fixed in the source and are not in a release yet. 0.0.2 and earlier do
 - `Insert at prompt` offered a line of a reply that held characters that draw nothing, such as variation selectors.
 - A pane stayed shared with the AI chat when the provider's interface or the path of its address was changed, although
   a gateway path picks the account and the service behind it.
+- With "keep terminal context in saved chats" on, the output of earlier tool calls of a chat went to a provider, model or
+  address the chat was switched to later.

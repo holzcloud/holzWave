@@ -2219,3 +2219,57 @@ fn files_below(dir: &Path) -> Vec<PathBuf> {
     }
     found
 }
+
+// ---- another destination ------------------------------------------------------------------------------------------
+
+/// The messages of the last request a scripted provider got, as one JSON text.
+fn last_messages(provider: &ScriptedProvider) -> String {
+    to_text(&provider.requests().last().expect("a request").messages)
+}
+
+#[test]
+fn tool_output_of_an_earlier_turn_goes_only_to_the_destination_that_saw_it() {
+    const OUTPUT: &str = "zq-tool-canary-5b17c0";
+    let rig = Rig::on_disk("svc-tool-route");
+    let service = AiService::builder(rig.store.clone(), rig.sink.clone() as Arc<dyn AiSink>, &rig.config_dir)
+        .tool_host(Arc::new(ReadHost::new(OUTPUT)))
+        .build();
+    service.apply_settings(&setting(false, true));
+    let first = register(
+        &service,
+        "one",
+        ScriptedProvider::new("one")
+            .with_turn(
+                Script::new()
+                    .tool_call("call_1", "read_file", json!({ "path": "/srv/notes.txt" }))
+                    .stop(StopReason::ToolUse),
+            )
+            .with_turn(Script::reply("read"))
+            .with_turn(Script::reply("still here"))
+            .with_turn(Script::reply("back")),
+    );
+    let second = register(&service, "two", ScriptedProvider::new("two").with_turn(Script::reply("elsewhere")));
+    let chat = service.new_conversation().expect("a chat id");
+
+    send_to(&service, &chat, "one", "read the notes", 1);
+    assert!(common::wait_until(Duration::from_secs(5), || rig.sink.kinds(&chat).contains(&"tool_proposed")));
+    let card = service.approvals().pending(chat.as_str()).remove(0);
+    service.approvals().decide(chat.as_str(), &card.call_id, Decision::Allow, &card.hash).expect("decided");
+    assert!(rig.sink.wait_ended(&chat, 1, Duration::from_secs(5)));
+    assert!(last_messages(&first).contains(OUTPUT), "the destination that was approved gets the output");
+
+    send_to(&service, &chat, "one", "and now?", 1);
+    assert!(rig.sink.wait_ended(&chat, 2, Duration::from_secs(5)));
+    assert!(last_messages(&first).contains(OUTPUT), "the same destination keeps it in the history");
+
+    send_to(&service, &chat, "two", "what did it say?", 1);
+    assert!(rig.sink.wait_ended(&chat, 3, Duration::from_secs(5)));
+    let elsewhere = last_messages(&second);
+    assert!(!elsewhere.contains(OUTPUT), "the output of another destination left");
+    assert!(elsewhere.contains("call_1") && elsewhere.contains("is not sent to another destination"), "{elsewhere}");
+
+    send_to(&service, &chat, "one", "and back", 1);
+    assert!(rig.sink.wait_ended(&chat, 4, Duration::from_secs(5)));
+    assert!(last_messages(&first).contains(OUTPUT));
+    assert!(chat_file(&rig, &chat).contains(OUTPUT), "the stored chat is not rewritten");
+}

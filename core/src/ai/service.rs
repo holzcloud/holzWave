@@ -52,7 +52,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use crate::ai::agent::{Agent, AgentEvent, Limits, TurnEnd, TurnRequest, repair_dangling};
+use crate::ai::agent::{Agent, AgentEvent, INTERRUPTED_RESULT, Limits, TurnEnd, TurnRequest, repair_dangling};
 use crate::ai::gate::{
     ApprovedContext, Destination, Gate, MAX_ITEMS, OFFER_TTL, OfferId, OfferRequest, RequestItem,
 };
@@ -61,11 +61,13 @@ use crate::ai::profiles::{
     AiConfig, KeyError, KeySlot, KeyVault, Profile, ProfileError, ProfileInput, ProfileView, Removal, is_model_name,
 };
 use crate::ai::provider::{AiError, CancelToken, ErrorClass, Provider};
-use crate::ai::store::{ContextStorage, Conversation, ConversationId, ConversationStore, Listing, StoreError};
+use crate::ai::store::{
+    ContextStorage, Conversation, ConversationId, ConversationStore, Listing, NOT_STORED, StoreError,
+};
 use crate::ai::tools::{
     ApprovalTable, DenyPolicy, Resolved as ToolResolved, Scope, Ticket, Tool, ToolError, ToolHost, ToolName, ToolOutput,
 };
-use crate::ai::types::{ApiKey, ContextKind, ContextNote, Locality, Message, Part, Role, Usage};
+use crate::ai::types::{ApiKey, ContextKind, ContextNote, Locality, Message, Opaque, Part, Role, Usage};
 use crate::ai::wire::HttpProvider;
 use crate::layout::{LoadStatus, PaneId};
 use crate::settings::{AiLocalContext, Settings};
@@ -105,6 +107,11 @@ pub const LAST_TURNS: usize = 64;
 pub const TITLE_CHARS: usize = 60;
 /// The longest model or profile label a chat file accepts, in bytes.
 const MAX_LABEL: usize = 256;
+/// The tag under which a message of tool results records, in its `native` slot, the route it was sent on. No wire has
+/// this tag, so no adapter replays it.
+const ROUTE_TAG: &str = "route";
+/// What stands for the output of a tool in a request to a destination that did not get it when it was made.
+pub const WITHHELD_RESULT: &str = "[tool output from an earlier message is not sent to another destination]";
 
 /// The system prompt of every turn: plain English, no tool name, no address, nothing about the user or the machine.
 pub const SYSTEM_PROMPT: &str = "You are the assistant inside holzWave, a terminal emulator. Answer questions about \
@@ -126,6 +133,38 @@ fn unix_seconds() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |elapsed| i64::try_from(elapsed.as_secs()).unwrap_or(i64::MAX))
+}
+
+/// The route a turn takes, as one string: the profile, the model and the address. It is made of the same three things a
+/// pane share is bound to.
+fn route_mark(profile: &str, model: &str, address: &str) -> String {
+    serde_json::to_string(&(profile, model, address)).unwrap_or_default()
+}
+
+/// The history as a request on the route `mark` may hold it. Output of a tool is terminal and file content: a message
+/// of results goes out only on the route it was first sent on, and on any other, or when the chat does not say, each
+/// result is one fixed phrase. The stored chat keeps everything.
+fn history_for(messages: &[Message], mark: &str) -> Vec<Message> {
+    let mut history = messages.to_vec();
+    for message in &mut history {
+        if !message.parts.iter().any(|part| matches!(part, Part::ToolResult(_))) {
+            continue;
+        }
+        let seen = message.native.take();
+        if seen.is_some_and(|native| native.wire == ROUTE_TAG && native.origin.as_deref() == Some(mark)) {
+            continue;
+        }
+        for part in &mut message.parts {
+            // The fixed phrases of the app are no output of anything.
+            if let Part::ToolResult(result) = part
+                && result.content != NOT_STORED
+                && result.content != INTERRUPTED_RESULT
+            {
+                WITHHELD_RESULT.clone_into(&mut result.content);
+            }
+        }
+    }
+    history
 }
 
 /// Whether `text` is a short plain label a chat file accepts.
@@ -1689,6 +1728,8 @@ struct Chosen {
     /// more through it when a turn carries shared context.
     http_provider: Option<Arc<HttpProvider>>,
     host: Option<String>,
+    /// The wire and the base address of the profile, or [`REGISTERED_SCOPE`].
+    address: String,
     /// The model the profile names.
     model: Option<String>,
     /// Whether the provider was registered by id instead of built from a profile.
@@ -1760,6 +1801,7 @@ impl Inner {
                 provider,
                 http_provider: None,
                 host: None,
+                address: REGISTERED_SCOPE.to_owned(),
                 model: Some(profile.to_owned()),
                 registered: true,
                 local_only: self.local_only.load(Ordering::SeqCst),
@@ -1768,6 +1810,7 @@ impl Inner {
         let config = self.config_copy();
         let local_only = self.local_only.load(Ordering::SeqCst);
         let resolved = config.resolve(profile, &self.vault, local_only)?;
+        let address = config.get(profile).map(address_scope).unwrap_or_default();
         let origin = Origin::from_scope(resolved.scope()).map_err(|_| {
             AiError::Policy(crate::ai::provider::Detail::new("the address of the provider cannot be used"))
         })?;
@@ -1779,6 +1822,7 @@ impl Inner {
             provider: Arc::clone(&provider) as Arc<dyn Provider>,
             http_provider: Some(provider),
             host: Some(host),
+            address,
             model: Some(model),
             registered: false,
             local_only,
@@ -1893,11 +1937,12 @@ fn turn_body(inner: &Arc<Inner>, turn: &Arc<Turn>, emitter: &Emitter, job: Job) 
         },
     });
 
+    let mark = route_mark(&profile, &model, &chosen.address);
     let request = TurnRequest {
         scope: turn.scope(),
         model,
         system: SYSTEM_PROMPT.to_owned(),
-        messages: conversation.messages.clone(),
+        messages: history_for(&conversation.messages, &mark),
         context,
         id_prefix: prefix,
     };
@@ -1917,7 +1962,11 @@ fn turn_body(inner: &Arc<Inner>, turn: &Arc<Turn>, emitter: &Emitter, job: Job) 
             emitter.emit(AiEventKind::Trimmed(Trimmed { results, exchanges }))
         }
         AgentEvent::Usage(usage) => emitter.emit(AiEventKind::Usage(usage)),
-        AgentEvent::Message(message) => {
+        AgentEvent::Message(mut message) => {
+            if message.parts.iter().any(|part| matches!(part, Part::ToolResult(_))) {
+                let origin = Some(mark.clone());
+                message.native = Some(Opaque { wire: ROUTE_TAG.to_owned(), json: serde_json::Value::Null, origin });
+            }
             // Saved first, shown second: the page never shows a message the chat file does not hold.
             conversation.updated = message.ts;
             conversation.messages.push(message.clone());
