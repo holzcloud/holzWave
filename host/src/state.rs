@@ -7043,7 +7043,7 @@ mod tests {
 
         let (core, _rec) = core_in(&dir, "/bin/cat", &[]);
 
-        assert_eq!(core.get_settings().settings, Settings::default());
+        assert_eq!(core.get_settings().settings, Settings { ai_local_only: true, ..Settings::default() });
         assert!(core.get_settings().warnings.iter().any(|w| w.contains("settings.json")));
         assert_eq!(std::fs::read_to_string(dir.0.join("settings.json.bad")).unwrap(), "{ not json");
     }

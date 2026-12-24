@@ -84,7 +84,8 @@ Rules that hold for every file:
   of an existing one are taken away at each start.
 - **The app always starts.** A file that cannot be used is replaced by the defaults, and the original bytes are kept
   as `<name>.bad` before the next save can overwrite them. A settings, session or layout file that cannot be read at all is
-  moved there by that save. Keep a `.bad` copy if you want it: the next one replaces it.
+  moved there by that save. Keep a `.bad` copy if you want it: the next one replaces it. A `settings.json` that cannot
+  be used, or a value of `ai_local_only` that is no `true` or `false`, leaves `ai_local_only` on.
 - **Hand edits are welcome.** An unknown key is ignored, so a file written by a newer version still loads. Edit while
   the app runs: when its window gains focus the page calls `reload_settings`, which looks at `settings.json` and
   `themes/` (sizes and modification times only) and applies what changed. A half-saved edit that cannot be parsed leaves the settings in force, and the settings dialog says in one fixed sentence

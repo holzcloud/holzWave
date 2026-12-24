@@ -214,8 +214,8 @@ impl Settings {
     pub fn from_json(text: &str) -> (Settings, LoadStatus) {
         let object = match serde_json::from_str::<Value>(text) {
             Ok(Value::Object(object)) => object,
-            Ok(_) => return (Settings::default(), LoadStatus::Reset("the document is not a JSON object".into())),
-            Err(e) => return (Settings::default(), LoadStatus::Reset(format!("not JSON: {e}"))),
+            Ok(_) => return (Settings::unusable(), LoadStatus::Reset("the document is not a JSON object".into())),
+            Err(e) => return (Settings::unusable(), LoadStatus::Reset(format!("not JSON: {e}"))),
         };
         let mut settings = Settings::default();
         let mut notes = Vec::new();
@@ -241,6 +241,11 @@ impl Settings {
                     let name = shown(&key);
                     notes.push(format!("{name}: not a setting of this build; it is left out of the next save"));
                 }
+                // A switch that keeps data on this computer is not switched off by a value that says nothing.
+                Err(KeyError::Invalid(why)) if key == "ai_local_only" => {
+                    settings.ai_local_only = true;
+                    notes.push(format!("{key}: {why}; it is switched on"));
+                }
                 Err(KeyError::Invalid(why)) => notes.push(format!("{}: {why}; the default is used", shown(&key))),
             }
         }
@@ -250,6 +255,12 @@ impl Settings {
         } else {
             (settings, LoadStatus::Repaired(notes))
         }
+    }
+
+    /// What is used when a settings file exists and cannot be used: the defaults, with `ai_local_only` on. The file may
+    /// have said that nothing leaves this computer, so that stays true until the file or the person says otherwise.
+    fn unusable() -> Settings {
+        Settings { ai_local_only: true, ..Settings::default() }
     }
 
     /// Set `key` to `value` if `key` is a setting and `value` has its type; numbers are clamped into their range
@@ -451,12 +462,12 @@ impl Settings {
                         Err(e) => reason.push_str(&format!("; and it could not be kept: {e}")),
                     }
                 }
-                return (Settings::default(), LoadStatus::Reset(reason));
+                return (Settings::unusable(), LoadStatus::Reset(reason));
             }
         };
         let (settings, status) = match String::from_utf8(bytes) {
             Ok(text) => Settings::from_json(&text),
-            Err(_) => (Settings::default(), LoadStatus::Reset(format!("{SETTINGS_FILE} is not UTF-8 text"))),
+            Err(_) => (Settings::unusable(), LoadStatus::Reset(format!("{SETTINGS_FILE} is not UTF-8 text"))),
         };
         match status {
             LoadStatus::Reset(reason) => {

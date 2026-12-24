@@ -20,6 +20,11 @@ fn rgb(text: &str) -> Color {
 
 // ---- defaults --------------------------------------------------------------------------------------
 
+/// What a settings file that cannot be used gives: the defaults with "local only" on.
+fn unusable() -> Settings {
+    Settings { ai_local_only: true, ..Settings::default() }
+}
+
 #[test]
 fn defaults_match_the_decisions() {
     let s = Settings::default();
@@ -163,7 +168,7 @@ fn a_wrong_typed_ai_setting_costs_only_that_key_and_an_old_file_loads_unchanged(
     assert!(notes[0].contains("ai_local_context"), "{notes:?}");
 
     let (s, status) = Settings::from_json(r#"{"ai_local_only": "yes", "ai_persist_context": true, "font_size": 18}"#);
-    assert!(!s.ai_local_only, "the default for the broken key");
+    assert!(s.ai_local_only, "a broken switch that keeps data here is on");
     assert!(s.ai_persist_context, "the other keys are kept");
     assert_eq!(s.font_size, 18);
     let LoadStatus::Repaired(notes) = status else { panic!("expected Repaired, got {status:?}") };
@@ -214,7 +219,7 @@ fn a_file_that_is_not_json_gives_defaults_reset_and_a_bad_copy() {
     let path = dir.join(SETTINGS_FILE);
     std::fs::write(&path, b"{ this is not json").unwrap();
     let (s, status) = Settings::load(&dir);
-    assert_eq!(s, Settings::default());
+    assert_eq!(s, unusable());
     assert!(matches!(&status, LoadStatus::Reset(reason) if !reason.is_empty()), "got {status:?}");
     assert_eq!(std::fs::read(dir.join("settings.json.bad")).unwrap(), b"{ this is not json");
     assert_eq!(std::fs::read(&path).unwrap(), b"{ this is not json", "load itself does not rewrite the file");
@@ -610,7 +615,7 @@ mod validation {
     fn a_json_document_that_is_not_an_object_is_reset() {
         for text in ["[]", "null", "42", "\"theme\"", "true"] {
             let (s, status) = Settings::from_json(text);
-            assert_eq!(s, Settings::default(), "{text}");
+            assert_eq!(s, unusable(), "{text}");
             assert!(matches!(status, LoadStatus::Reset(_)), "{text}: {status:?}");
         }
     }
@@ -655,7 +660,7 @@ mod validation {
         let bytes = [0xFF, 0xFE, b'{', b'}'];
         std::fs::write(dir.join(SETTINGS_FILE), bytes).unwrap();
         let (s, status) = Settings::load(&dir);
-        assert_eq!(s, Settings::default());
+        assert_eq!(s, unusable());
         assert!(matches!(status, LoadStatus::Reset(_)), "{status:?}");
         assert_eq!(std::fs::read(dir.join("settings.json.bad")).unwrap(), bytes);
         std::fs::remove_dir_all(dir).unwrap();
@@ -667,7 +672,7 @@ mod validation {
         let big = vec![b' '; 1024 * 1024 + 1];
         std::fs::write(dir.join(SETTINGS_FILE), &big).unwrap();
         let (s, status) = Settings::load(&dir);
-        assert_eq!(s, Settings::default());
+        assert_eq!(s, unusable());
         assert!(matches!(status, LoadStatus::Reset(_)), "{status:?}");
         assert_eq!(std::fs::metadata(dir.join("settings.json.bad")).unwrap().len(), big.len() as u64);
         assert!(!dir.join(SETTINGS_FILE).exists(), "moved, so the next save does not destroy it");
@@ -984,4 +989,23 @@ fn a_file_that_cannot_be_read_is_kept_when_the_settings_are_saved() {
         assert_eq!(Settings::load(&dir).1, LoadStatus::Clean);
     }
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_settings_file_that_cannot_be_used_keeps_local_only_on() {
+    // What cannot be read cannot say that "local only" is off, so it stays on until the file says so.
+    for text in ["{ not json", "[]", r#"{"ai_local_only": "yes"}"#, r#"{"ai_local_only": null, "font_size": 15}"#] {
+        let (settings, status) = Settings::from_json(text);
+        assert!(settings.ai_local_only, "{text}: {status:?}");
+        assert_ne!(status, LoadStatus::Clean, "{text}");
+    }
+    let dir = scratch_dir("settings-local-only");
+    std::fs::write(dir.join(SETTINGS_FILE), [0xFF, 0xFE]).unwrap();
+    assert!(Settings::load(&dir).0.ai_local_only, "not text");
+    std::fs::remove_dir_all(dir).unwrap();
+
+    // What can be read is taken as it says, and another key that is wrong does not touch the switch.
+    for text in ["{}", r#"{"ai_local_only": false}"#, r#"{"copy_on_select": "x", "ai_local_only": false}"#] {
+        assert!(!Settings::from_json(text).0.ai_local_only, "{text}");
+    }
 }
