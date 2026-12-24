@@ -155,5 +155,7 @@ These are fixed in the source and are not in a release yet. 0.0.2 and earlier do
 - The text of a message in the AI chat was drawn with direction overrides and invisible characters, so it could read
   in another order than it holds. Names, titles and labels there now keep the joiners of emoji and joiner scripts.
 - `Share pane` of the AI chat also acted on a press that a script of the page made.
+- The preview of terminal context kept saying how the text would be saved after "keep terminal context in saved chats"
+  had been changed. The change now ends the preview.
 - A `settings.json` that could not be used, or a wrong value of `ai_local_only` in it, switched "Local only" off. It now
   stays on until the file or the settings say otherwise.

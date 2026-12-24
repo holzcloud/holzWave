@@ -480,10 +480,12 @@ document.addEventListener(LOCKED_EVENT, (event) => {
   if (mine !== undefined) sayTo(mine, lockedAnswer("ai"), "note");
 });
 
-/** The two privacy settings as one string for the route; empty while the settings are unknown. */
+/** The three privacy settings as one string for the route; empty while the settings are unknown. */
 function privacyKey(): string {
   const view = state.settings;
-  return view === null ? "" : `${view.settings.ai_local_context}|${view.settings.ai_local_only ? "only" : "open"}`;
+  if (view === null) return "";
+  const { ai_local_context, ai_local_only, ai_persist_context } = view.settings;
+  return `${ai_local_context}|${ai_local_only ? "only" : "open"}|${ai_persist_context ? "keep" : "marker"}`;
 }
 
 /** Where the next message of `s` would go, as the controller of its sharing compares it. */

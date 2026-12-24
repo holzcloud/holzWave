@@ -46,6 +46,8 @@ export interface SettingsValues {
   ai_local_only: boolean;
   /** AI providers: whether a model on this computer asks before it sees terminal text. Anything but `auto` is `ask`. */
   ai_local_context: "ask" | "auto";
+  /** AI chats: keep terminal context in saved chats. It has no control in the dialog; anything but `true` is false. */
+  ai_persist_context: boolean;
   /**
    * The most MiB of decoded pictures the page keeps for one pane (0 to 512; 0 turns pictures off). Read leniently: a
    * view that lacks it, or sends something that is not a whole number of at least 0, gets the default 64, and a number
@@ -281,6 +283,7 @@ export function readSettingsView(raw: unknown): SettingsView | null {
       link_schemes: linkSchemesOf(s.link_schemes),
       ai_local_only: s.ai_local_only === true,
       ai_local_context: s.ai_local_context === "auto" ? "auto" : "ask",
+      ai_persist_context: s.ai_persist_context === true,
       keybindings: overrides,
     },
     themes,

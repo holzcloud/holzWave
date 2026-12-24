@@ -172,24 +172,26 @@ export const ctxCalls = (page) =>
   page.evaluate(() => window.__MOCK__.calls.filter((c) => c[0].startsWith("ai_context_")).map((c) => [c[0], structuredClone(c[1])]));
 
 /**
- * Change the two privacy settings: the knobs of the mock and, when the in-page settings core is installed, the same keys
+ * Change the privacy settings: the knobs of the mock and, when the in-page settings core is installed, the same keys
  * of its view, announced the way `set_setting` does. A key left out is unchanged.
  */
-export async function setPrivacy(page, { localOnly, localContext } = {}) {
+export async function setPrivacy(page, { localOnly, localContext, persist } = {}) {
   await page.evaluate(
-    ([only, mode]) => {
+    ([only, mode, keep]) => {
       const context = window.__MOCK__.ai.context;
       if (only !== undefined) context.localOnly = only;
       if (mode !== undefined) context.localContext = mode;
+      if (keep !== undefined) context.persist = keep;
       if (window.__core) {
         const view = window.__core.view();
         if (only !== undefined) view.settings.ai_local_only = only;
         if (mode !== undefined) view.settings.ai_local_context = mode;
+        if (keep !== undefined) view.settings.ai_persist_context = keep;
         window.__core.set(view);
         window.__MOCK__.emit("settings", view);
       }
     },
-    [localOnly, localContext],
+    [localOnly, localContext, persist],
   );
 }
 

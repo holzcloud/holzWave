@@ -163,6 +163,13 @@ async function switchCase(page, url) {
   assert.ok((await status(page)).startsWith("A privacy setting changed"), await status(page));
   assert.equal(await ctxCount(page), calls4);
 
+  // So does keeping terminal context in saved chats: the card had said how the text is kept.
+  await page.locator(".chat-input").focus();
+  await attachScreen(page);
+  await setPrivacy(page, { persist: true });
+  await page.waitForFunction(() => !document.querySelector(".chat-consent"));
+  assert.ok((await status(page)).startsWith("A privacy setting changed"), await status(page));
+
   // The acting pane closes: the toggle says there is no pane, the card cannot be opened and a message goes out plain.
   await page.evaluate(() => {
     window.__MOCK__.ai.context.closePane(1);
