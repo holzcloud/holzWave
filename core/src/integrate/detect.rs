@@ -371,16 +371,40 @@ fn vet(facts: &Facts<'_>, path: &str) -> Result<(), UnusableReason> {
     }
 }
 
-/// Whether anyone can write the file at `path` (mode bit `o+w`) or its directory (`o+w` without the sticky bit, which
-/// keeps others from replacing files they do not own, as on a shared `/tmp`). The bits are injected: a host that cannot
-/// tell gives `None` and the rule does not apply.
+const OTHERS_WRITE: u32 = 0o002;
+const STICKY: u32 = 0o1000;
+
+/// Whether anyone can put another file where `path` is: the file itself can be written by anyone (mode bit `o+w`), or
+/// its directory or one above it (`o+w` without the sticky bit, which keeps others from replacing what they do not own,
+/// as on a shared `/tmp`). The bits are injected: a host that cannot tell gives `None` and the rule does not apply.
 fn writable_by_everyone(facts: &Facts<'_>, path: &str) -> bool {
-    const OTHERS_WRITE: u32 = 0o002;
-    const STICKY: u32 = 0o1000;
     let file = (facts.mode_of)(path).is_some_and(|mode| mode & OTHERS_WRITE != 0);
-    let dir = (facts.mode_of)(&parent_dir(facts.os, path))
-        .is_some_and(|mode| mode & OTHERS_WRITE != 0 && mode & STICKY == 0);
-    file || dir
+    let dir = parent_dir(facts.os, path);
+    file || replaceable(facts, &dir) || replaceable_above(facts, &dir)
+}
+
+/// Whether anyone can add a file to `dir`, sticky or not, or move `dir` away from a directory above it. Such a
+/// directory is not one to look programs up in.
+pub fn others_can_add(facts: &Facts<'_>, dir: &str) -> bool {
+    (facts.mode_of)(dir).is_some_and(|mode| mode & OTHERS_WRITE != 0) || replaceable_above(facts, dir)
+}
+
+fn replaceable(facts: &Facts<'_>, dir: &str) -> bool {
+    (facts.mode_of)(dir).is_some_and(|mode| mode & OTHERS_WRITE != 0 && mode & STICKY == 0)
+}
+
+fn replaceable_above(facts: &Facts<'_>, dir: &str) -> bool {
+    let mut at = dir.to_string();
+    loop {
+        let up = parent_dir(facts.os, &at);
+        if up.is_empty() || up == at {
+            return false;
+        }
+        if replaceable(facts, &up) {
+            return true;
+        }
+        at = up;
+    }
 }
 
 /// The directory of an absolute `path` (the whole text up to its last separator; the root itself for a file at the root).

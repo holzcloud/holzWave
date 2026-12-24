@@ -638,3 +638,17 @@ fn the_version_probe_is_a_description_and_its_result_is_cut_and_cleaned() {
     assert_eq!(with.version.as_deref(), Some("v1.31.2"));
     assert_eq!(answer.clone().with_version(None).version, None);
 }
+
+#[test]
+fn a_world_writable_folder_further_up_makes_the_program_unusable() {
+    let base = || {
+        World::new(Os::Linux).var("PATH", "/srv/t/bin").exe("/srv/t/bin/kubectl").mode("/srv/t/bin", 0o40755)
+    };
+    // Whoever can write `/srv` can move `/srv/t` away and put another one there.
+    let world = base().mode("/srv", 0o40777);
+    assert_eq!(unusable(world.detect(&toy(), None)).1, UnusableReason::WritableByEveryone);
+    let world = base().mode("/srv", 0o41777);
+    assert!(matches!(world.detect(&toy(), None), Detection::Found(_)), "a sticky folder above");
+    let world = base().mode("/srv", 0o40775).mode("/", 0o40755);
+    assert!(matches!(world.detect(&toy(), None), Detection::Found(_)), "a group-writable folder above");
+}
