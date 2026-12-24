@@ -150,7 +150,7 @@ These are fixed in the source and are not in a release yet. 0.0.2 and earlier do
   again.
 - Switching "keep terminal context in saved chats" off left the text in the temporary files of interrupted writes.
 - When the app was closed while it removed kept terminal context from the saved chats, the rest stayed in the files.
-- A new AI provider could be saved, and a model named, with characters that hide or reorder text in the name. Names
-  saved before are kept as they are.
+- A new AI provider could be saved, and a model named, with characters that hide or reorder text in the name or in
+  the address. What was saved before is kept as it is.
 - A `settings.json` that could not be used, or a wrong value of `ai_local_only` in it, switched "Local only" off. It now
   stays on until the file or the settings say otherwise.

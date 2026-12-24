@@ -1083,6 +1083,10 @@ impl AiConfig {
         let typed = input.base_url.trim_matches(|c: char| c.is_ascii_whitespace());
         let base_url = if typed.is_empty() { spec.base_for(wire).unwrap_or("") } else { typed };
         let target = parse_address(base_url, input.allow_lan_http)?;
+        // The address is used as it stands and the form shows it: it holds nothing that draws nothing.
+        if safetext::clean(base_url) != base_url {
+            return Err(ProfileError::Address(Refusal::Syntax));
+        }
         if existing.is_none() && self.profiles.len() >= MAX_PROFILES {
             return Err(ProfileError::TooMany);
         }

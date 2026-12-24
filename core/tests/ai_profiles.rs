@@ -1859,6 +1859,8 @@ fn a_new_name_with_hidden_characters_is_refused() {
         let mut modelled = input("https://one.example/v1");
         modelled.model = format!("mo{hidden}del");
         assert_eq!(config.upsert(modelled), Err(ProfileError::Model), "U+{code:04X} in a model name");
+        let addressed = input(&format!("https://one.example/v1{hidden}"));
+        assert_eq!(config.upsert(addressed), Err(ProfileError::Address(Refusal::Syntax)), "U+{code:04X} in an address");
     }
 
     // A call that names a model goes by the same rule.
