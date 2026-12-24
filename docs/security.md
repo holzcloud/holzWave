@@ -152,5 +152,7 @@ These are fixed in the source and are not in a release yet. 0.0.2 and earlier do
 - When the app was closed while it removed kept terminal context from the saved chats, the rest stayed in the files.
 - A new AI provider could be saved, and a model named, with characters that hide or reorder text in the name or in
   the address. What was saved before is kept as it is.
+- The text of a message in the AI chat was drawn with direction overrides and invisible characters, so it could read
+  in another order than it holds. Names, titles and labels there now keep the joiners of emoji and joiner scripts.
 - A `settings.json` that could not be used, or a wrong value of `ai_local_only` in it, switched "Local only" off. It now
   stays on until the file or the settings say otherwise.

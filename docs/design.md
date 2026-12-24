@@ -820,6 +820,10 @@ in the system browser by a click only and shows its address as its tooltip. A li
 a user name is not a link: it is text followed by the address in brackets.
 A one-line code block of a finished reply has the button `Insert at prompt` under it (6.19).
 
+**Hidden characters.** The text of a message, of a user and of a reply, is drawn without direction overrides and characters
+that draw nothing; a joiner stays where it joins (an emoji, a word of a joiner script), line feeds and tabs stay. A code
+block of a rendered reply keeps every character, so that its button can refuse it. Names and titles follow the same rule.
+
 **Keys and focus.** Opening a chat focuses the composer, and so does the pane gaining the focus. `Enter` sends (not while
 an input method composes), `Shift+Enter` makes a new line, and `Escape` stops a running reply and otherwise gives the
 keyboard back to the terminal. A press of `Escape` in the message box stops the reply, and so ends every call that waits

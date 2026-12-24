@@ -51,6 +51,7 @@ import type { DeviceView } from "./ondevice.js";
 import { paneLabel } from "./panehead.js";
 import { addStripItem, layoutNow } from "./phone.js";
 import { appendSafe } from "./safehtml.js";
+import { cleanBlock } from "./safetext.js";
 import { applyView } from "./scene.js";
 import { state } from "./state.js";
 import { showNotice } from "./status.js";
@@ -594,8 +595,22 @@ function fixLinks(root: Element): void {
     } else {
       link.removeAttribute("target");
       link.classList.add("chat-link");
-      link.title = href;
+      // A tooltip hides nothing of the address it names.
+      link.title = cleanBlock(href) === href ? href : encodeURI(href);
     }
+  }
+}
+
+/**
+ * Take what hides or reorders text out of a rendered reply, for reading only. A code block keeps every character: what its button
+ * puts at the prompt is judged there, and a line with such a character is refused.
+ */
+function cleanRendered(root: Element): void {
+  const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let node = walk.nextNode() as Text | null; node !== null; node = walk.nextNode() as Text | null) {
+    if (node.parentElement?.closest("pre") !== null) continue;
+    const clean = cleanBlock(node.data);
+    if (clean !== node.data) node.data = clean;
   }
 }
 
@@ -626,6 +641,7 @@ class Mounted implements ChatView {
   private readonly articles = new Map<string, Article>();
   private streaming: Article | null = null;
   private streamed: Text | null = null;
+  private finished = { raw: "", clean: "" };
   private endRow: HTMLElement | null = null;
   private endKey = "";
   private composingEnded = Number.NEGATIVE_INFINITY;
@@ -1042,11 +1058,13 @@ class Mounted implements ChatView {
         const who = el("div", "chat-who label", node);
         const text = el("div", "chat-text", node);
         this.streamed = document.createTextNode("");
+        this.finished = { raw: "", clean: "" };
         text.append(this.streamed);
         this.streaming = { node, who, text, plain: null, label: null, markdown: "done", notes: "", tools: "" };
       }
       drawWho(this.streaming, "assistant", statusWord(st));
-      if (this.streamed.data !== st.partial.text) this.streamed.data = st.partial.text;
+      const shown = this.streamedText(st.partial.text);
+      if (this.streamed.data !== shown) this.streamed.data = shown;
       nodes.push(this.streaming.node);
     } else {
       this.streaming = null;
@@ -1072,6 +1090,16 @@ class Mounted implements ChatView {
     if (atBottom) this.log.scrollTop = this.log.scrollHeight;
   }
 
+  /** The streaming reply as it is drawn. The lines that are finished are cleaned once; only the one that grows is cleaned again. */
+  private streamedText(raw: string): string {
+    if (!raw.startsWith(this.finished.raw)) this.finished = { raw: "", clean: "" };
+    const end = raw.lastIndexOf("\n") + 1;
+    if (end > this.finished.raw.length) {
+      this.finished = { raw: raw.slice(0, end), clean: this.finished.clean + cleanBlock(raw.slice(this.finished.raw.length, end)) };
+    }
+    return this.finished.clean + cleanBlock(raw.slice(this.finished.raw.length));
+  }
+
   private makeArticle(m: ChatMessage): Article {
     const node = el("article", "chat-msg");
     node.dataset.role = m.role;
@@ -1090,7 +1118,7 @@ class Mounted implements ChatView {
       a.plain = plain;
       a.markdown = "none";
       a.text.classList.remove("chat-md");
-      a.text.textContent = plain;
+      a.text.textContent = cleanBlock(plain);
     }
     // Only a finished reply of the assistant is Markdown: not a user's message, not one that is streaming, and not one
     // that stopped, failed or was cut.
@@ -1188,6 +1216,7 @@ class Mounted implements ChatView {
     appendSafe(html, a.text);
     a.text.classList.add("chat-md");
     fixLinks(a.text);
+    cleanRendered(a.text);
     if (decorate === null) return;
     const session = this.session;
     try {

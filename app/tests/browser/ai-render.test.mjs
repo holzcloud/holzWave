@@ -11,6 +11,7 @@ import { dropInertReports, touchScreen } from "./lib.mjs";
 export default async function ({ engine, page, url, errors }) {
   page.setDefaultTimeout(8000);
   await markdownCase(page, url);
+  await hiddenCase(page, url);
   await hostileCase(page, url);
   // The hostile reply above carries an inline style and inline handlers on purpose, and the policy of the page reports them
   // in the inert document the reply is parsed in; those reports are expected, anything else is an error.
@@ -26,6 +27,37 @@ const REPLY_HTML = '<p>Check <code>talosctl health</code>.</p><pre><code class="
 /** Wait until the chat shows `n` messages and no reply is streaming. */
 const settled = (page, n) =>
   page.waitForFunction((count) => document.querySelectorAll(".chat-msg").length === count && !document.querySelector(".chat-partial"), n);
+
+// A message and a reply are read, so what hides or reorders text is not drawn: a joiner stays where it joins, line feeds and tabs
+// stay, and a code block keeps every character, so that the insert button can refuse it.
+async function hiddenCase(page, url) {
+  const family = "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}";
+  const typed = `say ${family}\n\tab\u202Ecd\u200B`;
+  const reply = `one\u202E two ${family}\nthree\u2066\nfour\u200D`;
+  await boot(page, url);
+  await page.evaluate(
+    (html) => window.__MOCK__.on("markdown_render", () => html),
+    `<p>one\u202E two ${family} <code>a\u200Bb</code></p><pre><code class="language-sh">rm\u202E -x</code></pre>`,
+  );
+  await openAi(page);
+  await page.evaluate((chunk) => {
+    window.__MOCK__.ai.script({ chunks: [chunk] });
+    window.__MOCK__.ai.hold(2);
+  }, reply);
+  await sendText(page, typed);
+  const user = page.locator('.chat-msg[data-role="user"] .chat-text');
+  await page.waitForFunction(() => document.querySelector(".chat-partial .chat-text")?.textContent !== undefined && document.querySelector(".chat-partial .chat-text").textContent !== "");
+  assert.equal(await user.textContent(), `say ${family}\n\tabcd`);
+  assert.equal(await page.locator(".chat-partial .chat-text").textContent(), `one two ${family}\nthree\nfour`);
+  await page.evaluate(() => window.__MOCK__.ai.release());
+  await page.waitForSelector('.chat-msg[data-role="assistant"] .chat-text pre');
+  const assistant = page.locator('.chat-msg[data-role="assistant"] .chat-text');
+  assert.equal(await assistant.locator("p").first().textContent(), `one two ${family} ab`);
+  assert.equal(await assistant.locator("pre code").textContent(), "rm\u202E -x", "a code block is left as it is");
+  assert.match(await assistant.locator(".chat-codenote").textContent(), /^! Not insertable/);
+  // The reply is rendered from what the model sent, not from what is drawn.
+  assert.deepEqual(await calls(page, "markdown_render"), [{ text: reply }]);
+}
 
 async function markdownCase(page, url) {
   await boot(page, url);
