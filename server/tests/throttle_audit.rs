@@ -580,7 +580,8 @@ async fn throttle_of_racing_failures_exactly_one_starts_the_lock() {
     for task in tasks {
         match task.await.expect("task") {
             SignInError::Invalid => counted += 1,
-            SignInError::Throttled { .. } => {}
+            // Locked by the time it came, or as many attempts in work as the limit leaves.
+            SignInError::Throttled { .. } | SignInError::Busy => {}
             other => panic!("{other:?}"),
         }
     }

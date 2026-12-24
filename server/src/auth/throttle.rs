@@ -25,11 +25,16 @@
 //! sign-on cannot be, and does not come here. The sign-in flow turns a lock or a wait into its `Throttled` answer (see the
 //! sign-in module).
 //!
+//! A failure is written after the work, so a check alone would let every attempt made at the same moment pass. A check that
+//! lets an attempt through therefore also holds a place for it under each key, a [`Claim`], until the caller has counted the
+//! outcome. Stored failures and held places together never pass a limit.
+//!
 //! Other callers count under keys of their own with [`Throttle::check`] and [`Throttle::record_failure`], where reaching a
 //! limit locks the key itself.
 
+use std::collections::HashMap;
 use std::net::IpAddr;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use sha2::{Digest, Sha256};
 
@@ -157,22 +162,76 @@ pub enum Step {
     Code,
 }
 
-/// Why a sign-in attempt is refused, with the seconds to wait (at least one).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Held {
-    /// The address, or the name from this address, is locked.
-    Locked(u64),
-    /// The name reached its limit and its next slot is not due yet. Nothing is locked.
-    Spaced(u64),
+/// The attempts that were let through and are not counted yet, by key.
+#[derive(Debug, Clone, Default)]
+pub struct InWork(Arc<Mutex<HashMap<String, i64>>>);
+
+/// The places one attempt holds. Dropping it gives them back, so keep it until the outcome of the attempt is counted.
+#[derive(Debug)]
+pub struct Claim {
+    in_work: InWork,
+    keys: Vec<String>,
 }
 
-impl Held {
-    /// The seconds to wait.
-    pub fn seconds(self) -> u64 {
-        match self {
-            Held::Locked(seconds) | Held::Spaced(seconds) => seconds,
+impl InWork {
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, i64>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn hold(&self, map: &mut HashMap<String, i64>, keys: Vec<String>) -> Claim {
+        for key in &keys {
+            *map.entry(key.clone()).or_insert(0) += 1;
+        }
+        Claim { in_work: self.clone(), keys }
+    }
+
+    /// Lets one attempt through under `keys`, each with the failures its rule allows: the longest lock if one is locked,
+    /// [`Admitted::Full`] when the failures and the places already held reach a limit, a claim otherwise.
+    pub fn admit(&self, store: &Store, keys: &[(&str, ThrottleRule)], now: i64) -> Result<Admitted, StoreError> {
+        let mut map = self.lock();
+        let states = store.read(|tx| {
+            keys.iter().map(|(key, rule)| tx.throttle_get(key, now, rule.window_secs)).collect::<Result<Vec<_>, _>>()
+        })?;
+        if let Some(until) = states.iter().filter(|s| s.is_locked(now)).map(|s| s.locked_until).max() {
+            return Ok(Admitted::Locked(seconds_left(until, now)));
+        }
+        let full = keys
+            .iter()
+            .zip(&states)
+            .any(|((key, rule), state)| state.failures.saturating_add(map.get(*key).copied().unwrap_or(0)) >= rule.limit);
+        if full {
+            return Ok(Admitted::Full);
+        }
+        let claim = self.hold(&mut map, keys.iter().map(|(key, _)| (*key).to_owned()).collect());
+        Ok(Admitted::Pass(claim))
+    }
+}
+
+impl Drop for Claim {
+    fn drop(&mut self) {
+        let mut map = self.in_work.lock();
+        for key in &self.keys {
+            if let Some(held) = map.get_mut(key) {
+                *held -= 1;
+                if *held <= 0 {
+                    map.remove(key);
+                }
+            }
         }
     }
+}
+
+/// What a check of an attempt answers.
+#[derive(Debug)]
+pub enum Admitted {
+    /// The attempt may go on; keep the claim until its outcome is counted.
+    Pass(Claim),
+    /// A key is locked for these seconds (at least one).
+    Locked(u64),
+    /// As many attempts are in work as the limit leaves. Nothing is locked; the same request can be made again.
+    Full,
+    /// The name reached its limit and its next slot is not due for these seconds. Nothing is locked.
+    Spaced(u64),
 }
 
 /// What one counted failure did.
@@ -187,12 +246,13 @@ pub struct Failure {
 pub struct Throttle {
     store: Arc<Store>,
     policy: Policy,
+    in_work: InWork,
 }
 
 impl Throttle {
     /// A throttle with `policy`.
     pub fn new(store: Arc<Store>, policy: Policy) -> Throttle {
-        Throttle { store, policy }
+        Throttle { store, policy, in_work: InWork::default() }
     }
 
     /// The policy in force.
@@ -215,11 +275,26 @@ impl Throttle {
         Ok(until.map(|u| seconds_left(u, now)))
     }
 
-    /// Whether an attempt of a sign-in for the account key from the address key may go on at `now`: `None` when it may. A
-    /// locked pair or address answers [`Held::Locked`] and takes nothing. A name that reached its limit lets this call take the
-    /// slot of `step` when it is due, so call it once for each attempt; otherwise it answers [`Held::Spaced`]. It writes only
+    /// Lets one attempt through for the account key and the address key, when [`Throttle::check`] would, and holds its place
+    /// (see [`InWork::admit`]). For a caller outside the sign-in that counts with [`Throttle::record_failure`].
+    pub fn admit(&self, account: &str, address: &str, now: i64) -> Result<Admitted, StoreError> {
+        let keys = [(account, self.policy.account_rule()), (address, self.policy.address_rule())];
+        self.in_work.admit(&self.store, &keys, now)
+    }
+
+    /// Whether an attempt of a sign-in for the account key from the address key may go on at `now`. A locked pair or address
+    /// answers [`Admitted::Locked`]; attempts in work that reach the limit of the pair or the address, or more than
+    /// `address_share` of them from this address, answer [`Admitted::Full`]. Both take nothing. A name that reached its limit lets this call take the slot of
+    /// `step` when it is due, so call it once for each attempt; otherwise it answers [`Admitted::Spaced`]. It writes only
     /// when it takes a slot, so a flood of refused attempts changes nothing.
-    pub fn check_signin(&self, account: &str, address: &str, step: Step, now: i64) -> Result<Option<Held>, StoreError> {
+    pub fn admit_signin(
+        &self,
+        account: &str,
+        address: &str,
+        step: Step,
+        address_share: i64,
+        now: i64,
+    ) -> Result<Admitted, StoreError> {
         let policy = self.policy;
         let window = policy.window_secs;
         let pair = pair_key(account, address);
@@ -227,23 +302,37 @@ impl Throttle {
             Step::Password => account.to_owned(),
             Step::Code => code_slot_key(account),
         };
-        let (locks, name, next) = self.store.read(|tx| {
-            let locks = [tx.throttle_get(&pair, now, window)?, tx.throttle_get(address, now, window)?];
-            Ok((locks, tx.throttle_get(account, now, window)?, tx.throttle_get(&slot, now, window)?.locked_until))
+        let mut map = self.in_work.lock();
+        let (from, everywhere, name, next) = self.store.read(|tx| {
+            Ok((
+                tx.throttle_get(&pair, now, window)?,
+                tx.throttle_get(address, now, window)?,
+                tx.throttle_get(account, now, window)?,
+                tx.throttle_get(&slot, now, window)?.locked_until,
+            ))
         })?;
-        if let Some(until) = locks.into_iter().filter(|s| s.is_locked(now)).map(|s| s.locked_until).max() {
-            return Ok(Some(Held::Locked(seconds_left(until, now))));
+        if let Some(until) = [from, everywhere].into_iter().filter(|s| s.is_locked(now)).map(|s| s.locked_until).max() {
+            return Ok(Admitted::Locked(seconds_left(until, now)));
         }
-        if name.failures < policy.account_limit {
-            return Ok(None);
+        let held = |key: &str| map.get(key).copied().unwrap_or(0);
+        if from.failures.saturating_add(held(&pair)) >= policy.account_limit
+            || everywhere.failures.saturating_add(held(address)) >= policy.address_limit
+            || held(address) >= address_share
+        {
+            return Ok(Admitted::Full);
         }
-        let spacing = policy.account_spacing_secs;
-        if next > now && next <= now.saturating_add(spacing) {
-            return Ok(Some(Held::Spaced(seconds_left(next, now))));
+        if name.failures.saturating_add(held(account)) >= policy.account_limit {
+            let spacing = policy.account_spacing_secs;
+            if next > now && next <= now.saturating_add(spacing) {
+                return Ok(Admitted::Spaced(seconds_left(next, now)));
+            }
+            // The slot looks free; the upsert decides which of the racing requests gets it.
+            if !self.store.write(|tx| tx.throttle_take_slot(&slot, now, spacing))? {
+                return Ok(Admitted::Spaced(seconds_left(now.saturating_add(spacing), now)));
+            }
         }
-        // The slot looks free; the upsert decides which of the racing requests gets it.
-        let taken = self.store.write(|tx| tx.throttle_take_slot(&slot, now, spacing))?;
-        Ok((!taken).then(|| Held::Spaced(seconds_left(now.saturating_add(spacing), now))))
+        let keys = vec![pair, address.to_owned(), account.to_owned()];
+        Ok(Admitted::Pass(self.in_work.hold(&mut map, keys)))
     }
 
     /// Counts one failure under the address key and, when there is one, the account key, in one transaction.

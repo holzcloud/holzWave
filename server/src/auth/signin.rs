@@ -30,7 +30,7 @@ use crate::auth::totp::{self, TotpError};
 use crate::clock::Clock;
 use crate::limits::Limits;
 use crate::log::{self, Level};
-use crate::auth::throttle::{Held, Policy, Step, Throttle, account_key, address_key};
+use crate::auth::throttle::{Admitted, Claim, Policy, Step, Throttle, account_key, address_key};
 use crate::sealed::Sealer;
 use crate::store::{AccountId, AccountState, Role, Session, Store, StoreError, TokenHash};
 use crate::unlock::{Kek, random};
@@ -201,6 +201,7 @@ pub struct SignIn {
     max_pending: usize,
     pending: Mutex<HashMap<TokenHash, Entry>>,
     wiped: Arc<AtomicU64>,
+    code_hook: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 impl fmt::Debug for SignIn {
@@ -232,7 +233,14 @@ impl SignIn {
             max_pending: MAX_PENDING,
             pending: Mutex::new(HashMap::new()),
             wiped: Arc::new(AtomicU64::new(0)),
+            code_hook: None,
         }
+    }
+
+    /// The same service, calling `hook` just before every check of a one-time code. For tests that need attempts to overlap.
+    pub fn with_code_hook(mut self, hook: Arc<dyn Fn() + Send + Sync>) -> SignIn {
+        self.code_hook = Some(hook);
+        self
     }
 
     /// The same service with the limits of the configuration.
@@ -313,12 +321,15 @@ impl SignIn {
         error
     }
 
-    /// The error of a password attempt that is locked out or not due yet. Nothing is counted and no line is written, so a
-    /// flood of refused attempts grows nothing.
-    fn admit_password(&self, account: &str, address: &str, now: i64) -> Result<(), SignInError> {
-        match self.throttle.check_signin(account, address, Step::Password, now) {
-            Ok(None) => Ok(()),
-            Ok(Some(held)) => Err(SignInError::Throttled { retry_seconds: held.seconds() }),
+    /// The claim of a password attempt, or the error of one that is locked out, not due yet or over what may be in work.
+    /// Nothing is counted and no line is written, so a flood of refused attempts grows nothing.
+    fn admit_password(&self, account: &str, address: &str, now: i64) -> Result<Claim, SignInError> {
+        match self.throttle.admit_signin(account, address, Step::Password, i64::MAX, now) {
+            Ok(Admitted::Pass(claim)) => Ok(claim),
+            Ok(Admitted::Locked(retry_seconds) | Admitted::Spaced(retry_seconds)) => {
+                Err(SignInError::Throttled { retry_seconds })
+            }
+            Ok(Admitted::Full) => Err(SignInError::Busy),
             Err(_) => Err(SignInError::Internal),
         }
     }
@@ -397,7 +408,7 @@ impl SignIn {
         let account = account_key(username);
         let address = address_key(addr);
         let who = Who { account: Some(&account), address: &address, addr };
-        self.admit_password(&account, &address, now)?;
+        let _claim = self.admit_password(&account, &address, now)?;
         if username.is_empty()
             || username.len() > MAX_USERNAME_BYTES
             || password.is_empty()
@@ -468,21 +479,28 @@ impl SignIn {
             return Err(self.fail(Stage::Totp, None, anonymous, now, SignInError::Invalid));
         };
         let who = Who { account: Some(&key), address: &address, addr };
-        match self.throttle.check_signin(&key, &address, Step::Code, now) {
-            Ok(None) => {}
-            Ok(Some(Held::Locked(retry_seconds))) => {
+        let _claim = match self.throttle.admit_signin(&key, &address, Step::Code, i64::MAX, now) {
+            Ok(Admitted::Pass(claim)) => claim,
+            Ok(Admitted::Locked(retry_seconds)) => {
                 // Locked after its first step; the state is not kept for a person who cannot go on.
                 self.discard(&hash);
                 return Err(SignInError::Throttled { retry_seconds });
             }
-            Ok(Some(Held::Spaced(retry_seconds))) => {
+            Ok(Admitted::Spaced(retry_seconds)) => {
                 self.release(&hash);
                 return Err(SignInError::Throttled { retry_seconds });
+            }
+            Ok(Admitted::Full) => {
+                self.release(&hash);
+                return Err(SignInError::Busy);
             }
             Err(_) => {
                 self.release(&hash);
                 return Err(SignInError::Internal);
             }
+        };
+        if let Some(hook) = &self.code_hook {
+            hook();
         }
         let checked = self.store.write(|tx| Ok(totp::verify_and_consume(tx, &self.sealer, account, code, now)));
         match checked {
@@ -541,7 +559,7 @@ impl SignIn {
         let key = account_key(&username);
         let address = address_key(addr);
         let who = Who { account: Some(&key), address: &address, addr };
-        self.admit_password(&key, &address, now)?;
+        let _claim = self.admit_password(&key, &address, now)?;
         if password.is_empty() || password.len() > MAX_PASSWORD_BYTES {
             return Err(self.fail(Stage::StepUp, Some(account), who, now, SignInError::Invalid));
         }
@@ -581,7 +599,7 @@ impl SignIn {
         let key = account_key(username);
         let address = address_key(addr);
         let who = Who { account: Some(&key), address: &address, addr };
-        self.admit_password(&key, &address, now)?;
+        let _claim = self.admit_password(&key, &address, now)?;
         if password.is_empty() || password.len() > MAX_PASSWORD_BYTES {
             return Err(self.fail(Stage::Change, Some(account), who, now, SignInError::Invalid));
         }

@@ -121,6 +121,8 @@ pub struct Tuning {
     pub max_pending: usize,
     /// A pause at the start of every derivation, to make a derivation take a known time.
     pub derive_pause: Option<Duration>,
+    /// A pause before every check of a one-time code, so that attempts overlap.
+    pub code_pause: Option<Duration>,
     /// The operator's ceiling over the device features and the idle time of a device token.
     pub devices: holzwave_server::http::features::DeviceSettings,
 }
@@ -133,6 +135,7 @@ impl Default for Tuning {
             kdf: Kdf::lower_bound(),
             max_pending: holzwave_server::auth::signin::MAX_PENDING,
             derive_pause: None,
+            code_pause: None,
             devices: holzwave_server::http::features::DeviceSettings::default(),
         }
     }
@@ -293,11 +296,13 @@ impl AuthEnv {
             argon = argon.with_hook(Arc::new(move || std::thread::sleep(pause)));
         }
         let sealer = Arc::new(Sealer::new(&server_key()));
-        let signin = Arc::new(
-            SignIn::new(store.clone(), dyn_clock.clone(), audit.clone(), sessions.clone(), argon.clone(), sealer.clone())
-                .with_limits(tuning.limits)
-                .with_max_pending(tuning.max_pending),
-        );
+        let mut signin = SignIn::new(store.clone(), dyn_clock.clone(), audit.clone(), sessions.clone(), argon.clone(), sealer.clone())
+            .with_limits(tuning.limits)
+            .with_max_pending(tuning.max_pending);
+        if let Some(pause) = tuning.code_pause {
+            signin = signin.with_code_hook(Arc::new(move || std::thread::sleep(pause)));
+        }
+        let signin = Arc::new(signin);
         let passkeys = Arc::new(
             Passkeys::new(PUBLIC_URL, "holzWave", store.clone(), sessions.clone(), audit.clone(), dyn_clock.clone())
                 .expect("the relying party builds"),

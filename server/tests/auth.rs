@@ -1707,3 +1707,63 @@ async fn sixteen_simultaneous_wrong_unlocks_count_sixteen_failures() {
     println!("Race: 16 wrong unlocks: 401={invalid}, failures on the account key {account}, on the address key {address}");
     assert_eq!((invalid, account, address), (16, 16, 16));
 }
+
+// ---- attempts at the same moment ----
+
+fn slow(permits: u32) -> auth_env::Tuning {
+    auth_env::Tuning { permits, derive_pause: Some(std::time::Duration::from_millis(100)), ..auth_env::Tuning::default() }
+}
+
+#[tokio::test]
+async fn wrong_passwords_sent_at_the_same_moment_stay_within_the_limit_of_a_name() {
+    let env = std::sync::Arc::new(AuthEnv::build(auth_env::Methods::ALL, slow(2)));
+    env.person("alice").await;
+    let before = env.argon.derivations();
+
+    let mut set = tokio::task::JoinSet::new();
+    for _ in 0..30 {
+        let env = env.clone();
+        set.spawn(async move { env.send(env.post("/auth/password", &json!({"username": "alice", "password": WRONG}))).await });
+    }
+    while let Some(done) = set.join_next().await {
+        let status = done.expect("the task finished").status.as_u16();
+        assert!([401, 429, 503].contains(&status), "status {status}");
+    }
+
+    let derived = env.argon.derivations() - before;
+    assert!(derived >= 1 && derived <= 5, "the limit of a name is 5, {derived} guesses were tried");
+}
+
+#[tokio::test]
+async fn wrong_codes_sent_at_the_same_moment_stay_within_the_limit_of_a_name() {
+    // A check that takes a while, so that the attempts overlap.
+    let tuning = auth_env::Tuning { code_pause: Some(std::time::Duration::from_millis(100)), ..auth_env::Tuning::default() };
+    let env = AuthEnv::build(auth_env::Methods::ALL, tuning);
+    env.person("alice").await;
+    let mut states = Vec::new();
+    for _ in 0..30 {
+        states.push(env.signin.begin_password("alice", PASSWORD, auth_env::ADDR).await.expect("a right password"));
+    }
+    let wrong = env.wrong_code("alice");
+
+    let start = std::sync::Barrier::new(states.len());
+    let checked = std::thread::scope(|scope| {
+        let threads: Vec<_> = states
+            .iter()
+            .map(|state| {
+                let (start, wrong, signin) = (&start, &wrong, &env.signin);
+                scope.spawn(move || {
+                    start.wait();
+                    signin.finish_totp(state.expose(), wrong, auth_env::ADDR, "test")
+                })
+            })
+            .collect();
+        threads
+            .into_iter()
+            .map(|thread| thread.join().expect("no panic"))
+            .filter(|answer| matches!(answer, Err(holzwave_server::auth::signin::SignInError::Invalid)))
+            .count()
+    });
+
+    assert!((1..=5).contains(&checked), "the limit of a name is 5, {checked} codes were checked");
+}
