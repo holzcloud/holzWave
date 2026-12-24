@@ -1111,3 +1111,30 @@ async fn acme_pebble_issues_serves_renews_and_keeps_the_old_certificate_when_an_
     let third = connect(&[b"http/1.1"]).await.expect("a handshake after the failed order");
     assert_eq!(third.get_ref().1.peer_certificates().expect("certificates")[0].as_ref(), second_leaf.as_slice());
 }
+
+/// The listener of the server itself, not the one of these tests: a challenge connection gets the certificate and nothing else.
+#[tokio::test]
+async fn the_server_closes_a_challenge_connection_without_serving_http() {
+    use holzwave_server::http::app::{self, Edge, Shutdown};
+    use holzwave_server::proxy::{Admission, Mode, TrustedProxies};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let resolver = Arc::new(AcmeResolver::new());
+    resolver.set_challenge(NAME, [7u8; 32]).expect("set the challenge");
+    let acceptor = tls::acceptor(Arc::new(tls::server_config(resolver, &acme::ALPN).expect("server configuration")));
+    let admission = Admission::with_defaults(Mode::Acme, TrustedProxies::none()).expect("admission");
+    let router = axum::Router::new().route("/", axum::routing::get(|| async { "served" }));
+    let edge = Edge::new(router, Some(acceptor), admission, Mode::Acme).expect("the edge");
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let addr = listener.local_addr().expect("local address");
+    let task = tokio::spawn(app::serve(listener, edge, Shutdown::new()));
+
+    let tcp = TcpStream::connect(addr).await.expect("connect");
+    let name = ServerName::try_from(NAME.to_owned()).expect("server name");
+    let mut stream = TlsConnector::from(Arc::new(client_config(&[b"acme-tls/1"]))).connect(name, tcp).await.expect("the challenge handshake");
+    let _ = stream.write_all(b"GET / HTTP/1.1\r\nHost: hw.example.test\r\nConnection: close\r\n\r\n").await;
+    let mut answer = Vec::new();
+    let _ = tokio::time::timeout(Duration::from_secs(5), stream.read_to_end(&mut answer)).await.expect("the server closes");
+    task.abort();
+    assert_eq!(String::from_utf8_lossy(&answer), "", "no HTTP on a challenge connection");
+}

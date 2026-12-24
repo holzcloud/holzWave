@@ -20,7 +20,7 @@ use hyper::body::{Body as HttpBody, Frame, Incoming, SizeHint};
 use hyper::server::conn::{http1, http2};
 use hyper::service::service_fn;
 use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
-use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt as _, ReadBuf};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{Notify, watch};
 use tokio::task::JoinSet;
@@ -28,6 +28,7 @@ use tokio_rustls::TlsAcceptor;
 use tower::ServiceExt as _;
 use zeroize::Zeroizing;
 
+use crate::acme;
 use crate::audit::Audit;
 use crate::auth::session::SessionManager;
 use crate::clock::Clock;
@@ -844,7 +845,12 @@ async fn connection(stream: TcpStream, peer: IpAddr, permit: Permit, edge: Arc<E
     let _ = stream.set_nodelay(true);
     match &edge.acceptor {
         Some(acceptor) => {
-            let Ok(tls) = tls::accept_tls(acceptor, stream, edge.timing.handshake).await else { return };
+            let Ok(mut tls) = tls::accept_tls(acceptor, stream, edge.timing.handshake).await else { return };
+            // A certificate authority's challenge (RFC 8737) is answered by the handshake itself: no HTTP follows on it.
+            if acme::is_challenge(tls.get_ref().1.alpn_protocol()) {
+                let _ = tokio::time::timeout(edge.timing.handshake, tls.shutdown()).await;
+                return;
+            }
             let http2 = tls.get_ref().1.alpn_protocol() == Some(b"h2".as_slice());
             run(tls, http2, TransportKind::Tls, peer, permit, &edge, shutdown).await;
         }
