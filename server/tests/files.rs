@@ -276,6 +276,10 @@ fn a_name_is_cleaned_as_the_table_says() {
         ("/etc/", "upload"),
         ("trailing dots...", "trailing dots"),
         ("a\r\nb: c", "a__b: c"),
+        // Invisible characters that are not in the list above: the one cleaner of the server takes them.
+        ("report\u{fe00}.txt", "report_.txt"),
+        ("a\u{e0000}b\u{fff0}c\u{e0080}", "a_b_c_"),
+        ("\u{2764}\u{fe0f}.txt", "\u{2764}\u{fe0f}.txt"),
     ];
     for (raw, cleaned) in table {
         assert_eq!(clean_name(raw), *cleaned, "{raw:?}");
@@ -304,7 +308,7 @@ fn a_long_name_is_cut_on_a_character_boundary_and_keeps_a_short_extension() {
 #[test]
 fn whatever_a_name_is_the_clean_one_is_valid_for_the_worker_and_cleaning_it_again_changes_nothing() {
     let pool = [
-        "a", "\u{e9}", "\u{1f600}", ".", " ", "/", "\\", "\0", "\u{202e}", "..", "x.y", "\n", "report", ".pdf", "\u{200b}", "%", "~", "\u{fffd}",
+        "a", "\u{e9}", "\u{1f600}", ".", " ", "/", "\\", "\0", "\u{202e}", "..", "x.y", "\n", "report", ".pdf", "\u{200b}", "%", "~", "\u{fffd}", "\u{fe0f}", "\u{2764}", "\u{e0000}",
     ];
     let mut state = 0x9E37_79B9_7F4A_7C15u64;
     let mut next = move |n: usize| {

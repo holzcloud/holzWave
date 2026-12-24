@@ -38,6 +38,7 @@ use axum::{Extension, Router};
 use holzwave_host::ranges::{CHUNK, Range, WHOLE, parse_range};
 use http_body_util::BodyExt;
 use hyper::body::{Body as HttpBody, Frame, SizeHint};
+use holzwave_core::safetext;
 use serde::Deserialize;
 use tokio::sync::broadcast::error::RecvError;
 
@@ -477,7 +478,20 @@ pub fn clean_name(raw: &str) -> String {
             None => trim(cut(&name, limits::UPLOAD_NAME_BYTES)),
         };
     }
-    if name.is_empty() { FALLBACK_NAME.to_owned() } else { name }
+    if name.is_empty() { FALLBACK_NAME.to_owned() } else { show_hidden(name) }
+}
+
+/// `name` with `_` for every character the server's one cleaner of shown text would take away, so that two names cannot look
+/// alike. A replacement changes what stands beside a character, so it goes on until the cleaner takes nothing.
+fn show_hidden(mut name: String) -> String {
+    loop {
+        let cleaned = safetext::clean_limited(&name, name.len(), usize::MAX);
+        if cleaned == name {
+            return name;
+        }
+        let mut kept = cleaned.chars().peekable();
+        name = name.chars().map(|c| if kept.next_if_eq(&c).is_some() { c } else { '_' }).collect();
+    }
 }
 
 /// The name of the upload from the query: exactly one parameter, `name`, of reasonable length.
