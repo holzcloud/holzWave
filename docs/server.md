@@ -290,6 +290,9 @@ store and makes a new recovery code.
 
 ## Sessions and limits
 
+A JSON request body has 60 seconds to arrive in full, and one connection holds at most four requests whose body is still
+coming; a fifth is answered busy. The upload of a file and the write of the sync target have their own times.
+
 What has ended (sessions, device requests, invitations, devices and failure counts) is removed from the database at start and
 hourly. A session ends after 30 minutes without input or a day in total, and changing a credential asks for a sign-in within the last
 5 minutes; the keys `sessions.idle`, `sessions.absolute` and `sessions.step_up` change these. A person has at most eight

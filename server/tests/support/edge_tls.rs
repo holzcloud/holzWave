@@ -63,6 +63,7 @@ pub fn quick() -> Timing {
         handshake: Duration::from_millis(700),
         header: Duration::from_millis(500),
         idle: Duration::from_millis(1500),
+        body: Duration::from_secs(3),
         stall: Duration::from_millis(1500),
         grace: Duration::from_millis(1500),
         h2_ping_interval: Duration::from_millis(400),
@@ -625,6 +626,14 @@ impl RawH2 {
 pub async fn h2_client(
     server: &Started,
 ) -> hyper::client::conn::http2::SendRequest<http_body_util::Empty<axum::body::Bytes>> {
+    h2_client_of(server).await
+}
+
+/// The same client for requests with a body of the test's own.
+pub async fn h2_client_of<B>(server: &Started) -> hyper::client::conn::http2::SendRequest<B>
+where
+    B: hyper::body::Body<Data = axum::body::Bytes, Error = std::convert::Infallible> + Send + Unpin + 'static,
+{
     let tls = server.tls(&[b"h2"]).await;
     let (sender, connection) =
         hyper::client::conn::http2::handshake(hyper_util::rt::TokioExecutor::new(), hyper_util::rt::TokioIo::new(tls))

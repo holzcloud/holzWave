@@ -14,6 +14,7 @@ use axum::Router;
 use axum::body::{Body, Bytes};
 use axum::http::request::Parts;
 use axum::http::{HeaderValue, Response, StatusCode, header};
+use axum::response::IntoResponse as _;
 use hyper::Request;
 use hyper::body::{Body as HttpBody, Frame, Incoming, SizeHint};
 use hyper::server::conn::{http1, http2};
@@ -39,7 +40,7 @@ use crate::tls;
 
 use super::csrf;
 use super::features::{DeviceSettings, Features};
-use super::router::PeerAddr;
+use super::router::{ApiError, PeerAddr};
 
 /// The address people type in the browser, as the HTTP side compares it: the exact `Origin` text, the authority a `Host`
 /// header must name, the host name and the port. The default port is never part of the authority text.
@@ -295,6 +296,8 @@ pub struct Timing {
     pub header: Duration,
     /// A connection with no request in progress, between two requests.
     pub idle: Duration,
+    /// The whole body of a JSON request, from the moment the server starts to read it.
+    pub body: Duration,
     /// How long a peer may leave the server unable to write a single byte, because it does not read.
     pub stall: Duration,
     /// How long requests in flight may finish after the shutdown signal, before the rest is dropped.
@@ -311,6 +314,7 @@ impl Timing {
         handshake: limits::HANDSHAKE_TIMEOUT,
         header: limits::HEADER_TIMEOUT,
         idle: Duration::from_secs(60),
+        body: BodyTime::DEFAULT.0,
         stall: Duration::from_secs(10),
         grace: Duration::from_secs(10),
         h2_ping_interval: Duration::from_secs(20),
@@ -377,6 +381,21 @@ const WINDOW: u64 = 10_000;
 
 /// The most request headers HTTP/1.1 accepts.
 pub const MAX_H1_HEADERS: usize = 100;
+
+/// The most requests of one connection whose body has not arrived in full. An HTTP/2 connection carries many requests at once;
+/// this leaves room for the two uploads of a person and the requests of an open dialog, and bounds what unfinished JSON
+/// bodies can make the server hold.
+pub const MAX_OPEN_BODIES: u32 = 4;
+
+/// The time a handler has for the whole body of a JSON request ([`Timing::body`]), put into every request as an extension.
+/// A peer that answers pings cannot keep a body unfinished past it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BodyTime(pub Duration);
+
+impl BodyTime {
+    /// What applies where a request did not come through the listener.
+    pub const DEFAULT: BodyTime = BodyTime(Duration::from_secs(60));
+}
 
 /// The most bytes HTTP/1.1 buffers for a request head (the request line and the headers together).
 pub const MAX_H1_BUFFER: usize = 64 * 1024;
@@ -505,8 +524,13 @@ impl Gauge {
         self.wake.notify_one();
     }
 
-    fn body_opened(&self) {
-        self.body_open.fetch_add(1, Ordering::AcqRel);
+    /// Counts a request whose body is still to come; false when the connection holds as many as it may.
+    fn body_opened(&self) -> bool {
+        let open = self.body_open.fetch_add(1, Ordering::AcqRel);
+        if open >= MAX_OPEN_BODIES {
+            self.body_open.fetch_sub(1, Ordering::AcqRel);
+        }
+        open < MAX_OPEN_BODIES
     }
 
     fn body_closed(&self) {
@@ -720,6 +744,7 @@ struct Link {
     kind: TransportKind,
     shutdown: Shutdown,
     permit: ConnectionPermit,
+    body_time: BodyTime,
 }
 
 /// The bytes of a request head: the target and every header name and value.
@@ -744,12 +769,16 @@ async fn handle(link: Arc<Link>, mut inflight: Inflight, request: Request<Incomi
     parts.extensions.insert(link.kind);
     parts.extensions.insert(link.shutdown.clone());
     parts.extensions.insert(link.permit.clone());
+    parts.extensions.insert(link.body_time);
     let body = Body::new(incoming);
     let body = if body.is_end_stream() {
         body
-    } else {
-        link.gauge.body_opened();
+    } else if link.gauge.body_opened() {
         Body::new(BodyWatch { body, gauge: link.gauge.clone(), open: true })
+    } else {
+        let refused = ApiError::Busy.into_response();
+        inflight.answered = true;
+        return Ok(refused.map(|body| Body::new(Held { body, _request: inflight })));
     };
     let response = match link.router.clone().oneshot(Request::from_parts(parts, body)).await {
         Ok(response) => response,
@@ -833,7 +862,7 @@ where
 {
     let timing = edge.timing;
     let gauge = Arc::new(Gauge::new(!http2));
-    let link = Arc::new(Link { router: edge.router.clone(), gauge: gauge.clone(), peer, kind, shutdown: shutdown.clone(), permit });
+    let link = Arc::new(Link { router: edge.router.clone(), gauge: gauge.clone(), peer, kind, shutdown: shutdown.clone(), permit, body_time: BodyTime(timing.body) });
     let service = service_fn(move |request: Request<Incoming>| {
         let inflight = Inflight::begin(&link.gauge);
         handle(link.clone(), inflight, request)

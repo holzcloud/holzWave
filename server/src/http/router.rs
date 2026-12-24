@@ -11,7 +11,7 @@ use std::fmt;
 use std::net::IpAddr;
 use std::sync::Arc;
 
-use axum::body::Body;
+use axum::body::{Body, Bytes};
 use axum::extract::{FromRequest, FromRequestParts, Request, State};
 use axum::http::request::Parts;
 use axum::http::{HeaderValue, Method, StatusCode, header};
@@ -29,7 +29,7 @@ use crate::proxy::Mode;
 use crate::device::{DeviceToken, TOUCH_INTERVAL};
 use crate::store::{Account, Device, Role, Session, TokenHash};
 
-use super::app::{App, StoreState};
+use super::app::{App, BodyTime, StoreState};
 use super::cookies;
 use super::csrf::{self, BodyKind};
 use super::headers::{self, SecurityHeaders};
@@ -325,7 +325,8 @@ impl<S: Send + Sync, T: DeserializeOwned> FromRequest<S> for ApiJson<T> {
             .get::<Arc<App>>()
             .map_or(crate::limits::Limits::DEFAULT.api_body_bytes, |app| app.limits.api_body_bytes);
         let cap = usize::try_from(cap).unwrap_or(usize::MAX);
-        let bytes = axum::body::to_bytes(request.into_body(), cap).await.map_err(|_| ApiError::BadRequest { field: None })?;
+        let time = body_time(request.extensions());
+        let bytes = read_body(request.into_body(), cap, time).await?;
         serde_json::from_slice(&bytes).map(ApiJson).map_err(|_| ApiError::BadRequest { field: None })
     }
 }
@@ -490,14 +491,25 @@ async fn guard(State(guard): State<Guard>, mut request: Request, next: Next) -> 
     next.run(request).await
 }
 
+fn body_time(extensions: &axum::http::Extensions) -> BodyTime {
+    extensions.get::<BodyTime>().copied().unwrap_or(BodyTime::DEFAULT)
+}
+
+/// The one reader of a JSON body: bounded in size and in time. A body that is over the cap, broken or not finished in time is
+/// the same plain refusal.
+async fn read_body(body: Body, cap: usize, BodyTime(time): BodyTime) -> Result<Bytes, ApiError> {
+    match tokio::time::timeout(time, axum::body::to_bytes(body, cap)).await {
+        Ok(Ok(bytes)) => Ok(bytes),
+        _ => Err(ApiError::BadRequest { field: None }),
+    }
+}
+
 /// Reads the whole body, up to the cap, so that a streamed body over the cap is refused whether or not the handler would have
 /// read it, and a declared length that lies is refused too. The request goes on with the bytes as its body.
 async fn buffer_body(request: Request, cap: usize) -> Result<Request, ApiError> {
     let declared = csrf::declared_length(request.headers()).ok().flatten();
     let (parts, body) = request.into_parts();
-    let Ok(bytes) = axum::body::to_bytes(body, cap).await else {
-        return Err(ApiError::BadRequest { field: None });
-    };
+    let bytes = read_body(body, cap, body_time(&parts.extensions)).await?;
     if declared.is_some_and(|length| length != bytes.len() as u64) {
         return Err(ApiError::BadRequest { field: None });
     }

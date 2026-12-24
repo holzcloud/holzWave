@@ -1968,3 +1968,65 @@ async fn health_the_probe_tells_the_four_outcomes_apart() {
     shutdown.trigger();
     server.finished().await;
 }
+
+/// A request body that sends ten bytes and then nothing, for ever, or nothing more after its end.
+struct Stalled {
+    first: Option<Bytes>,
+    ends: bool,
+}
+
+impl hyper::body::Body for Stalled {
+    type Data = Bytes;
+    type Error = std::convert::Infallible;
+
+    fn poll_frame(mut self: std::pin::Pin<&mut Self>, _cx: &mut std::task::Context<'_>) -> std::task::Poll<Option<Result<hyper::body::Frame<Bytes>, Self::Error>>> {
+        match self.first.take() {
+            Some(data) => std::task::Poll::Ready(Some(Ok(hyper::body::Frame::data(data)))),
+            None if self.ends => std::task::Poll::Ready(None),
+            None => std::task::Poll::Pending,
+        }
+    }
+}
+
+fn h2_post(ends: bool) -> axum::http::Request<Stalled> {
+    axum::http::Request::post("https://hw.example.test/t/body")
+        .header("origin", "https://hw.example.test")
+        .header("content-type", "application/json")
+        .body(Stalled { first: Some(Bytes::from_static(b"0123456789")), ends })
+        .expect("a request")
+}
+
+#[tokio::test]
+async fn h2_a_body_that_never_ends_is_refused_although_the_client_answers_pings() {
+    let (server, hits) = quick_server(quick()).await;
+    let mut client = edge_tls::h2_client_of::<Stalled>(&server).await;
+    let began = Instant::now();
+    let reply = tokio::time::timeout(Duration::from_secs(9), client.send_request(h2_post(false))).await;
+    let reply = reply.expect("the server does not wait for ever").expect("an answer");
+    println!("H2: unfinished body answered {} after {:?}", reply.status(), began.elapsed());
+    assert_eq!(reply.status(), 400);
+    assert_eq!(hits.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn h2_a_connection_holds_only_a_few_unfinished_bodies() {
+    let (server, _) = quick_server(quick()).await;
+    let client = edge_tls::h2_client_of::<Stalled>(&server).await;
+    let held: Vec<_> = (0..4)
+        .map(|_| {
+            let mut client = client.clone();
+            tokio::spawn(async move { client.send_request(h2_post(false)).await.map(|r| r.status()) })
+        })
+        .collect();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+
+    let mut client = client.clone();
+    let fifth = tokio::time::timeout(Duration::from_secs(1), client.send_request(h2_post(false))).await;
+    assert_eq!(fifth.expect("answered at once").expect("an answer").status(), 503);
+
+    for one in held {
+        assert_eq!(one.await.expect("join").expect("an answer"), 400, "they end at the body time");
+    }
+    let after = client.send_request(h2_post(true)).await.expect("an answer");
+    assert_eq!(after.status(), 200, "the places are free again");
+}
