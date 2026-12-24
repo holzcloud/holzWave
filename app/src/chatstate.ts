@@ -1,11 +1,13 @@
 // SPDX-FileCopyrightText: 2026 holzcloud.ch
 // SPDX-License-Identifier: GPL-3.0-only
 // The page mirror of an AI chat: the state of one conversation, the events that change it and the rule that applies an
-// event. Pure: it imports nothing, touches no browser object and sends nothing to the core. Every text in it is model
-// or user text, kept as a plain string; whoever draws it uses text nodes only.
+// event. Pure: it imports only the cleaner of shown text, touches no browser object and sends nothing to the core. Every
+// text in it is model or user text, kept as a plain string; whoever draws it uses text nodes only.
 //
 // The reducer `applyChatEvent` is a copy of the core's `ChatState::apply` (core/src/ai/service/events.rs). The two are
 // kept equal by replaying the stream the core recorded (tests/fixtures/ai_stream.json) and comparing every state.
+
+import { cleanLine } from "./safetext.js";
 
 /** The words of `Locality` in the core. */
 export type Locality = "on_device" | "loopback" | "lan" | "cloud";
@@ -177,58 +179,19 @@ export function messageText(message: ChatMessage): string {
 
 // ---- the title ----------------------------------------------------------------------------------------------------
 
-/** The longest scrubbed line, in characters (the core's `MAX_DETAIL`). */
-const DETAIL_CHARS = 240;
 /** The longest title, in characters (the core's `TITLE_CHARS`). */
 const TITLE_CHARS = 60;
 const ELLIPSIS = "…";
-// Control, bidirectional, zero-width and tag characters: the core replaces each of them with a space.
-const UNSAFE = /^[\p{Cc}\u{202A}-\u{202E}\u{2066}-\u{2069}\u{200B}-\u{200F}\u{2060}-\u{2064}\u{FEFF}\u{E0000}-\u{E007F}]$/u;
-const SPACE = /^\p{White_Space}$/u;
-
-/** One line made safe to show: unsafe characters become spaces, white space collapses, a long line is cut. */
-function scrubLine(line: string): string {
-  let out = "";
-  let outChars = 0;
-  let word = "";
-  let wordChars = 0;
-  const flush = (): boolean => {
-    if (wordChars === 0) return false;
-    if (outChars > 0) {
-      out += " ";
-      outChars += 1;
-    }
-    out += word;
-    outChars += wordChars;
-    word = "";
-    wordChars = 0;
-    return outChars > DETAIL_CHARS;
-  };
-  let over = false;
-  for (const c of line) {
-    if (UNSAFE.test(c) || SPACE.test(c)) {
-      if (flush()) {
-        over = true;
-        break;
-      }
-    } else {
-      word += c;
-      wordChars += 1;
-    }
-  }
-  if (!over && flush()) over = true;
-  if (!over) return out;
-  return Array.from(out).slice(0, DETAIL_CHARS).join("").trimEnd() + ELLIPSIS;
-}
-
 /** The title of a chat made from its first message: the first line with text, scrubbed, cut at 60 characters. */
 function titleFrom(text: string): string {
   for (const line of text.split("\n")) {
-    const scrubbed = scrubLine(line);
+    // The core's `plain_title`: a control character is a gap, what hides or reorders text goes, white space is one space.
+    const scrubbed = cleanLine(line).replace(/\p{White_Space}+/gu, " ").trim();
     if (scrubbed === "") continue;
     const chars = Array.from(scrubbed);
     if (chars.length <= TITLE_CHARS) return scrubbed;
-    return chars.slice(0, TITLE_CHARS).join("").trimEnd() + ELLIPSIS;
+    // A joiner the cut left at the end joins nothing.
+    return chars.slice(0, TITLE_CHARS).join("").replace(/[\u200C\u200D]+$/u, "").trimEnd() + ELLIPSIS;
   }
   return "";
 }

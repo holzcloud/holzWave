@@ -91,6 +91,7 @@ const TAGS: ReadonlyArray<readonly number[]> = tag_sequences.map((sequence) => A
 
 /** Printable ASCII holds nothing that is removed, so most titles and names are answered as they are, with nothing allocated. */
 const PLAIN = /^[ -~]*$/;
+const PLAIN_BLOCK = /^[ -~\n\t]*$/;
 const SPACE = /^\p{White_Space}$/u;
 
 /** Whether `code` is in one of the sorted, non-overlapping ranges. */
@@ -152,7 +153,7 @@ interface Pass {
 }
 
 /** One linear pass, the core's `pass` step by step. It works on code points, never on UTF-16 units. */
-function pass(text: string, maxChars: number): Pass {
+function pass(text: string, maxChars: number, maxBytes = MAX_BYTES): Pass {
   let out = "";
   // text[from, to) is kept and not yet copied: runs are copied whole, not character by character.
   let from = 0;
@@ -203,7 +204,7 @@ function pass(text: string, maxChars: number): Pass {
     before = c;
     beforeKept = keep;
     if (keep) {
-      if (count >= maxChars || bytes + bytesOf(c) > MAX_BYTES) {
+      if (count >= maxChars || bytes + bytesOf(c) > maxBytes) {
         cut = true;
         break;
       }
@@ -239,7 +240,25 @@ export function cleanText(text: unknown, maxChars = Number.POSITIVE_INFINITY): s
   return first.cut ? pass(first.out, maxChars).out : first.out;
 }
 
+/** The same rule without a limit of its own, for a value that the caller bounds and cuts itself. Anything else is the empty text. */
+export function cleanWhole(text: unknown): string {
+  if (typeof text !== "string") return "";
+  return PLAIN.test(text) ? text : pass(text, Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY).out;
+}
+
 /** [`cleanText`] for a line where a control character stands for a gap: each one becomes a blank, as in the core's `clean_line`. */
 export function cleanLine(text: unknown, maxChars?: number): string {
   return typeof text === "string" ? cleanText(text.replace(/\p{Cc}/gu, " "), maxChars) : "";
+}
+
+/**
+ * A text of many lines for reading, such as a message: each line is cleaned by the same rule, line feeds and tabs stay, and nothing
+ * is cut. A carriage return goes with the other control characters. Never for a value that is sent, run or approved.
+ */
+export function cleanBlock(text: unknown): string {
+  if (typeof text !== "string") return "";
+  if (PLAIN_BLOCK.test(text)) return text;
+  const parts = text.split(/([\n\t])/);
+  for (let i = 0; i < parts.length; i += 2) parts[i] = cleanWhole(parts[i]);
+  return parts.join("");
 }

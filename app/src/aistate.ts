@@ -11,6 +11,8 @@
 // in the same change on both sides. The table holds no address: whether a type has a default address is a rule word
 // (`default` or `required`), never an address.
 
+import { cleanWhole } from "./safetext.js";
+
 /** The most providers the page keeps from a list (the core keeps at most 32). */
 export const MAX_VIEWS = 64;
 /** The most notes of the core the page keeps from a list. */
@@ -112,12 +114,9 @@ function wireOf(value: unknown): WireTag | null {
 
 // ---- reading the list ---------------------------------------------------------------------------------------------------
 
-/** Control, bidirectional and invisible formatting characters. They are removed from every text kept here. */
-const UNSAFE = /[\p{Cc}\u{202A}-\u{202E}\u{2066}-\u{2069}\u{200B}-\u{200F}\u{2060}-\u{2064}\u{FEFF}\u{E0000}-\u{E007F}]/gu;
-
-/** `text` without unsafe characters, cut at `max` characters. */
+/** `text` without what hides or reorders it, cut at `max` characters. */
 function clean(text: string, max: number): string {
-  return Array.from(text.replace(UNSAFE, "")).slice(0, max).join("");
+  return Array.from(cleanWhole(text)).slice(0, max).join("");
 }
 
 /** A text member of an untrusted object: a string cleaned and cut, else the empty string. */

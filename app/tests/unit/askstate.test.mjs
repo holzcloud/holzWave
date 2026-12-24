@@ -199,3 +199,9 @@ test("a closed event removes its ask and only the unplanned ends leave a sentenc
   }
   assert.equal(answerFault({ text: "x" }).reason, null);
 });
+
+test("the names on the card of a request keep a joiner only where it joins", () => {
+  const family = "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}";
+  const read = readAskView(view({ model: `${family} a\u200Db\u{AD}`, profile: family }));
+  assert.deepEqual([read.profile, read.model], [family, `${family} ab`]);
+});

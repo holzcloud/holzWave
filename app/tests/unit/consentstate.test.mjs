@@ -319,3 +319,10 @@ test("a rule name reaches an attribute only when the page knows it", () => {
     assert.equal(ruleTag(rule), "other", JSON.stringify(rule));
   }
 });
+
+test("the words of the consent card keep a joiner only where it joins", () => {
+  const family = "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}";
+  assert.equal(paneWords(1, `${family} a\u200Db\u{61C}`), `pane 1 · ${family} ab`);
+  const offer = readOffer({ ...OFFER, items: [item(1, { label: `${family}.txt\u200B\u{AD}` })] });
+  assert.equal(offer.items[0].label, `${family}.txt`);
+});

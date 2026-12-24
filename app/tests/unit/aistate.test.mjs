@@ -285,3 +285,9 @@ test("a disclosure names the host and the kind", () => {
   assert.ok(LOCAL_CONTEXT_HINT.includes("always asks"));
   assert.deepEqual(LOCAL_CONTEXT_OPTIONS, [["ask", "Ask first"], ["auto", "Do not ask"]]);
 });
+
+test("a provider row keeps a joiner only where it joins", () => {
+  const family = "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}";
+  const [row] = readProfileViews({ profiles: [view("a", { name: `${family} a\u200Db\u200B\u202E`, model: family })] }).profiles;
+  assert.deepEqual([row.name, row.model], [`${family} ab`, family]);
+});

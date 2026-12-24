@@ -50,7 +50,7 @@ test("stored chats are read member by member and nothing but short clean text ge
   assert.equal(messy.title.includes("\n"), false);
   assert.equal(/[\u0000-\u001f‮]/.test(messy.title + messy.profile + messy.model), false);
   assert.equal(Array.from(messy.title).length, 80, "cut at 80 characters");
-  assert.equal(messy.profile, "p 1");
+  assert.equal(messy.profile, "p1");
   assert.equal(messy.model, "m 2");
 
   // Times are finite non-negative numbers, floored; anything else reads 0.
@@ -155,4 +155,12 @@ test("the delete button of a row is named with its chat, the title cut to 40 cha
   const pairs = "\u{1F600}".repeat(41);
   assert.equal(deleteName(pairs), `Delete chat ${"\u{1F600}".repeat(40)}…`);
   assert.equal(Array.from(deleteName(pairs).slice("Delete chat ".length)).length, 41);
+});
+
+test("a stored title and a folder note keep a joiner only where it joins", () => {
+  const family = "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}";
+  const dirty = "a\u200Db\u200B\u202Ec\u{AD}";
+  const list = readChatList({ chats: [{ ...GOLDEN.summary, title: `${family} ${dirty}` }], notes: [`${family} ${dirty}`] });
+  assert.equal(list.chats[0].title, `${family} abc`);
+  assert.deepEqual(list.notes, [`${family} abc`]);
 });

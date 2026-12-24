@@ -476,7 +476,8 @@ test("a lost last event is repaired by an explicit snapshot", () => {
 
 test("the module touches no DOM, no network and no command", () => {
   const text = readFileSync(new URL("../../src/chatstate.ts", import.meta.url), "utf8");
-  assert.ok(!/^import\b/m.test(text), "the module imports nothing");
+  // The one import is the cleaner of shown text, which is as pure as this module.
+  assert.deepEqual(text.match(/^import\b.*$/gm), ['import { cleanLine } from "./safetext.js";']);
   const banned = new RegExp(
     "document\\.[a-zA-Z]|window\\.[a-zA-Z]|innerHTML|insertAdjacentHTML|Object\\.assign|eval\\(|new Function|fetch\\(|" +
       "\\bcall\\(|invoke\\(|localStorage|XMLHttp|setTimeout|setInterval|Promise|async ",
@@ -497,4 +498,11 @@ test("a write card with the most rows its diff may have reaches the page whole",
   // An entry far beyond the page's caps is still dropped.
   const huge = Array.from({ length: 40000 }, (_, i) => ({ op: "add", old: null, new: i + 1, text: "x" }));
   assert.equal(readChatEvent(ev(5, 7, "tool_proposed", { pending: pendingCall({ diff: { ...diff, rows: huge } }) })), null);
+});
+
+test("the live title keeps a joiner only where it joins, as the core does", () => {
+  const coder = "\u{1F469}\u200D\u{1F4BB}";
+  const text = `${coder} fix\u202E it a\u200Bb\u200D c\u{AD}d`;
+  const made = applyChatEvent(newChatState(CHAT), ev(1, 1, "turn_started", { message: msg({ parts: [{ type: "text", text }] }), route }));
+  assert.equal(made.state.title, `${coder} fix it ab cd`);
 });

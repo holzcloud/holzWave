@@ -194,3 +194,13 @@ test("file names of a hand-over, places in the history, widget titles and upload
 test("a status line notice is one clean line", () => {
   assert.equal(noticeText(`${BAD}\n${FAMILY}`), `${GOOD} ${FAMILY}`);
 });
+
+test("a block of text is cleaned line by line: feeds and tabs stay, joiners stay where they join, nothing is cut", () => {
+  const family = "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}";
+  const long = "é".repeat(5000);
+  assert.equal(safetext.cleanBlock(`${family}\n\tx\u202Ey\r\n\n${long}`), `${family}\n\txy\n\n${long}`);
+  assert.equal(safetext.cleanBlock("a\u200Db\u200B\n\u200Dc"), "ab\nc");
+  const plain = "plain\n\ttext\n";
+  assert.equal(safetext.cleanBlock(plain), plain);
+  assert.equal(safetext.cleanBlock(undefined), "");
+});

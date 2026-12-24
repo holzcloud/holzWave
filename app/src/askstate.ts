@@ -13,6 +13,7 @@ import { leavesComputer, localityWord, utf8Bytes } from "./chatview.js";
 import { showResult } from "./approvalstate.js";
 import { findingWords, sizeWords } from "./consentstate.js";
 import type { Finding } from "./consentstate.js";
+import { cleanWhole } from "./safetext.js";
 
 /** A `Send once` that comes this soon (in milliseconds) after the card was first seen is ignored. `Don't send` is never ignored. */
 export const IGNORE_MS = 500;
@@ -103,12 +104,9 @@ function whole(value: unknown, low: number, high: number): number | null {
   return typeof value === "number" && Number.isInteger(value) && value >= low && value <= high ? value : null;
 }
 
-/** Control, bidirectional and invisible formatting characters. */
-const UNSAFE = /[\p{Cc}\u{202A}-\u{202E}\u{2066}-\u{2069}\u{200B}-\u{200F}\u{2060}-\u{2064}\u{FEFF}\u{E0000}-\u{E007F}]/gu;
-
-/** `text` without unsafe characters, blanks collapsed and trimmed, cut at `max` characters. */
+/** `text` without what hides or reorders it, blanks collapsed and trimmed, cut at `max` characters. */
 function line(text: string, max: number): string {
-  const cleaned = text.replace(/\s+/gu, " ").replace(UNSAFE, "").replace(/ {2,}/g, " ").trim();
+  const cleaned = cleanWhole(text.replace(/\s+/gu, " ")).replace(/ {2,}/g, " ").trim();
   return Array.from(cleaned).slice(0, max).join("");
 }
 

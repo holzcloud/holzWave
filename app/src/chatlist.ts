@@ -8,6 +8,7 @@
 import { isChatId } from "./chatstate.js";
 import { titleWords } from "./chatview.js";
 import { ago } from "./historystate.js";
+import { cleanLine } from "./safetext.js";
 
 /** The most chats the page reads: the core keeps at most this many. */
 export const MAX_CHATS = 500;
@@ -53,11 +54,10 @@ export interface RowView {
 }
 
 /** Control, direction and zero-width characters: the ones that can hide or reorder text. */
-const UNSAFE = /[\p{Cc}\u{202A}-\u{202E}\u{2066}-\u{2069}\u{200B}-\u{200F}\u{2060}-\u{2064}\u{FEFF}\u{E0000}-\u{E007F}]/gu;
 
 /** `text` on one line: unsafe characters become blanks, blanks collapse, cut at `max` characters. */
 function oneLine(text: string, max: number): string {
-  return Array.from(text.replace(UNSAFE, " ").replace(/\s+/g, " ").trim()).slice(0, max).join("");
+  return Array.from(cleanLine(text).replace(/\s+/g, " ").trim()).slice(0, max).join("");
 }
 
 function own(record: object, name: string): unknown {

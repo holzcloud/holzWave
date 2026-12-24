@@ -265,3 +265,12 @@ test("a turn that waits for a decision says so", () => {
   assert.equal(statusWord(state({ running: true, partial: { text: "Hi", reasoning: "" } })), "writing");
   assert.equal(statusWord(state({ running: false, pending: waiting })), "", "a turn that is not running says nothing");
 });
+
+test("shown names, faults and titles keep a joiner only where it joins", () => {
+  const family = "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}";
+  const dirty = "a\u200Db\u200B\u202Ec\u{AD}";
+  const [row] = readProfiles({ profiles: [{ id: "p", name: `${family} ${dirty}`, model: family, host: dirty }] });
+  assert.deepEqual([row.name, row.model, row.host], [`${family} abc`, family, "abc"]);
+  assert.equal(faultText({ text: `${family} ${dirty}` }), `${family} abc`);
+  assert.equal(titleWords(`${family}\n${dirty}`), `${family} abc`);
+});

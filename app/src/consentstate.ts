@@ -11,6 +11,7 @@
 // guesses a place: the core's answer says it, and the four place names of `localityWord` are the only words for it.
 
 import { BYTES_PER_TOKEN, faultText, leavesComputer, localityWord } from "./chatview.js";
+import { cleanWhole } from "./safetext.js";
 
 /** What a context item holds, as the core names it. */
 export type CtxKind = "selection" | "screen" | "last_command" | "file" | "preview";
@@ -171,12 +172,9 @@ export function autoButtonView(auto: boolean, pane: number | null): AutoButtonVi
 
 // ---- reading what the core answers ------------------------------------------------------------------------------------
 
-/** Control, bidirectional and invisible formatting characters: removed from every text kept here. */
-const UNSAFE = /[\p{Cc}\u{202A}-\u{202E}\u{2066}-\u{2069}\u{200B}-\u{200F}\u{2060}-\u{2064}\u{FEFF}\u{E0000}-\u{E007F}]/gu;
-
-/** `text` without unsafe characters, with blanks collapsed and trimmed. */
+/** `text` without what hides or reorders it, with blanks collapsed and trimmed. */
 function scrub(text: string): string {
-  return text.replace(/\s+/gu, " ").replace(UNSAFE, "").replace(/ {2,}/g, " ").trim();
+  return cleanWhole(text.replace(/\s+/gu, " ")).replace(/ {2,}/g, " ").trim();
 }
 
 /** `text` cut at `max` characters; a cut text ends with an ellipsis within the bound when `ellipsis` is set. */

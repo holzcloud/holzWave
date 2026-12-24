@@ -12,6 +12,7 @@
 
 import type { ChatState, Route, Usage } from "./chatstate.js";
 import { DEVICE_ID, DEVICE_MODEL, DEVICE_NAME } from "./ondevice.js";
+import { cleanLine, cleanText } from "./safetext.js";
 
 /** The most profiles the page keeps from a list. */
 export const MAX_PROFILES = 64;
@@ -33,17 +34,9 @@ export interface ProfileChoice {
   host: string;
 }
 
-/** Control, bidirectional and invisible formatting characters. They are removed from every text kept here. */
-const UNSAFE = /[\p{Cc}\u{202A}-\u{202E}\u{2066}-\u{2069}\u{200B}-\u{200F}\u{2060}-\u{2064}\u{FEFF}\u{E0000}-\u{E007F}]/gu;
-
-/** `text` without unsafe characters, cut at `max` characters. */
-function clean(text: string, max: number): string {
-  return Array.from(text.replace(UNSAFE, "")).slice(0, max).join("");
-}
-
 /** A text member of an untrusted object: a string cleaned and cut, else the empty string. */
 function label(value: unknown): string {
-  return typeof value === "string" ? clean(value, MAX_LABEL) : "";
+  return typeof value === "string" ? cleanText(value, MAX_LABEL) : "";
 }
 
 /**
@@ -119,7 +112,7 @@ export function faultText(raw: unknown): string {
   let text: unknown = raw;
   if (typeof raw === "object" && raw !== null) text = (raw as { text?: unknown }).text;
   if (typeof text !== "string") return REFUSED;
-  const cleaned = clean(text, MAX_FAULT);
+  const cleaned = cleanText(text, MAX_FAULT);
   return cleaned === "" ? REFUSED : cleaned;
 }
 
@@ -348,7 +341,7 @@ const MAX_CODE = 40;
 
 /** A code of the core as words: underscores become spaces, control characters go, the text is cut. */
 function words(code: string): string {
-  return clean(code, MAX_CODE).replaceAll("_", " ");
+  return cleanText(code, MAX_CODE).replaceAll("_", " ");
 }
 
 /** The row after the last message when a turn did not end plainly. */
@@ -375,7 +368,7 @@ export function endNote(state: ChatState): EndNote | null {
   }
   if (ended.end === "failed") {
     if (ended.error === null) return { kind: "error", label: "failed", text: "" };
-    return { kind: "error", label: `failed · ${words(ended.error.class)}`, text: clean(ended.error.text, MAX_FAULT) };
+    return { kind: "error", label: `failed · ${words(ended.error.class)}`, text: cleanText(ended.error.text, MAX_FAULT) };
   }
   const limit = Object.hasOwn(LIMITS, ended.end) ? LIMITS[ended.end] : undefined;
   return { kind: "note", label: `stopped · ${limit ?? words(ended.end)}`, text: "" };
@@ -383,7 +376,7 @@ export function endNote(state: ChatState): EndNote | null {
 
 /** A chat title for a label: control and bidirectional characters become blanks, blanks collapse, cut at 80 characters. */
 export function titleWords(title: string): string {
-  return Array.from(title.replace(UNSAFE, " ").replace(/\s+/g, " ").trim()).slice(0, 80).join("");
+  return Array.from(cleanLine(title).replace(/\s+/g, " ").trim()).slice(0, 80).join("");
 }
 
 // ---- links in a reply --------------------------------------------------------------------------------------------------
