@@ -410,6 +410,8 @@ impl Throttle {
     /// Removes the state whose window ended and that is not locked, at most `max_rows` of it; answers how many. A caller that
     /// gets `max_rows` back calls again.
     pub fn purge(&self, now: i64, max_rows: usize) -> Result<usize, StoreError> {
-        self.store.write(|tx| tx.throttle_purge(now, self.policy.window_secs, max_rows))
+        // The wrong codes of devices are counted in the same table over a window of their own.
+        let window = self.policy.window_secs.max(crate::device::GRANT_FAILURES.window_secs);
+        self.store.write(|tx| tx.throttle_purge(now, window, max_rows))
     }
 }

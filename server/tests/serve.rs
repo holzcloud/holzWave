@@ -1053,3 +1053,48 @@ fn the_usage_text_names_serve() {
     assert_eq!(output.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&output.stderr).contains("serve"));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn assemble_removes_what_ended_before_the_start() {
+    let site = Site::new();
+    // A first run makes the data directory; then a device request and a session that both ended long ago are written.
+    stop(site.start().await).await;
+    let store = holzwave_server::store::Store::open(&site.data_dir()).expect("open the store");
+    let past = holzwave_server::clock::SystemClock.unix() - 100_000;
+    let account = store
+        .write(|tx| tx.account_create(&NewAccount::new("alice", Role::Member), UID_RANGE, past))
+        .expect("an account")
+        .id;
+    store
+        .write(|tx| {
+            tx.grant_create(&holzwave_server::store::NewGrant {
+                device_code_hash: [1; 32],
+                user_code_hash: [2; 32],
+                name: "Laptop",
+                platform: "linux",
+                now: past,
+                expires_at: past + 600,
+                addr: IpAddr::V4(Ipv4Addr::LOCALHOST),
+                install_hash: None,
+            })
+        })
+        .expect("a grant");
+    let clock = Arc::new(ManualClock::new(past));
+    holzwave_server::auth::session::SessionManager::new(Arc::new(holzwave_server::store::Store::open(&site.data_dir()).expect("open")), clock, Default::default())
+        .create(account, SignInMethod::Passkey, past, "test", None)
+        .expect("a session");
+    let path = store.path().to_path_buf();
+    drop(store);
+
+    let running = site.start().await;
+    let count = |sql: &str| {
+        let conn = rusqlite::Connection::open(&path).expect("a second connection");
+        conn.query_row(sql, [], |row| row.get::<_, i64>(0)).expect("a count")
+    };
+    let until = std::time::Instant::now() + PATIENCE;
+    while count("SELECT count(*) FROM device_grants") + count("SELECT count(*) FROM sessions") > 0 {
+        assert!(std::time::Instant::now() < until, "what ended is still there");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    stop(running).await;
+}

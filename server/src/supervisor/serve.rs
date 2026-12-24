@@ -392,6 +392,45 @@ fn single_sign_on(
     Ok(Some(Arc::new(service)))
 }
 
+/// How often what ended is removed, and the most rows of one kind one statement takes.
+const PURGE_EVERY: Duration = Duration::from_secs(3600);
+const PURGE_ROWS: usize = 500;
+
+/// Removes what has ended, at the start and then every [`PURGE_EVERY`]: sessions past their time, failure counts whose
+/// window is over, half-finished sign-ins and passkey ceremonies, and expired invitations, device requests and devices.
+/// Nothing that can still be used is touched. Without it these rows stayed for ever, and a stranger's requests with them.
+async fn purge_ended(signin: Arc<SignIn>, passkeys: Arc<Passkeys>, app: Arc<App>, stop: Shutdown) {
+    loop {
+        let (signin, passkeys, app) = (signin.clone(), passkeys.clone(), app.clone());
+        let done = tokio::task::spawn_blocking(move || purge_once(&signin, &passkeys, &app)).await;
+        if !matches!(done, Ok(true)) {
+            log::event(Level::Warn, "serve.purge_failed", &[]);
+        }
+        tokio::select! {
+            () = tokio::time::sleep(PURGE_EVERY) => {}
+            () = stop.wait() => return,
+        }
+    }
+}
+
+/// One round of [`purge_ended`]; `false` when a part of it could not be done.
+fn purge_once(signin: &SignIn, passkeys: &Passkeys, app: &App) -> bool {
+    let now = app.clock.unix();
+    while passkeys.purge(PURGE_ROWS) == PURGE_ROWS {}
+    loop {
+        let (Ok(sessions), Ok(ended), Ok(tokens)) = (
+            app.session_manager.purge(now, PURGE_ROWS),
+            signin.purge(now, PURGE_ROWS),
+            app.store.write(|tx| tx.tokens_purge(now, PURGE_ROWS)),
+        ) else {
+            return false;
+        };
+        if [sessions, ended.throttle, ended.pending, tokens].iter().all(|removed| *removed < PURGE_ROWS) {
+            return true;
+        }
+    }
+}
+
 /// Builds the whole server from a checked configuration and starts it.
 pub async fn assemble(prepared: Prepared, overrides: Overrides) -> Result<Running, Refusal> {
     transport::select(prepared.transport.compression).map_err(Refusal::new)?;
@@ -510,6 +549,8 @@ pub async fn assemble(prepared: Prepared, overrides: Overrides) -> Result<Runnin
     let health_server = health::serve(&prepared.runtime_dir, readiness.clone(), health_stop.clone()).await.map_err(sentence)?;
     let health_path = health_server.path().to_path_buf();
     let acme_task = certs.acme.clone().map(|manager| tokio::spawn(manager.run()));
+
+    tokio::spawn(purge_ended(services.signin.clone(), services.passkeys.clone(), services.app.clone(), shutdown.clone()));
 
     // The first start prints the token of the first administrator, once.
     announce_bootstrap(&services.accounts, prepared.origin.as_str(), token_writer);
