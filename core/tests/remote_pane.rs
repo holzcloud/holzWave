@@ -16,6 +16,7 @@
 
 #[path = "support/fake_device.rs"]
 mod fake_device;
+mod kitty_support;
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -1433,4 +1434,81 @@ fn a_hostile_server_ends_the_attachment_with_the_fixed_sentence_and_nothing_else
         assert_eq!(probe.end(&pane), vec![Some(EXIT_GAVE_UP)]);
         assert!(!text.contains("hello") && text.lines().count() < 10, "{text:?}");
     }
+}
+
+/// Everything a program could use to make this computer act: queries an engine answers, a write and a read of the clipboard,
+/// pictures that name a file, a temporary file and shared memory, a title with characters that reorder text, and a directory.
+fn hostile_bytes(file: &std::path::Path, temporary: &std::path::Path) -> Vec<u8> {
+    let mut bytes = b"\x1b[6n\x1b[c\x1b[>c\x1b[?u\x1b[>0q\x1b]10;?\x1b\\\x1b]11;?\x07".to_vec();
+    bytes.extend_from_slice(b"\x1b]52;c;aHctY2xpcGJvYXJk\x07\x1b]52;c;?\x07\x1b]52;p;?\x1b\\");
+    for (medium, name) in [("f", file.display().to_string()), ("t", temporary.display().to_string()), ("s", "/hw-hostile".to_owned())] {
+        bytes.extend(kitty_support::apc(&format!("a=T,t={medium},f=32,s=1,v=1,i=9"), name.as_bytes()));
+    }
+    bytes.extend_from_slice("\x1b]0;safe\u{202e}evil\u{2066}\x07\x1b]7;file://localhost/etc\x07".as_bytes());
+    bytes
+}
+
+#[test]
+fn a_hostile_snapshot_and_output_get_no_answer_open_no_file_and_leave_a_clean_title() {
+    let folder = std::env::temp_dir().join(format!("hw-hostile-pane-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("picture.rgba");
+    // An engine that read a temporary file of this name would remove it.
+    let temporary = folder.join("tty-graphics-protocol-hw.rgba");
+    for path in [&file, &temporary] {
+        std::fs::write(path, [1u8, 2, 3, 4]).unwrap();
+    }
+    let device = FakeDevice::start();
+    let hub = hub_with(&device, fast());
+    let (pane, probe) = start_pane(&hub, 4, (80, 24), None);
+    let mut conn = device.accept();
+    let request = conn.request();
+    let mut snapshot = hostile_bytes(&file, &temporary);
+    snapshot.extend_from_slice(b"snapshot$ ");
+    conn.attached(request.id, 4, 80, 24, WriterView::Writing, false, snapshot.len() as u32);
+    conn.snapshot(4, 0, &snapshot);
+    wait_text(&pane, "snapshot$");
+    let mut live = hostile_bytes(&file, &temporary);
+    live.extend_from_slice(b"\r\nlive$ ");
+    conn.live(4, 1, &live);
+    wait_text(&pane, "live$");
+
+    assert!(conn.drain(Duration::from_millis(500)).is_empty(), "something went back to the server");
+    assert_eq!(hub.stats().input_frames, 0);
+    for path in [&file, &temporary] {
+        assert_eq!(std::fs::read(path).expect("the file is still there"), [1, 2, 3, 4]);
+    }
+    assert!(!screen(&pane).contains("hw-clipboard"), "the clipboard text is not shown either");
+    wait_for("a title", || probe.events.lock().unwrap().iter().any(|e| matches!(e, PaneEvent::Title(_))));
+    for event in probe.events.lock().unwrap().iter() {
+        match event {
+            PaneEvent::Title(title) => assert!(!title.chars().any(|c| c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')), "{title:?}"),
+            // The directory is the server's word for the pane's header. The host keeps it from becoming one of this computer
+            // (host/src/state.rs, the tests of a session pane).
+            PaneEvent::Exited { .. } | PaneEvent::Held { .. } | PaneEvent::Failed(_) => panic!("the pane ended: {event:?}"),
+            _ => {}
+        }
+    }
+    pane.close();
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn a_hostile_server_that_repeats_the_token_and_what_was_typed_gets_them_onto_no_screen_and_into_no_event() {
+    let device = FakeDevice::start();
+    let hub = hub_with(&device, fast());
+    let mut session = Session::new(80, 24);
+    session.print("ready$ ");
+    let (pane, probe, mut conn) = attached_pane(&device, &hub, 4, &mut session, WriterView::Writing, None, "ready$");
+    pane.text("hunter2-typed".into()).unwrap();
+    assert_eq!(conn.drain(Duration::from_millis(300)), vec![Got::Input { session: 4, bytes: b"hunter2-typed".to_vec() }]);
+    let token = device.endpoint.handed().pop().expect("a token was handed out");
+    // Not a message of the vocabulary: the connection ends with a fixed sentence.
+    conn.text(&format!(r#"{{"error":"{token} hunter2-typed {SERVER_WORDS}"}}"#));
+    wait_text(&pane, Fault::Protocol.sentence());
+    let seen = format!("{} {:?} {:?}", screen(&pane), probe.events.lock().unwrap(), pane.remote_view());
+    for secret in [token.as_str(), "hunter2", SERVER_WORDS] {
+        assert!(!seen.contains(secret), "{secret} came back");
+    }
+    pane.close();
 }

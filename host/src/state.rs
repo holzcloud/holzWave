@@ -8508,6 +8508,29 @@ mod tests {
         assert_ne!(terminal.label, "This computer");
     }
 
+    /// The server says where its program is and what runs there; none of it becomes something of this computer.
+    #[test]
+    fn a_pane_that_shows_a_session_of_a_server_takes_no_directory_and_no_environment_of_this_computer() {
+        let (core, _rec, _dir) = core("/bin/cat", &[]);
+        let pane = only_pane(&core);
+        assert!(core.remote_panes.assign(pane, 7));
+
+        // A directory the server names is not remembered, so a split beside the pane does not start in it.
+        core.cwd_reported(pane, "/usr");
+        assert_eq!(lock(&core.last_cwd).get(&pane), None);
+        core.focus_pane(pane);
+        core.split_in(MAIN_WINDOW, false).unwrap();
+        assert_eq!(lock(&core.starts).get(&core.view().focus), None);
+
+        // What the pane is started with carries no socket, token or PATH entry of this computer, and no directory: nothing a
+        // program of the session could name reaches the local `wsh`, its history or its files.
+        let mut spec = PaneSpec::new("session", 80, 24);
+        spec.cwd = Some("/usr".into());
+        spec.env.extend([("HOLZWAVE_SOCKET".into(), "x".into())]);
+        assert!(core.apply_remote(pane, &mut spec));
+        assert!(spec.remote.is_some() && spec.env.is_empty() && spec.cwd.is_none() && !spec.host_spawn);
+    }
+
     #[test]
     fn a_file_link_in_a_pane_that_shows_a_session_of_a_server_is_not_looked_up_on_this_computer() {
         let (core, _rec, dir) = recording_core();
