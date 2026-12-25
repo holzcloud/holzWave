@@ -10,7 +10,7 @@
 //!
 //! - [`shell_launch`]: the program and arguments of a pane's shell.
 //! - [`utf8_locale`]: the `LC_CTYPE` a child gets when its parent has no locale.
-//! - [`exit_poll`] and [`rename_retries`]: the two numbers the pane actor and the atomic file writer read.
+//! - [`exit_wait`] and [`rename_retries`]: what the pane actor and the atomic file writer read.
 //! - [`in_flatpak`], [`host_shell_launch`] and [`host_command`]: inside a Flatpak the shell runs on the host.
 //! - [`search_dirs`], [`candidate_names`], [`is_absolute_path`] and [`join_path`]: the lookup of a program by name, shared
 //!   by the shell lookup and the detector of the integrations.
@@ -401,14 +401,11 @@ pub fn default_path(os: Os) -> Option<&'static str> {
     }
 }
 
-/// How often the pane actor asks the child whether it has exited, besides waiting for the end of its output.
-/// Windows needs it: before Windows 11 24H2 the output pipe of a pseudo console does not end when the shell exits.
-/// Elsewhere the reader sees the end of the PTY and no polling is needed.
-pub fn exit_poll(os: Os) -> Option<Duration> {
-    match os {
-        Os::Windows => Some(Duration::from_millis(250)),
-        Os::Macos | Os::Linux | Os::Android => None,
-    }
+/// Whether the pane actor waits for the child's process besides waiting for the end of its output. Windows needs it:
+/// before Windows 11 24H2 the output pipe of a pseudo console does not end when the shell exits. Elsewhere the reader
+/// sees the end of the PTY.
+pub fn exit_wait(os: Os) -> bool {
+    os == Os::Windows
 }
 
 /// How often a failed rename of an atomic file write is retried. On Windows a rename over a file that another

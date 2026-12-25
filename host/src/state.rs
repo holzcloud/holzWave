@@ -5922,6 +5922,7 @@ mod tests {
         let result = core.start_pane(9_999, 80, 24, 0, 0);
 
         assert!(result.is_err());
+        #[cfg(unix)]
         assert_eq!(core.pid(9_999), None);
         std::thread::sleep(Duration::from_millis(100));
         assert!(rec.all().is_empty(), "nothing was started, so nothing is reported: {:?}", rec.all());

@@ -901,8 +901,8 @@ Windows and Linux are written and cross-checked from a Mac, and the author has r
 - **Windows panes.** `core/src/winshell.rs` holds the constant PowerShell prompt wrapper (passed as base64
   `-EncodedCommand`) that announces the directory with OSC 7, writes the command marks of OSC 133 and reports each new
   command to the history through `wsh` (automatically in holzWave's own PowerShell panes), and the reader that accepts the
-  directory report only as a drive path of this machine. A pane ends when its shell does even if the console host never closes the output (`PaneSpec.exit_poll`,
-  `try_wait` polled beside the reader). Settings files replace with a bounded retry on a sharing violation
+  directory report only as a drive path of this machine. A pane ends when its shell does even if the console host never closes the output: a thread of the pane sleeps on the
+  shell's process (`PaneSpec.exit_wait`, `WaitForSingleObject`) and tells the pane; nothing asks on a timer. Settings files replace with a bounded retry on a sharing violation
   (`persist::retry_on_sharing_violation`). `cmd.exe` has no directory report.
 - **Keys.** `Keybindings::default_for(os)` and the chord tables of `docs/config.md` per platform; AltGr is recognised
   by the page and backed up by the core on Windows (`KeyEvent::from_dom_on`); the clipboard chords are fixed per OS.

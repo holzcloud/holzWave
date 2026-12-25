@@ -102,6 +102,12 @@ const WORKSPACE_ALLOWLIST: &[(&str, &[Dependency])] = &[
                  process is started; std has no such call. The version the lock already holds, pinned, macOS target table only",
             ),
             (
+                "windows-sys",
+                "Microsoft's declaration of the wait for a process handle, so that a Windows pane sleeps on its shell instead \
+                 of asking it on a timer (pty.rs). Exact version, already in the lock through interprocess, Windows target \
+                 table only",
+            ),
+            (
                 "proptest",
                 "dev dependency only: generates and shrinks hostile terminal streams for the input-path test \
                  (tests/input_path.rs), which the hand-rolled generator of the other tests cannot shrink; exact version, \

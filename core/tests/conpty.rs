@@ -261,8 +261,8 @@ fn type_line(pane: &PaneHandle, line: &str) {
 fn a_cmd_pane_shows_typed_text_and_ends_after_exit() {
     let log = Log::default();
     let spec = PaneSpec::new("cmd.exe", 100, 30);
-    // The default is the Windows rule of this plan: the pane polls, because the output may never end.
-    assert_eq!(spec.exit_poll, platform::exit_poll(Os::Windows));
+    // The default is the Windows rule of this plan: the pane waits for the process, because the output may never end.
+    assert_eq!(spec.exit_wait, platform::exit_wait(Os::Windows));
     let pane = PaneHandle::spawn_ghostty(1, spec, sink(&log)).expect("the pane starts");
 
     // The first prompt shows within seconds (the cursor position request of the pseudo console was answered).

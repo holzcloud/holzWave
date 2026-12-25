@@ -43,7 +43,7 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::io::{self, Read, Write};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, PoisonError, Weak, mpsc};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -266,6 +266,8 @@ pub struct Connection {
     /// Keeps the runtime alive as long as the connection (and so its session task) is.
     _runtime: Arc<OwnedRuntime>,
     handle: tokio::runtime::Handle,
+    /// The pool's reaper, woken when a session is opened.
+    reaper: Arc<OnceLock<thread::Thread>>,
     /// The session. The guard is held across a login, which is what makes a login single flight.
     slot: tokio::sync::Mutex<Option<Arc<Session>>>,
     failure: Mutex<Option<Failure>>,
@@ -286,13 +288,14 @@ impl std::fmt::Debug for Connection {
 }
 
 impl Connection {
-    fn new(label: String, target: SshTarget, runtime: Arc<OwnedRuntime>) -> Arc<Self> {
+    fn new(label: String, target: SshTarget, runtime: Arc<OwnedRuntime>, reaper: Arc<OnceLock<thread::Thread>>) -> Arc<Self> {
         let handle = runtime.handle();
         Arc::new(Self {
             label,
             target,
             _runtime: runtime,
             handle,
+            reaper,
             slot: tokio::sync::Mutex::new(None),
             failure: Mutex::new(None),
             usage: Mutex::new(Usage { leases: 0, last_used: Instant::now() }),
@@ -325,7 +328,8 @@ impl Connection {
     /// A connection with a runtime of its own (one worker thread drives keepalives and replies between calls), made
     /// without a pool. Nothing connects before the first use.
     pub fn standalone(label: impl Into<String>, target: SshTarget) -> Result<Arc<Self>> {
-        Ok(Self::new(label.into(), target, Arc::new(OwnedRuntime::build(1, "hw-conn")?)))
+        // No pool, so no reaper to wake.
+        Ok(Self::new(label.into(), target, Arc::new(OwnedRuntime::build(1, "hw-conn")?), Arc::default()))
     }
 
     /// The name the caller gave, for its messages.
@@ -458,6 +462,9 @@ impl Connection {
                 self.touch(now);
                 let session = Arc::new(Session::new(handle, forwards));
                 *slot = Some(session.clone());
+                if let Some(reaper) = self.reaper.get() {
+                    reaper.unpark();
+                }
                 Ok(session)
             }
             Err(error) => {
@@ -1036,6 +1043,10 @@ pub struct SessionPool {
     runtime: Mutex<Option<Arc<OwnedRuntime>>>,
     /// The worker threads of that runtime.
     workers: AtomicUsize,
+    reap_every_ms: AtomicU64,
+    reap_rounds: AtomicU64,
+    /// The reaper's thread, parked while no session is open. Every connection holds a copy to wake it.
+    reaper: Arc<OnceLock<thread::Thread>>,
     me: Weak<SessionPool>,
 }
 
@@ -1046,8 +1057,23 @@ impl SessionPool {
             entries: Mutex::new(Vec::new()),
             runtime: Mutex::new(None),
             workers: AtomicUsize::new(2),
+            reap_every_ms: AtomicU64::new(REAP_EVERY.as_millis() as u64),
+            reap_rounds: AtomicU64::new(0),
+            reaper: Arc::new(OnceLock::new()),
             me: me.clone(),
         })
+    }
+
+    /// Shorten the reaper's interval, before the first connection, so a test can count its rounds.
+    #[doc(hidden)]
+    pub fn set_reap_every(&self, every: Duration) {
+        self.reap_every_ms.store(u64::try_from(every.as_millis()).unwrap_or(u64::MAX).max(1), Ordering::Relaxed);
+    }
+
+    /// How many times the reaper's interval has passed. For tests: it stays still while no session is open.
+    #[doc(hidden)]
+    pub fn reap_rounds(&self) -> u64 {
+        self.reap_rounds.load(Ordering::Relaxed)
     }
 
     /// Set the number of worker threads, before the first connection, so a test can show that one is enough for two
@@ -1055,6 +1081,11 @@ impl SessionPool {
     #[doc(hidden)]
     pub fn set_workers(&self, workers: usize) {
         self.workers.store(workers.max(1), Ordering::Relaxed);
+    }
+
+    /// Whether a session is open or one of the connections is busy with one: whether the reaper has anything to watch.
+    fn has_session(&self) -> bool {
+        self.entries().iter().any(|e| e.connection.slot.try_lock().map_or(true, |slot| slot.is_some()))
     }
 
     fn entries(&self) -> std::sync::MutexGuard<'_, Vec<Entry>> {
@@ -1070,13 +1101,27 @@ impl SessionPool {
         let runtime = Arc::new(OwnedRuntime::build(self.workers.load(Ordering::Relaxed), "hw-pool")?);
         let pool = self.me.clone();
         // A thread that cannot be made leaves the pool without a reaper: sessions then end by their keepalive instead.
-        let _ = thread::Builder::new().name("hw-pool-reap".into()).spawn(move || {
+        let reaper = thread::Builder::new().name("hw-pool-reap".into()).spawn(move || {
             loop {
-                thread::sleep(REAP_EVERY);
+                let Some((every, idle)) = pool.upgrade().map(|pool| (pool.reap_every_ms.load(Ordering::Relaxed), !pool.has_session()))
+                else {
+                    break;
+                };
+                if idle {
+                    // Woken by the next session ([`Connection::session`]) or by the pool going away; a session that came
+                    // between the look above and here left its wake-up behind, so none is missed.
+                    thread::park();
+                    continue;
+                }
+                thread::sleep(Duration::from_millis(every));
                 let Some(pool) = pool.upgrade() else { break };
+                pool.reap_rounds.fetch_add(1, Ordering::Relaxed);
                 pool.reap(Instant::now());
             }
         });
+        if let Ok(reaper) = reaper {
+            let _ = self.reaper.set(reaper.thread().clone());
+        }
         *cell = Some(runtime.clone());
         Ok(runtime)
     }
@@ -1112,7 +1157,7 @@ impl SessionPool {
                         None => return Err(Error::Unsupported("too many connections are open".into())),
                     }
                 }
-                let connection = Connection::new(label, target, runtime);
+                let connection = Connection::new(label, target, runtime, self.reaper.clone());
                 entries.push(Entry { id: id.to_owned(), generation, connection: connection.clone() });
                 connection
             }
@@ -1144,6 +1189,15 @@ impl SessionPool {
         let connections: Vec<Arc<Connection>> = self.entries().iter().map(|e| e.connection.clone()).collect();
         for connection in connections {
             connection.reap(now);
+        }
+    }
+}
+
+impl Drop for SessionPool {
+    fn drop(&mut self) {
+        // A parked reaper wakes, finds the pool gone and ends.
+        if let Some(reaper) = self.reaper.get() {
+            reaper.unpark();
         }
     }
 }

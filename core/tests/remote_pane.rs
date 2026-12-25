@@ -97,7 +97,6 @@ fn fast() -> impl FnOnce(&mut HubOptions) {
 
 fn start_pane(hub: &Hub, session: u32, size: (u16, u16), tail: Option<u32>) -> (PaneHandle, Probe) {
     let mut spec = PaneSpec::new("remote", size.0, size.1);
-    spec.exit_poll = None;
     // The pane is held when its session ends, so that the last screen and the notice can be read.
     spec.linger = Some(Duration::from_secs(3600));
     spec.remote = Some(RemoteTarget { session, tail, attach: Arc::new(hub.clone()) });

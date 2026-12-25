@@ -596,6 +596,33 @@ fn a_fresh_use_resets_the_idle_clock() {
     wait_until("the session to be closed", || server.seen.disconnects.load(Ordering::SeqCst) == 1);
 }
 
+#[test]
+fn the_reaper_runs_only_while_a_session_is_open() {
+    let server = ssh_server::start(Options::password());
+    let dir = Scratch::new("parked");
+    let known = dir.path().join("known_hosts");
+    server.trust(&known);
+    let pool = SessionPool::new();
+    pool.set_reap_every(Duration::from_millis(20));
+    let conn = pool.connection("a", 1, || Ok(("a".into(), server.exec_target(SshAuth::Password("pw".into()), &known)))).unwrap();
+    thread::sleep(Duration::from_millis(300));
+    assert_eq!(pool.reap_rounds(), 0, "a connection with no session gives the reaper nothing to do");
+
+    pollster(conn.session_at(Open::Interactive, Instant::now())).unwrap();
+    wait_until("the reaper to run while the session is open", || pool.reap_rounds() >= 3);
+
+    pool.reap(Instant::now() + IDLE + Duration::from_secs(1));
+    wait_until("the session to be closed", || server.seen.disconnects.load(Ordering::SeqCst) == 1);
+    thread::sleep(Duration::from_millis(100));
+    let rounds = pool.reap_rounds();
+    thread::sleep(Duration::from_millis(300));
+    assert_eq!(pool.reap_rounds(), rounds, "the reaper went on after the last session");
+
+    // The next session wakes it again, and it reaps as before.
+    pollster(conn.session_at(Open::Interactive, Instant::now())).unwrap();
+    wait_until("the reaper to run again", || pool.reap_rounds() > rounds);
+}
+
 // ---- the host-key rule belongs to the opener --------------------------------------------------------------------
 
 /// What a command on the saved profile `talos` says when it fails.

@@ -389,6 +389,28 @@ impl Pty {
         Ok(status.map(|status| status_code(self.child.as_mut(), &status)))
     }
 
+    /// A call that sleeps until the child's process has ended and answers whether it did: Windows only, where the output
+    /// of a pseudo console may not end with the shell; everywhere else `None`. The call holds a handle of its own to the
+    /// process, so it outlives this `Pty` and can never wait for another process.
+    pub fn exit_waiter(&self) -> Option<Box<dyn FnOnce() -> bool + Send>> {
+        #[cfg(windows)]
+        {
+            use std::os::windows::io::{AsRawHandle, BorrowedHandle};
+            use windows_sys::Win32::Foundation::WAIT_OBJECT_0;
+            use windows_sys::Win32::System::Threading::{INFINITE, WaitForSingleObject};
+
+            let raw = self.child.as_raw_handle()?;
+            // SAFETY: the handle belongs to `self.child`, which is alive for the whole of this borrow.
+            let process = unsafe { BorrowedHandle::borrow_raw(raw) }.try_clone_to_owned().ok()?;
+            // SAFETY: `process` is a process handle that the closure owns, so it is open for the whole call.
+            Some(Box::new(move || unsafe { WaitForSingleObject(process.as_raw_handle(), INFINITE) } == WAIT_OBJECT_0))
+        }
+        #[cfg(not(windows))]
+        {
+            None
+        }
+    }
+
     /// Wait for the child to end and return its status, as [`Pty::try_wait`] gives it.
     pub fn wait(&mut self) -> Result<u32> {
         let status = self.child.wait()?;
@@ -404,8 +426,7 @@ impl Pty {
     /// the programs it started get the console close event when the pseudo console is released with the master, not
     /// a kill. Before Windows 11 24H2 releasing it waits for its output to be drained, which is why the pane's
     /// reader thread keeps reading until the child is reaped. There the output pipe also does not end when the shell
-    /// exits, so a pane finds the exit with [`Pty::try_wait`] on a timer (`platform::exit_poll`) instead of from the
-    /// reader.
+    /// exits, so a pane waits for the process itself ([`Pty::exit_waiter`]) besides reading.
     ///
     /// The writer and the master are dropped only after the child is gone, in that order: the writer's `Drop`
     /// writes a newline and EOF into the PTY, which would answer a live program's prompt. A writer that was handed

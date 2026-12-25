@@ -83,3 +83,8 @@ proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
 # does not reach. The version the lock already holds through portable-pty, pinned.
 [target.'cfg(target_os = "macos")'.dependencies]
 libc = "=0.2.191"
+
+# A Windows pane sleeps on its shell's process (pty.rs `exit_waiter`, WaitForSingleObject), which std does not reach.
+# Microsoft's declarations, exact version, already in the lock through interprocess, two feature groups.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "=0.101.0", features = ["Win32_Foundation", "Win32_System_Threading"] }

@@ -11,7 +11,7 @@ use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use holzwave_core::platform::{
-    HOST_LOGIN_SHELL_SCRIPT, Os, ProgramCheck, ShellLaunch, default_path, exit_poll, host_command, host_shell_launch,
+    HOST_LOGIN_SHELL_SCRIPT, Os, ProgramCheck, ShellLaunch, default_path, exit_wait, host_command, host_shell_launch,
     in_flatpak, rename_retries, resolve_shell, search_dirs, shell_launch, utf8_locale,
 };
 use holzwave_core::pty::SpawnOptions;
@@ -336,11 +336,11 @@ fn no_unix_platform_gets_the_prompt_wrapper_whatever_the_program_is_called() {
 // ---- timing ------------------------------------------------------------------------------------------
 
 #[test]
-fn exit_poll_exists_only_on_windows() {
-    assert_eq!(exit_poll(Os::Windows), Some(Duration::from_millis(250)));
-    assert_eq!(exit_poll(Os::Macos), None);
-    assert_eq!(exit_poll(Os::Linux), None);
-    assert_eq!(exit_poll(Os::Android), None, "the rule of Linux, written out");
+fn only_a_windows_pane_waits_for_its_process() {
+    assert!(exit_wait(Os::Windows));
+    for os in [Os::Macos, Os::Linux, Os::Android] {
+        assert!(!exit_wait(os), "{os:?}");
+    }
 }
 
 #[test]

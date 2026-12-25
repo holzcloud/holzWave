@@ -180,6 +180,12 @@ pub trait Link: Send {
         ConnState::Local
     }
 
+    /// A call that sleeps until the far side's process has ended and answers whether it did, for a link whose output
+    /// does not end then. `None` for every other link.
+    fn exit_waiter(&self) -> Option<Box<dyn FnOnce() -> bool + Send>> {
+        None
+    }
+
     /// A handle on the state that outlives the link. `None` for a link that has no state of its own.
     fn shared_state(&self) -> Option<SharedState> {
         None
@@ -192,6 +198,10 @@ pub trait Link: Send {
 }
 
 impl Link for crate::pty::Pty {
+    fn exit_waiter(&self) -> Option<Box<dyn FnOnce() -> bool + Send>> {
+        crate::pty::Pty::exit_waiter(self)
+    }
+
     fn take_reader(&mut self) -> Option<Box<dyn Read + Send>> {
         crate::pty::Pty::take_reader(self)
     }

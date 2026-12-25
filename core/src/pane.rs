@@ -200,10 +200,10 @@ pub struct PaneSpec {
     /// How long a frame may stay unacknowledged before the pane gives it up: the next frame is then a full one. The
     /// default is [`ACK_WATCHDOG`]; not used without [`PaneSpec::frame_credit`].
     pub ack_watchdog: Duration,
-    /// How often the pane asks the shell whether it has exited, besides waiting for the end of its output. `None`
-    /// does not ask: the idle pane then wakes for nothing. The default is [`platform::exit_poll`] for this OS, which
-    /// is `Some` on Windows only: a pseudo console before Windows 11 24H2 never ends its output pipe.
-    pub exit_poll: Option<Duration>,
+    /// Wait for the shell's process on a thread of its own, besides waiting for the end of its output. The default is
+    /// [`platform::exit_wait`] for this OS, which is true on Windows only: a pseudo console before Windows 11 24H2 never
+    /// ends its output pipe.
+    pub exit_wait: bool,
     /// One line the pane shows before the shell's own output (and so first): what the app has to tell about this
     /// start, such as an unusable `shell` setting that was replaced. It goes to the screen only, never to the shell.
     pub notice: Option<String>,
@@ -261,7 +261,7 @@ impl std::fmt::Debug for PaneSpec {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         // Taken apart, so that a new field cannot be left out unseen.
         let Self {
-            program, args, cwd, cols, rows, cell_px, scrollback, image_bytes, image_animation, option_as_alt, theme, frame_interval, frame_credit, ack_watchdog, exit_poll, notice, host_spawn, cwd_lookup, ssh, ssh_connection, tunnel, blank, env, linger, env_remove, headless, remote,
+            program, args, cwd, cols, rows, cell_px, scrollback, image_bytes, image_animation, option_as_alt, theme, frame_interval, frame_credit, ack_watchdog, exit_wait, notice, host_spawn, cwd_lookup, ssh, ssh_connection, tunnel, blank, env, linger, env_remove, headless, remote,
         } = self;
         f.debug_struct("PaneSpec")
             .field("program", program)
@@ -278,7 +278,7 @@ impl std::fmt::Debug for PaneSpec {
             .field("frame_interval", frame_interval)
             .field("frame_credit", frame_credit)
             .field("ack_watchdog", ack_watchdog)
-            .field("exit_poll", exit_poll)
+            .field("exit_wait", exit_wait)
             .field("notice", notice)
             .field("host_spawn", host_spawn)
             .field("cwd_lookup", cwd_lookup)
@@ -403,7 +403,7 @@ impl PaneSpec {
             frame_interval: DEFAULT_FRAME_INTERVAL,
             frame_credit: false,
             ack_watchdog: ACK_WATCHDOG,
-            exit_poll: platform::exit_poll(Os::current()),
+            exit_wait: platform::exit_wait(Os::current()),
             notice: None,
             host_spawn: false,
             cwd_lookup: true,
@@ -709,6 +709,8 @@ impl PasteReply {
 
 /// A message from the shell to the engine thread.
 enum Control {
+    /// The thread that waits for the shell's process saw it end (Windows).
+    ChildExited,
     /// The connection of the pane announced a change. The flag keeps the queue to one of these: it is cleared here before
     /// the sink hears it, so a later change queues the next.
     ConnChanged(Arc<AtomicBool>),
@@ -827,7 +829,6 @@ impl PaneHandle {
         spec.rows = spec.rows.clamp(MIN_ROWS, MAX_DIM);
         spec.frame_interval = spec.frame_interval.max(Duration::from_millis(1));
         spec.ack_watchdog = spec.ack_watchdog.max(Duration::from_millis(1));
-        spec.exit_poll = spec.exit_poll.map(|poll| poll.max(Duration::from_millis(1)));
         spec.cell_px = (spec.cell_px.0.min(MAX_CELL_PX), spec.cell_px.1.min(MAX_CELL_PX));
         spec.image_bytes = spec.image_bytes.min(MAX_IMAGE_BYTES);
 
@@ -1476,9 +1477,6 @@ struct Actor<E: TerminalEngine, S: FnMut(PaneEvent)> {
     /// [`PaneSpec::cwd_lookup`]: false reports nothing from the process, so only OSC 7 tells the directory.
     cwd_lookup: bool,
     cwd: CwdTracker,
-    /// The poll interval of [`PaneSpec::exit_poll`] and when the child was last asked.
-    exit_poll: Option<Duration>,
-    last_exit_check: Instant,
     /// The OS whose path rules an announced directory follows, and the machine's own name (`COMPUTERNAME`, read
     /// once when the pane starts; empty off Windows) that a Windows prompt names as the host of its report.
     os: Os,
@@ -1533,14 +1531,19 @@ impl<E: TerminalEngine, S: FnMut(PaneEvent)> Actor<E, S> {
             if let Some(due) = self.image_due.filter(|_| !self.dirty) {
                 wait = wait.min(Duration::from_millis(due.saturating_sub(self.now_ms())));
             }
-            if let Some(poll) = self.exit_poll {
-                wait = wait.min(poll.saturating_sub(self.last_exit_check.elapsed()));
-            }
             if let Some(due) = self.ack_due {
                 wait = wait.min(due.saturating_duration_since(Instant::now()));
             }
             match self.queue.pop(wait) {
                 Popped::Control(Control::Close) | Popped::Closed => return,
+                Popped::Control(Control::ChildExited) => {
+                    // The status is readable at once; the code stays unknown when it is not.
+                    let code = self.settled_status();
+                    if !self.drain_after_exit() {
+                        self.hold_if_wanted(code);
+                    }
+                    return;
+                }
                 Popped::Control(control) => self.handle(control),
                 Popped::Output(chunk) => self.feed(&chunk),
                 Popped::Finished => {
@@ -1551,13 +1554,13 @@ impl<E: TerminalEngine, S: FnMut(PaneEvent)> Actor<E, S> {
                     self.hold_if_wanted(None);
                     return;
                 }
-                // Woken by a timer with nothing queued: the next frame, a picture, the directory lookup, the exit poll or
-                // the acknowledgement that did not come.
+                // Woken by a timer with nothing queued: the next frame, a picture, the directory lookup or the
+                // acknowledgement that did not come.
                 Popped::Timeout => {
                     self.timer_wakes.fetch_add(1, Ordering::Relaxed);
                 }
             }
-            // On the clock and not on a timeout, like the exit poll below.
+            // On the clock and not on a timeout: output that keeps arriving makes every wait end early.
             self.expire_credit();
             self.tell_title(false);
             // The clock has passed the due time of an animation: a frame is due, built by the rule below.
@@ -1569,16 +1572,6 @@ impl<E: TerminalEngine, S: FnMut(PaneEvent)> Actor<E, S> {
             }
             if self.cwd.begin(Instant::now()) {
                 self.look_up_cwd();
-            }
-            // Asked on the clock and not on a timeout: output that keeps arriving makes every wait end early.
-            if self.exit_poll.is_some_and(|poll| self.last_exit_check.elapsed() >= poll) {
-                self.last_exit_check = Instant::now();
-                if let Some(code) = self.child_status() {
-                    if !self.drain_after_exit() {
-                        self.hold_if_wanted(Some(code));
-                    }
-                    return;
-                }
             }
         }
     }
@@ -1675,7 +1668,7 @@ impl<E: TerminalEngine, S: FnMut(PaneEvent)> Actor<E, S> {
     /// A control message of a held pane: what would reach the program is dropped, the rest is as in a live pane.
     fn handle_held(&mut self, control: Control) {
         match control {
-            Control::Key(_) | Control::Edit(_) | Control::Text(_) | Control::Mouse(_) | Control::CwdFound(_) => {}
+            Control::Key(_) | Control::Edit(_) | Control::Text(_) | Control::Mouse(_) | Control::CwdFound(_) | Control::ChildExited => {}
             // The bytes were counted when they were queued; dropped here, they no longer wait.
             Control::WriteRaw(bytes) => {
                 self.writer.pending.fetch_sub(bytes.len(), Ordering::Relaxed);
@@ -1913,6 +1906,8 @@ impl<E: TerminalEngine, S: FnMut(PaneEvent)> Actor<E, S> {
             }
             // `run` ends the loop on Close before it gets here.
             Control::Close => {}
+            // `run` ends the loop on it before it gets here.
+            Control::ChildExited => {}
         }
     }
 
@@ -2310,6 +2305,21 @@ fn engine_main<E, F, S>(
         None => reader,
     };
 
+    // Windows: the output may never end, so a thread sleeps on the process itself. Closing the pane ends the process
+    // and with it the thread; a message to a closed queue is dropped.
+    if let Some(wait) = pty.exit_waiter().filter(|_| spec.exit_wait) {
+        let told = queue.clone();
+        let spawned = thread::Builder::new().name(format!("hw-pane-{pane}-exit")).spawn(move || {
+            if wait() {
+                told.push_control(Control::ChildExited);
+            }
+        });
+        if let Err(e) = spawned {
+            let _ = pty.close();
+            return fail(&mut sink, &queue, Error::Io(e));
+        }
+    }
+
     let (tx, rx) = mpsc::channel::<Chunk>();
     let replies_pending = Arc::new(AtomicUsize::new(0));
     let writer_replies = replies_pending.clone();
@@ -2360,8 +2370,6 @@ fn engine_main<E, F, S>(
         pid,
         cwd_lookup: spec.cwd_lookup,
         cwd: CwdTracker::new(Instant::now()),
-        exit_poll: spec.exit_poll,
-        last_exit_check: Instant::now(),
         os: Os::current(),
         local_host: match Os::current() {
             Os::Windows => std::env::var("COMPUTERNAME").unwrap_or_default(),
@@ -2793,7 +2801,7 @@ mod tests {
 /// The exit poll against a shell whose output does not end. The end is held back by wrapping the reader (see
 /// [`ReaderWrap`]); the shell, the PTY and the engine are real.
 #[cfg(all(test, feature = "ghostty", unix))]
-mod exit_poll_tests {
+mod exit_wait_tests {
     use super::*;
     use crate::wire::RowMsg;
     use std::sync::atomic::AtomicBool;
@@ -2878,12 +2886,11 @@ mod exit_poll_tests {
     }
 
     /// Start `/bin/sh -c script` in a pane whose output outlives the shell until the returned flag is set.
-    fn start(script: &str, exit_poll: Option<Duration>, flood: bool) -> (PaneHandle, Log, Arc<AtomicBool>) {
+    fn start(script: &str, flood: bool) -> (PaneHandle, Log, Arc<AtomicBool>) {
         let log = Log::default();
         let release = Arc::new(AtomicBool::new(false));
         let held = release.clone();
-        let mut spec = PaneSpec::new("/bin/sh", 80, 24).args(["-c", script]);
-        spec.exit_poll = exit_poll;
+        let spec = PaneSpec::new("/bin/sh", 80, 24).args(["-c", script]);
         let wrap: ReaderWrap = Box::new(move |inner| {
             Box::new(OutlivesShell { inner, release: held, flood, ended: false }) as Box<dyn Read + Send>
         });
@@ -2898,13 +2905,21 @@ mod exit_poll_tests {
         (pane, log, release)
     }
 
-    #[test]
-    fn a_pane_ends_when_its_shell_exits_although_a_child_keeps_the_pty_open() {
-        let started = Instant::now();
-        let (pane, log, release) = start("exit 3", Some(Duration::from_millis(50)), false);
+    /// What the waiter thread of a Windows pane says when the shell's process has ended, said by hand here.
+    fn tell_exit(pane: &PaneHandle) {
+        // The shell of these tests ends at once; a message that came first would find no status.
+        thread::sleep(Duration::from_millis(500));
+        assert!(pane.shared.queue.push_control(Control::ChildExited));
+    }
 
-        assert!(wait_until(WAIT, || !log.exits().is_empty()), "the poll never ended the pane: {:?}", log.events());
-        assert!(started.elapsed() < Duration::from_secs(2), "ended after {:?}", started.elapsed());
+    #[test]
+    fn a_pane_ends_on_the_message_that_its_shell_exited_although_a_child_keeps_the_pty_open() {
+        let (pane, log, release) = start("exit 3", false);
+        thread::sleep(Duration::from_millis(800));
+        assert!(log.exits().is_empty(), "nothing asks the child without the message: {:?}", log.events());
+
+        tell_exit(&pane);
+        assert!(wait_until(WAIT, || !log.exits().is_empty()), "the message did not end the pane: {:?}", log.events());
         assert_eq!(log.exits(), vec![Some(3)]);
         // Nothing follows the one Exited.
         let events = log.events();
@@ -2916,29 +2931,10 @@ mod exit_poll_tests {
     }
 
     #[test]
-    fn without_a_poll_such_a_pane_stays_open_until_it_is_closed() {
-        // The control of the test above: the hold works, and nothing but the poll ends the pane.
-        let (pane, log, release) = start("exit 3", None, false);
-        thread::sleep(Duration::from_millis(800));
-        assert!(log.exits().is_empty(), "ended without a poll: {:?}", log.events());
-
-        pane.close();
-        assert!(wait_until(WAIT, || !log.exits().is_empty()), "close did not end it");
-        assert_eq!(log.exits(), vec![Some(3)]);
-        assert!(pane.join(Duration::from_secs(3)));
-        release.store(true, Ordering::Relaxed);
-    }
-
-    #[test]
-    fn the_exit_poll_runs_while_output_keeps_arriving() {
-        // Every wait of the engine thread ends with output and never with a timeout: the poll must not depend on a
-        // quiet moment.
-        let started = Instant::now();
-        let (pane, log, release) = start("exit 4", Some(Duration::from_millis(50)), true);
-
-        let ended = wait_until(WAIT, || !log.exits().is_empty());
-        assert!(ended, "a flood starved the poll: {} events", log.events().len());
-        assert!(started.elapsed() < Duration::from_secs(2), "ended after {:?}", started.elapsed());
+    fn the_exit_message_is_seen_while_output_keeps_arriving() {
+        let (pane, log, release) = start("exit 4", true);
+        tell_exit(&pane);
+        assert!(wait_until(WAIT, || !log.exits().is_empty()), "a flood starved the message: {} events", log.events().len());
         assert_eq!(log.exits(), vec![Some(4)]);
         assert!(log.has_text("flood"), "the output of the flood was not fed");
         release.store(true, Ordering::Relaxed);
@@ -2948,9 +2944,10 @@ mod exit_poll_tests {
     }
 
     #[test]
-    fn output_written_right_before_the_exit_is_fed_before_a_polled_pane_ends() {
+    fn output_written_right_before_the_exit_is_fed_before_a_told_pane_ends() {
         for round in 0..3 {
-            let (pane, log, release) = start("printf last-words; exit 2", Some(Duration::from_millis(50)), false);
+            let (pane, log, release) = start("printf last-words; exit 2", false);
+            tell_exit(&pane);
 
             assert!(wait_until(WAIT, || !log.exits().is_empty()), "round {round}: no Exited: {:?}", log.events());
             let events = log.events();
@@ -2972,8 +2969,9 @@ mod exit_poll_tests {
     }
 
     #[test]
-    fn a_pane_the_poll_ended_gives_no_second_exited_when_it_is_closed_afterwards() {
-        let (pane, log, release) = start("exit 3", Some(Duration::from_millis(50)), false);
+    fn a_pane_the_message_ended_gives_no_second_exited_when_it_is_closed_afterwards() {
+        let (pane, log, release) = start("exit 3", false);
+        tell_exit(&pane);
         assert!(wait_until(WAIT, || !log.exits().is_empty()), "no Exited: {:?}", log.events());
         pane.close();
         thread::sleep(Duration::from_millis(300));
@@ -2983,8 +2981,8 @@ mod exit_poll_tests {
     }
 
     #[test]
-    fn a_running_shell_is_not_taken_for_an_exited_one_whatever_the_poll() {
-        let (pane, log, release) = start("sleep 5", Some(Duration::from_millis(10)), false);
+    fn a_running_shell_is_left_alone_without_a_message() {
+        let (pane, log, release) = start("sleep 5", false);
         thread::sleep(Duration::from_millis(500));
         assert!(log.exits().is_empty(), "{:?}", log.events());
         pane.close();
