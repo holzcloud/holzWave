@@ -530,10 +530,20 @@ export function openDocumentLink(shown: string, target: string): void {
   d.ask?.(cleanLine(shown), target, open);
 }
 
+/** Whether an address names a user (or a password). One that cannot be read counts as if it did. */
+function namesUser(uri: string): boolean {
+  try {
+    const url = new URL(uri);
+    return url.username !== "" || url.password !== "";
+  } catch {
+    return true;
+  }
+}
+
 /**
  * Do what a click (or a chosen hint) on `target` of `pane` means. A text target keeps its commands: a URL is opened, a path
  * is revealed. A link the program marked is checked again against the list, and when its text and its address say different
- * things the person is asked first; the opening runs from the click that confirms (a browser lets a tab open only from the
+ * things, or the address names a user, the person is asked first; the opening runs from the click that confirms (a browser lets a tab open only from the
  * gesture itself). It opens with `open_url` and the pane on the desktop, and in a new tab without access to the page in the browser.
  */
 export function activateLink(pane: number, target: Target): void {
@@ -552,7 +562,7 @@ export function activateLink(pane: number, target: Target): void {
   const url = target.text;
   if (!linkAllowed(url, pagePolicy(pane))) return;
   const open = (): void => openUrl(url, () => void d.call("open_url", { url, pane }).catch(refused));
-  if (!linkTextDiffers(target.shown ?? "", url)) {
+  if (!linkTextDiffers(target.shown ?? "", url) && !namesUser(url)) {
     open();
     return;
   }

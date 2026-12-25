@@ -2881,7 +2881,7 @@ mono (cut at 120 characters), a line `The link goes to` with the full target in 
 first, the default) and `Open` (solid rose, section 2 rule 4). `Escape` and a click outside the dialog are `Cancel`. The dialog is a floating layer,
 so it may have a shadow. On the phone and tablet layouts its two buttons are at least 44 px high and wide (6.6), because there a finger presses them. The two texts are compared with the host in lower case and a trailing slash left out. A scheme the text states (`http`, `https` or
 `mailto:`) must be the target's own, so `https://` over an `http://` target asks, as does `mailto:` over a web address; a text that looks like a mail
-address is only equal to a mail target; a text without a scheme is compared after the target's scheme. When they are equal the click opens at once, as for a printed address. Every string in the dialog is set as text and never as markup.
+address is only equal to a mail target; a text without a scheme is compared after the target's scheme. When they are equal the click opens at once, as for a printed address. An address that names a user (`https://name@host/`) asks as well, whatever the text says. Every string in the dialog is set as text and never as markup.
 
 **Schemes.** Only the schemes of the allowed list are links. The list is `http`, `https`, `mailto` and `file` unless the settings file says
 otherwise. A range with another scheme is text and gets no underline. The list and the memory below are settings in the settings file, described in

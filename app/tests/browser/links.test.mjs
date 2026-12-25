@@ -5,7 +5,7 @@
 // puts a letter on every target. The page sends only what it matched; the core re-checks it.
 import assert from "node:assert/strict";
 import { callsOf, emit } from "./lib.mjs";
-import { open as openMarked, rowOf } from "./osclinks.test.mjs";
+import { dialog, gestureClick, open as openMarked, rowOf, waitDialog } from "./osclinks.test.mjs";
 
 const PAD = 6; // CSS px between a pane's edge and its grid (geometry.ts)
 const BG = 0x14091a;
@@ -118,6 +118,7 @@ export default async function ({ page, url, errors, engine }) {
   await noTargetCase(page, url);
   await androidPathCase(page, url);
   await androidFileRefusalCase(page, url);
+  await userNameCase(page, url);
   await otherComputerCase(page, url); // last: its connection stays for every later load of this page
   assert.deepEqual(errors, [], "the page reported errors");
 }
@@ -424,4 +425,19 @@ async function androidFileRefusalCase(page, url) {
   await page.waitForFunction((want) => document.querySelector("#status .seg.notice")?.textContent === want, FILES);
   assert.deepEqual(await callsOf(page, "open_url"), [{ url: "file:///sdcard/a.txt", pane: 1 }], "the host was asked once");
   assert.equal(await page.evaluate(() => document.querySelector("#status .seg.notice").children.length), 0, "the sentence is text");
+}
+
+/** A marked link whose address names a user asks first, also when its text is that very address. */
+async function userNameCase(page, url) {
+  const address = "https://me@example.org/docs";
+  const rows = [rowOf(0, ["see ", { link: address }, " now"], [[4, 3 + address.length, address]])];
+  const g = await openMarked(page, url, { rows });
+  await gestureClick(page, g.pt(1, 8, 0));
+  await waitDialog(page, true);
+  const d = await dialog(page);
+  assert.deepEqual([d.title, d.shown, d.target], ["Open this link?", address, address]);
+  assert.deepEqual(await callsOf(page, "open_url"), [], "nothing opens before the answer");
+  await page.click(".dlg-open");
+  await waitDialog(page, false);
+  assert.deepEqual(await callsOf(page, "open_url"), [{ url: address, pane: 1 }]);
 }
