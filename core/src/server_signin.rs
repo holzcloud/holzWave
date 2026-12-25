@@ -357,7 +357,9 @@ impl Client {
         self.origin.to_text()
     }
 
-    fn call(&self, method: &str, path: &str, bearer: Option<&Token>, body: Option<&[u8]>) -> Result<Answer, SignInError> {
+    /// The request as it is handed to the client. The body is borrowed: a copy would be one more place where a secret (the
+    /// device code of a poll) stays in freed memory.
+    fn request<'a>(&self, method: &str, path: &str, bearer: Option<&Token>, body: Option<&'a [u8]>) -> Result<Request<&'a [u8]>, SignInError> {
         let mut req = Request::builder().method(method).uri(format!("{}{path}", self.origin.to_text()));
         if let Some(token) = bearer {
             let value = token.bearer();
@@ -368,7 +370,11 @@ impl Client {
         if body.is_some() {
             req = req.header("Content-Type", "application/json");
         }
-        let req = req.body(body.unwrap_or_default().to_vec()).map_err(|_| Fault::Protocol)?;
+        Ok(req.body(body.unwrap_or_default()).map_err(|_| Fault::Protocol)?)
+    }
+
+    fn call(&self, method: &str, path: &str, bearer: Option<&Token>, body: Option<&[u8]>) -> Result<Answer, SignInError> {
+        let req = self.request(method, path, bearer, body)?;
         // A server on the local network needs the platform's permission on Android 17: asked here, when the request is made.
         crate::reach::ensure_blocking(self.origin.host(), self.origin.port()).map_err(SignInError::Blocked)?;
         // A refused certificate is its own fault; every other error of the client is a server that cannot be reached.
@@ -1032,6 +1038,14 @@ mod tests {
 
     fn poll_reply(body: &str) -> Peer {
         Peer::answering(http("200 OK", "", body))
+    }
+
+    #[test]
+    fn the_body_of_a_request_is_the_callers_bytes_and_not_a_copy_of_them() {
+        let body = Zeroizing::new(br#"{"device_code":"secret"}"#.to_vec());
+        let request = quick("http://127.0.0.1:9").request("POST", "/api/device/token", None, Some(&body)).expect("a request");
+        assert_eq!(request.body().as_ptr(), body.as_ptr());
+        assert_eq!(request.body().len(), body.len());
     }
 
     #[test]
