@@ -9,10 +9,7 @@
 
 use std::io::{Read, Write};
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
-use std::sync::mpsc;
 use std::thread;
-use std::time::Duration;
 
 use portable_pty::{CommandBuilder, MasterPty, PtySize, native_pty_system};
 
@@ -264,8 +261,8 @@ fn pty_size(cols: u16, rows: u16, px_w: u32, px_h: u32) -> PtySize {
 
 /// The current working directory of the process with this id, when it can be read.
 ///
-/// Linux and Android read the `/proc/<pid>/cwd` link. macOS runs `/usr/sbin/lsof -a -p <pid> -d cwd -Fn` by absolute path,
-/// as an argument vector without a shell, and takes the `n` line; the result is only ever used as a [`PathBuf`].
+/// Linux and Android read the `/proc/<pid>/cwd` link. macOS asks the kernel (`proc_pidinfo`); no process is started. The
+/// result is only ever used as a [`PathBuf`].
 /// A process that does not exist, one that belongs to someone else (on Android: any process that is not a child of the
 /// app, because every app runs as its own user), or any other platform gives `None`. Windows has
 /// no lookup: a PowerShell does not even change its own process directory when it changes directory, so a pane
@@ -281,14 +278,7 @@ pub fn process_cwd(pid: u32) -> Option<PathBuf> {
     }
     #[cfg(target_os = "macos")]
     {
-        // `-b` keeps lsof from calling stat and readlink on the files it reports: those block for good on a stale
-        // network mount, which is where a shell's directory tends to be when something is wrong. The exit status
-        // is not read: `-b` makes lsof warn about what it skipped, and a missing process gives no `n` line.
-        let mut command = std::process::Command::new("/usr/sbin/lsof");
-        // Nothing is inherited but a UTF-8 locale: without one `lsof` writes every byte outside ASCII as an escape.
-        command.args(["-b", "-a", "-p", &pid.to_string(), "-d", "cwd", "-Fn"]).env_clear();
-        command.envs(utf8_locale(Os::Macos).map(|locale| ("LC_CTYPE", locale)));
-        parse_lsof_cwd(&output_within(command, LOOKUP_DEADLINE)?)
+        vnode_cwd(i32::try_from(pid).ok()?)
     }
     #[cfg(not(any(target_os = "linux", target_os = "android", target_os = "macos")))]
     {
@@ -296,83 +286,26 @@ pub fn process_cwd(pid: u32) -> Option<PathBuf> {
     }
 }
 
-/// The longest a helper process of [`process_cwd`] may run before it is given up.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-const LOOKUP_DEADLINE: Duration = Duration::from_millis(750);
-
-/// The most output of a helper process that is read. It is far above what `lsof -Fn` of one directory prints.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-const LOOKUP_OUTPUT_LIMIT: u64 = 64 * 1024;
-
-/// Run `command` and return what it wrote to stdout, or `None` when it could not be started or did not end within
-/// `deadline`. Stdin and stderr are closed.
-///
-/// A child that is over time is killed and reaped on a short-lived thread, so the caller never waits for it: a
-/// process in an uninterruptible kernel call does not die on a signal, and waiting for it would be the hang this
-/// function exists to avoid.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn output_within(mut command: Command, deadline: Duration) -> Option<Vec<u8>> {
-    let mut child = command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
-    let stdout = child.stdout.take()?;
-    let (tx, rx) = mpsc::channel();
-    let reader = thread::Builder::new().name("holzwave-lookup".into()).spawn(move || {
-        let mut out = Vec::new();
-        let _ = stdout.take(LOOKUP_OUTPUT_LIMIT).read_to_end(&mut out);
-        let _ = tx.send(out);
-    });
-    let output = match reader {
-        Ok(_) => rx.recv_timeout(deadline).ok(),
-        Err(_) => None,
-    };
-    // After the end of its output a child is gone or about to be; one that is not is killed like an overdue one.
-    if output.is_none() || !matches!(child.try_wait(), Ok(Some(_))) {
-        let _ = child.kill();
-        // Reaped on its own thread. Without a thread the child stays a zombie until the app ends, which is the
-        // lesser harm.
-        let _ = thread::Builder::new().name("holzwave-reap".into()).spawn(move || {
-            let _ = child.wait();
-        });
-    }
-    output
-}
-
-/// The path from the first `n` line of `lsof -Fn` output: lines are tagged by their first byte (`p` pid, `f`
-/// descriptor, `n` name). Only an absolute path counts.
+/// The directory of `pid` as the kernel holds it: the bytes of the name as they are, no locale and no escaping. `None`
+/// unless the kernel fills the whole structure and the name is an absolute path that ends inside its field.
 #[cfg(target_os = "macos")]
-fn parse_lsof_cwd(output: &[u8]) -> Option<PathBuf> {
+fn vnode_cwd(pid: libc::c_int) -> Option<PathBuf> {
     use std::ffi::OsString;
     use std::os::unix::ffi::OsStringExt;
 
-    output
-        .split(|b| *b == b'\n')
-        .find(|line| line.starts_with(b"n/"))
-        .map(|line| PathBuf::from(OsString::from_vec(unescape_lsof(&line[1..]))))
-}
-
-/// A name as `lsof` prints it, read back: it writes a backslash as two and what would break its lines as `\n`, `\t`,
-/// `\r`, `\b`, `\f` or `\x7f`. Other control characters come as `^[`, which cannot be told from a caret in a name and
-/// stays as printed.
-#[cfg(target_os = "macos")]
-fn unescape_lsof(mut name: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(name.len());
-    while let Some((&first, rest)) = name.split_first() {
-        let (byte, used) = match (first, rest) {
-            (b'\\', [b'\\', ..]) => (b'\\', 1),
-            (b'\\', [b'b', ..]) => (0x08, 1),
-            (b'\\', [b'f', ..]) => (0x0c, 1),
-            (b'\\', [b'n', ..]) => (b'\n', 1),
-            (b'\\', [b'r', ..]) => (b'\r', 1),
-            (b'\\', [b't', ..]) => (b'\t', 1),
-            (b'\\', [b'x', high, low, ..]) => match (char::from(*high).to_digit(16), char::from(*low).to_digit(16)) {
-                (Some(high), Some(low)) => (u8::try_from(high * 16 + low).unwrap_or(b'?'), 3),
-                _ => (first, 0),
-            },
-            _ => (first, 0),
-        };
-        out.push(byte);
-        name = &rest[used..];
+    let mut info = std::mem::MaybeUninit::<libc::proc_vnodepathinfo>::zeroed();
+    let size = libc::c_int::try_from(size_of::<libc::proc_vnodepathinfo>()).ok()?;
+    // SAFETY: the buffer is `info`, `size` is its length, and it lives over the call; the kernel writes at most `size` bytes.
+    let written = unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDVNODEPATHINFO, 0, info.as_mut_ptr().cast(), size) };
+    if written != size {
+        return None;
     }
-    out
+    // SAFETY: the structure holds integers and arrays of integers only, was zeroed, and the kernel filled all of it.
+    let info = unsafe { info.assume_init() };
+    let field = info.pvi_cdir.vip_path.as_flattened();
+    let len = field.iter().position(|c| *c == 0)?;
+    let path: Vec<u8> = field[..len].iter().map(|c| c.cast_unsigned()).collect();
+    path.starts_with(b"/").then(|| PathBuf::from(OsString::from_vec(path)))
 }
 
 pub struct Pty {
@@ -497,25 +430,6 @@ impl Pty {
     }
 }
 
-#[cfg(all(test, target_os = "macos"))]
-mod tests {
-    use super::parse_lsof_cwd;
-    use std::path::PathBuf;
-
-    #[test]
-    fn the_name_line_of_lsof_output_is_the_working_directory() {
-        let out = b"p1234\nfcwd\nn/Users/me/with space\n";
-        assert_eq!(parse_lsof_cwd(out), Some(PathBuf::from("/Users/me/with space")));
-    }
-
-    #[test]
-    fn output_without_an_absolute_name_line_is_none() {
-        assert_eq!(parse_lsof_cwd(b""), None);
-        assert_eq!(parse_lsof_cwd(b"p1234\nfcwd\n"), None);
-        assert_eq!(parse_lsof_cwd(b"p1234\nfcwd\nnrelative\n"), None);
-    }
-}
-
 #[cfg(test)]
 mod env_tests {
     use super::{SpawnOptions, apply_env, usable_env_name};
@@ -573,43 +487,6 @@ mod env_tests {
         assert_eq!(cmd.get_env("HW_BOTH"), Some(OsStr::new("set")), "a name that is removed and set is set");
         assert_eq!(cmd.get_env("HW_KEPT"), Some(OsStr::new("kept")), "an unusable name touches nothing");
         assert_eq!(cmd.get_env("TERM"), Some(OsStr::new("xterm-256color")), "the defaults are set");
-    }
-}
-
-#[cfg(all(test, unix))]
-mod lookup_tests {
-    use super::output_within;
-    use std::process::Command;
-    use std::time::{Duration, Instant};
-
-    #[test]
-    fn the_output_of_a_helper_that_ends_in_time_is_returned() {
-        let mut command = Command::new("/bin/echo");
-        command.arg("hello");
-        assert_eq!(output_within(command, Duration::from_secs(5)), Some(b"hello\n".to_vec()));
-    }
-
-    #[test]
-    fn a_helper_that_does_not_end_in_time_is_given_up_without_waiting_for_it() {
-        // `sleep` stands for an lsof that hangs on a stale mount.
-        let mut command = Command::new("/bin/sleep");
-        command.arg("30");
-        let start = Instant::now();
-        assert_eq!(output_within(command, Duration::from_millis(200)), None);
-        assert!(start.elapsed() < Duration::from_secs(5), "waited {:?} for a helper that hangs", start.elapsed());
-    }
-
-    #[test]
-    fn a_helper_that_cannot_be_started_gives_none() {
-        use std::os::unix::process::CommandExt;
-        let mut command = Command::new("/nonexistent/holzwave-helper");
-        // A hook that does nothing makes the standard library start the child with fork and exec, which reports a missing
-        // program to the caller on every kernel. Without it glibc uses posix_spawn, whose clone-and-wait step does not
-        // report the failed exec under Rosetta (an amd64 container on an Apple Silicon Mac): the child then ends at once
-        // with no output, and `spawn` succeeds.
-        // SAFETY: the hook runs in the child between fork and exec and does nothing at all.
-        unsafe { command.pre_exec(|| Ok(())) };
-        assert_eq!(output_within(command, Duration::from_secs(1)), None);
     }
 }
 

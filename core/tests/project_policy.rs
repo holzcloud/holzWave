@@ -97,6 +97,11 @@ const WORKSPACE_ALLOWLIST: &[(&str, &[Dependency])] = &[
             ("nucleo-matcher", "fuzzy matcher of the history search (history.rs)"),
             ("portable-pty", "PTY and child process of local panes (pty.rs)"),
             (
+                "libc",
+                "the kernel's answer for a shell's working directory on macOS (proc_pidinfo, pty.rs), so that no helper \
+                 process is started; std has no such call. The version the lock already holds, pinned, macOS target table only",
+            ),
+            (
                 "proptest",
                 "dev dependency only: generates and shrinks hostile terminal streams for the input-path test \
                  (tests/input_path.rs), which the hand-rolled generator of the other tests cannot shrink; exact version, \

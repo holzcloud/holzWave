@@ -5260,7 +5260,7 @@ fn load_session_noting(path: &Path, note: &mut dyn FnMut(String)) -> Session {
 
 /// Write the session: the geometry of every window and the working directory of every pane of the layouts. A pane's
 /// directory is its last `Cwd` event; a running pane that never reported is asked for it, with no lock held because
-/// that can start a process. A directory of a pane that is no longer in a layout is dropped, and so is the frame of a
+/// that is a system call. A directory of a pane that is no longer in a layout is dropped, and so is the frame of a
 /// window that is no longer in the set.
 fn write_session(
     path: &Path,

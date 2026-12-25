@@ -78,3 +78,8 @@ futures-core = "0.3"
 # crates.io record, owners, licence files and dependencies were read; `std` only (no fork, no timeout, no file
 # persistence of failures). By the proptest-rs contributors (MIT OR Apache-2.0).
 proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
+
+# The working directory of a pane's shell (pty.rs `process_cwd`) is asked of the kernel with `proc_pidinfo`, which std
+# does not reach. The version the lock already holds through portable-pty, pinned.
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "=0.2.191"

@@ -2398,7 +2398,7 @@ const CWD_MIN_GAP: Duration = Duration::from_secs(1);
 /// Decides when to look up the shell's working directory and what to report. Pure: the caller passes the time and
 /// the lookup, so the rules are unit-tested without a shell.
 ///
-/// The lookup (`process_cwd`) can start a process, so it is rationed: it runs only when the output has been quiet
+/// The lookup (`process_cwd`) is a system call made on a thread of its own, so it is rationed: it runs only when the output has been quiet
 /// for [`CWD_IDLE`] (a prompt was drawn; a flood never gets one) and at most once per [`CWD_MIN_GAP`]. A result
 /// that equals the last one reported is not reported again. One lookup is in flight at a time: [`begin`] starts
 /// it and [`finish`] takes its answer, whenever that comes.

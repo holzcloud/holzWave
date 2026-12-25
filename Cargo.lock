@@ -2358,6 +2358,7 @@ dependencies = [
  "hmac 0.13.0",
  "infer",
  "keyring",
+ "libc",
  "libghostty-vt",
  "nucleo-matcher",
  "portable-pty",

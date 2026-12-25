@@ -398,7 +398,8 @@ mod spawn_options {
     fn process_cwd_reads_a_directory_name_that_is_not_plain_ascii() {
         let base = common::scratch_dir("pty-names");
         // Letters outside ASCII, a backslash and characters that a listing tool writes as escapes.
-        for name in ["caf\u{e9} \u{fc} \u{65e5}", "a\\b", "tab\there", "line\nbreak", "del\u{7f}", "plain\\x41"] {
+        // A control byte and quotes are in it too: the bytes of the name come back as they are.
+        for name in ["caf\u{e9} \u{fc} \u{65e5}", "a\\b", "tab\there", "line\nbreak", "del\u{7f}", "plain\\x41", "it's a \"dir\"", "soh\u{1}^A"] {
             let dir = base.join(name);
             std::fs::create_dir(&dir).unwrap();
             let options = SpawnOptions::new("/bin/sh", 80, 24).args(["-c", "echo ready; exec sleep 30"]).cwd(&dir);
