@@ -10,13 +10,60 @@ export function wakeCount(): number {
   return count;
 }
 
-/** Run `run` every `ms` milliseconds; the answer stops it. */
-export function every(ms: number, run: () => void): () => void {
-  const timer = setInterval(() => {
-    count += 1;
-    run();
-  }, ms);
-  return () => clearInterval(timer);
+interface Periodic {
+  ms: number;
+  run: () => void;
+  /** A flow the person started and is waiting for: it goes on while the window is not in front. */
+  waiting: boolean;
+  timer: ReturnType<typeof setInterval> | null;
+}
+
+const periodics = new Set<Periodic>();
+/** Whether the window is visible and in focus, as `activity.ts` says. */
+let active = true;
+
+function fire(p: Periodic): void {
+  count += 1;
+  p.run();
+}
+
+function arm(p: Periodic): void {
+  p.timer = setInterval(() => fire(p), p.ms);
+}
+
+function disarm(p: Periodic): void {
+  if (p.timer !== null) clearInterval(p.timer);
+  p.timer = null;
+}
+
+/**
+ * Run `run` every `ms` milliseconds while the window is visible and in focus; the answer stops it. When the window comes
+ * back it runs once at once and then on its interval. `waiting` marks a wait the person started (a sign-in that is
+ * approved in a browser, an unlock): it runs on whatever the window does, until it is stopped.
+ */
+export function every(ms: number, run: () => void, { waiting = false } = {}): () => void {
+  const p: Periodic = { ms, run, waiting, timer: null };
+  periodics.add(p);
+  if (active || waiting) arm(p);
+  return () => {
+    periodics.delete(p);
+    disarm(p);
+  };
+}
+
+/** The window came to the front or left it. Only `activity.ts` and the tests call this. */
+export function setActive(on: boolean): void {
+  if (on === active) return;
+  active = on;
+  // A copy: a callback may start or stop a timer, and one made now is armed by `every` itself.
+  for (const p of [...periodics]) {
+    if (p.waiting || !periodics.has(p)) continue;
+    if (!on) disarm(p);
+    else {
+      arm(p);
+      fire(p);
+    }
+  }
 }
 
 /** Run `run` once, `ms` milliseconds from now; the answer takes it back. */

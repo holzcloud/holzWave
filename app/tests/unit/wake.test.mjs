@@ -3,7 +3,7 @@
 // The counted timers of the page and the one-ask-in-flight rule (wake.ts): no DOM is needed.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { after, every, singleFlight, wakeCount } from "../../dist/wake.js";
+import { after, every, setActive, singleFlight, wakeCount } from "../../dist/wake.js";
 
 test("a callback run by a timer is counted, a stopped timer is not", (t) => {
   t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
@@ -47,4 +47,32 @@ test("calls during an ask make exactly one more, and each caller is answered aft
   assert.equal(asked, 3, "an ask after the end starts at once");
   waiting.shift()();
   await third;
+});
+
+test("a periodic timer stops while the window is not active and runs once when it is back; a wait goes on", (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
+  let ran = 0;
+  let waited = 0;
+  const stop = every(100, () => (ran += 1));
+  const stopWait = every(100, () => (waited += 1), { waiting: true });
+  setActive(false);
+  setActive(false);
+  const start = wakeCount();
+  t.mock.timers.tick(1000);
+  assert.deepEqual([ran, waited > 0, wakeCount() - start], [0, true, waited]);
+  setActive(true);
+  assert.equal(ran, 1, "once on return, at once");
+  setActive(true);
+  t.mock.timers.tick(100);
+  assert.equal(ran, 2, "and then on its interval");
+  setActive(false);
+  let late = 0;
+  const stopLate = every(100, () => (late += 1));
+  t.mock.timers.tick(500);
+  assert.equal(late, 0, "a timer made while inactive does not start");
+  stop();
+  setActive(true);
+  assert.deepEqual([ran, late], [2, 1], "a stopped one stays stopped");
+  stopWait();
+  stopLate();
 });

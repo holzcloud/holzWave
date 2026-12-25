@@ -5,6 +5,7 @@
 // drawn from `state.view` and the pane titles; the elements are keyed by position and updated in place, and every
 // name from the core is put in with `textContent`, never parsed as markup. The bar's free space drags the window.
 // Every chip and tab has a × beside it that asks before it closes (confirm.ts).
+import { every } from "./wake.js";
 import { registerAction } from "./actions.js";
 import { type Marking, attention } from "./attentionstate.js";
 import { call } from "./bridge.js";
@@ -418,7 +419,7 @@ export async function initChrome(): Promise<void> {
     input: focusInput,
   });
   tick();
-  setInterval(tick, CLOCK_MS);
+  every(CLOCK_MS, tick);
   await Promise.all([
     loadStyles("./chrome.css").catch(() => {
       // the page stays usable without its chrome styles; the layout tests would notice

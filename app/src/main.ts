@@ -7,6 +7,7 @@
 // clipboard text), search-ui (the search bar), palette (the command palette), frames (the pane mirrors), bridge,
 // state, geometry. This file only starts them.
 // Every window runs this same page; it listens with its own label (bridge) and says `window_ready` when it has drawn.
+import { initActivity } from "./activity.js";
 import { backend, call, listen, onConnection } from "./bridge.js";
 import { initAiSettings } from "./aisettings.js";
 import { initAsk } from "./askcard.js";
@@ -55,6 +56,7 @@ window.addEventListener("unhandledrejection", (e) => {
 });
 
 async function main() {
+  await initActivity(); // whether the window is in front, before anything draws or starts a timer
   await initChrome(); // its styles and app_info first: the first measurement needs the bar and the status line
   await initPhone(); // the layout class of an Android window, with its stylesheet, before the first measurement
   await initScene();

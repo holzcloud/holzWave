@@ -138,7 +138,7 @@ while the app runs.
 |---|---|---|
 | Motion | `prefers-reduced-motion` | no chrome transitions (root class `motion-reduce`); the terminal grid never moves, and an animated picture in a pane does not play (6.31) |
 | Contrast | `prefers-contrast: more` and `forced-colors` | hairlines use `--hw-ink-3`, dim text uses `--hw-ink-2`, the focus line is 2 px (root class `contrast-high`); under forced colours the chrome uses system colours |
-| Cursor blink | none of its own: it follows reduced motion | a cursor the program asked to blink does so with a 530 ms phase, unless the setting is `off`, or `system` with reduced motion; the phase restarts on output and on every key |
+| Cursor blink | none of its own: it follows reduced motion | a cursor the program asked to blink does so with a 530 ms phase, unless the setting is `off`, or `system` with reduced motion; the phase restarts on output and on every key; while the window is not in focus the cursor stands, shown, and the blink starts again from the shown phase when the focus comes back |
 | UI scale | **none on macOS**; Windows: the Text size setting; Linux: GNOME's `text-scaling-factor` (read by the shell) | the user's `ui_scale` (75 to 200 %) times the OS factor, for the chrome only, and the font size actions; see below |
 
 The web view reports no OS text-size preference on macOS, so there the scalable UI font is the user's own setting
@@ -364,12 +364,12 @@ The system monitor is a pane too (`System monitor` in the palette; header `syste
 eight-segment bars with their numbers beside them (the level is also said by the number turning amber, or red and
 underlined, above 70 and 90 percent), the network rates (the download rate in blue, the upload rate in the secondary ink,
 each with its arrow `↓` or `↑`; rose marks focus and action only), the uptime and the eight busiest processes (PID, name, CPU,
-memory), one sample a second, paused while the window is hidden.
+memory), one sample a second, paused while the window is hidden or not in focus.
 
 On another computer. Every saved SSH connection also has the palette entry `System monitor: Name (ssh)` (WSL and Docker
 connections have none). The pane is the same pane: header `system`, context `Name · 1 s` where the monitor of this computer
 says `local · 1 s`, the same bars, rates, uptime and eight busiest processes, one sample a second, paused while the window
-is hidden. The numbers are those of the other computer, read from its `/proc`, so only Linux hosts are supported; a host
+is hidden or not in focus. The numbers are those of the other computer, read from its `/proc`, so only Linux hosts are supported; a host
 that is not Linux says so and shows nothing, and nothing is guessed for it. holzWave runs one fixed, read-only command
 through the saved connection (no terminal, no forwarding, nothing from the page, the pane or the connection put into it) and
 keeps only numbers and process names; command lines and environments are never read. Panes of the same host share one

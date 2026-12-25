@@ -6,6 +6,8 @@
 // reference to it from before: modules that listen on it ask `canvas()` after `initScene` has run.
 import { blinkSetting, cursorTrailOn, effectiveBlink, motionReduced, onPreferenceChange, smoothScrollOn } from "./a11y.js";
 import { attention, idsOf } from "./attentionstate.js";
+import { activity, onActivity } from "./activity.js";
+import { every } from "./wake.js";
 import { backend, call, listen } from "./bridge.js";
 import { Canvas2DRenderer } from "./canvas2d.js";
 import { AUTO_TAB, renderBar } from "./chrome.js";
@@ -77,6 +79,11 @@ export async function initScene(): Promise<void> {
   if (typeof window.matchMedia === "function") window.matchMedia("(pointer: coarse)").addEventListener("change", fit);
   // The cursor phase follows the preferences, and a key press (heard before any handler) restarts it.
   onPreferenceChange(syncBlink);
+  onActivity(() => {
+    syncBlink();
+    acknowledgeShown();
+    schedule();
+  });
   window.addEventListener("keydown", restartBlink, true);
   // The two grid effects follow the settings and reduced motion, live.
   onPreferenceChange(syncMotion);
@@ -257,12 +264,7 @@ export function applyView(v: View): void {
   for (const w of v.workspaces) for (const id of idsOf(w.pane_ids)) held.add(id);
   for (const id of leaving.take(held, performance.now())) leave(id);
   // A pane that is shown again was left waiting: acknowledging the last frame applied for it releases its newest screen.
-  for (const id of shown) {
-    const seq = unacked.get(id);
-    if (seq === undefined) continue;
-    unacked.delete(id);
-    acknowledge(id, seq);
-  }
+  acknowledgeShown();
   // The attention marks follow what is in view: showing a pane clears its marks, and a pane no tab holds loses them.
   attention.follow(shown, held);
   renderBar(v, applyView);
@@ -396,6 +398,17 @@ const waiting = new Set<number>();
  */
 const unacked = new Map<number, number>();
 
+/** Acknowledge what was held back for the panes that can be seen now. */
+function acknowledgeShown(): void {
+  if (activity().hidden) return;
+  for (const [id] of state.view?.panes ?? []) {
+    const seq = unacked.get(id);
+    if (seq === undefined) continue;
+    unacked.delete(id);
+    acknowledge(id, seq);
+  }
+}
+
 /** A lost acknowledgement is covered by the core's watchdog, which sends a full frame, so a failed call is not reported. */
 function acknowledge(pane: number, seq: number): void {
   void call("frame_ack", { pane, seq }).catch(() => {});
@@ -458,7 +471,8 @@ function onFrame(msg: FrameMsg): void {
   state.frames.set(pane, mirror);
   // Only on the desktop (see `unacked`); the server paces the frames of a browser page itself.
   if (backend === "tauri") {
-    if (state.view?.panes.some(([id]) => id === pane)) acknowledge(pane, msg.seq);
+    // A hidden window acknowledges nothing: a busy program then costs one frame per watchdog period of its pane.
+    if (!activity().hidden && state.view?.panes.some(([id]) => id === pane)) acknowledge(pane, msg.seq);
     else unacked.set(pane, msg.seq);
   }
   wantImages(pane, mirror);
@@ -554,12 +568,14 @@ export async function initEvents(): Promise<void> {
 const BLINK_MS = 530;
 
 /** The phase timer; it exists only while the focused pane's cursor blinks, so a solid cursor costs nothing. */
-let blinkTimer: number | null = null;
+/** Stops the blink; null while the cursor stands. */
+let blinkTimer: (() => void) | null = null;
 
 /** Whether the focused pane's cursor blinks: the engine asked for it and the setting and reduced motion allow it. */
 function blinkWanted(): boolean {
   const view = state.view;
-  if (!view || state.exited.has(view.focus)) return false;
+  // In a window that is not in front the cursor stands, shown.
+  if (!activity().active || !view || state.exited.has(view.focus)) return false;
   const cursor = state.frames.get(view.focus)?.cursor;
   if (!cursor) return false;
   return effectiveBlink(blinkSetting(), motionReduced(), cursor.blink === true);
@@ -579,9 +595,9 @@ function syncBlink(): void {
   const want = blinkWanted();
   if (want && blinkTimer === null) {
     state.blink.on = true;
-    blinkTimer = window.setInterval(flipBlink, BLINK_MS);
+    blinkTimer = every(BLINK_MS, flipBlink);
   } else if (!want && blinkTimer !== null) {
-    window.clearInterval(blinkTimer);
+    blinkTimer();
     blinkTimer = null;
     if (!state.blink.on) {
       state.blink.on = true;
@@ -594,8 +610,8 @@ function syncBlink(): void {
 /** Output or a key: show the cursor and start the phase over, so it never vanishes under the typist. */
 function restartBlink(): void {
   if (blinkTimer === null) return;
-  window.clearInterval(blinkTimer);
-  blinkTimer = window.setInterval(flipBlink, BLINK_MS);
+  blinkTimer();
+  blinkTimer = every(BLINK_MS, flipBlink);
   if (!state.blink.on) {
     state.blink.on = true;
     schedule();
@@ -712,7 +728,8 @@ function draw(): void {
 
 /** Ask for one draw on the next animation frame; any number of calls before it make one draw. */
 export function schedule(): void {
-  if (!pending) {
+  // Nothing of a hidden window can be seen; it is drawn when it is shown.
+  if (!pending && !activity().hidden) {
     pending = true;
     requestAnimationFrame(draw);
   }
