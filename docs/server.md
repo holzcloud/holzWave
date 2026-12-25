@@ -730,7 +730,11 @@ A reverse proxy in front of the server may compress the page files; the WebSocke
 - One server container or pod on one volume: the store is SQLite, never run a second one. The chart has no replica value.
 - One container serves one trust domain. People share the container's network and process view, so a person can see the
   processes of the others and reach the same network; `/tmp` is one directory for all of them (a person's own temporary files
-  are in their home). Run a separate container for people who must be kept apart.
+  are in their home). `/dev/shm` is shared in the same way. Run a separate container for people who must be kept apart.
+- A person is bounded in the number of processes and of open files, and in nothing else: no limit per person exists for CPU
+  time or for disk space, and homes, database and audit files are on one data volume, so a person who fills it stops writes for
+  everybody. An operator sets a CPU limit on the container (`--cpus` of Docker, `resources.limits.cpu` of Kubernetes), gives
+  the data volume a size of its own that is watched, and gives a tmpfs `/tmp` a size.
 - The image has a name for every user id of the default person range: `u20000` to `u29999` (group and user id are the same
   number, the home is `/data/homes/<id>`), so the prompt, `id` and `whoami` agree. The entries are written into the image when
   it is built, so nothing is written or run at start and a read-only root file system and any orchestrator work. They hold no

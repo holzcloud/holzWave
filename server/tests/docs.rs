@@ -841,3 +841,11 @@ fn the_guide_checks_notice_a_made_up_key_a_removed_row_and_a_key_or_action_left_
     assert_ne!(silent, guide);
     assert!(device_coverage_problems(&silent, &loader).iter().any(|p| p.contains("device.revoke")));
 }
+
+#[test]
+fn the_limits_name_what_is_not_bounded_per_person_and_what_people_share() {
+    let limits = section_from(&doc("server.md"), "## Limits of this build");
+    for wanted in ["CPU", "disk", "`/tmp`", "`/dev/shm`"] {
+        assert!(limits.contains(wanted), "the limits of docs/server.md name {wanted}");
+    }
+}
