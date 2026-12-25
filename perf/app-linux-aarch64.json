@@ -1,0 +1,154 @@
+{
+  "date": "2026-12-25",
+  "os": "linux",
+  "arch": "aarch64",
+  "cpu": "aarch64",
+  "cores": 10,
+  "commit": "0510c64",
+  "metrics": {
+    "app.first_use_pdf_ms": {
+      "median": 175.540771484375,
+      "p95": 215.2841796875,
+      "unit": "ms",
+      "runs": 5
+    },
+    "app.first_use_settings_ms": {
+      "median": 25,
+      "p95": 28,
+      "unit": "ms",
+      "runs": 5
+    },
+    "app.idle_focused_animation_cpu_percent": {
+      "median": 454.591,
+      "p95": 470.488,
+      "unit": "percent",
+      "runs": 5
+    },
+    "app.idle_focused_cpu_percent": {
+      "median": 1.366,
+      "p95": 1.7,
+      "unit": "percent",
+      "runs": 5
+    },
+    "app.idle_focused_wakeups_per_s": {
+      "median": 95.435,
+      "p95": 186.109,
+      "unit": "per_s",
+      "runs": 5
+    },
+    "app.idle_hidden_cpu_percent": {
+      "median": 0.267,
+      "p95": 0.4,
+      "unit": "percent",
+      "runs": 5
+    },
+    "app.idle_hidden_tab_animation_cpu_percent": {
+      "median": 12.03,
+      "p95": 13.232,
+      "unit": "percent",
+      "runs": 5
+    },
+    "app.idle_hidden_wakeups_per_s": {
+      "median": 15.597,
+      "p95": 15.999,
+      "unit": "per_s",
+      "runs": 5
+    },
+    "app.idle_minimised_animation_cpu_percent": {
+      "median": 11.729,
+      "p95": 13.464,
+      "unit": "percent",
+      "runs": 5
+    },
+    "app.idle_minimised_cpu_percent": {
+      "median": 0.233,
+      "p95": 0.4,
+      "unit": "percent",
+      "runs": 5
+    },
+    "app.idle_minimised_wakeups_per_s": {
+      "median": 17.696,
+      "p95": 18.528,
+      "unit": "per_s",
+      "runs": 5
+    },
+    "app.idle_unfocused_cpu_percent": {
+      "median": 0.633,
+      "p95": 1,
+      "unit": "percent",
+      "runs": 5
+    },
+    "app.idle_unfocused_wakeups_per_s": {
+      "median": 15.497,
+      "p95": 20.595,
+      "unit": "per_s",
+      "runs": 5
+    },
+    "app.key_to_paint_output_p99_ms": {
+      "median": 57,
+      "p95": 60,
+      "unit": "ms",
+      "runs": 5
+    },
+    "app.key_to_paint_p50_ms": {
+      "median": 20,
+      "p95": 26,
+      "unit": "ms",
+      "runs": 5
+    },
+    "app.key_to_paint_p99_ms": {
+      "median": 36,
+      "p95": 43,
+      "unit": "ms",
+      "runs": 5
+    },
+    "app.key_to_paint_panes_p99_ms": {
+      "median": 41,
+      "p95": 42,
+      "unit": "ms",
+      "runs": 5
+    },
+    "app.memory_many_panes_mib": {
+      "median": 929.224609375,
+      "p95": 931.0302734375,
+      "unit": "mib",
+      "runs": 5
+    },
+    "app.memory_one_pane_mib": {
+      "median": 870.4912109375,
+      "p95": 890.6787109375,
+      "unit": "mib",
+      "runs": 5
+    },
+    "app.memory_pane_scrollback_mib": {
+      "median": 10.761300223214286,
+      "p95": 11.067173549107142,
+      "unit": "mib",
+      "runs": 5
+    },
+    "app.output_frames_fps": {
+      "median": 31.86677915934773,
+      "p95": 35.87634777173179,
+      "unit": "fps",
+      "runs": 5
+    },
+    "app.output_mib_s": {
+      "median": 25.066336712242578,
+      "p95": 45.321641471072326,
+      "unit": "mib_s",
+      "runs": 5
+    },
+    "app.start_first_frame_ms": {
+      "median": 501.5,
+      "p95": 694,
+      "unit": "ms",
+      "runs": 10
+    },
+    "app.start_ready_ms": {
+      "median": 125.5,
+      "p95": 227,
+      "unit": "ms",
+      "runs": 10
+    }
+  }
+}

@@ -1,0 +1,190 @@
+{
+  "date": "2026-12-25",
+  "os": "darwin",
+  "arch": "arm64",
+  "cpu": "Apple M1 Max",
+  "cores": 10,
+  "commit": "0510c64",
+  "metrics": {
+    "app.memory_many_panes_mib": {
+      "median": 177.04996490478516,
+      "p95": 177.42510223388672,
+      "unit": "mib",
+      "runs": 5
+    },
+    "app.memory_one_pane_mib": {
+      "median": 159.04996490478516,
+      "p95": 159.76864624023438,
+      "unit": "mib",
+      "runs": 5
+    },
+    "app.memory_pane_scrollback_mib": {
+      "median": 5.657940455845424,
+      "p95": 5.899572781154088,
+      "unit": "mib",
+      "runs": 5
+    },
+    "core.key_to_frame_p50_ms": {
+      "median": 0.058708,
+      "p95": 0.07004200000000001,
+      "unit": "ms",
+      "runs": 5
+    },
+    "core.key_to_frame_p99_ms": {
+      "median": 0.153667,
+      "p95": 0.292375,
+      "unit": "ms",
+      "runs": 5
+    },
+    "core.memory_pane_empty_mib": {
+      "median": 2.255859375,
+      "p95": 2.2578125,
+      "unit": "mib",
+      "runs": 5
+    },
+    "core.memory_pane_images_mib": {
+      "median": 72.72265625,
+      "p95": 73.71484375,
+      "unit": "mib",
+      "runs": 5
+    },
+    "core.memory_pane_scrollback_mib": {
+      "median": 12.326171875,
+      "p95": 12.328125,
+      "unit": "mib",
+      "runs": 5
+    },
+    "core.pane_output_mib_s": {
+      "median": 56.592650459625695,
+      "p95": 57.18095970088103,
+      "unit": "mib_s",
+      "runs": 5
+    },
+    "core.pane_start_ms": {
+      "median": 3.4291869999999998,
+      "p95": 4.533375,
+      "unit": "ms",
+      "runs": 10
+    },
+    "core.parse_mib_s": {
+      "median": 66.79790488644764,
+      "p95": 67.11814320957804,
+      "unit": "mib_s",
+      "runs": 5
+    },
+    "core.search_frame_10000_ms": {
+      "median": 0.6022204099999997,
+      "p95": 0.7268960199999994,
+      "unit": "ms",
+      "runs": 5
+    },
+    "core.search_frame_100_ms": {
+      "median": 0.44708936000000027,
+      "p95": 0.5562133449999996,
+      "unit": "ms",
+      "runs": 5
+    },
+    "core.update_encode_ms": {
+      "median": 0.5009199899999998,
+      "p95": 0.5224514649999998,
+      "unit": "ms",
+      "runs": 5
+    },
+    "server.key_to_frame_p50_ms": {
+      "median": 0.298709,
+      "p95": 0.371209,
+      "unit": "ms",
+      "runs": 9
+    },
+    "server.key_to_frame_p99_ms": {
+      "median": 0.597334,
+      "p95": 2.623541,
+      "unit": "ms",
+      "runs": 9
+    },
+    "server.memory_pane_empty_mib": {
+      "median": 2.8203125,
+      "p95": 2.8388671875,
+      "unit": "mib",
+      "runs": 5
+    },
+    "server.memory_pane_scrollback_mib": {
+      "median": 5.2548828125,
+      "p95": 5.3037109375,
+      "unit": "mib",
+      "runs": 5
+    },
+    "server.reattach_ms": {
+      "median": 4.1009995,
+      "p95": 4.275709,
+      "unit": "ms",
+      "runs": 10
+    },
+    "size.linux_amd64_deb_mib": {
+      "median": 18.207233428955078,
+      "p95": 18.207233428955078,
+      "unit": "mib",
+      "runs": 1
+    },
+    "size.linux_amd64_rpm_mib": {
+      "median": 14.298175811767578,
+      "p95": 14.298175811767578,
+      "unit": "mib",
+      "runs": 1
+    },
+    "size.linux_arm64_appimage_mib": {
+      "median": 93.62744903564453,
+      "p95": 93.62744903564453,
+      "unit": "mib",
+      "runs": 1
+    },
+    "size.linux_arm64_deb_mib": {
+      "median": 18.105268478393555,
+      "p95": 18.105268478393555,
+      "unit": "mib",
+      "runs": 1
+    },
+    "size.linux_arm64_rpm_mib": {
+      "median": 14.144200325012207,
+      "p95": 14.144200325012207,
+      "unit": "mib",
+      "runs": 1
+    },
+    "size.macos_app_binary_mib": {
+      "median": 32.02043151855469,
+      "p95": 32.02043151855469,
+      "unit": "mib",
+      "runs": 1
+    },
+    "size.macos_app_mib": {
+      "median": 34.62819957733154,
+      "p95": 34.62819957733154,
+      "unit": "mib",
+      "runs": 1
+    },
+    "size.macos_dmg_mib": {
+      "median": 16.12040424346924,
+      "p95": 16.12040424346924,
+      "unit": "mib",
+      "runs": 1
+    },
+    "size.macos_wsh_mib": {
+      "median": 0.6310577392578125,
+      "p95": 0.6310577392578125,
+      "unit": "mib",
+      "runs": 1
+    },
+    "size.server_image_mib": {
+      "median": 242.18773651123047,
+      "p95": 242.18773651123047,
+      "unit": "mib",
+      "runs": 1
+    },
+    "size.windows_setup_mib": {
+      "median": 13.323495864868164,
+      "p95": 13.323495864868164,
+      "unit": "mib",
+      "runs": 1
+    }
+  }
+}
