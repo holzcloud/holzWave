@@ -6,7 +6,7 @@
 // that are never filled in again; they go to the core and from there to the system keychain. Every string goes in with
 // `textContent`. While the popover is open it takes the keys (the key handler stack).
 import { registerAction } from "./actions.js";
-import { backend, call } from "./bridge.js";
+import { backend, call, listen } from "./bridge.js";
 import { armed, armedWords, chipParts, el, loadStyles, setAttr, setText } from "./dom.js";
 import { pushKeyHandler } from "./keystack.js";
 import { clearReason, reasonOf, showReason } from "./reasons.js";
@@ -19,6 +19,7 @@ import {
 } from "./syncstate.js";
 import { STRINGS, syncLine } from "./vaultstate.js";
 import type { SyncStatus, Transport } from "./syncstate.js";
+import { singleFlight } from "./wake.js";
 
 /**
  * What the state line of the popover says: a plain line, or the reason of a failure. A failure is its code (docs/design.md 6.37): the
@@ -83,14 +84,18 @@ function draw(): void {
   onChange();
 }
 
-/** Ask the core for the state. */
-export async function refreshSync(): Promise<SyncStatus> {
+const ask = singleFlight(async () => {
   try {
     status = readSync(await call<unknown>("sync_status"));
   } catch {
     status = OFF;
   }
   draw();
+});
+
+/** Ask the core for the state: on load, on `sync-changed` and where the page needs it now. Never on a clock. */
+export async function refreshSync(): Promise<SyncStatus> {
+  await ask();
   return status;
 }
 
@@ -519,6 +524,7 @@ export async function initSync(changed: () => void): Promise<void> {
       else void openSync();
     },
   });
+  // Listen before the first ask, so that a change in between is not missed.
+  await listen<null>("sync-changed", () => void refreshSync());
   await refreshSync();
-  setInterval(() => void refreshSync(), 5000);
 }

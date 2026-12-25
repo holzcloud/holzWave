@@ -2036,7 +2036,8 @@
       "command-end",
       "integration",
       "host-key-prompt",
-      "host-key-prompt-end"
+      "host-key-prompt-end",
+      "sync-changed"
     ],
     "pane-exit": [
       {

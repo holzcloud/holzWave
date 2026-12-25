@@ -56,7 +56,7 @@ test("the view has exactly the documented keys at every level", () => {
 });
 
 test("the event names and the title, cwd and pane-exit payloads are pinned", () => {
-  assert.deepEqual(golden.events.names, ["frame", "layout", "title", "cwd", "pane-exit", "settings", "incoming-drop", "drag-hover", "drag-end", "ai", "ai-ask", "history-open", "login-prompt", "login-prompt-end", "bell", "command-end", "integration", "host-key-prompt", "host-key-prompt-end"]);
+  assert.deepEqual(golden.events.names, ["frame", "layout", "title", "cwd", "pane-exit", "settings", "incoming-drop", "drag-hover", "drag-end", "ai", "ai-ask", "history-open", "login-prompt", "login-prompt-end", "bell", "command-end", "integration", "host-key-prompt", "host-key-prompt-end", "sync-changed"]);
   // The program in a pane rang the bell: the id of the pane and nothing else.
   assert.deepEqual(golden.events.bell, { pane: 3 });
   // A command ended in a pane: the id and the OSC 133 status (a number or null), nothing of the command or its output.
@@ -375,7 +375,7 @@ test("the question about a new host key has its events and its command pinned", 
 
 test("the ai events and the nineteen ai commands are pinned", () => {
   // One event of a chat turn, flat, for every window: the page routes it by conversation.
-  assert.deepEqual(golden.events.names.slice(-10, -8), ["ai", "ai-ask"]);
+  assert.deepEqual(golden.events.names.filter((n) => n === "ai" || n === "ai-ask"), ["ai", "ai-ask"]);
   assert.deepEqual(keys(golden.events.ai), ["conversation", "kind", "seq", "text", "turn"]);
   assert.deepEqual(Object.keys(golden.events.ai), ["conversation", "kind", "seq", "text", "turn"].sort(), "the golden is written key-sorted");
   // A request of `wsh ai` that waits for the person: the card for the window of the pane, flat, and nothing but the
@@ -1019,7 +1019,7 @@ test("the integration commands take facts only", () => {
 });
 
 test("the integration event is small: five members, absent ones null, every window", () => {
-  assert.equal(golden.events.names.at(-3), "integration");
+  assert.ok(golden.events.names.includes("integration"));
   const events = golden.events.integration;
   assert.equal(events.length, 4);
   for (const event of events) assert.deepEqual(keys(event), ["code", "kind", "pane", "seq", "tool"]);

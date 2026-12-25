@@ -573,6 +573,7 @@ mod protocol {
                 known_types: vec!["ecdsa-sha2-nistp256".into()],
             },
             Out::HostKeyPromptEnd { id: "0123456789abcdef0123456789abcdef".into(), outcome: PromptEnd::Answered },
+            Out::SyncChanged,
         ];
         let names: Vec<&str> = events.iter().map(Out::name).collect();
         let payload = |i: usize| to_value(&events[i]);

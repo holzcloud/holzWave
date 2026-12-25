@@ -173,6 +173,9 @@ struct Before {
     parked: bool,
 }
 
+/// What a [`SyncRuntime`] tells that its view changed.
+pub type Notifier = Arc<dyn Fn() + Send + Sync>;
+
 pub struct SyncRuntime {
     dir: PathBuf,
     secrets: Arc<dyn SecretStore>,
@@ -183,6 +186,8 @@ pub struct SyncRuntime {
     run_lock: Mutex<()>,
     /// Applies the downloads the app does not own right after a run; bound by the core that owns this runtime.
     applier: OnceLock<Applier>,
+    /// Told when the view changed; bound by the core that owns this runtime.
+    notifier: OnceLock<Notifier>,
     /// The link to the server, for the server transport.
     server: Arc<ServerRuntime>,
 }
@@ -199,13 +204,19 @@ impl SyncRuntime {
             ..SyncView::default()
         };
         let view = SyncView { state: if view.configured { "idle" } else { "off" }, ..view };
-        Self { dir, secrets, view: Mutex::new(view), run_lock: Mutex::new(()), applier: OnceLock::new(), server }
+        Self { dir, secrets, view: Mutex::new(view), run_lock: Mutex::new(()), applier: OnceLock::new(), notifier: OnceLock::new(), server }
     }
 
     /// Set the step that applies the downloads of the files the app does not own. Once; a second call is ignored. The
     /// closure should hold a weak reference to the core, so the runtime never keeps the core alive.
     pub fn bind_applier(&self, applier: Applier) {
         let _ = self.applier.set(applier);
+    }
+
+    /// Set what is told that the view changed. Once; a second call is ignored. It is called with no lock of this runtime
+    /// held (the lock of a run may be held), so it may ask for the view; it must return quickly.
+    pub fn bind_notifier(&self, notifier: Notifier) {
+        let _ = self.notifier.set(notifier);
     }
 
     fn read_account(dir: &std::path::Path) -> Option<Account> {
@@ -225,8 +236,17 @@ impl SyncRuntime {
         lock(&self.view).clone()
     }
 
+    /// Every write of the view goes through here, so that every change is announced.
     fn set(&self, f: impl FnOnce(&mut SyncView)) {
-        f(&mut lock(&self.view));
+        let changed = {
+            let mut view = lock(&self.view);
+            let before = view.clone();
+            f(&mut view);
+            *view != before
+        };
+        if changed && let Some(notify) = self.notifier.get() {
+            notify();
+        }
     }
 
     /// Everything a change of the account could lose, taken before it is made, so that a run that fails puts it all back.
@@ -672,6 +692,25 @@ mod tests {
     fn applied(names: &[&str], kept: &[&str], skipped: &[&str]) -> Promoted {
         let own = |names: &[&str]| names.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>();
         Promoted { applied: own(names), kept: own(kept), skipped: own(skipped), ..Promoted::default() }
+    }
+
+    #[test]
+    fn a_change_of_the_view_is_announced_once_and_the_same_value_not_at_all() {
+        let (rt, _secrets, _dir) = runtime("announce");
+        let rt = Arc::new(rt);
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let (weak, counted) = (Arc::downgrade(&rt), calls.clone());
+        rt.bind_notifier(Arc::new(move || {
+            // Asks for the view, as the page will: a lock held by the caller would deadlock here.
+            let state = weak.upgrade().map(|rt| rt.view().state);
+            assert!(state.is_some());
+            counted.fetch_add(1, Ordering::SeqCst);
+        }));
+        rt.set(|v| v.state = "syncing");
+        rt.set(|v| v.state = "syncing");
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        rt.set(|v| v.state = "idle");
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
     }
 
     /// A runtime whose applier answers `promoted` and counts its calls.

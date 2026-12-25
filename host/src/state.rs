@@ -514,6 +514,8 @@ pub enum Out {
     /// Something the integrations show has changed (a selection, the tools, the profiles, a pane that holds the last words
     /// of its tool). Small, for every window: the page asks for the data the word names.
     Integration(IntegrationEvent),
+    /// The state of the sync changed. No state in it, for every window: the page asks `sync_status`.
+    SyncChanged,
     /// The application is to end now: the layout is on disk and every shell has been asked to close.
     Exit,
 }
@@ -541,6 +543,7 @@ impl Out {
             Out::HostKeyPrompt { .. } => "host-key-prompt",
             Out::HostKeyPromptEnd { .. } => "host-key-prompt-end",
             Out::Integration(_) => "integration",
+            Out::SyncChanged => "sync-changed",
             Out::Exit => "exit",
         }
     }
@@ -673,7 +676,7 @@ impl Serialize for Out {
             }
             .serialize(serializer),
             Out::Integration(event) => event.serialize(serializer),
-            Out::Exit => serializer.serialize_unit(),
+            Out::SyncChanged | Out::Exit => serializer.serialize_unit(),
         }
     }
 }
@@ -1434,6 +1437,12 @@ impl AppCore {
             // The sync applies what the app does not own right after a run, through the same weak reference.
             let weak = me.clone();
             sync.bind_applier(Arc::new(move || weak.upgrade().map(|core| core.apply_synced()).unwrap_or_default()));
+            let weak = me.clone();
+            sync.bind_notifier(Arc::new(move || {
+                if let Some(core) = weak.upgrade() {
+                    core.sink.send(Target::All, Out::SyncChanged);
+                }
+            }));
             AppCore {
                 dir,
                 windows,
@@ -5444,6 +5453,21 @@ mod tests {
             }
             let _ = std::fs::remove_dir_all(&self.0);
         }
+    }
+
+    // ---- changes are announced, so that no page has to poll -------------------------------------------------------
+
+    #[test]
+    fn a_change_of_the_sync_state_is_sent_to_every_window() {
+        let dir = Scratch::new("sync-changed");
+        std::fs::write(dir.0.join("sync.json"), r#"{"endpoint":"https://cloud.example/dav","user":"holz"}"#).expect("account");
+        let rec = Arc::new(Recorder::default());
+        let core = AppCore::new(dir.0.clone(), rec.clone(), ShellSpec::default());
+        dir.attach(&core);
+        assert!(core.sync_status().configured);
+        core.sync_off();
+        let sent: Vec<Target> = lock(&rec.log).iter().filter(|(_, out)| *out == Out::SyncChanged).map(|(to, _)| to.clone()).collect();
+        assert_eq!(sent, vec![Target::All]);
     }
 
     // ---- the notes of the layout and session repair: file names, never the folder ---------------------------------
