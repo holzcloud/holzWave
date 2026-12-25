@@ -153,7 +153,7 @@ test("a clearly better run is listed as better and does not fail", () => {
 });
 
 test("the tolerance table is the one place that holds the numbers", () => {
-  assert.deepEqual(Object.keys(TOLERANCE).sort(), ["mib", "mib_s", "ms"]);
+  assert.deepEqual(Object.keys(TOLERANCE).sort(), ["fps", "mib", "mib_s", "ms", "per_s", "percent"]);
   assert.deepEqual(TOLERANCE.ms, { factor: 1.5, slack: 0.1, better: "lower" });
   assert.deepEqual(TOLERANCE.mib_s, { factor: 0.5, slack: 0, better: "higher" });
   assert.deepEqual(TOLERANCE.mib, { factor: 1.5, slack: 4, better: "lower" });
@@ -464,7 +464,8 @@ function everyString(value, out = []) {
 
 test("every perf/*.json of the tree has the allowlisted keys, valid metrics and no personal data", () => {
   const dir = `${root}perf/`;
-  const files = existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".json")) : [];
+  // The records only: a subfolder such as perf/budgets/ is not read, its files have another form.
+  const files = existsSync(dir) ? readdirSync(dir, { withFileTypes: true }).filter((f) => f.isFile() && f.name.endsWith(".json")).map((f) => f.name) : [];
   for (const file of files) {
     const doc = JSON.parse(readFileSync(`${dir}${file}`, "utf8"));
     assert.deepEqual(Object.keys(doc).filter((k) => !BASELINE_KEYS.includes(k)), [], `${file}: a key outside the allowlist`);
@@ -472,7 +473,9 @@ test("every perf/*.json of the tree has the allowlisted keys, valid metrics and 
     for (const [name, m] of Object.entries(doc.metrics)) {
       assert.deepEqual(Object.keys(m).sort(), ["median", "p95", "runs", "unit"], `${file}: ${name}`);
       for (const key of ["median", "p95"]) {
-        assert.ok(typeof m[key] === "number" && Number.isFinite(m[key]) && m[key] > 0, `${file}: ${name} ${key}`);
+        // An idle app may measure zero CPU or zero wake-ups; every other figure is above zero.
+        const zeroAllowed = m.unit === "percent" || m.unit === "per_s";
+        assert.ok(typeof m[key] === "number" && Number.isFinite(m[key]) && (m[key] > 0 || (zeroAllowed && m[key] === 0)), `${file}: ${name} ${key}`);
       }
       assert.ok(Number.isInteger(m.runs) && m.runs >= 1, `${file}: ${name} runs`);
       assert.ok(Object.hasOwn(TOLERANCE, m.unit), `${file}: ${name} unit`);

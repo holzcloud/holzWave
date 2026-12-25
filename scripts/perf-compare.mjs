@@ -12,6 +12,9 @@
 //   time (ms)          worse when the median is more than  baseline * 1.5 + 0.1 ms
 //   throughput (mib_s) worse when the median is less than  baseline * 0.5
 //   memory (mib)       worse when the median is more than  baseline * 1.5 + 4 MiB
+//   CPU (percent)      worse when the median is more than  baseline * 1.5 + 1 percent of one core
+//   wake-ups (per_s)   worse when the median is more than  baseline * 1.5 + 5 per second
+//   frames (fps)       worse when the median is less than  baseline * 0.5
 //
 // `--scope` is a comma separated list of name prefixes that says which metrics the run was meant to measure; a baseline
 // metric outside it is `not-measured` and does not fail. Inside the scope a metric that the run lacks, a unit that differs
@@ -22,7 +25,8 @@
 // `--percent <n>` is a second, strict mode: the owner's 10 % rule for a change of the terminal engine (`--percent 10`). It
 // compares two records of the same machine on the medians. The loss of a metric is how much slower, smaller in throughput
 // or larger in memory the second record is, in percent of the first, with no factor and no slack. A loss above n is
-// `worse`, up to and including n is `ok`, and a metric that only one record has, or whose unit differs, is `cannot-judge`.
+// `worse`, up to and including n is `ok`, and a metric that only one record has, whose unit differs, or whose first value
+// is zero (a loss in percent of nothing) is `cannot-judge`.
 // It judges every metric, or with `--scope` every metric of the named prefixes: a run that measured only a part says which,
 // the rest is `not-measured`, and a scope with no metric in it fails. It takes no `--skip`. Its lines read
 // `<verdict> <name> <baseline> -> <current> (loss <percent> %)`, a gain as a negative loss. The tolerance table above is
@@ -34,12 +38,16 @@
 
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { isFigure } from "./perf-collect.mjs";
 
 /** Per unit: the factor and the slack of the limit, and which direction is better. */
 export const TOLERANCE = {
   ms: { factor: 1.5, slack: 0.1, better: "lower" },
   mib_s: { factor: 0.5, slack: 0, better: "higher" },
   mib: { factor: 1.5, slack: 4, better: "lower" },
+  percent: { factor: 1.5, slack: 1, better: "lower" },
+  per_s: { factor: 1.5, slack: 5, better: "lower" },
+  fps: { factor: 0.5, slack: 0, better: "higher" },
 };
 
 const positiveFinite = (v) => typeof v === "number" && Number.isFinite(v) && v > 0;
@@ -51,7 +59,7 @@ function checkSet(set, what) {
   for (const [name, m] of Object.entries(set.metrics)) {
     if (m === null || typeof m !== "object") throw new TypeError(`${what}: ${name} is not an object`);
     if (typeof m.unit !== "string" || !Object.hasOwn(TOLERANCE, m.unit)) throw new TypeError(`${what}: ${name} has an unknown unit`);
-    if (!positiveFinite(m.median)) throw new TypeError(`${what}: median of ${name} is not a positive finite number`);
+    if (!isFigure(m.median, m.unit)) throw new TypeError(`${what}: median of ${name} is not a positive finite number`);
   }
 }
 
@@ -136,7 +144,7 @@ export function comparePercent(baseline, run, limitPercent, { scope = [""] } = {
       results.push({ name, verdict: "not-measured", baseline: b?.median ?? null, current: null, loss: null });
       continue;
     }
-    if (b === null || r === null || b.unit !== r.unit) {
+    if (b === null || r === null || b.unit !== r.unit || b.median === 0) {
       results.push({ name, verdict: "cannot-judge", baseline: b?.median ?? null, current: r?.median ?? null, loss: null });
       continue;
     }
