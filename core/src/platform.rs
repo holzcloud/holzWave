@@ -15,7 +15,6 @@
 //! - [`search_dirs`], [`candidate_names`], [`is_absolute_path`] and [`join_path`]: the lookup of a program by name, shared
 //!   by the shell lookup and the detector of the integrations.
 
-use std::time::Duration;
 
 use crate::winshell::powershell_integration_args;
 
