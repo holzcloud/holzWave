@@ -239,6 +239,8 @@ pub struct Grant {
     user_code: String,
     open_url: String,
     expires_in: u64,
+    /// When the stated life is over: from then on the sign-in is expired here, whatever the server answers.
+    ends: Instant,
     wait: Wait,
 }
 
@@ -436,16 +438,20 @@ impl Client {
         let expires_in = in_range(raw.expires_in, MAX_LIFE)?;
         let interval = in_range(raw.interval, MAX_INTERVAL)?;
         let open_url = format!("{}/#device={}", self.origin.to_text(), raw.user_code);
-        Ok(Grant { client: self.clone(), device_code, user_code: std::mem::take(&mut raw.user_code), open_url, expires_in, wait: Wait::new(interval, now) })
+        Ok(Grant { client: self.clone(), device_code, user_code: std::mem::take(&mut raw.user_code), open_url, expires_in, ends: now + Duration::from_secs(expires_in), wait: Wait::new(interval, now) })
     }
 
     /// Asks how the sign-in went. A poll that comes before the interval is over is not sent: the answer is [`Poll::Pending`].
+    /// Once the stated life of the sign-in is over the answer is [`Poll::Expired`], without a request.
     pub fn poll(&self, grant: &mut Grant) -> Result<Poll, SignInError> {
         self.poll_at(grant, Instant::now())
     }
 
     /// [`Client::poll`] at a given instant.
     pub fn poll_at(&self, grant: &mut Grant, now: Instant) -> Result<Poll, SignInError> {
+        if now >= grant.ends {
+            return Ok(Poll::Expired);
+        }
         if !grant.wait.ready_in(now).is_zero() {
             return Ok(Poll::Pending);
         }
@@ -1018,6 +1024,7 @@ mod tests {
             user_code: "BCDF-GHJK".into(),
             open_url: String::new(),
             expires_in: 600,
+            ends: t0 + Duration::from_secs(600),
             wait: Wait::new(5, t0),
         };
         (client, grant, t0)
@@ -1025,6 +1032,18 @@ mod tests {
 
     fn poll_reply(body: &str) -> Peer {
         Peer::answering(http("200 OK", "", body))
+    }
+
+    #[test]
+    fn a_sign_in_past_its_stated_life_is_expired_without_a_request_whatever_the_server_would_say() {
+        let peer = poll_reply(r#"{"state":"pending"}"#);
+        let (client, mut grant, t0) = a_grant_at(&peer);
+        assert!(matches!(client.poll_at(&mut grant, t0 + Duration::from_secs(594)).unwrap(), Poll::Pending));
+        assert_eq!(peer.requests(), 1);
+        for past in [600, 601, 4000] {
+            assert!(matches!(client.poll_at(&mut grant, t0 + Duration::from_secs(past)).unwrap(), Poll::Expired), "{past} s");
+        }
+        assert_eq!(peer.requests(), 1, "nothing was asked once the life was over");
     }
 
     #[test]
