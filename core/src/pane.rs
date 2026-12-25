@@ -728,6 +728,8 @@ enum Control {
     SetOptionAsAlt(bool),
     /// Whether pictures may animate: the page's reduced-motion fact, handed to the engine.
     SetImageAnimation(bool),
+    /// The process became full of pictures while this pane holds some: it gives them up if it holds more than its share.
+    ImagePressure,
     Select(SelectOp),
     SelectionText(Sender<Result<Option<String>>>),
     /// Read a region of the text; the engine's answer travels back over `reply`.
@@ -1833,6 +1835,11 @@ impl<E: TerminalEngine, S: FnMut(PaneEvent)> Actor<E, S> {
                     self.image_due = None;
                 }
             }
+            Control::ImagePressure => {
+                if self.engine.relieve_if_pressed() {
+                    self.dirty = true;
+                }
+            }
             Control::Select(op) => {
                 if self.engine.select(op).is_ok() {
                     self.selecting = !matches!(op, SelectOp::Clear);
@@ -2305,6 +2312,13 @@ fn engine_main<E, F, S>(
         let _ = pty.close();
         return fail(&mut sink, &queue, Error::Io(e));
     }
+
+    // A pane that prints nothing would keep its pictures for good: it is woken when the process is full, and only then.
+    let mut engine = engine;
+    let pressed = queue.clone();
+    engine.watch_image_pressure(Arc::new(move || {
+        pressed.push_control_over(Control::ImagePressure, |last| matches!(last, Control::ImagePressure));
+    }));
 
     let mut actor = Actor {
         engine,

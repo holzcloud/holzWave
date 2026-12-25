@@ -10,8 +10,8 @@
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr::NonNull;
-use std::sync::OnceLock;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 use std::alloc::{AllocError, Allocator as RustAllocator, Global, Layout};
 
@@ -167,6 +167,51 @@ pub fn reset_process_image_peak() {
     PROCESS_PEAK.store(PROCESS_LIVE.load(Ordering::Relaxed), Ordering::Relaxed);
 }
 
+/// What a pane hands in to be told that the process became full of pictures ([`watch_pressure`]).
+pub type Nudge = dyn Fn() + Send + Sync;
+
+/// Whether the process is full and the panes were told; cleared when there is room for a pane again, so they are told
+/// once each time it fills up.
+static PRESSED: AtomicBool = AtomicBool::new(false);
+/// The process filled up and nobody was told yet ([`announce_pressure`]).
+static PRESSURE_NEW: AtomicBool = AtomicBool::new(false);
+/// The allocator of every watched engine and how its pane is reached.
+static WATCHERS: Mutex<Vec<(&'static BoundedAlloc, Weak<Nudge>)>> = Mutex::new(Vec::new());
+
+/// Note that the process is full. Called from inside an allocation, so it only sets two flags.
+fn note_pressure() {
+    if !PRESSED.swap(true, Ordering::Relaxed) {
+        PRESSURE_NEW.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Ask for `nudge` to be called when the process becomes full while `alloc` holds pictures. A pane that prints nothing
+/// is not looked at otherwise, and could keep what it holds for good. It is held weakly: the engine keeps it alive.
+pub(crate) fn watch_pressure(alloc: &'static BoundedAlloc, nudge: &Arc<Nudge>) {
+    let mut watchers = WATCHERS.lock().unwrap_or_else(PoisonError::into_inner);
+    watchers.retain(|(_, nudge)| nudge.strong_count() > 0);
+    watchers.push((alloc, Arc::downgrade(nudge)));
+}
+
+/// Tell the panes that hold pictures that the process filled up, if it did since the last time. Not called from inside
+/// an allocation: the calls go to other panes' queues.
+pub(crate) fn announce_pressure() {
+    if !PRESSURE_NEW.swap(false, Ordering::Relaxed) {
+        return;
+    }
+    let holding: Vec<Arc<Nudge>> = {
+        let watchers = WATCHERS.lock().unwrap_or_else(PoisonError::into_inner);
+        watchers
+            .iter()
+            .filter(|(alloc, _)| alloc.memory().live >= REFUSE_FROM_BYTES)
+            .filter_map(|(_, nudge)| nudge.upgrade())
+            .collect()
+    };
+    for nudge in holding {
+        nudge();
+    }
+}
+
 /// Take `size` bytes into the process count, or say no when a big request would pass the process cap.
 fn reserve_process(size: usize) -> bool {
     let mut live = PROCESS_LIVE.load(Ordering::Relaxed);
@@ -174,11 +219,15 @@ fn reserve_process(size: usize) -> bool {
         let after = live.saturating_add(size);
         if size >= REFUSE_FROM_BYTES && after > image_process_cap() {
             PROCESS_REFUSED.fetch_add(1, Ordering::Relaxed);
+            note_pressure();
             return false;
         }
         match PROCESS_LIVE.compare_exchange_weak(live, after, Ordering::Relaxed, Ordering::Relaxed) {
             Ok(_) => {
                 PROCESS_PEAK.fetch_max(after, Ordering::Relaxed);
+                if after > image_process_cap() {
+                    note_pressure();
+                }
                 return true;
             }
             Err(seen) => live = seen,
@@ -195,6 +244,8 @@ impl ProcessMember {
     pub(crate) fn join(image_bytes: u64) -> Self {
         PROCESS_LARGEST_LIMIT.fetch_max(image_bytes, Ordering::Relaxed);
         PROCESS_ENGINES.fetch_add(1, Ordering::Relaxed);
+        // A new engine makes every share smaller: the panes are told again when the process is next full.
+        PRESSED.store(false, Ordering::Relaxed);
         Self
     }
 }
@@ -361,7 +412,10 @@ impl BoundedAlloc {
 
     /// Take a freed or failed request out of the count again.
     fn give_back(&self, size: usize) {
-        PROCESS_LIVE.fetch_sub(size, Ordering::Relaxed);
+        let live = PROCESS_LIVE.fetch_sub(size, Ordering::Relaxed).saturating_sub(size);
+        if PRESSED.load(Ordering::Relaxed) && live <= image_process_cap().saturating_sub(largest_pane_bound()) {
+            PRESSED.store(false, Ordering::Relaxed);
+        }
         self.live.fetch_sub(size, Ordering::Relaxed);
         if size < REFUSE_FROM_BYTES {
             self.small.fetch_sub(size, Ordering::Relaxed);

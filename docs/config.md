@@ -145,8 +145,9 @@ All panes of one running app (on a server: of one person's worker) also share on
 setting any of them was started with, plus 64 MiB, which is 384 MiB at the default. Four panes can each keep a picture of
 the size of the setting; a fifth such picture does not fit. A picture that would pass the bound is refused with an error to
 the program that sent it, and that pane drops the pictures it keeps, as above. While the bound is reached, a pane that
-holds more than its share (the bound divided by the number of panes) also drops its pictures the next time its program
-writes something; a pane under its share keeps them, and a pane that writes nothing is left alone. A picture under 64 KiB
+holds more than its share (the bound divided by the number of panes) also drops its pictures: a pane whose program
+writes something at its next output, and a pane that prints nothing when the bound is reached, which wakes it once. A pane
+under its share keeps them. While the bound is nearly reached, output is read in small pieces. A picture under 64 KiB
 is never refused, so many panes full of small pictures can go past the bound until each is checked. Past the bound plus
 the bound of one more pane (576 MiB at the default), every pane that writes drops its pictures, whatever its share.
 

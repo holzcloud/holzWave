@@ -1262,6 +1262,8 @@ pub struct GhosttyEngine {
     last_images: Option<(u64, (u32, u32))>,
     /// The allocator of `terminal`: its live bytes and its bound.
     image_alloc: &'static BoundedAlloc,
+    /// Keeps the call of [`TerminalEngine::watch_image_pressure`] alive as long as the engine.
+    pressure_nudge: Option<std::sync::Arc<images::Nudge>>,
     /// The image limit this engine was made with, which a drop of the stored pictures puts back.
     image_bytes: u64,
     /// How many refusals the allocator had counted at the last drop of the stored pictures (or at the start).
@@ -1396,6 +1398,7 @@ impl GhosttyEngine {
             image_iter: ImageIterator::new().map_err(eng)?,
             last_images: None,
             image_alloc,
+            pressure_nudge: None,
             image_bytes,
             refused_seen: 0,
             images_off: false,
@@ -2145,6 +2148,23 @@ impl GhosttyEngine {
 }
 
 impl TerminalEngine for GhosttyEngine {
+    fn watch_image_pressure(&mut self, nudge: std::sync::Arc<images::Nudge>) {
+        images::watch_pressure(self.image_alloc, &nudge);
+        self.pressure_nudge = Some(nudge);
+    }
+
+    fn relieve_if_pressed(&mut self) -> bool {
+        let own = self.image_alloc.memory();
+        let process = images::process_image_memory();
+        let refused_since = process.refused != self.process_refused_seen;
+        self.process_refused_seen = process.refused;
+        if self.images_off || !images::needs_process_relief(own.live, &process, images::largest_pane_bound(), refused_since) {
+            return false;
+        }
+        self.relieve_images();
+        true
+    }
+
     fn feed(&mut self, bytes: &[u8]) {
         // The end of a command with its status, read from the same bytes (the library reports no status).
         let queue = &self.events;
@@ -2179,6 +2199,8 @@ impl TerminalEngine for GhosttyEngine {
             }
         }
         self.reply_cap.set(None);
+        // What other panes hold may be what filled the process: the idle ones among them are told.
+        images::announce_pressure();
         if let Some(anchor) = self.search.as_mut().and_then(|active| active.anchor.as_mut()) {
             anchor.fed = true;
         }

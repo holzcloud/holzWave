@@ -361,8 +361,8 @@ What the cap bounds is the pictures a pane keeps. It does not bound everything:
 - All panes of one person's worker share one bound: five times the largest number any of them was started with, plus
   64 MiB, which is 384 MiB at the default cap, however many of the `workers.max_panes` (64 by default) are open. A picture
   that would pass it is refused with an error to the program and that pane drops its pictures; while the bound is reached,
-  a pane that holds more than its share (the bound divided by the number of panes) drops its pictures when its program
-  next writes something. Pictures under 64 KiB are never refused, so panes full of small ones can go past the bound until
+  a pane that holds more than its share (the bound divided by the number of panes) drops its pictures, at the next output
+  of its program or, when it prints nothing, as the bound is reached. Pictures under 64 KiB are never refused, so panes full of small ones can go past the bound until
   each is checked; past the bound plus one more pane's bound (576 MiB at the default), every pane that writes drops its
   pictures. A server holds one such bound for each person whose worker runs, so lower `workers.max_image_mib` for a server
   that many people share.

@@ -13,7 +13,7 @@
 
 mod kitty_support;
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier, Mutex, MutexGuard};
 
 use holzwave_core::images::{ImageMemory, ProcessImageMemory, process_image_memory, reset_process_image_peak};
@@ -397,6 +397,34 @@ fn zeros(id: u32, width: u32, height: u32) -> Vec<u8> {
     chunked(&format!("a=T,f=32,o=z,s={width},v={height},i={id},q=2,C=1"), &data, CHUNK_CHARS).concat()
 }
 
+#[test]
+fn a_pane_is_told_once_when_the_process_fills_up_and_never_below_the_cap() {
+    let _serial = serial();
+    let told = Arc::new(AtomicUsize::new(0));
+    let mut first = engine(LIMIT);
+    let counter = told.clone();
+    first.watch_image_pressure(Arc::new(move || {
+        counter.fetch_add(1, Ordering::Relaxed);
+    }));
+    assert_eq!(fill_both_screens(&mut first), 0);
+
+    let refused_before = process_image_memory().refused;
+    let mut others: Vec<_> = (0..8).map(|_| engine(LIMIT)).collect();
+    for other in &mut others {
+        assert_eq!(told.load(Ordering::Relaxed), 0, "nothing is said while there is room");
+        fill_both_screens(other);
+        if process_image_memory().refused > refused_before {
+            break;
+        }
+    }
+    assert!(process_image_memory().refused > refused_before, "the process was never full");
+    assert_eq!(told.load(Ordering::Relaxed), 1);
+    for other in &mut others {
+        fill_both_screens(other);
+    }
+    assert_eq!(told.load(Ordering::Relaxed), 1, "once for each time the process fills up");
+}
+
 /// One read of a pane can hold a great many compressed pictures. While the process is full they are read in small pieces,
 /// so that the pane is asked to give up its pictures before the total has run far past the cap.
 #[test]
@@ -447,4 +475,115 @@ fn one_read_of_small_compressed_pictures_hardly_passes_a_full_process() {
     println!("ONE READ: {} bytes, live before {}, peak {} (cap {CAP})", read.len(), before.live, after.peak);
     assert!(after.peak <= CAP + MIB, "the read passed the cap by {} bytes", after.peak.saturating_sub(CAP));
     assert_eq!(reader.image_memory().relieved, 1);
+}
+
+/// What a real pane sends to its page, as far as pictures go.
+#[cfg(unix)]
+mod idle_panes {
+    use std::time::{Duration, Instant};
+
+    use holzwave_core::pane::{PaneEvent, PaneHandle, PaneSpec};
+
+    use super::*;
+
+    const WAIT: Duration = Duration::from_secs(60);
+
+    #[derive(Clone, Default)]
+    struct Probe {
+        /// The number of placements of the newest list a frame carried.
+        placements: Arc<Mutex<usize>>,
+        text: Arc<Mutex<String>>,
+    }
+
+    impl Probe {
+        fn spawn(&self, id: u64, script: &str) -> PaneHandle {
+            let mut spec = PaneSpec::new("/bin/sh", 40, 10).args(["-c", script]);
+            spec.cell_px = (8, 16);
+            spec.image_bytes = LIMIT;
+            let (placements, text) = (self.placements.clone(), self.text.clone());
+            PaneHandle::spawn_ghostty(id, spec, move |event| {
+                if let PaneEvent::Frame(frame) = event {
+                    if let Some(list) = &frame.images {
+                        *placements.lock().unwrap() = list.len();
+                    }
+                    let mut text = text.lock().unwrap();
+                    for run in frame.changed.iter().flat_map(|row| row.runs.iter()) {
+                        text.push_str(&run.0);
+                    }
+                }
+            })
+            .expect("the pane starts")
+        }
+
+        fn placements(&self) -> usize {
+            *self.placements.lock().unwrap()
+        }
+
+        fn has_text(&self, needle: &str) -> bool {
+            self.text.lock().unwrap().contains(needle)
+        }
+    }
+
+    fn wait_until(mut done: impl FnMut() -> bool) -> bool {
+        let deadline = Instant::now() + WAIT;
+        while !done() {
+            if Instant::now() > deadline {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        true
+    }
+
+    /// Four panes fill the store and then print nothing. A fifth is refused its picture, the idle ones give up theirs,
+    /// and the fifth's next try is stored.
+    #[test]
+    fn idle_panes_give_up_their_pictures_when_another_pane_is_refused_for_them() {
+        let _serial = serial();
+        let dir = std::env::temp_dir().join(format!("holzwave-idle-pictures-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a folder");
+        let four: Vec<u8> = (1..=4).flat_map(|id| zeros(id, 1024, 1024)).collect();
+        std::fs::write(dir.join("held"), &four).expect("the held pictures");
+        // 12 MiB sent as they are: the buffer it arrives in peaks at more than twice that.
+        let big = vec![0u8; 2048 * 1536 * 4];
+        let big = chunked("a=T,f=32,s=2048,v=1536,i=9,q=2,C=1", &big, CHUNK_CHARS).concat();
+        std::fs::write(dir.join("big"), big).expect("the big picture");
+        let path = |name: &str| dir.join(name).to_string_lossy().into_owned();
+
+        let holding = format!(
+            "cat '{held}'; printf '\\033[?1049h'; cat '{held}'; printf 'held'; sleep 120",
+            held = path("held")
+        );
+        let holders: Vec<(Probe, PaneHandle)> = (1..=4)
+            .map(|id| {
+                let probe = Probe::default();
+                let pane = probe.spawn(id, &holding);
+                assert!(wait_until(|| probe.has_text("held")), "pane {id} did not print its pictures");
+                (probe, pane)
+            })
+            .collect();
+        assert!(holders.iter().all(|(probe, _)| probe.placements() == 4), "every holder shows its pictures");
+        let held = process_image_memory();
+        assert!(held.live > 120 * MIB, "{held:?}");
+
+        let asking = Probe::default();
+        let script = format!("cat '{big}'; printf 'first'; read line; cat '{big}'; printf 'second'; sleep 120", big = path("big"));
+        let fifth = asking.spawn(5, &script);
+        assert!(wait_until(|| asking.has_text("first")), "the fifth pane printed");
+        assert_eq!(asking.placements(), 0, "its picture was refused");
+        assert!(process_image_memory().refused > held.refused);
+
+        let emptied = || holders.iter().filter(|(probe, _)| probe.placements() == 0).count();
+        assert!(wait_until(|| emptied() >= 2), "idle panes kept their pictures: {:?}", process_image_memory());
+
+        fifth.text("\r".into()).expect("the pane takes input");
+        assert!(wait_until(|| asking.placements() == 1), "the picture was not stored: {:?}", process_image_memory());
+
+        fifth.close();
+        for (_, pane) in holders {
+            pane.close();
+        }
+        assert!(wait_until(|| process_image_memory().engines == 0), "the panes did not end");
+        std::fs::remove_dir_all(&dir).expect("removed");
+    }
 }

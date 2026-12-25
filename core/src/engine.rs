@@ -914,6 +914,16 @@ pub trait TerminalEngine {
         None
     }
 
+    /// Have `nudge` called, from the thread of any pane, when the process becomes full of pictures while this engine holds
+    /// some; the owner then calls [`TerminalEngine::relieve_if_pressed`] on the engine's thread. An engine without
+    /// images never calls it.
+    fn watch_image_pressure(&mut self, _nudge: std::sync::Arc<crate::images::Nudge>) {}
+
+    /// Drop the pictures when the process is full and this engine holds more than its share; `true` when it did.
+    fn relieve_if_pressed(&mut self) -> bool {
+        false
+    }
+
     /// Move the playing animations on to the frames that are due at `now_ms` (milliseconds on one clock that never
     /// goes back) and return when the next frame is due on that clock, or `None` when nothing is animating or
     /// animation is paused. The engine never calls this itself: the pane owns the clock.
