@@ -10,7 +10,8 @@
 // file, so the same lines work from a local run and from the log of a container run. A line that starts with `PERF {` is
 // parsed as JSON only (never evaluated) and must have exactly those five fields; any other line is ignored, which includes
 // the `PERF OK` and `PERF WORSE` verdict lines of the comparison. A log without a PERF line, a repeated name, a missing or
-// extra field and a value that is not a positive finite number are errors and never an empty pass.
+// extra field and a value that is not a positive finite number are errors and never an empty pass. The one exception is
+// zero in a unit of `MAY_BE_ZERO` (idle CPU and wake-ups): an app that does nothing measures zero.
 //
 // Exit status: 0 the run file is written, 2 an error (nothing is written). Node built-ins only.
 
@@ -23,7 +24,11 @@ const NAME = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/;
 const UNIT = /^[a-z][a-z_]*$/;
 const PREFIX = "PERF {";
 
-const positiveFinite = (v) => typeof v === "number" && Number.isFinite(v) && v > 0;
+/** The units in which zero is a measurement: CPU percent and events per second of an idle app. */
+export const MAY_BE_ZERO = new Set(["percent", "per_s"]);
+
+/** Whether `v` can be a figure of the unit: finite and above 0, or 0 where zero is a measurement. */
+export const isFigure = (v, unit) => typeof v === "number" && Number.isFinite(v) && (v > 0 || (v === 0 && MAY_BE_ZERO.has(unit)));
 
 function parseLine(text, lineNumber) {
   let o;
@@ -45,7 +50,7 @@ function parseLine(text, lineNumber) {
   if (typeof o.unit !== "string" || !UNIT.test(o.unit)) throw new Error(`line ${lineNumber}: bad unit for ${o.name}`);
   if (!Number.isInteger(o.runs) || o.runs < 1) throw new Error(`line ${lineNumber}: runs of ${o.name} is not a positive integer`);
   for (const key of ["median", "p95"]) {
-    if (!positiveFinite(o[key])) throw new Error(`line ${lineNumber}: ${key} of ${o.name} is not a positive finite number`);
+    if (!isFigure(o[key], o.unit)) throw new Error(`line ${lineNumber}: ${key} of ${o.name} is not a positive finite number`);
   }
   return { name: o.name, entry: { median: o.median, p95: o.p95, unit: o.unit, runs: o.runs } };
 }

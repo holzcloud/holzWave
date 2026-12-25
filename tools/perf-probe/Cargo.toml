@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: 2026 holzcloud.ch
+# SPDX-License-Identifier: GPL-3.0-only
+
+[package]
+name = "holzwave-perf-probe"
+description = "Reads CPU time, wake-ups and memory of an app and its helper processes, for the measurement command"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+# The system's process calls (libproc, rusage, mach timebase). The exact version the lock file already holds.
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "=0.2.191"

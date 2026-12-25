@@ -24,6 +24,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { availableParallelism, cpus } from "node:os";
 import { fileURLToPath } from "node:url";
+import { isFigure } from "./perf-collect.mjs";
 
 /** The only top-level keys of a baseline file. A unit test reads every `perf/*.json` against this list. */
 export const BASELINE_KEYS = ["date", "os", "arch", "cpu", "cores", "commit", "metrics"];
@@ -39,10 +40,10 @@ function copyMetrics(source, what) {
     for (const key of METRIC_KEYS) {
       if (m === null || typeof m !== "object" || !Object.hasOwn(m, key)) throw new TypeError(`${what}: ${name} lacks ${key}`);
     }
-    for (const key of ["median", "p95"]) {
-      if (typeof m[key] !== "number" || !Number.isFinite(m[key]) || m[key] <= 0) throw new TypeError(`${what}: ${key} of ${name} is not positive`);
-    }
     if (typeof m.unit !== "string" || !Number.isInteger(m.runs) || m.runs < 1) throw new TypeError(`${what}: ${name} has a bad unit or runs`);
+    for (const key of ["median", "p95"]) {
+      if (!isFigure(m[key], m.unit)) throw new TypeError(`${what}: ${key} of ${name} is not positive`);
+    }
     out[name] = { median: m.median, p95: m.p95, unit: m.unit, runs: m.runs };
   }
   return out;
@@ -115,15 +116,15 @@ export function parseMachine(text) {
 
 const uname = (flag) => execFileSync("uname", [flag], { encoding: "utf8" }).trim().toLowerCase();
 
-/** The facts about this machine that a baseline may carry. */
-function machineHeader() {
+/** The facts about this machine that a baseline may carry. `commit` is given where there is no git repository. */
+export function machineHeader({ commit } = {}) {
   return {
     date: new Date().toISOString().slice(0, 10),
     os: uname("-s"),
     arch: uname("-m"),
     cpu: (cpus()[0]?.model ?? uname("-m")).trim(),
     cores: availableParallelism(),
-    commit: execFileSync("git", ["rev-parse", "--short", "HEAD"], { encoding: "utf8" }).trim(),
+    commit: commit ?? execFileSync("git", ["rev-parse", "--short", "HEAD"], { encoding: "utf8" }).trim(),
   };
 }
 

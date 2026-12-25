@@ -378,6 +378,15 @@ const WORKSPACE_ALLOWLIST: &[(&str, &[Dependency])] = &[
         ],
     ),
     (
+        "holzwave-perf-probe",
+        &[(
+            "libc",
+            "the system's process calls (the process list, per-process CPU time, wake-ups and memory footprint, the mach \
+             time base) for the measurement command; std has none of them. The version the lock already holds, pinned, \
+             never part of a shipped build",
+        )],
+    ),
+    (
         "holzwave-apple-ai",
         &[
             (

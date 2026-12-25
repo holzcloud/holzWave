@@ -2421,6 +2421,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "holzwave-perf-probe"
+version = "0.0.2"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "holzwave-server"
 version = "0.0.2"
 dependencies = [
