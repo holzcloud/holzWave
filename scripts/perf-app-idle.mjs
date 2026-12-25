@@ -7,6 +7,7 @@
 
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { hasWebContent } from "./perf-app-memory.mjs";
 import { IDLE_STATES } from "./perf-app-metrics.mjs";
 
 export const needsPaint = true;
@@ -33,6 +34,8 @@ const COUNTERS = ["cpuMs", "idleWakeups", "interruptWakeups"];
  * last sample; a counter that goes back (a reused id) counts nothing.
  */
 export function windowFigures(samples) {
+  // Without the process that runs the page a quiet window would say nothing about the app.
+  if (!samples.every((s) => hasWebContent(s.processes))) throw new Error("a sample without a web content process");
   const seconds = (samples.at(-1).at - samples[0].at) / 1000;
   if (!(seconds > 0)) throw new Error("a measuring window of no length");
   const first = new Map();

@@ -4,7 +4,7 @@
 // value per launch, a locked screen measured as nothing, and harness lines that are repeated or lost refused.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { median, parseEvents, percentile, recordOf, runScenarios, sessionFactory } from "../../../scripts/perf-app.mjs";
@@ -40,10 +40,15 @@ test("a process that appears or ends inside a window counts from its first or to
   ]);
   assert.equal(figures.cpuPercent, (100 + 100 + 50) / 100);
   const reused = windowFigures([
-    { at: 0, processes: [proc(1, "app", 900)] },
-    { at: 1000, processes: [proc(1, "app", 10)] },
+    { at: 0, processes: [proc(1, "app", 900), proc(2, "webkit", 0)] },
+    { at: 1000, processes: [proc(1, "app", 10), proc(2, "webkit", 0)] },
   ]);
   assert.equal(reused.cpuPercent, 0, "never a negative difference");
+});
+
+test("a window without the web content process is no figure, not a quiet one", () => {
+  const alone = [proc(1, "app", 0)];
+  assert.throws(() => windowFigures([{ at: 0, processes: alone }, { at: 1000, processes: alone }]), /web content/);
 });
 
 test("median and nearest-rank p95 are those of the core's measurements", () => {
@@ -80,7 +85,7 @@ function fakeContext(dir, { locked = false, launches = 1, reached = () => 1 } = 
       writeFileSync(stdoutPath, events.map((e, i) => `HOLZPERF ${JSON.stringify({ ...e, seq: i + 1, t: now })}\n`).join(""));
       return { pid: 1 };
     },
-    processes: async () => [proc(1, "app", now / 100, (now / 1000) * 2)],
+    processes: async () => [proc(1, "app", now / 100, (now / 1000) * 2), proc(2, "webkit", 0)],
     deactivate: async () => said.push("deactivate"),
     stop: async () => said.push("stop"),
   };
@@ -165,4 +170,10 @@ test("the screen counts as locked unless the system says it is not, and only a .
   assert.equal(mayDelete("/a/ch.holzcloud.holzwave.perf"), true);
   assert.equal(mayDelete("/a/ch.holzcloud.holzwave"), false);
   assert.equal(mayDelete("/a/x.perf/inner"), false);
+});
+
+test("a record names the commit the measured app was built from, also with --no-build", () => {
+  const script = readFileSync(new URL("../../../scripts/perf-app.sh", import.meta.url), "utf8");
+  assert.match(script, /printf '%s\\n' "\$built" >target\/perf-app\/build-commit/);
+  assert.match(script, /HOLZWAVE_PERF_COMMIT=\$\(cat target\/perf-app\/build-commit\) node scripts\/perf-app\.mjs/);
 });

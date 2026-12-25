@@ -57,6 +57,8 @@ build_macos() {
     trap 'cp "$saved" "$manifest"; rm -f "$saved"' EXIT
     trap 'exit 130' INT TERM
     status=0
+    built=$(git rev-parse --short HEAD)
+    rm -f target/perf-app/build-commit
     {
         sh scripts/engine.sh build &&
             npm --prefix app ci &&
@@ -75,6 +77,7 @@ build_macos() {
         echo "perf-app: the measurement build failed" >&2
         return 2
     fi
+    printf '%s\n' "$built" >target/perf-app/build-commit
 }
 
 run_macos() {
@@ -83,7 +86,12 @@ run_macos() {
         return 2
     fi
     if [ "$build" = yes ]; then build_macos || return 2; fi
-    node scripts/perf-app.mjs $(part_options)
+    # The record names the commit the app was built from, not what HEAD is by now (--no-build).
+    if [ ! -f target/perf-app/build-commit ]; then
+        echo "perf-app: there is no measurement build of a known commit: run without --no-build" >&2
+        return 2
+    fi
+    HOLZWAVE_PERF_COMMIT=$(cat target/perf-app/build-commit) node scripts/perf-app.mjs $(part_options)
 }
 
 run_linux() {
