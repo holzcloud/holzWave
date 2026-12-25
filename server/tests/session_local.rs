@@ -255,7 +255,6 @@ impl World {
         let mut target = self.local.target(session).expect("a target");
         target.tail = tail;
         let mut spec = PaneSpec::new("remote", size.0, size.1);
-        spec.exit_poll = None;
         // The pane is held when its session ends, so that the last screen and the notice can be read.
         spec.linger = Some(Duration::from_secs(3600));
         spec.remote = Some(target);

@@ -288,7 +288,6 @@ impl Probe {
 /// A pane that shows `session` of the server `hub` talks to; held when its session ends, so that the end can be read.
 pub fn open_pane(hub: &Hub, session: u32, size: (u16, u16)) -> (PaneHandle, Probe) {
     let mut spec = PaneSpec::new("remote", size.0, size.1);
-    spec.exit_poll = None;
     spec.linger = Some(Duration::from_secs(3600));
     spec.remote = Some(RemoteTarget { session, tail: None, attach: Arc::new(hub.clone()) });
     let probe = Probe::default();
