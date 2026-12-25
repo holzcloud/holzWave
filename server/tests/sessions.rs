@@ -26,7 +26,7 @@ use holzwave_server::store::{Account, Role, Store, StoreError, Tx};
 use holzwave_server::supervisor::idle;
 use holzwave_server::supervisor::{AccountKey, AttachError, CtlError, Outbound, SubmitError, Supervisor, SupervisorSettings};
 use holzwave_server::wire::{
-    CmdFrame, Ctl, CtlOutcome, Evt, Frame, Key, MAX_PAYLOAD, Note, OpeningKey, Res, ResBody, SLOT_ID_BYTES, SlotKey, StoreState,
+    CmdFrame, Ctl, CtlOutcome, Evt, Frame, Key, MAX_PAYLOAD, Note, OpeningKey, Res, ResBody, SLOT_ID_BYTES, Ses, SlotKey, StoreState,
 };
 use holzwave_server::worker::runtime::WorkerMode;
 use holzwave_server::worker::secretstore::SlotKind;
@@ -1923,4 +1923,35 @@ fn canary_no_argument_key_event_body_or_hostile_frame_reaches_a_log_line_or_an_e
         assert!(!lower.contains(&CANARY.to_ascii_lowercase()), "the canary is in {what}: {text}");
         assert!(!lower.contains("c7c7c7c7"), "key bytes are in {what}: {text}");
     }
+}
+
+// ---- the queue of a device socket ----------------------------------------------------------------------------------------
+
+/// The most sessions whose lost stream a socket's queue remembers (`LOST_MOST` of the queue).
+const LOST_MOST: usize = 1024;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn queues_a_worker_that_names_ever_new_sessions_cannot_grow_a_device_socket_without_bound() {
+    let cap = 4096;
+    let settings = SupervisorSettings { socket_queue_bytes: cap, ..SupervisorSettings::default() };
+    let env = ScriptEnv::start_with(settings).await;
+    let (handle, rx) = env.supervisor.attach_device(one()).await.expect("a device socket");
+    let socket = handle.id();
+    let script = env.launcher.script(PATIENCE);
+    // Nothing reads the socket. Chunks for one session fill the stream's share, then every chunk names another session.
+    for seq in 0..4 {
+        script.send(Frame::Ses(Ses::Live { socket, session: 1, seq, bytes: vec![0; 1000] }));
+    }
+    for _round in 0..4 {
+        for session in 2..(LOST_MOST as u32 + 200) {
+            script.send(Frame::Ses(Ses::Live { socket, session, seq: 1, bytes: vec![0; 1000] }));
+        }
+    }
+    let mut client = Client::new(handle, rx);
+    // An event after the flood shows that the supervisor has read all of it.
+    script.send(Frame::Note(Note::StoreState(StoreState::Locked)));
+    wait_until("the flood to be read", || env.supervisor.store_state(one()).is_some()).await;
+    let queued = env.supervisor.account_stats(one()).queued_bytes;
+    assert!(queued <= cap + LOST_MOST * 32, "{queued} bytes wait for a socket with a queue of {cap}");
+    assert_eq!(client.close_code(PATIENCE).await, Some(1013), "a socket that lost more streams than it remembers is closed");
 }

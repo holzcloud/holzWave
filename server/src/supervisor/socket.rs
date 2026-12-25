@@ -77,12 +77,18 @@ pub(super) enum StreamPush {
     Lost,
     /// The stream of its session ended before; the chunk is dropped.
     Dropped,
+    /// The socket has lost as many streams as the queue keeps track of: the queue is closed, with a close message as the last one.
+    Overflow,
     /// The queue was closed already.
     Gone,
 }
 
 fn is_stream_of(ses: &Ses, session: u32) -> bool {
     matches!(ses, Ses::Snapshot { session: s, .. } | Ses::Live { session: s, .. } if *s == session)
+}
+
+fn is_resync_of(item: &Outbound, session: u32) -> bool {
+    matches!(item, Outbound::Ses(ses) if matches!(**ses, Ses::Event { session: s, event: SesEvent::Resync, .. } if s == session))
 }
 
 /// What a message queue did with a message.
@@ -98,8 +104,9 @@ pub(super) enum Push {
     Gone,
 }
 
-/// The sessions whose stream was ended for lack of room, at most this many remembered per socket (the most sessions a worker
-/// holds).
+/// The most lost streams one socket keeps track of, far above the sessions a worker holds: the sessions remembered as lost, and the
+/// `resync` events that wait. A socket that would need more is closed, so that a worker naming ever new sessions cannot grow
+/// the queue.
 const LOST_MOST: usize = 1024;
 
 struct QueueState {
@@ -107,6 +114,8 @@ struct QueueState {
     bytes: usize,
     /// The sessions whose stream this socket lost: what arrives for them is dropped until the socket attaches again.
     lost: Vec<u32>,
+    /// The `resync` events that wait, which are queued with no regard for the size.
+    resyncs: usize,
     /// A close message is queued or was taken: nothing is accepted any more.
     closed: bool,
     /// The receiver is gone.
@@ -131,6 +140,7 @@ impl Queue {
                 items: VecDeque::new(),
                 bytes: 0,
                 lost: Vec::new(),
+                resyncs: 0,
                 closed: false,
                 abandoned: false,
                 finished: false,
@@ -171,8 +181,9 @@ impl Queue {
 
     /// Queues a chunk of the stream of `session`. A chunk that does not fit within three quarters of the queue (the rest is for
     /// answers and events) ends this stream and nothing else: what is queued of it is dropped, one `resync` is queued with no
-    /// regard for the size (there is at most one per session until the socket attaches again), and what arrives for the session
-    /// is dropped. The socket and the session go on. An empty queue always takes one chunk.
+    /// regard for the size (never a second one while one of the session waits), and what arrives for the session is dropped.
+    /// The socket and the session go on, unless the queue has no room left to keep track ([`LOST_MOST`]): then it is closed
+    /// with 1013. An empty queue always takes one chunk.
     pub(super) fn push_stream(&self, socket: u32, session: u32, message: Outbound) -> StreamPush {
         let mut state = self.lock();
         if state.closed || state.abandoned {
@@ -190,22 +201,33 @@ impl Queue {
             self.ready.notify_one();
             return StreamPush::Queued;
         }
+        if state.lost.len() >= LOST_MOST || state.resyncs >= LOST_MOST {
+            state.closed = true;
+            state.items.push_back(Outbound::Close { code: CLOSE_OVERFLOW, reason: "too many messages waiting" });
+            drop(state);
+            self.ready.notify_one();
+            return StreamPush::Overflow;
+        }
         let mut freed = 0;
+        let mut told = false;
         state.items.retain(|item| match item {
             Outbound::Ses(ses) if is_stream_of(ses, session) => {
                 freed += item.cost();
                 false
             }
-            _ => true,
+            item => {
+                told |= is_resync_of(item, session);
+                true
+            }
         });
         state.bytes -= freed;
-        if state.lost.len() >= LOST_MOST {
-            state.lost.remove(0);
-        }
         state.lost.push(session);
-        let resync = Outbound::Ses(Box::new(Ses::Event { socket, session, event: SesEvent::Resync }));
-        state.bytes += resync.cost();
-        state.items.push_back(resync);
+        if !told {
+            let resync = Outbound::Ses(Box::new(Ses::Event { socket, session, event: SesEvent::Resync }));
+            state.bytes += resync.cost();
+            state.resyncs += 1;
+            state.items.push_back(resync);
+        }
         drop(state);
         self.ready.notify_one();
         StreamPush::Lost
@@ -252,6 +274,9 @@ impl Queue {
                 }
                 if let Some(message) = state.items.pop_front() {
                     state.bytes -= message.cost();
+                    if matches!(&message, Outbound::Ses(ses) if matches!(**ses, Ses::Event { event: SesEvent::Resync, .. })) {
+                        state.resyncs = state.resyncs.saturating_sub(1);
+                    }
                     if matches!(message, Outbound::Close { .. }) {
                         state.finished = true;
                     }

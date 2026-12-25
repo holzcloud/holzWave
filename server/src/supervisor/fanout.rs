@@ -281,6 +281,10 @@ pub(super) fn deliver_ses(ses: Ses, sockets: &HashMap<u32, Arc<SocketCore>>, cou
                 Counters::bump(&counters.lost_streams);
                 Delivery::Lost { socket, session }
             }
+            StreamPush::Overflow => {
+                Counters::bump(&counters.overflow_closes);
+                Delivery::Overflow(socket)
+            }
         };
     }
     if counters.pushed(target.queue.push(message, false)) { Delivery::Overflow(socket) } else { Delivery::Done }
