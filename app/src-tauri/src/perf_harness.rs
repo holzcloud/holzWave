@@ -10,13 +10,17 @@
 //! `state`, `sample` (the driver reads the processes now), `value`, `done` and `failed` (a fixed sentence, never a path).
 //! The thread does nothing but its steps and one plain sleep per measuring window, so it adds no wake-ups of its own.
 //!
+//! The scenarios that time what is painted add one script to the window (`perf_harness.js`); no other scenario has it.
+//! The page reports over its document title, `holzperf:<seq>:<json>`, read here in order and within a size bound.
+//!
 //! The commands the harness types into a pane are fixed; the only variable part is the work folder of the run, which is
 //! refused unless it is an absolute path without a quote or control character.
 
+use std::collections::VecDeque;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use holzwave_core::layout::PaneId;
@@ -26,7 +30,7 @@ use holzwave_host::local_network::Source;
 use holzwave_host::seams::{FilePicker, Host, HostLimits, LinkOpener, Platform, PrivateDirs};
 use holzwave_host::sessions::SessionService;
 use holzwave_host::state::{AppCore, View};
-use tauri::{AppHandle, Emitter, LogicalSize, Manager, WebviewWindow};
+use tauri::{AppHandle, Emitter, LogicalSize, Manager, Runtime, WebviewWindow, WebviewWindowBuilder};
 
 /// The environment variables of the measurement build.
 const SCENARIO: &str = "HOLZWAVE_PERF_SCENARIO";
@@ -46,6 +50,18 @@ const FILL_DEADLINE: Duration = Duration::from_secs(120);
 /// The lines each pane prints for the full scrollback, as the core's memory measurement does.
 const FILL_LINES: usize = 30_000;
 const FILL_COLUMNS: usize = 150;
+/// The page's side of the measurements of what is painted.
+const OBSERVER: &str = include_str!("perf_harness.js");
+/// The longest title the page may report with.
+const MAX_REPORT: usize = 64 * 1024;
+/// The longest wait for the page: a key series and the flood take the longest.
+const REPORT_DEADLINE: Duration = Duration::from_secs(150);
+/// The keys of one series, those that warm up and are not counted first, and the gap between them.
+const WARM_KEYS: u32 = 20;
+const KEYS: u32 = 100;
+const KEY_GAP_MS: u32 = 150;
+/// Ctrl+C, which ends the program a pane runs.
+const INTERRUPT: &str = "\u{3}";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scenario {
@@ -53,6 +69,10 @@ pub enum Scenario {
     Idle,
     Panes,
     Animation,
+    Start,
+    Latency,
+    Settings,
+    Pdf,
 }
 
 impl Scenario {
@@ -62,8 +82,17 @@ impl Scenario {
             "idle" => Some(Scenario::Idle),
             "panes" => Some(Scenario::Panes),
             "animation" => Some(Scenario::Animation),
+            "start" => Some(Scenario::Start),
+            "latency" => Some(Scenario::Latency),
+            "settings" => Some(Scenario::Settings),
+            "pdf" => Some(Scenario::Pdf),
             _ => None,
         }
+    }
+
+    /// Whether the page is observed: only where what is painted is timed, so that no other figure carries the script.
+    fn observes(self) -> bool {
+        matches!(self, Scenario::Start | Scenario::Latency | Scenario::Settings | Scenario::Pdf)
     }
 }
 
@@ -164,6 +193,95 @@ impl Host for MemorySecrets {
     }
 }
 
+/// What the page's observer said, in the order it said it.
+#[derive(Default)]
+struct Reports {
+    inbox: Mutex<Inbox>,
+    arrived: Condvar,
+}
+
+#[derive(Default)]
+struct Inbox {
+    seen: u64,
+    last: String,
+    queue: VecDeque<serde_json::Value>,
+    broken: bool,
+}
+
+impl Reports {
+    /// A title of the page. One that is not a report is ignored; a report that is too long, not the next in number or
+    /// not of the form ends the measurement.
+    fn take(&self, title: &str) {
+        let Some(rest) = title.strip_prefix("holzperf:") else { return };
+        let mut inbox = self.inbox.lock().unwrap_or_else(PoisonError::into_inner);
+        // The system may say a title twice.
+        if title == inbox.last {
+            return;
+        }
+        let next = inbox.seen + 1;
+        let report = (title.len() <= MAX_REPORT)
+            .then(|| rest.split_once(':'))
+            .flatten()
+            .filter(|(seq, _)| seq.parse::<u64>() == Ok(next))
+            .and_then(|(_, json)| serde_json::from_str::<serde_json::Value>(json).ok())
+            .filter(|report| report["kind"].is_string());
+        match report {
+            Some(report) => {
+                inbox.seen = next;
+                title.clone_into(&mut inbox.last);
+                inbox.queue.push_back(report);
+            }
+            None => inbox.broken = true,
+        }
+        self.arrived.notify_all();
+    }
+
+    /// The next report of `kind`; reports of other kinds before it are dropped.
+    fn wait(&self, kind: &str, timeout: Duration) -> Result<serde_json::Value, &'static str> {
+        let deadline = Instant::now() + timeout;
+        let mut inbox = self.inbox.lock().unwrap_or_else(PoisonError::into_inner);
+        loop {
+            if inbox.broken {
+                return Err("the page sent an unusable report");
+            }
+            while let Some(report) = inbox.queue.pop_front() {
+                if report["kind"] == "failed" {
+                    // For the person who runs the measurement; the harness lines carry fixed sentences only.
+                    eprintln!("holzwave: the observer failed: {}", report["detail"]);
+                    return Err("the page could not measure");
+                }
+                if report["kind"] == kind {
+                    return Ok(report);
+                }
+            }
+            let left = deadline.checked_duration_since(Instant::now()).ok_or("the page did not report in time")?;
+            inbox = self.arrived.wait_timeout(inbox, left).unwrap_or_else(PoisonError::into_inner).0;
+        }
+    }
+}
+
+/// Keeps what the page will report, when the plan observes it. Before the first window is built.
+pub fn prepare(plan: &Plan, app: &AppHandle) {
+    if plan.scenario.observes() {
+        app.manage(Arc::new(Reports::default()));
+    }
+}
+
+/// The builder of a window, with the observer when the plan observes the page.
+pub fn observe<'a, R: Runtime, M: Manager<R>>(
+    app: &AppHandle<R>,
+    builder: WebviewWindowBuilder<'a, R, M>,
+) -> WebviewWindowBuilder<'a, R, M> {
+    let Some(reports) = app.try_state::<Arc<Reports>>() else { return builder };
+    let reports = reports.inner().clone();
+    builder.initialization_script(OBSERVER).on_document_title_changed(move |_, title| reports.take(&title))
+}
+
+/// Milliseconds since 1970, the clock the page's `performance.timeOrigin` counts on too.
+fn now_ms() -> f64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64() * 1000.0)
+}
+
 /// The lines of the harness, numbered from 1.
 #[derive(Default)]
 struct Events {
@@ -196,6 +314,9 @@ impl Events {
     }
     fn sample(&self, point: &str) {
         self.say("sample", serde_json::json!({ "point": point }));
+    }
+    fn values(&self, name: &str, value: &serde_json::Value) {
+        self.say("value", serde_json::json!({ "name": name, "value": value }));
     }
     fn value(&self, name: &str, value: f64) {
         self.say("value", serde_json::json!({ "name": name, "value": value }));
@@ -254,7 +375,129 @@ impl Run {
             Scenario::Idle => self.idle(&window),
             Scenario::Panes => self.panes(),
             Scenario::Animation => self.animation(&window),
+            Scenario::Start => {
+                let at = number(&self.report("first_frame")?, "at")?;
+                self.events.value("first_frame_at", at);
+                Ok(())
+            }
+            Scenario::Latency => self.latency(&window),
+            Scenario::Settings => self.settings(&window),
+            Scenario::Pdf => self.pdf(&window),
         }
+    }
+
+    fn report(&self, kind: &str) -> Result<serde_json::Value, &'static str> {
+        let reports = self.app.try_state::<Arc<Reports>>().ok_or("the page is not observed")?;
+        reports.wait(kind, REPORT_DEADLINE)
+    }
+
+    /// Waits until the page painted its first frame and the settle time passed, then focuses the window.
+    fn page_ready(&self, window: &WebviewWindow) -> Result<(), &'static str> {
+        self.report("first_frame")?;
+        self.pause_to_settle();
+        let _ = window.set_focus();
+        Ok(())
+    }
+
+    /// Calls a function of the observer; the text is made here from numbers and fixed words only.
+    fn call(&self, window: &WebviewWindow, call: &str) -> Result<(), &'static str> {
+        window.eval(format!("window.__holzperf.{call}")).map_err(|_| "the observer could not be called")
+    }
+
+    /// One series of keys into `pane`, which runs `cat` and is focused.
+    fn keys(&self, window: &WebviewWindow, name: &str, pane: PaneId) -> Result<serde_json::Value, &'static str> {
+        let id = serde_json::to_value(pane).ok().and_then(|v| v.as_u64()).ok_or("a pane without a number")?;
+        self.call(window, &format!("keys('{name}',{id},{WARM_KEYS},{KEYS},{KEY_GAP_MS})"))?;
+        self.report("keys")
+    }
+
+    fn focus_pane(&self, pane: PaneId) -> Result<(), &'static str> {
+        let view = self.core.focus_pane_in("main", pane).map_err(|_| "a pane could not be focused")?;
+        self.show(&view)?;
+        std::thread::sleep(Duration::from_secs(1));
+        Ok(())
+    }
+
+    fn interrupt(&self, pane: PaneId) -> Result<(), &'static str> {
+        self.core.text(pane, INTERRUPT.to_owned()).map_err(|_| "the pane took no input")?;
+        std::thread::sleep(Duration::from_secs(1));
+        Ok(())
+    }
+
+    /// `cat` in `pane`, one series of keys, and `cat` ended again, also when the keys failed.
+    fn keys_in_cat(&self, window: &WebviewWindow, name: &str, pane: PaneId) -> Result<serde_json::Value, &'static str> {
+        self.type_line(pane, "cat")?;
+        std::thread::sleep(Duration::from_secs(1));
+        let keys = self.keys(window, name, pane);
+        self.interrupt(pane)?;
+        keys
+    }
+
+    /// Keys alone, the flood of the file the driver wrote, keys while another pane floods, keys with eight panes.
+    fn latency(&self, window: &WebviewWindow) -> Result<(), &'static str> {
+        self.page_ready(window)?;
+        let dir = self.plan.dir.to_str().ok_or("the work folder is not text")?;
+        let first = self.view()?.focus;
+
+        let idle = self.keys_in_cat(window, "idle", first)?;
+        self.events.values("key_idle", &idle["values"]);
+        self.events.value("clock_resolution_ms", number(&idle, "resolution")?);
+
+        let id = serde_json::to_value(first).ok().and_then(|v| v.as_u64()).ok_or("a pane without a number")?;
+        self.call(window, &format!("flood({id})"))?;
+        std::thread::sleep(Duration::from_millis(500));
+        let typed = now_ms();
+        self.type_line(first, &format!("cat '{dir}/flood.txt'; printf '\\033]0;holzperf-done\\007'"))?;
+        let flood = self.report("flood");
+        if flood.is_err() {
+            self.interrupt(first)?;
+        }
+        let flood = flood?;
+        self.events.value("flood_ms", number(&flood, "at")? - typed);
+        self.events.value("flood_frames", number(&flood, "frames")?);
+
+        let view = self.core.split_in("main", false).map_err(|_| "a pane could not be split")?;
+        self.show(&view)?;
+        std::thread::sleep(Duration::from_secs(1));
+        let other = view.focus;
+        self.type_line(other, "yes")?;
+        let loaded = self.focus_pane(first).and_then(|()| self.keys_in_cat(window, "output", first));
+        // The flood of the other pane is ended whatever happened.
+        self.interrupt(other)?;
+        self.events.values("key_output", &loaded?["values"]);
+
+        let view = self.core.new_tab_in("main").map_err(|_| "no new tab")?;
+        self.show(&view)?;
+        std::thread::sleep(Duration::from_secs(1));
+        let pane = *self.split_to_panes()?.first().ok_or("there are no panes")?;
+        self.focus_pane(pane)?;
+        let panes = self.keys_in_cat(window, "panes", pane)?;
+        self.events.values("key_panes", &panes["values"]);
+        Ok(())
+    }
+
+    fn settings(&self, window: &WebviewWindow) -> Result<(), &'static str> {
+        self.page_ready(window)?;
+        self.call(window, "settings()")?;
+        let report = self.report("settings")?;
+        self.events.value("settings_ms", number(&report, "ms")?);
+        Ok(())
+    }
+
+    /// The preview of the file the driver wrote, opened with the `wsh` that is beside the app.
+    fn pdf(&self, window: &WebviewWindow) -> Result<(), &'static str> {
+        self.page_ready(window)?;
+        let dir = self.plan.dir.to_str().ok_or("the work folder is not text")?;
+        let exe = std::env::current_exe().map_err(|_| "the app does not know its own path")?;
+        let wsh = exe.parent().map(|folder| folder.join("wsh")).ok_or("there is no folder of the app")?;
+        let wsh = wsh.to_str().filter(|path| !path.contains('\'')).ok_or("the path of wsh is not a plain one")?;
+        let first = self.view()?.focus;
+        self.call(window, "pdf()")?;
+        let typed = now_ms();
+        self.type_line(first, &format!("'{wsh}' view '{dir}/sample.pdf'"))?;
+        let report = self.report("pdf")?;
+        self.events.value("pdf_ms", number(&report, "at")? - typed);
+        Ok(())
     }
 
     /// One measuring window in `state`, which the driver samples after the settle and at the window's end. Afterwards
@@ -388,6 +631,11 @@ impl Run {
     }
 }
 
+/// A number of a report.
+fn number(report: &serde_json::Value, field: &str) -> Result<f64, &'static str> {
+    report[field].as_f64().filter(|n| n.is_finite()).ok_or("the page sent a report without a number")
+}
+
 /// The lines that fill a pane's scrollback.
 fn fill_text() -> Vec<u8> {
     let mut out = Vec::with_capacity(FILL_LINES * (FILL_COLUMNS + 1));
@@ -434,7 +682,7 @@ mod tests {
             window: Duration::from_secs(600),
         };
         assert_eq!(plan, Ok(Some(expected)));
-        for name in ["memory", "panes", "animation"] {
+        for name in ["memory", "panes", "animation", "start", "latency", "settings", "pdf"] {
             assert!(matches!(parse(&env(&[(SCENARIO, name), (DIR, DIR_VALUE)])), Ok(Some(_))), "{name}");
         }
     }
@@ -481,6 +729,38 @@ mod tests {
         assert_eq!(parse(&second)["seq"], 2);
         assert_eq!(parse(&second)["event"], "value");
         assert_eq!(parse(&second)["name"], "rows");
+    }
+
+    #[test]
+    fn only_the_scenarios_that_time_painting_observe_the_page() {
+        for (name, observed) in [("memory", false), ("idle", false), ("panes", false), ("animation", false), ("start", true), ("latency", true), ("settings", true), ("pdf", true)] {
+            assert_eq!(Scenario::named(name).expect("known").observes(), observed, "{name}");
+        }
+    }
+
+    #[test]
+    fn reports_of_the_page_are_read_in_order() {
+        let reports = Reports::default();
+        reports.take("a title of the page");
+        reports.take("holzperf:1:{\"kind\":\"first_frame\",\"at\":5}");
+        reports.take("holzperf:1:{\"kind\":\"first_frame\",\"at\":5}");
+        reports.take("holzperf:2:{\"kind\":\"settings\",\"ms\":7}");
+        let report = reports.wait("settings", Duration::ZERO).expect("the second report");
+        assert_eq!(number(&report, "ms"), Ok(7.0));
+        assert!(reports.wait("settings", Duration::ZERO).is_err(), "each report is read once");
+    }
+
+    #[test]
+    fn a_report_out_of_order_of_another_form_or_too_long_is_refused() {
+        let long = format!("holzperf:1:{{\"kind\":\"keys\",\"x\":\"{}\"}}", "a".repeat(MAX_REPORT));
+        for bad in ["holzperf:2:{\"kind\":\"keys\"}", "holzperf:1:{}", "holzperf:1:nonsense", "holzperf:x", long.as_str()] {
+            let reports = Reports::default();
+            reports.take(bad);
+            assert_eq!(reports.wait("keys", Duration::ZERO), Err("the page sent an unusable report"));
+        }
+        let failed = Reports::default();
+        failed.take("holzperf:1:{\"kind\":\"failed\",\"detail\":\"no\"}");
+        assert_eq!(failed.wait("keys", Duration::ZERO), Err("the page could not measure"));
     }
 
     #[test]

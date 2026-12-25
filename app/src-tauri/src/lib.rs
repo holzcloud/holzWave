@@ -210,6 +210,8 @@ fn build_window(app: &AppHandle, label: &str, visible: bool) -> Result<WebviewWi
         Some(facts) => builder.decorations(false).initialization_script(facts.script()),
         None => builder,
     };
+    #[cfg(all(feature = "perf-harness", not(target_os = "android")))]
+    let builder = perf_harness::observe(app, builder);
     builder.build().map_err(|e| e.to_string())
 }
 
@@ -490,6 +492,10 @@ pub fn run() {
                 let (frame, buttons) = core.window_frame().started();
                 if let Some(facts) = windowframe::facts_for_this_system(frame, buttons) {
                     app.manage(facts);
+                }
+                #[cfg(feature = "perf-harness")]
+                if let Some(plan) = &measured {
+                    perf_harness::prepare(plan, app.handle());
                 }
                 // The first window is built here like every other (the configuration creates none), and visible at once as
                 // a configuration window was. A failure stops the start with the reason: a process with no window is worse.

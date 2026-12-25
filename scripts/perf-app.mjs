@@ -26,7 +26,7 @@ import { missingNames } from "./perf-app-metrics.mjs";
 const root = fileURLToPath(new URL("../", import.meta.url));
 
 /** The scenarios of a full run, in this order. */
-export const SCENARIOS = ["memory", "idle", "panes"];
+export const SCENARIOS = ["memory", "idle", "panes", "start", "latency", "firstuse"];
 
 /** The load below which a launch starts at once, and how long one run waits for it in all. */
 const QUIET_LOAD = 2.0;
