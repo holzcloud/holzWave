@@ -21,7 +21,7 @@ use std::sync::Arc;
 use holzwave_server::accounts::{AccountObserver, Accounts, NewAccount};
 use holzwave_server::audit::Audit;
 use holzwave_server::clock::ManualClock;
-use holzwave_server::limits::{REMEMBERED_SIZES, SYNTHETIC_REQUEST_BASE, WORKER_QUEUE_FRAMES};
+use holzwave_server::limits::{PENDING_CONTROLS, REMEMBERED_SIZES, SYNTHETIC_REQUEST_BASE, WORKER_QUEUE_FRAMES};
 use holzwave_server::store::{Account, Role, Store, StoreError, Tx};
 use holzwave_server::supervisor::idle;
 use holzwave_server::supervisor::{AccountKey, AttachError, CtlError, Outbound, SubmitError, Supervisor, SupervisorSettings};
@@ -1954,4 +1954,34 @@ async fn queues_a_worker_that_names_ever_new_sessions_cannot_grow_a_device_socke
     let queued = env.supervisor.account_stats(one()).queued_bytes;
     assert!(queued <= cap + LOST_MOST * 32, "{queued} bytes wait for a socket with a queue of {cap}");
     assert_eq!(client.close_code(PATIENCE).await, Some(1013), "a socket that lost more streams than it remembers is closed");
+}
+
+// ---- a caller that gives up ------------------------------------------------------------------------------------------------
+
+#[tokio::test(flavor = "multi_thread")]
+async fn several_a_start_whose_caller_gives_up_still_ends_with_the_worker_in_the_table() {
+    let env = ScriptEnv::start().await;
+    env.launcher.set_auto_ready(false);
+    let given_up = tokio::time::timeout(Duration::from_millis(200), env.supervisor.ensure(one())).await;
+    assert!(given_up.is_err(), "the caller gives up before the worker is ready");
+    let script = env.launcher.script(PATIENCE);
+    script.send(Frame::Note(Note::Ready));
+    wait_until("the worker to be in the table", || env.supervisor.account_stats(one()).worker_running).await;
+    env.launcher.set_auto_ready(true);
+    let _client = env.client(one()).await;
+    assert_eq!(env.launcher.launches(), 1, "the next attach uses the worker that was started");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn several_a_control_whose_caller_gives_up_leaves_no_waiter_behind() {
+    let env = ScriptEnv::start().await;
+    env.supervisor.ensure(one()).await.expect("a worker");
+    let script = env.launcher.script(PATIENCE);
+    for _ in 0..PENDING_CONTROLS {
+        let asked = env.supervisor.ctl(one(), Ctl::Lock { ctl: 0 });
+        assert!(tokio::time::timeout(Duration::from_millis(2), asked).await.is_err(), "nothing answers");
+    }
+    let next = tokio::time::timeout(Duration::from_millis(200), env.supervisor.ctl(one(), Ctl::Lock { ctl: 0 })).await;
+    assert!(next.is_err(), "the next control is sent and waits, it is not refused: {next:?}");
+    drop(script);
 }

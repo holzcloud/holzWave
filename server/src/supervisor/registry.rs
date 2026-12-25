@@ -387,6 +387,22 @@ fn with_number(control: Ctl, number: u64) -> Option<Ctl> {
 
 // ---- the worker ------------------------------------------------------------------------------------------------------
 
+/// Takes the waiter of one call out of its table when the call is over, however it ends: an answer, a timeout, or a caller
+/// that gave up and dropped the call. Only a waiter whose receiver is gone is taken, never one of a later call.
+struct Waiting<'a, T> {
+    table: &'a Mutex<HashMap<u64, oneshot::Sender<T>>>,
+    number: u64,
+}
+
+impl<T> Drop for Waiting<'_, T> {
+    fn drop(&mut self) {
+        let mut table = self.table.lock().unwrap_or_else(PoisonError::into_inner);
+        if table.get(&self.number).is_some_and(oneshot::Sender::is_closed) {
+            table.remove(&self.number);
+        }
+    }
+}
+
 struct WorkerState {
     sockets: HashMap<u32, Arc<SocketCore>>,
     next_socket: u32,
@@ -448,6 +464,8 @@ impl Worker {
             _ => return Err(FileError::Refused),
         };
         let frame = encode(&Frame::Ctl(control)).map_err(|_| FileError::Refused)?;
+        // Declared before the receiver, so that the receiver is gone when this is dropped.
+        let _waiting = Waiting { table: &self.file_waiters, number: id };
         let (tx, rx) = oneshot::channel();
         {
             let mut waiters = self.file_waiters();
@@ -460,27 +478,17 @@ impl Worker {
             waiters.insert(id, tx);
         }
         if self.is_dead() {
-            self.file_waiters().remove(&id);
             return Err(FileError::WorkerGone);
         }
         match self.out.push_control(frame) {
             Ok(()) => Counters::bump(&self.shared.counters.file_calls),
-            Err(SubmitError::Busy) => {
-                self.file_waiters().remove(&id);
-                return Err(FileError::Busy);
-            }
-            Err(_) => {
-                self.file_waiters().remove(&id);
-                return Err(FileError::WorkerGone);
-            }
+            Err(SubmitError::Busy) => return Err(FileError::Busy),
+            Err(_) => return Err(FileError::WorkerGone),
         }
         match tokio::time::timeout(limits::FILE_CALL_TIMEOUT, rx).await {
             Ok(Ok(body)) => Ok(body),
             Ok(Err(_)) => Err(FileError::WorkerGone),
-            Err(_) => {
-                self.file_waiters().remove(&id);
-                Err(FileError::Timeout)
-            }
+            Err(_) => Err(FileError::Timeout),
         }
     }
 
@@ -505,31 +513,27 @@ impl Worker {
 
     /// Sends a control that has an answer and waits for it. The number in `control` is replaced by one of the supervisor's.
     async fn control(self: &Arc<Self>, control: Ctl) -> Result<CtlOutcome, CtlError> {
+        let number = self.next_ctl.fetch_add(1, Ordering::SeqCst);
+        let Some(frame) = with_number(control, number) else {
+            return Err(CtlError::Refused("this control belongs to the supervisor"));
+        };
+        // Declared before the receiver, so that the receiver is gone when this is dropped.
+        let _waiting = Waiting { table: &self.waiters, number };
         let (tx, rx) = oneshot::channel();
-        let number = {
+        {
             let mut waiters = self.waiters();
             if waiters.len() >= limits::PENDING_CONTROLS {
                 return Err(CtlError::Busy);
             }
-            let number = self.next_ctl.fetch_add(1, Ordering::SeqCst);
             waiters.insert(number, tx);
-            number
-        };
-        let Some(frame) = with_number(control, number) else {
-            self.waiters().remove(&number);
-            return Err(CtlError::Refused("this control belongs to the supervisor"));
-        };
+        }
         if self.push_control(frame).is_err() {
-            self.waiters().remove(&number);
             return Err(CtlError::WorkerGone);
         }
         match tokio::time::timeout(self.shared.settings.control_timeout, rx).await {
             Ok(Ok(outcome)) => Ok(outcome),
             Ok(Err(_)) => Err(CtlError::WorkerGone),
-            Err(_) => {
-                self.waiters().remove(&number);
-                Err(CtlError::Timeout)
-            }
+            Err(_) => Err(CtlError::Timeout),
         }
     }
 
@@ -913,6 +917,16 @@ impl Supervisor {
         if let Some(worker) = slot.usable() {
             return Ok(worker);
         }
+        // The start runs in a task of its own, which holds the launch lock: a caller that gives up (a bounded wait, a request
+        // that was dropped) changes nothing, and the worker is entered in the table like any other.
+        let supervisor = self.clone();
+        tokio::spawn(async move { supervisor.start_once(&slot).await })
+            .await
+            .unwrap_or_else(|_| Err(AttachError::Launch("the worker could not be started".into())))
+    }
+
+    /// The worker of `slot`, started under its launch lock if there is still none.
+    async fn start_once(&self, slot: &Arc<Slot>) -> Result<Arc<Worker>, AttachError> {
         // A worker that is being ended holds this lock until it is gone, so a new one never overlaps it.
         let _launching = slot.launch.lock().await;
         if self.shared.shutting_down.load(Ordering::SeqCst) {
@@ -921,7 +935,7 @@ impl Supervisor {
         if let Some(worker) = slot.usable() {
             return Ok(worker);
         }
-        self.start_worker(&slot).await
+        self.start_worker(slot).await
     }
 
     /// Starts a worker, sends the caps and waits for it to be ready.
