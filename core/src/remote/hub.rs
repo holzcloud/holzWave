@@ -19,7 +19,8 @@
 //! than the answer promised or than [`HubOptions::max_snapshot`], and a sequence number that is not the next one are each
 //! refused: the stream of that session ends with a fixed fault, or (for a message that cannot be read at all) the connection
 //! does. Nothing is allocated for a number the server announces; bytes are held only as they arrive, in a queue per
-//! subscription that is counted in bytes and never grows past [`HubOptions::sub_queue_bytes`]: a subscription that cannot keep
+//! subscription that is counted in bytes and never grows past [`HubOptions::sub_queue_bytes`] (and all of them together past
+//! [`HubOptions::hub_queue_bytes`] and a share for each): a subscription that cannot keep
 //! up is attached again from a fresh snapshot, never buffered without bound.
 //!
 //! **Faults.** A call or a subscription ends with a [`HubError`], a closed set whose every case has one fixed sentence. No
@@ -85,6 +86,15 @@ pub const MAX_SNAPSHOT: u32 = 16 * 1024 * 1024;
 /// The bytes one subscription may hold between the hub and its reader: a whole snapshot and some live output.
 pub const SUB_QUEUE_BYTES: usize = 24 * 1024 * 1024;
 
+/// The bytes all subscriptions of one hub, that is all panes of one server, may hold unread together. Past it a subscription
+/// that holds more than its share is attached again like one at its own bound; one that holds less than its share still gets
+/// its bytes, so a pane that reads is not stopped by the panes that do not. With the most panes the whole stays under this and,
+/// for each pane, a share and one chunk.
+pub const HUB_QUEUE_BYTES: usize = 96 * 1024 * 1024;
+
+/// The share of one subscription of [`HubOptions::hub_queue_bytes`] is one part in this many: 1 MiB of 96.
+pub const HUB_SHARE_PARTS: usize = 96;
+
 /// The most bytes of typed input one subscription keeps until the server confirms them or the connection is back.
 pub const KEEP_BYTES: usize = 64 * 1024;
 
@@ -145,6 +155,9 @@ pub struct HubOptions {
     pub max_snapshot: u32,
     /// The most bytes one subscription may hold unread.
     pub sub_queue_bytes: usize,
+    /// The bytes all subscriptions together may hold unread before those that hold more than their share
+    /// ([`HUB_SHARE_PARTS`]) get nothing more.
+    pub hub_queue_bytes: usize,
     /// How long the thread waits for the socket while a subscription exists: a typed byte waits at most this long.
     pub attached_poll: Duration,
     /// How long the thread waits for the socket while a subscription exists and nothing was typed or shown for
@@ -171,6 +184,7 @@ impl Default for HubOptions {
             beat_timeout: CALL_TIMEOUT,
             max_snapshot: MAX_SNAPSHOT,
             sub_queue_bytes: SUB_QUEUE_BYTES,
+            hub_queue_bytes: HUB_QUEUE_BYTES,
             attached_poll: Duration::from_millis(2),
             resting_poll: Duration::from_millis(8),
             resting_after: Duration::from_secs(1),
@@ -193,6 +207,8 @@ impl HubOptions {
             beat_timeout: self.beat_timeout.clamp(Duration::from_millis(50), Duration::from_secs(3600)),
             max_snapshot: self.max_snapshot.clamp(1024, MAX_SNAPSHOT),
             sub_queue_bytes: self.sub_queue_bytes.clamp(64 * 1024, 64 * 1024 * 1024),
+            // Never under what one subscription may hold: a whole snapshot and some live output always fit.
+            hub_queue_bytes: self.hub_queue_bytes.clamp(self.sub_queue_bytes.clamp(64 * 1024, 64 * 1024 * 1024), 512 * 1024 * 1024),
             attached_poll: self.attached_poll.clamp(Duration::from_millis(1), Duration::from_millis(100)),
             resting_poll: self.resting_poll.clamp(Duration::from_millis(1), Duration::from_millis(100)),
             resting_after: self.resting_after.clamp(Duration::from_millis(10), Duration::from_secs(60)),
@@ -329,6 +345,55 @@ fn cost(event: &SubEvent) -> usize {
         }
 }
 
+/// What the events of all subscriptions of a hub that are not read yet count.
+#[derive(Default)]
+struct AllQueued {
+    bytes: AtomicUsize,
+    /// [`HubOptions::hub_queue_bytes`].
+    bound: usize,
+}
+
+impl AllQueued {
+    /// Whether a subscription that holds `held` bytes may not take `cost` more.
+    fn full_for(&self, held: usize, cost: usize) -> bool {
+        held > self.bound / HUB_SHARE_PARTS && self.bytes.load(Ordering::SeqCst).saturating_add(cost) > self.bound
+    }
+}
+
+/// The part of [`AllQueued`] that one queued event holds. It is given back when the event is dropped, whether the reader took
+/// it or the subscription went away with it still queued.
+struct Charge {
+    all: Arc<AllQueued>,
+    bytes: usize,
+}
+
+impl Charge {
+    /// Adds `bytes` and answers the charge together with what all subscriptions hold now.
+    fn new(all: &Arc<AllQueued>, bytes: usize) -> (Charge, usize) {
+        let now = all.bytes.fetch_add(bytes, Ordering::SeqCst) + bytes;
+        (Charge { all: all.clone(), bytes }, now)
+    }
+}
+
+impl Drop for Charge {
+    fn drop(&mut self) {
+        self.all.bytes.fetch_sub(self.bytes, Ordering::SeqCst);
+    }
+}
+
+/// An event on its way to the reader of a subscription.
+struct Queued {
+    event: SubEvent,
+    /// `None` for an event that a hub did not queue (a session in this process, a subscription ending itself).
+    _charge: Option<Charge>,
+}
+
+impl From<SubEvent> for Queued {
+    fn from(event: SubEvent) -> Queued {
+        Queued { event, _charge: None }
+    }
+}
+
 /// What the hub counted, for tests and diagnostics. Nothing in it is a byte of terminal output.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct HubStats {
@@ -353,6 +418,8 @@ pub struct HubStats {
     pub beats: u64,
     /// The most bytes any subscription held unread at once.
     pub queue_high_water: u64,
+    /// The most bytes all subscriptions together held unread at once.
+    pub all_queued_high_water: u64,
     /// Attaches that were made again because a reader fell behind.
     pub overflows: u64,
 }
@@ -370,6 +437,7 @@ struct Cells {
     protocol_faults: AtomicU64,
     beats: AtomicU64,
     queue_high_water: AtomicU64,
+    all_queued_high_water: AtomicU64,
     overflows: AtomicU64,
 }
 
@@ -388,6 +456,7 @@ impl Cells {
             protocol_faults: n(&self.protocol_faults),
             beats: n(&self.beats),
             queue_high_water: n(&self.queue_high_water),
+            all_queued_high_water: n(&self.all_queued_high_water),
             overflows: n(&self.overflows),
         }
     }
@@ -423,6 +492,7 @@ struct HubInner {
     stats: Arc<Cells>,
     next_sub: AtomicU64,
     options: HubOptions,
+    all: Arc<AllQueued>,
 }
 
 impl fmt::Debug for Hub {
@@ -440,7 +510,8 @@ impl Hub {
         let core = Core::new(endpoint.clone(), options.clone(), stats.clone());
         // A thread that cannot start leaves a hub whose every call says it is disconnected.
         let _ = thread::Builder::new().name("hw-hub".into()).spawn(move || core.run(&rx));
-        Hub { inner: Arc::new(HubInner { endpoint, cmd, stats, next_sub: AtomicU64::new(1), options }) }
+        let all = Arc::new(AllQueued { bytes: AtomicUsize::new(0), bound: options.hub_queue_bytes });
+        Hub { inner: Arc::new(HubInner { endpoint, cmd, stats, next_sub: AtomicU64::new(1), options, all }) }
     }
 
     /// Opens the connection now, so that a refusal is known before anything is asked. Waits at most the call timeout.
@@ -498,6 +569,7 @@ impl Hub {
             session,
             tx: tx.clone(),
             queued: queued.clone(),
+            all: self.inner.all.clone(),
             tail: tail.map(|t| t.min(MAX_TAIL)),
             phase: Phase::Wanting,
             writer: WriterView::Watching,
@@ -536,7 +608,7 @@ impl Hub {
 /// The reading end of a subscription, owned by the thread that reads it. The handle that sends is [`SubHandle`].
 pub struct Subscription {
     handle: SubHandle,
-    rx: Receiver<SubEvent>,
+    rx: Receiver<Queued>,
     queued: Arc<AtomicUsize>,
 }
 
@@ -549,7 +621,7 @@ impl Subscription {
     /// The next event, waiting at most `wait`; `None` when nothing came. After [`SubEvent::Lost`] the subscription is over.
     pub fn recv(&self, wait: Duration) -> Option<SubEvent> {
         match self.rx.recv_timeout(wait) {
-            Ok(event) => {
+            Ok(Queued { event, .. }) => {
                 self.queued.fetch_sub(cost(&event), Ordering::SeqCst);
                 Some(event)
             }
@@ -592,7 +664,7 @@ pub trait LocalRoute: Send + Sync {
 /// The bytes of the snapshot and the live bytes are bounded like a hub's queue; the small events always pass.
 #[derive(Clone)]
 pub struct SubFeed {
-    tx: Sender<SubEvent>,
+    tx: Sender<Queued>,
     queued: Arc<AtomicUsize>,
     bound: usize,
 }
@@ -607,7 +679,7 @@ impl SubFeed {
             return false;
         }
         self.queued.fetch_add(cost, Ordering::SeqCst);
-        if self.tx.send(event).is_err() {
+        if self.tx.send(event.into()).is_err() {
             self.queued.fetch_sub(cost, Ordering::SeqCst);
             return false;
         }
@@ -643,7 +715,7 @@ pub struct SubHandle {
     session: u32,
     route: Route,
     /// The subscription's own way to end itself ([`SubHandle::close`]).
-    wake: Sender<SubEvent>,
+    wake: Sender<Queued>,
     queued: Arc<AtomicUsize>,
 }
 
@@ -718,7 +790,7 @@ impl SubHandle {
         self.detach();
         // Counted like every event, so that reading it leaves the count right.
         self.queued.fetch_add(EVENT_COST, Ordering::SeqCst);
-        let _ = self.wake.send(SubEvent::Lost(HubError::Closed));
+        let _ = self.wake.send(SubEvent::Lost(HubError::Closed).into());
     }
 }
 
@@ -742,8 +814,10 @@ enum Phase {
 struct Sub {
     id: u64,
     session: u32,
-    tx: Sender<SubEvent>,
+    tx: Sender<Queued>,
     queued: Arc<AtomicUsize>,
+    /// The sum over every subscription of the hub.
+    all: Arc<AllQueued>,
     /// The tail the last attach asked for.
     tail: Option<u32>,
     phase: Phase,
@@ -941,12 +1015,14 @@ impl Sub {
     fn push(&self, event: SubEvent, bounded: bool, bound: usize, stats: &Cells) -> Pushed {
         let cost = cost(&event);
         let held = self.queued.load(Ordering::SeqCst);
-        if bounded && held.saturating_add(cost) > bound {
+        if bounded && (held.saturating_add(cost) > bound || self.all.full_for(held, cost)) {
             return Pushed::Full;
         }
         let now = self.queued.fetch_add(cost, Ordering::SeqCst) + cost;
         stats.queue_high_water.fetch_max(now as u64, Ordering::Relaxed);
-        if self.tx.send(event).is_err() {
+        let (charge, all) = Charge::new(&self.all, cost);
+        stats.all_queued_high_water.fetch_max(all as u64, Ordering::Relaxed);
+        if self.tx.send(Queued { event, _charge: Some(charge) }).is_err() {
             self.queued.fetch_sub(cost, Ordering::SeqCst);
             return Pushed::Gone;
         }
@@ -1958,6 +2034,7 @@ mod tests {
             session: 3,
             tx,
             queued: Arc::new(AtomicUsize::new(0)),
+            all: Arc::default(),
             tail: None,
             phase: Phase::Live { seq: 0 },
             writer: WriterView::Writing,
@@ -2102,6 +2179,7 @@ mod tests {
             session: 3,
             tx,
             queued: Arc::new(AtomicUsize::new(0)),
+            all: Arc::default(),
             tail: None,
             phase: Phase::Live { seq: 0 },
             writer: WriterView::Writing,

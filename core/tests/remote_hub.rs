@@ -458,6 +458,44 @@ fn a_reader_that_does_not_keep_up_is_attached_again_and_its_queue_never_passes_i
 }
 
 #[test]
+fn a_hostile_server_cannot_fill_more_than_one_bound_over_all_panes_and_a_pane_that_reads_still_gets_its_bytes() {
+    let device = FakeDevice::start();
+    let (one, all) = (256 * 1024, 256 * 1024);
+    let hub = hub_with(&device, |o| {
+        o.sub_queue_bytes = one;
+        o.hub_queue_bytes = all;
+    });
+    let (read, mut conn) = attach_plain(&device, &hub, 1, b"");
+    let mut stalled = Vec::new();
+    for session in 2..=8 {
+        stalled.push(hub.attach(session, None));
+        let request = conn.request();
+        conn.attached(request.id, session, 80, 24, WriterView::Writing, false, 0);
+    }
+    // Seven panes that are never read, each sent far more than its own bound.
+    let chunk = vec![b'z'; 32 * 1024];
+    for seq in 0..10 {
+        for session in 2..=8 {
+            conn.live(session, seq, &chunk);
+        }
+    }
+    let deadline = Instant::now() + PATIENCE;
+    while hub.stats().overflows < 7 {
+        assert!(Instant::now() < deadline, "{:?}", hub.stats());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    // The stated bound: the hub's, and for each pane its share and one chunk past it.
+    let most = all + 8 * (all / 96 + chunk.len() + 64);
+    let stats = hub.stats();
+    assert!(stats.all_queued_high_water <= most as u64, "{} bytes held over all panes, the bound is {most}", stats.all_queued_high_water);
+    // The pane that reads is not punished for the others.
+    conn.live(1, 0, b"still here");
+    let events = events_until(&read, |e| e.iter().any(|e| matches!(e, SubEvent::Live(_))));
+    assert_eq!(events.last(), Some(&SubEvent::Live(b"still here".to_vec())));
+    drop(stalled);
+}
+
+#[test]
 fn a_subscription_that_never_catches_up_is_ended_as_too_slow_after_a_few_fresh_starts() {
     let device = FakeDevice::start();
     let bound = 64 * 1024;
