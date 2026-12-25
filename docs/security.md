@@ -33,8 +33,9 @@ An app shows what a server sends like the output of any other program, and takes
 - The session's directory and environment are the server's: no local pane starts there, and a path printed in such a pane
   is not shown in this computer's file manager.
 - A title loses characters that hide or reorder text, and errors and notices are the app's own sentences.
-- Unread output is bounded at 24 MiB per pane and 96 MiB over all panes of the server, a snapshot at 16 MiB, and a message
-  that never ends does not stop the app from leaving.
+- Unread output is bounded at 24 MiB per pane and at 96 MiB over all panes of the server, plus about 1 MiB for each
+  attached pane (at most 16), so that a pane that reads is not stopped by those that do not. A snapshot is bounded at
+  16 MiB, and a message that never ends does not stop the app from leaving.
 - The device token goes only to the address it was issued for, over a certificate the operating system trusts.
 
 ## Fixed on main after 0.0.2
