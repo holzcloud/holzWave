@@ -121,6 +121,15 @@ pub fn image_process_cap() -> usize {
     process_cap_for(PROCESS_LARGEST_LIMIT.load(Ordering::Relaxed))
 }
 
+/// The room under the process cap in which input is read in small pieces: one piece of 64 KiB of compressed pictures can
+/// create about 7 MiB of them, which would take the process that far past its cap before a pane is asked to drop.
+const NEARLY_FULL_ROOM: usize = 8 * 1024 * 1024;
+
+/// Whether the process is within [`NEARLY_FULL_ROOM`] of its cap, or past it.
+pub(crate) fn process_is_nearly_full() -> bool {
+    PROCESS_LIVE.load(Ordering::Relaxed) > image_process_cap().saturating_sub(NEARLY_FULL_ROOM)
+}
+
 /// The bound of one pane with the largest image limit of the process ([`image_memory_cap`]): the room the process has to
 /// keep free for one pane's picture to arrive.
 pub fn largest_pane_bound() -> usize {

@@ -390,3 +390,61 @@ fn engines_that_come_and_go_beside_a_flood_leave_the_counts_as_they_were() {
     assert_eq!((after.live, after.engines), (0, 0));
     assert!(after.peak <= CAP + ALLOWANCE, "peak {}", after.peak);
 }
+
+/// A compressed picture of zero bytes, shown (`a=T`) without moving the cursor and without a reply.
+fn zeros(id: u32, width: u32, height: u32) -> Vec<u8> {
+    let data = zlib_zeros(u64::from(width) * u64::from(height) * 4);
+    chunked(&format!("a=T,f=32,o=z,s={width},v={height},i={id},q=2,C=1"), &data, CHUNK_CHARS).concat()
+}
+
+/// One read of a pane can hold a great many compressed pictures. While the process is full they are read in small pieces,
+/// so that the pane is asked to give up its pictures before the total has run far past the cap.
+#[test]
+fn one_read_of_small_compressed_pictures_hardly_passes_a_full_process() {
+    let _serial = serial();
+    // Ten empty panes and those below make a share a little over 8 MiB.
+    let _empty: Vec<_> = (0..10).map(|_| engine(LIMIT)).collect();
+    let mut reader = engine(LIMIT);
+    for id in 1..=2 {
+        feed(&mut reader, &zeros(id, 1024, 1024));
+    }
+    let mut holders: Vec<_> = (0..5).map(|_| engine(LIMIT)).collect();
+    for holder in &mut holders {
+        for id in 1..=3 {
+            feed(holder, &zeros(id, 1024, 1024));
+        }
+        holder.feed(b"\x1b[?1049h");
+        for id in 1..=3 {
+            feed(holder, &zeros(id, 1024, 1024));
+        }
+    }
+    let mut filler = engine(LIMIT);
+    for id in 1..=3 {
+        feed(&mut filler, &zeros(id, 1024, 1024));
+    }
+    // Small pictures are never refused: they take the process to just under the cap.
+    filler.feed(b"\x1b[?1049h");
+    let mut id = 100;
+    while process_image_memory().live < CAP - MIB {
+        feed(&mut filler, &zeros(id, 100, 100));
+        id += 1;
+    }
+    let before = process_image_memory();
+    assert!(before.live < CAP, "{before:?}");
+    assert_eq!(reader.image_memory().relieved, 0);
+    reset_process_image_peak();
+
+    let mut read = Vec::new();
+    for id in 1000.. {
+        let next = zeros(id, 100, 100);
+        if read.len() + next.len() > 64 * 1024 {
+            break;
+        }
+        read.extend(next);
+    }
+    reader.feed(&read);
+    let after = process_image_memory();
+    println!("ONE READ: {} bytes, live before {}, peak {} (cap {CAP})", read.len(), before.live, after.peak);
+    assert!(after.peak <= CAP + MIB, "the read passed the cap by {} bytes", after.peak.saturating_sub(CAP));
+    assert_eq!(reader.image_memory().relieved, 1);
+}

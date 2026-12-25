@@ -42,6 +42,8 @@ use crate::images::{self, BoundedAlloc, DEFAULT_IMAGE_BYTES, ImageMemory, KITTY_
 /// tiny pictures grows the bookkeeping by at most the records one slice can declare (about two thousand), which the
 /// budget leaves room for ([`images::IMAGE_BOOKKEEPING_BYTES`]).
 const FEED_SLICE_BYTES: usize = 64 * 1024;
+/// The size of the pieces while the process is nearly full of pictures ([`images::process_is_nearly_full`]).
+const FULL_FEED_SLICE_BYTES: usize = 4 * 1024;
 use crate::textread::{
     Cut, MAX_READ_BYTES, MAX_READ_ROWS, TextBuilder, TextRead, TextRegion, cell_is_hidden, rows_within_budget,
 };
@@ -2154,7 +2156,11 @@ impl TerminalEngine for GhosttyEngine {
             // A drop of the pictures failed earlier: hold the limit at 0 until it can be set (never the default).
             let _ = self.terminal.set_kitty_image_storage_limit(Some(0));
         }
-        for slice in bytes.chunks(FEED_SLICE_BYTES) {
+        let mut rest = bytes;
+        while !rest.is_empty() {
+            let size = if images::process_is_nearly_full() { FULL_FEED_SLICE_BYTES } else { FEED_SLICE_BYTES };
+            let (slice, tail) = rest.split_at(size.min(rest.len()));
+            rest = tail;
             self.terminal.vt_write(slice);
             // The byte limit does not see the records of tiny pictures, frames and placements. They fill the pane's cap
             // (the allocator refuses what would pass it) or, if they are small allocations, pass the budget for those;
