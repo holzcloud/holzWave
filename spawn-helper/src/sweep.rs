@@ -13,22 +13,26 @@
 pub struct ProcStatus {
     /// The real user id.
     pub real_uid: u32,
-    /// The process has ended and only waits to be collected; signalling it does nothing.
+    /// The process has ended and only waits to be collected; signalling it does nothing. A process whose main thread has
+    /// left while another runs shows as a zombie too and is not gone.
     pub gone: bool,
 }
 
 /// Reads the real user and the state out of the text of a `status` file. `None` when there is no readable `Uid:` line.
 pub fn parse_status(text: &str) -> Option<ProcStatus> {
     let mut real_uid = None;
-    let mut gone = false;
+    let mut ended = false;
+    let mut threads = 1;
     for line in text.lines() {
         if let Some(rest) = line.strip_prefix("Uid:") {
             real_uid = rest.split_whitespace().next().and_then(|word| word.parse::<u32>().ok());
         } else if let Some(rest) = line.strip_prefix("State:") {
-            gone = rest.trim_start().starts_with(['Z', 'X']);
+            ended = rest.trim_start().starts_with(['Z', 'X']);
+        } else if let Some(rest) = line.strip_prefix("Threads:") {
+            threads = rest.trim().parse::<u32>().unwrap_or(1);
         }
     }
-    Some(ProcStatus { real_uid: real_uid?, gone })
+    Some(ProcStatus { real_uid: real_uid?, gone: ended && threads <= 1 })
 }
 
 #[cfg(target_os = "linux")]
@@ -120,6 +124,14 @@ mod tests {
         let zombie = "State:\tZ (zombie)\nUid:\t20002\t0\t0\t0\n";
         assert_eq!(parse_status(zombie), Some(ProcStatus { real_uid: 20002, gone: true }));
         assert_eq!(parse_status("State:\tX (dead)\nUid:\t5\t5\t5\t5\n"), Some(ProcStatus { real_uid: 5, gone: true }));
+    }
+
+    #[test]
+    fn a_zombie_with_another_thread_still_runs() {
+        let left = "State:\tZ (zombie)\nUid:\t20002\t20002\t20002\t20002\nThreads:\t2\n";
+        assert_eq!(parse_status(left), Some(ProcStatus { real_uid: 20002, gone: false }));
+        let ended = "State:\tZ (zombie)\nUid:\t20002\t20002\t20002\t20002\nThreads:\t1\n";
+        assert_eq!(parse_status(ended), Some(ProcStatus { real_uid: 20002, gone: true }));
     }
 
     #[test]

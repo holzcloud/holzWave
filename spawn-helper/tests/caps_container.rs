@@ -616,6 +616,55 @@ fn kill_uid_ends_every_process_of_the_person() {
     assert_eq!(helper.workers(), 1);
 }
 
+/// The processes of a user that still run, each with its state letter and number of threads. Unlike [`processes_of`] it
+/// keeps a zombie that has a thread besides the one that left: such a process runs.
+fn living_of(uid: u32) -> Vec<(i32, char, u32)> {
+    let wanted = uid.to_string();
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir("/proc").expect("/proc") {
+        let Some(pid) = entry.ok().and_then(|e| e.file_name().to_str()?.parse::<i32>().ok()) else { continue };
+        let Some(status) = proc_status(pid) else { continue };
+        if status.get("Uid").and_then(|u| u.split_whitespace().next()) != Some(wanted.as_str()) {
+            continue;
+        }
+        let state = status.get("State").and_then(|s| s.chars().next()).unwrap_or('?');
+        let threads: u32 = status.get("Threads").and_then(|n| n.parse().ok()).unwrap_or(1);
+        if !matches!(state, 'Z' | 'X') || threads > 1 {
+            found.push((pid, state, threads));
+        }
+    }
+    found
+}
+
+fn wait_for(what: &str, mut done: impl FnMut() -> bool) {
+    let started = Instant::now();
+    while !done() {
+        assert!(started.elapsed() < Duration::from_secs(5), "after 5 seconds: {what}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// Starts one of the two programs of `tests/support/escape.c` as the worker's person, in a session of its own.
+fn start_escape(worker: &mut Worker, which: &str) {
+    worker.send(&format!("start {} {which}", var("HW_ESCAPE")));
+    assert!(worker.line().starts_with("started: "), "the program is started");
+}
+
+#[test]
+#[ignore = "needs the container of scripts/web-container-test.sh"]
+fn kill_uid_ends_a_program_whose_main_thread_has_left() {
+    let mut helper = Helper::start("mainless", &[]);
+    let mut victim = helper.spawn(20041, "serve").expect("spawn");
+    victim.probe();
+    start_escape(&mut victim, "mainless");
+    wait_for("the program shows as a zombie that still has a thread", || {
+        living_of(20041).iter().any(|(_, state, threads)| *state == 'Z' && *threads > 1)
+    });
+    let (answer, _) = helper.request(r#""op":"kill_uid","uid":20041,"signal":"kill""#);
+    assert_eq!(answer["ok"], true, "{answer}");
+    wait_for("the program is still running after kill_uid", || living_of(20041).is_empty());
+}
+
 #[test]
 #[ignore = "needs the container of scripts/web-container-test.sh"]
 fn remove_home_removes_the_tree_and_the_directory() {

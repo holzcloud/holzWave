@@ -11,6 +11,7 @@
 #   probe              send the probe again
 #   exec-try PATH      try to run PATH and report the outcome
 #   child              start a child in its own session and report its process id
+#   start PATH ARG     start PATH with one argument in a session of its own
 #   fill DIR           fill the home with files, directories and a link to DIR
 #   exit N             exit with status N
 #
@@ -93,6 +94,11 @@ while IFS= read -r cmd <&3; do
         child)
             setsid sleep 3600 </dev/null >/dev/null 2>&1 &
             echo "child: $!" >&3
+            ;;
+        "start "*)
+            rest=${cmd#start }
+            setsid "${rest% *}" "${rest##* }" </dev/null >/dev/null 2>&1 &
+            echo "started: $!" >&3
             ;;
         "fill "*)
             target=${cmd#fill }
