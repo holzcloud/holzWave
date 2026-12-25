@@ -1901,3 +1901,60 @@ struct NoSink;
 impl AiSink for NoSink {
     fn emit(&self, _event: &AiEvent) {}
 }
+
+/// A Cloudflare gateway sends the provider key on to the service its wire and address path name, on one host: a change of
+/// either asks for the key again, as a change of host does.
+#[test]
+fn a_gateway_that_names_another_upstream_asks_for_the_provider_key_again() {
+    let store = CountingStore::new();
+    let vault = KeyVault::new(store.clone());
+    let form = |id: Option<&str>, preset, wire, base: &str, name: &str, model: &str| {
+        let mut next = ProfileInput::new(name, preset);
+        next.id = id.map(str::to_owned);
+        next.wire = Some(wire);
+        next.base_url = base.to_owned();
+        next.model = model.to_owned();
+        next.acknowledge_gateway = true;
+        next
+    };
+    let cf = Preset::CloudflareGateway;
+    let first = "https://gateway.example.test/v1/a/g/anthropic";
+    let changes = [
+        ("another interface", Wire::OpenAiResponses, first),
+        ("another service", Wire::Anthropic, "https://gateway.example.test/v1/a/g/openai"),
+        ("another gateway", Wire::Anthropic, "https://gateway.example.test/v1/a/h/anthropic"),
+    ];
+    for (what, wire, base) in changes {
+        let mut config = AiConfig::default();
+        let id = config.change(form(None, cf, Wire::Anthropic, first, "CF", "m-1"), &vault).expect("a gateway");
+        config.set_key(&vault, &id, KeySlot::Provider, key(CANARY)).expect("the key");
+        config.set_key(&vault, &id, KeySlot::Gateway, key(CANARY)).expect("the token");
+
+        // A name, a model and a final slash change no upstream.
+        let same = form(Some(&id), cf, Wire::Anthropic, &format!("{first}/"), "Renamed", "m-2");
+        config.change(same, &vault).expect("renamed");
+        config.resolve(&id, &vault, false).expect("the key still fits");
+
+        config.change(form(Some(&id), cf, wire, base, "Renamed", "m-2"), &vault).expect(what);
+        let profile = config.get(&id).expect("kept");
+        assert_eq!(vault.status(profile, KeySlot::Provider), KeyStatus::WrongAddress, "{what}");
+        assert_eq!(vault.status(profile, KeySlot::Gateway), KeyStatus::Present, "the gateway's own token stays: {what}");
+        assert_eq!(config.resolve(&id, &vault, false).expect_err(what), ResolveError::KeyScope(KeySlot::Provider), "{what}");
+        // Going back does not bring the key back; entering it again does.
+        config.change(form(Some(&id), cf, Wire::Anthropic, first, "Renamed", "m-2"), &vault).expect("back");
+        assert_eq!(config.resolve(&id, &vault, false).expect_err(what), ResolveError::KeyScope(KeySlot::Provider), "{what}");
+        config.set_key(&vault, &id, KeySlot::Provider, key(CANARY)).expect("the key again");
+        config.resolve(&id, &vault, false).expect("fits again");
+        assert_eq!(config.remove(&id, &vault), Removal { removed: true, key_deleted: true });
+        assert!(store.entries().is_empty());
+    }
+
+    // Another kind of provider keeps its key over a change of interface: the key is that provider's own.
+    let mut config = AiConfig::default();
+    let vercel = Preset::VercelGateway;
+    let base = "https://ai-gateway.vercel.sh";
+    let id = config.change(form(None, vercel, Wire::OpenAiChat, base, "V", "m"), &vault).expect("a profile");
+    config.set_key(&vault, &id, KeySlot::Provider, key(CANARY)).expect("the key");
+    config.change(form(Some(&id), vercel, Wire::Anthropic, base, "V", "m"), &vault).expect("changed");
+    config.resolve(&id, &vault, false).expect("the key still fits");
+}

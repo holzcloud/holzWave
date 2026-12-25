@@ -1311,7 +1311,8 @@ impl AiService {
         if input.id.as_deref().is_some_and(|id| self.inner.registry.contains(id)) {
             return Err(ServiceError::IdTaken);
         }
-        let amended = self.inner.amend(|config| config.upsert(input));
+        let vault = &self.inner.vault;
+        let amended = self.inner.amend(|config| config.change(input, vault));
         match amended.output {
             Err(error) => Err(ServiceError::Profile(error)),
             Ok(id) => amended.outcome.map(|()| id),

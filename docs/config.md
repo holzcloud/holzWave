@@ -1166,7 +1166,9 @@ for other headers: a profile cannot send a header of its own, and nothing that i
 `ai:<id>:gateway` for the gateway token. The entry holds the key together with the address it was saved for (scheme, host and
 port). A key is never shown, never returned to the page, never written to a file or a log, and never synced. `key_set` is only a
 marker. When the address of a profile changes, whether in the dialog, by editing this file or by importing one, a key saved for
-the old address is not used for the new one; no request is sent until you enter the key again. Without a system keychain (for
+the old address is not used for the new one; no request is sent until you enter the key again. A Cloudflare AI Gateway sends
+the provider key on to the service that the wire and the address path name, so changing either in the dialog asks for the
+provider key again too; the gateway token stays. Without a system keychain (for
 example a system without a running secret service) a key cannot be saved, a profile that needs one is unavailable, and
 nothing is kept in a file or in memory instead. A local server that needs no key works without touching the keychain. A key is
 at most 2048 bytes of printable ASCII without spaces; spaces around it are removed when it is saved. No key is read from an

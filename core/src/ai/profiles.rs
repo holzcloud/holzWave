@@ -59,6 +59,9 @@ pub const MAX_KEY_BYTES: usize = 2048;
 /// Ids a profile cannot have. `apple` is the on-device provider that the application registers by itself.
 pub const RESERVED_IDS: &[&str] = &["apple"];
 
+/// The address a retired key is filed under. `.invalid` is reserved and never resolves (RFC 2606), so no profile matches.
+const RETIRED_SCOPE: &str = "https://retired.invalid:443";
+
 /// The most notes a load reports; the rest are counted in one last note.
 const MAX_NOTES: usize = 32;
 /// The format number of the record that holds a key in the keychain.
@@ -603,6 +606,11 @@ pub enum KeySlot {
     Gateway,
 }
 
+/// What a gateway forwards to: the wire and the address. `None` for a provider whose key is its own.
+fn upstream(profile: &Profile) -> Option<(Wire, String)> {
+    (profile.preset == Preset::CloudflareGateway).then(|| (profile.wire, profile.base_url.trim_end_matches('/').to_owned()))
+}
+
 /// The keychain account of a slot: `ai:<id>` for the provider key, `ai:<id>:gateway` for a gateway token.
 pub fn account(profile_id: &str, slot: KeySlot) -> String {
     match slot {
@@ -812,6 +820,14 @@ impl KeyVault {
             return Err(KeyError::Invalid("the key is too long to store"));
         }
         store.set(account, &text).map_err(|_| KeyError::Store)
+    }
+
+    /// Files the key of `account` under an address that no request goes to, so that it counts as saved for another
+    /// address until it is entered again.
+    fn retire(&self, account: &str) -> Result<(), KeyError> {
+        let Some(stored) = self.load(account).map_err(|_| KeyError::Store)? else { return Ok(()) };
+        let nowhere = Origin::from_scope(RETIRED_SCOPE).map_err(|_| KeyError::Store)?;
+        self.save(account, &nowhere, stored.key.expose())
     }
 
     /// Removes the record of an account. Removing one that does not exist is not an error.
@@ -1115,6 +1131,24 @@ impl AiConfig {
         };
         if input.acknowledge_gateway && disclosure_for(input.preset, &target).is_some() {
             self.remember(&target.origin().scope());
+        }
+        Ok(id)
+    }
+
+    /// [`AiConfig::upsert`] for a person's change of a profile. A Cloudflare gateway sends the provider key on to the
+    /// service that the wire and the address path name, on one host, so a change of either retires that key as a change
+    /// of host does: it has to be entered again. The token of the gateway itself stays.
+    pub fn change(&mut self, input: ProfileInput, vault: &KeyVault) -> Result<String, ProfileError> {
+        let before = input.id.as_deref().and_then(|id| self.get(id)).and_then(upstream);
+        let id = self.upsert(input)?;
+        let moved = before.is_some() && self.get(&id).and_then(upstream) != before;
+        if let Some(index) = self.profiles.iter().position(|profile| profile.id == id)
+            && moved
+            && self.profiles[index].key_set
+            && vault.retire(&account(&id, KeySlot::Provider)).is_err()
+        {
+            // The keychain could not be changed: the profile forgets that it has a key, so the old one is not sent.
+            set_marker(&mut self.profiles[index], KeySlot::Provider, false);
         }
         Ok(id)
     }
