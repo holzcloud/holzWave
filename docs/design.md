@@ -358,7 +358,7 @@ defaults; the editor never shows another platform's keys, because custom binding
 
 Built: the file browser (local and SFTP), Markdown, text with line numbers, images, video and audio. Not built yet: the PDF
 pane and the editor (the picture shows them as designed). A file opens in the preview beside its browser; a second file
-reuses that preview. A PDF above 256 MB is not read: the pane says `This PDF is larger than the 256 MB the viewer opens.`
+reuses that preview. A preview asked by `wsh view` or `wsh edit` opens beside the pane that asked. It gets the keyboard only when that pane has it; asked from another pane, or from a tab or workspace that is not shown, it opens there and the focused pane, the shown tab and the shown workspace stay, so that typed text does not go into something a program or a far host opened. A PDF above 256 MB is not read: the pane says `This PDF is larger than the 256 MB the viewer opens.`
 
 The system monitor is a pane too (`System monitor` in the palette; header `system`, context `local · 1 s`): CPU and memory as
 eight-segment bars with their numbers beside them (the level is also said by the number turning amber, or red and

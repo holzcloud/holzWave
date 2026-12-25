@@ -2000,9 +2000,10 @@ impl AppCore {
     }
 
     /// Opens a preview of `path` of `source` beside `pane`, in the window that has the pane now, and answers that window's
-    /// label and view. The pane is looked up, put in focus and split under one lock, so it cannot close or move in between
-    /// and no other pane can take its place: what asked may have waited for a host, so nothing read before is trusted. A
-    /// refusal leaves the focus where it was.
+    /// label and view. The pane is looked up and split under one lock, so it cannot close or move in between and no other
+    /// pane can take its place: what asked may have waited for a host, so nothing read before is trusted. The preview gets
+    /// the keyboard only when `pane` has it; otherwise the focused pane, the shown tab and the shown workspace stay, so
+    /// that what the person types does not go into a preview a program or a far host opened. A refusal changes nothing.
     fn preview_beside(&self, pane: PaneId, source: &str, path: &str, edit: bool) -> Result<(String, View), String> {
         let block = Block { kind: BlockKind::Preview, source: source.to_owned(), path: path.to_owned(), edit };
         // Checked before the pane is made (see `block_open_edit_in`).
@@ -2012,14 +2013,25 @@ impl AppCore {
         let mut there = false;
         let add = |set: &mut WindowSet| {
             there = set.window_of(pane) == Some(label.as_str());
-            let before = set.layout(&label)?.tab().focus;
             if !there {
                 return None;
             }
+            let layout = set.layout(&label)?;
+            let keyboard = layout.tab().focus;
+            // What is shown now: the workspace, the tab of every workspace and the focus inside the asking pane's tab.
+            let workspace = layout.active;
+            let tabs: Vec<usize> = layout.workspaces.iter().map(|w| w.active).collect();
+            let beside = layout.workspaces.iter().flat_map(|w| &w.tabs).find(|t| t.panes().contains(&pane))?.focus;
             set.edit(&label, |layout| layout.focus_pane(pane));
             let made = set.split_focused(&label, Axis::Row);
-            if made.is_none() {
-                set.edit(&label, |layout| layout.focus_pane(before));
+            if made.is_none() || keyboard != pane {
+                set.edit(&label, |layout| {
+                    layout.focus_pane(beside);
+                    for (w, tab) in layout.workspaces.iter_mut().zip(tabs) {
+                        w.active = tab;
+                    }
+                    layout.active = workspace;
+                });
             }
             made
         };
@@ -12459,6 +12471,7 @@ mod tests {
         let t = ticked(&[("/srv/notes.md", "# notes\n")]);
         let tunnel = crate::wsh_tunnel::tunnel_for(&t.core, t.remote).unwrap();
         let before = t.core.view().panes.len();
+        t.core.focus_pane_in(MAIN_WINDOW, t.remote).unwrap();
 
         // The request names pane 99; the sink's pane is the one that is acted on.
         let answer = through(&tunnel, json!({"pane": 99, "cmd": "view", "path": "/srv/notes.md"}));
@@ -12637,16 +12650,19 @@ mod tests {
         assert_eq!((edit.kind, edit.source.as_str(), edit.path.as_str(), edit.edit), (BlockKind::Preview, LOCAL, path.as_str(), true));
         assert_ne!(core.view().focus, pane, "beside the pane, as before");
 
+        core.focus_pane_in(MAIN_WINDOW, pane).unwrap();
         assert_eq!(core.ipc_command(Some(pane), Cmd::View { path: path.clone() }), Ok(String::new()));
         assert!(!opened(&core).edit, "wsh view shows the page");
 
         // A host over a tunnel: the same two commands through the forwarded socket.
         let t = ticked(&[("/srv/notes.md", "# notes\n")]);
         let tunnel = crate::wsh_tunnel::tunnel_for(&t.core, t.remote).unwrap();
+        t.core.focus_pane_in(MAIN_WINDOW, t.remote).unwrap();
         let answer = through(&tunnel, json!({"cmd": "edit", "path": "/srv/notes.md"}));
         assert_eq!(answer["ok"], json!(true), "{answer}");
         let block = t.core.blocks.block_of(t.core.view().focus).unwrap();
         assert_eq!((block.source.as_str(), block.path.as_str(), block.edit), ("web-1", "/srv/notes.md", true));
+        t.core.focus_pane_in(MAIN_WINDOW, t.remote).unwrap();
         let answer = through(&tunnel, json!({"cmd": "view", "path": "/srv/notes.md"}));
         assert_eq!(answer["ok"], json!(true), "{answer}");
         let block = t.core.blocks.block_of(t.core.view().focus).unwrap();
@@ -12654,6 +12670,58 @@ mod tests {
         // Written down for a restart: the first preview keeps the flag, the second does not write it.
         let file = std::fs::read_to_string(t._dir.0.join(holzwave_core::blocks::BLOCKS_FILE)).unwrap();
         assert_eq!(file.matches("\"edit\"").count(), 1, "{file}");
+    }
+
+    #[test]
+    fn wsh_view_from_a_pane_out_of_focus_leaves_the_keyboard_and_the_shown_tab() {
+        use holzwave_ipc::Cmd;
+        let (core, _rec, dir) = core("/bin/cat", &[]);
+        let file = dir.0.join("notes.md");
+        std::fs::write(&file, "# notes\n").unwrap();
+        let path = file.to_string_lossy().into_owned();
+        let asker = only_pane(&core);
+        let previews = |core: &AppCore| {
+            let all = lock(&core.windows).layout(MAIN_WINDOW).unwrap().all_panes();
+            all.into_iter().filter(|p| core.blocks.block_of(*p).is_some()).count()
+        };
+        let shown = |core: &AppCore| {
+            let layout = lock(&core.windows).layout(MAIN_WINDOW).unwrap().clone();
+            (layout.active, layout.workspaces.iter().map(|w| w.active).collect::<Vec<_>>(), layout.tab().focus)
+        };
+
+        // Another pane of the shown tab has the keyboard: the preview opens beside the asking pane, the keyboard stays.
+        let typing = core.split_in(MAIN_WINDOW, true).unwrap().focus;
+        let before = shown(&core);
+        for (n, cmd) in [Cmd::View { path: path.clone() }, Cmd::Edit { path: path.clone() }].into_iter().enumerate() {
+            assert_eq!(core.ipc_command(Some(asker), cmd), Ok(String::new()));
+            assert_eq!((previews(&core), shown(&core)), (n + 1, before.clone()));
+        }
+
+        // A tab that is not shown, then a workspace that is not shown: neither is switched to, and each keeps its focus.
+        core.new_tab_in(MAIN_WINDOW).unwrap();
+        let before = shown(&core);
+        assert_eq!(core.ipc_command(Some(asker), Cmd::View { path: path.clone() }), Ok(String::new()));
+        assert_eq!((previews(&core), shown(&core)), (3, before));
+        assert_eq!(core.select_tab_in(MAIN_WINDOW, 0).unwrap().focus, typing, "the hidden tab kept its focus");
+        core.new_workspace_in(MAIN_WINDOW, "other").unwrap();
+        let before = shown(&core);
+        assert_eq!(core.ipc_command(Some(asker), Cmd::Edit { path: path.clone() }), Ok(String::new()));
+        assert_eq!((previews(&core), shown(&core)), (4, before));
+
+        // From the pane that has the keyboard: the preview opens beside it and gets the keyboard, as before.
+        core.select_workspace_in(MAIN_WINDOW, 0).unwrap();
+        core.focus_pane_in(MAIN_WINDOW, asker).unwrap();
+        assert_eq!(core.ipc_command(Some(asker), Cmd::View { path }), Ok(String::new()));
+        assert!(core.blocks.block_of(core.view().focus).is_some());
+
+        // The same through a tunnel.
+        let t = ticked(&[("/srv/notes.md", "# notes\n")]);
+        let tunnel = crate::wsh_tunnel::tunnel_for(&t.core, t.remote).unwrap();
+        t.core.focus_pane_in(MAIN_WINDOW, t.local).unwrap();
+        let before = shown(&t.core);
+        let answer = through(&tunnel, json!({"cmd": "view", "path": "/srv/notes.md"}));
+        assert_eq!(answer["ok"], json!(true), "{answer}");
+        assert_eq!((previews(&t.core), shown(&t.core)), (1, before));
     }
 
     /// The sentence of the protocol crate for a command that a remote process may not ask.
@@ -12881,6 +12949,7 @@ mod tests {
         std::fs::write(&here, "local").unwrap();
         let answer = through(&tunnel, json!({"cmd": "view", "path": here.to_string_lossy()}));
         assert_eq!(answer, json!({"ok": false, "message": "no such file on this host, or it cannot be read"}));
+        t.core.focus_pane_in(MAIN_WINDOW, t.remote).unwrap();
         for cmd in ["view", "edit"] {
             assert_eq!(through(&tunnel, json!({"cmd": cmd, "path": "/srv/a.txt"}))["ok"], json!(true), "{cmd}");
         }
