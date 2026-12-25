@@ -20,7 +20,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use holzwave_core::conn::{ConnState, Link};
 use holzwave_core::layout::PaneId;
 use holzwave_core::pane::{PaneSink, RemoteAttach, RemoteTarget};
-use holzwave_core::persist::{read_limited, write_atomic};
+use holzwave_core::persist::{backup_bad, bad_path, keep_unreadable, read_limited, write_atomic};
 use holzwave_core::remote::hub::HubError;
 use holzwave_core::remote::link::notice;
 use holzwave_core::remote::proto::{ErrorWord, SessionEntry};
@@ -398,7 +398,7 @@ fn parse(text: &str) -> Option<BTreeMap<PaneId, u32>> {
 }
 
 /// Which pane of this device shows which session. Kept in `remote_panes.json` in the data directory; a file that cannot be
-/// read, or that breaks a rule, reads as empty.
+/// read, or that breaks a rule, reads as empty and is kept as `remote_panes.json.bad`.
 pub struct RemotePanes {
     path: PathBuf,
     map: Mutex<BTreeMap<PaneId, u32>>,
@@ -415,10 +415,12 @@ impl RemotePanes {
             Err(_) => None,
         };
         let unreadable = read.is_none();
+        // Before anything is written over it, as for the layout: the original is kept beside it, and that is said once.
+        let kept = !unreadable || keep_aside(&path);
         let mut map = read.unwrap_or_default();
         let before = map.len();
         map.retain(|pane, _| live.contains(pane));
-        if unreadable || map.len() != before {
+        if kept && (unreadable || map.len() != before) {
             save(&path, &map);
         }
         RemotePanes { path, map: Mutex::new(map) }
@@ -459,6 +461,18 @@ impl RemotePanes {
             save(&self.path, &map);
         }
     }
+}
+
+/// Keeps a record that cannot be used under its `.bad` name. `false` when it could not be kept: nothing is written then.
+fn keep_aside(path: &Path) -> bool {
+    let kept = keep_unreadable(path).and_then(|()| if path.exists() { backup_bad(path).map(drop) } else { Ok(()) });
+    let copy = bad_path(path);
+    let copy = copy.file_name().map_or_else(|| FILE.into(), |name| name.to_string_lossy());
+    match &kept {
+        Ok(()) => eprintln!("holzwave: {FILE} could not be used; the original is kept as {copy}"),
+        Err(e) => eprintln!("holzwave: {FILE} could not be used and cannot be kept as {copy}: {e}"),
+    }
+    kept.is_ok()
 }
 
 /// Writes the record. The callers hold the lock of the map while they change it and while this writes, so two changes made
@@ -619,6 +633,22 @@ mod tests {
             assert!(panes.all().is_empty(), "case {at}");
             let value: serde_json::Value = serde_json::from_str(&fs::read_to_string(dir.0.join(FILE)).unwrap()).unwrap();
             assert_eq!(value, serde_json::json!({ "version": 1, "panes": {} }), "case {at}: the unusable file is replaced");
+        }
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_used_is_kept_aside_before_it_is_replaced() {
+        // A damaged file and one of a newer version: without the copy the panes come back as local shells for good, and what
+        // was typed for the server can go into one of them.
+        for (at, case) in ["not json", r#"{"version":2,"panes":{"3":41}}"#].into_iter().enumerate() {
+            let dir = Scratch::new(&format!("aside-{at}"));
+            fs::write(dir.0.join(FILE), case).unwrap();
+            assert!(RemotePanes::load(&dir.0, &[3]).all().is_empty(), "case {at}");
+            let kept = holzwave_core::persist::bad_path(&dir.0.join(FILE));
+            assert_eq!(fs::read_to_string(&kept).expect("the original is kept"), case, "case {at}");
+            // A start with a good file leaves the copy alone.
+            assert!(RemotePanes::load(&dir.0, &[3]).all().is_empty());
+            assert_eq!(fs::read_to_string(&kept).unwrap(), case, "case {at}: the copy stays");
         }
     }
 
