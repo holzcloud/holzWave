@@ -437,11 +437,8 @@ impl ServerRuntime {
 
     /// The one request of [`ServerRuntime::refresh`].
     fn ask(&self) -> ServerView {
-        let Some(link) = lock(&self.state).link.clone() else { return self.view() };
-        let token = match token_load(&*self.secrets) {
-            Ok(Some(token)) => token,
-            _ => return self.view(),
-        };
+        // The token and the address it is for, as one pair: a sign-in kept meanwhile never has its token sent elsewhere.
+        let Ok((token, link)) = self.token_and_link() else { return self.view() };
         if let Err(sentence) = network_ready() {
             lock(&self.state).seen = Seen { reach: Reach::Unreachable, error: Some(sentence), ..Seen::NONE };
             return self.view();
@@ -466,14 +463,21 @@ impl ServerRuntime {
 
     /// The server refused `refused`: it is forgotten here, unless another sign-in replaced it in the meantime. The address stays.
     pub fn token_refused(&self, refused: &Token) {
-        let same = matches!(token_load(&*self.secrets), Ok(Some(current)) if current.bearer().as_str() == refused.bearer().as_str());
+        // Compared and forgotten under one hold of the state lock, under which a sign-in keeps its token.
+        let same = {
+            let mut state = lock(&self.state);
+            let same = matches!(token_load(&*self.secrets), Ok(Some(current)) if current.bearer().as_str() == refused.bearer().as_str());
+            if same {
+                let _ = token_clear(&*self.secrets);
+                // Nothing is left to confirm for a sign-in that is gone, and the earlier device stays where it is.
+                state.confirm = None;
+            }
+            state.seen = Seen::NONE;
+            same
+        };
         if same {
-            let _ = token_clear(&*self.secrets);
-            // Nothing is left to confirm for a sign-in that is gone, and the earlier device stays where it is.
-            lock(&self.state).confirm = None;
             self.drop_connection();
         }
-        lock(&self.state).seen = Seen::NONE;
     }
 
     /// The credential of this device and the address it is for, for a caller that makes a request (the sync run, the session
@@ -743,8 +747,9 @@ impl ServerRuntime {
     /// address stays. With the store locked nothing is changed, because the token cannot be reached.
     pub fn sign_out(&self) -> Result<ServerView, String> {
         // Read under the lock that ends the sign-in in progress: an approval that is being kept now is either in the keychain
-        // already, and is the token signed out here, or finds the sign-in ended and is not kept.
-        let token = {
+        // already, and is the token signed out here, or finds the sign-in ended and is not kept. The address is read under the
+        // same hold, so it is the one this token is for.
+        let (token, link) = {
             let mut state = lock(&self.state);
             let token = match token_load(&*self.secrets) {
                 Ok(token) => token,
@@ -755,9 +760,8 @@ impl ServerRuntime {
             state.epoch += 1;
             // Nothing is confirmed for a sign-in that is being ended, and its earlier device is not touched here.
             state.confirm = None;
-            token
+            (token, state.link.clone())
         };
-        let link = lock(&self.state).link.clone();
         if let (Some(token), Some(link)) = (&token, &link)
             && network_ready().is_ok()
         {
@@ -1043,11 +1047,13 @@ mod tests {
     struct Lockable {
         inner: MemoryStore,
         locked: AtomicBool,
+        /// Runs once, at the next read of the token: before the value is taken (`false`) or after (`true`).
+        during_read: Mutex<Option<(bool, Box<dyn FnOnce() + Send>)>>,
     }
 
     impl Lockable {
         fn new() -> Arc<Lockable> {
-            Arc::new(Lockable { inner: MemoryStore::default(), locked: AtomicBool::new(false) })
+            Arc::new(Lockable { inner: MemoryStore::default(), locked: AtomicBool::new(false), during_read: Mutex::new(None) })
         }
 
         fn lock(&self, on: bool) {
@@ -1066,7 +1072,19 @@ mod tests {
     impl SecretStore for Lockable {
         fn get(&self, account: &str) -> holzwave_core::Result<Option<String>> {
             self.check()?;
-            self.inner.get(account)
+            let hook = if account == TOKEN_ACCOUNT { self.during_read.lock().unwrap().take() } else { None };
+            match hook {
+                Some((false, hook)) => {
+                    hook();
+                    self.inner.get(account)
+                }
+                Some((true, hook)) => {
+                    let value = self.inner.get(account);
+                    hook();
+                    value
+                }
+                None => self.inner.get(account),
+            }
         }
 
         fn set(&self, account: &str, secret: &str) -> holzwave_core::Result<()> {
@@ -1744,6 +1762,56 @@ mod tests {
         assert_eq!(endpoint.credential().unwrap_err(), Fault::SignedOut);
         store.lock(false);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    const NEW_TOKEN: &str = "hwd_replacedREPLACED-0123456789_abcdefghijklmno";
+
+    /// Arranges that another sign-in (another server, another token) is kept while the next read of the token is under way, the
+    /// way a sign-in is kept: under the state lock. A reader that holds that lock makes it wait, and it is kept right after.
+    fn replace_during_the_next_read(rt: &Arc<ServerRuntime>, store: &Arc<Lockable>, after: bool, url: &str) -> std::sync::mpsc::Receiver<()> {
+        let (rt, kept, url) = (rt.clone(), store.clone(), url.to_owned());
+        let (done, finished) = std::sync::mpsc::channel();
+        let (waited, wait) = std::sync::mpsc::channel::<()>();
+        *store.during_read.lock().unwrap() = Some((
+            after,
+            Box::new(move || {
+                std::thread::spawn(move || {
+                    let link = ServerLinkFile::new_with(&url, "99", "Holz's laptop", true).expect("a link");
+                    let mut state = lock(&rt.state);
+                    kept.inner.set(TOKEN_ACCOUNT, NEW_TOKEN).expect("kept");
+                    state.link = Some(link);
+                    drop(state);
+                    let _ = waited.send(());
+                    let _ = done.send(());
+                });
+                let _ = wait.recv_timeout(Duration::from_millis(300));
+            }),
+        ));
+        finished
+    }
+
+    #[test]
+    fn a_sign_in_kept_while_the_server_is_asked_is_not_sent_to_the_earlier_address_or_forgotten() {
+        for refusal in [false, true] {
+            let fake = Fake::start();
+            let second = Fake::start();
+            let (rt, store, _dir) = runtime(if refusal { "replaced-refused" } else { "replaced-asked" });
+            let rt = Arc::new(rt);
+            sign_in(&rt, &fake);
+            let old = token_load(&*store).expect("readable").expect("a token");
+
+            let replaced = replace_during_the_next_read(&rt, &store, refusal, &second.origin);
+            if refusal {
+                rt.token_refused(&old);
+            } else {
+                rt.ask();
+            }
+            replaced.recv_timeout(Duration::from_secs(10)).expect("the other sign-in was kept");
+
+            // The earlier server never saw the new token (it would have refused it, and the refusal forgets it), and the refusal
+            // of the earlier token did not forget the new one.
+            assert_eq!(store.inner.get(TOKEN_ACCOUNT).expect("readable").as_deref(), Some(NEW_TOKEN), "refusal: {refusal}");
+        }
     }
 
     #[test]
