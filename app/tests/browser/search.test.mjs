@@ -235,6 +235,13 @@ async function counterCase(page, url) {
   await emit(page, "frame", frame(2, 6, { search: null }));
   assert.equal(await counter(page), "0/0", "a header without a search");
 
+  // As many matches as the engine keeps: older ones may not have been read, and the count says so with a plus sign.
+  await emit(page, "frame", frame(2, 7, { search: { total: 99_999, current: 0 } }));
+  assert.equal(await counter(page), "1/99999");
+  await emit(page, "frame", frame(2, 8, { search: { total: 100_000, current: 99_999 } }));
+  assert.equal(await counter(page), "100000/100000+");
+  await emit(page, "frame", frame(2, 9, { search: { total: 0, current: null } }));
+
   // Another pane's header does not change the counter.
   await emit(page, "frame", frame(1, 2, { search: { total: 50, current: 10 } }));
   assert.equal(await counter(page), "0/0", "pane 1 is not the focused pane");

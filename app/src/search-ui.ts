@@ -23,6 +23,9 @@ export const SEARCH_QUIET_MS = 150;
 /** The core refuses a needle over 1 KiB; the page cuts first so a long paste still searches its start. */
 export const MAX_NEEDLE_BYTES = 1024;
 
+/** The matches at which the engine stops reading older history (`MAX_SEARCH_MATCHES` in core/src/engine.rs). */
+export const MAX_SEARCH_MATCHES = 100_000;
+
 interface Bar {
   host: HTMLElement;
   input: HTMLInputElement;
@@ -53,12 +56,15 @@ export function clipNeedle(text: string): string {
   return out.trim();
 }
 
-/** The counter text: the place of the current match (1-based) and the total, `0/0` when there is no search. */
+/**
+ * The counter text: the place of the current match (1-based) and the total, `0/0` when there is no search. A total at
+ * the engine's bound ends in `+`: older matches may not have been read.
+ */
 export function counterText(search: { total: number; current: number | null } | null | undefined): string {
   const total = search && Number.isInteger(search.total) && search.total > 0 ? search.total : 0;
   const at = search?.current;
   const current = total > 0 && typeof at === "number" && Number.isInteger(at) && at >= 0 && at < total ? at + 1 : 0;
-  return `${current}/${total}`;
+  return `${current}/${total}${total >= MAX_SEARCH_MATCHES ? "+" : ""}`;
 }
 
 function button(parent: HTMLElement, label: string, text: string, onClick: () => void): HTMLButtonElement {
