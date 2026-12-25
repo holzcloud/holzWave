@@ -62,6 +62,9 @@ pub const SECRETS: &str = "secrets.json";
 const FIXED: [&str; 6] = ["layout.json", "settings.json", "connections.json", "widget_notes.json", INTEGRATIONS, SECRETS];
 /// The synced name of the integration profiles.
 const INTEGRATIONS: &str = profiles::FILE;
+/// The names whose older version is never taken: an old list would bring back a removed host or a profile without its
+/// production mark.
+const NEVER_OLDER: [&str; 2] = ["connections.json", INTEGRATIONS];
 /// The folders whose `<name>.json` files are synced one by one.
 const DIRS: [&str; 2] = ["themes", "widgets"];
 const STATE: &str = "sync_state.json";
@@ -1483,12 +1486,25 @@ impl<B: Backend, S: Source> Syncer<B, S> {
                     // Every write counts past what its writer saw, so a version that does not count past the recorded one
                     // is one the server went back to (or wrote beside it): the file here is kept before it is replaced.
                     let went_back = seen.as_ref().is_some_and(|s| !s.deleted && f.stamp.counter <= s.counter);
+                    // For some files it is not taken at all. Turning the sync off drops the record, so a folder that was
+                    // restored on purpose is taken after it is turned on again.
+                    let mut counter = f.stamp.counter;
+                    if went_back && NEVER_OLDER.contains(&name) {
+                        let other = seen.as_ref().is_some_and(|s| s.blob != f.blob_digest);
+                        if other && local.as_deref() != Some(f.plain.as_slice()) {
+                            return Err(err(format!(
+                                "the server's {name} is not newer than the one this computer saw last; it was not taken. If the folder was restored on purpose, turn the sync off and on"
+                            )));
+                        }
+                        // The same content: the record keeps counting from where it was.
+                        counter = base;
+                    }
                     if let Some(bytes) = local.as_deref().filter(|b| went_back && name != SECRETS && *b != f.plain.as_slice()) {
                         self.keep_local(name, bytes)?;
                         report.conflicts.push(name.to_owned());
                     }
                     self.source.write(name, &f.plain)?;
-                    self.remember(name, f.stamp.counter, &f.etag, &f.blob_digest, &compared_digest(name, &f.plain));
+                    self.remember(name, counter, &f.etag, &f.blob_digest, &compared_digest(name, &f.plain));
                     report.downloaded.push(name.to_owned());
                     return Ok(());
                 }

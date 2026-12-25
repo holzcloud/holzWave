@@ -3134,3 +3134,55 @@ fn the_document_states_that_there_is_no_rollback_protection_for_both_targets() {
         assert!(part.contains("no rollback protection"), "docs/sync.md no longer says it in {of}");
     }
 }
+
+// ---- a target that serves an older file again --------------------------------------------------------------------------
+
+/// The server's blob of `name` as it is now.
+fn blob_of(srv: &Server, name: &str) -> Vec<u8> {
+    srv.store.lock().unwrap().files[&format!("{FILES}/{}", remote_file(name))].0.clone()
+}
+
+/// What turning the sync off does to the record of a device.
+fn forget_record(d: &Device) {
+    fs::remove_file(d.dir.join(STATE)).unwrap();
+}
+
+#[test]
+fn an_older_list_of_connections_or_integrations_from_the_server_is_not_taken() {
+    let srv = server();
+    let (a, b) = (device("a-replay"), device("b-replay"));
+    let names = ["connections.json", "integrations.json"];
+    let version = |ids: &[&str]| {
+        promote_incoming(&a.dir);
+        save_connections(&a, ids);
+        let items: Vec<(&str, &[&str])> = ids.iter().map(|id| (*id, &[][..])).collect();
+        save_integrations(&a, &items);
+        connect(&srv, &a, "pw").unwrap().sync_once().unwrap();
+        names.map(|name| (name, blob_of(&srv, name)))
+    };
+    version(&["web"]);
+    let old = version(&["web", "gone"]);
+    version(&["web"]);
+    connect(&srv, &b, "pw").unwrap().sync_once().unwrap();
+    let kept = names.map(|name| text(&b, name).unwrap());
+    for (name, blob) in old {
+        serve_again(&srv, name, blob);
+    }
+    // Refused at this run and at every later one.
+    for _ in 0..2 {
+        let report = connect(&srv, &b, "pw").unwrap().sync_once().unwrap();
+        for name in names {
+            assert!(report.errors.iter().any(|(n, e)| n == name && e.contains("not newer than")), "{name}: {report:?}");
+        }
+        assert!(report.downloaded.is_empty() && report.uploaded.is_empty(), "{report:?}");
+        assert_eq!(names.map(|name| text(&b, name).unwrap()), kept);
+    }
+    // Turned off and on, the server's version is taken (a restored server), and the replaced file is kept.
+    forget_record(&b);
+    let report = connect(&srv, &b, "pw").unwrap().sync_once().unwrap();
+    assert!(report.errors.is_empty(), "{report:?}");
+    for name in names {
+        assert!(report.downloaded.iter().any(|n| n == name), "{name}: {report:?}");
+        assert!(text(&b, name).unwrap().contains("gone"), "{name}");
+    }
+}
