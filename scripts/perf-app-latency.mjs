@@ -6,7 +6,7 @@
 
 import { closeSync, openSync, writeSync } from "node:fs";
 import { join } from "node:path";
-import { percentile } from "./perf-app.mjs";
+import { percentile } from "./perf-app-stats.mjs";
 
 export const needsPaint = true;
 export const needsHarness = true;

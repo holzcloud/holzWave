@@ -22,6 +22,7 @@ import { fileURLToPath } from "node:url";
 import { collect } from "./perf-collect.mjs";
 import { machineHeader, mergeBaseline, parseMachine } from "./perf-baseline.mjs";
 import { missingNames } from "./perf-app-metrics.mjs";
+import { median, percentile } from "./perf-app-stats.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 
@@ -34,20 +35,8 @@ const QUIET_BUDGET_MS = 30 * 60 * 1000;
 
 const LOCKED = "the screen is locked";
 
+export { median, percentile };
 export const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
-
-/** The median: the middle value, or the mean of the two middle ones. */
-export function median(values) {
-  const v = [...values].sort((a, b) => a - b);
-  const n = v.length;
-  return n % 2 === 1 ? v[(n - 1) / 2] : (v[n / 2 - 1] + v[n / 2]) / 2;
-}
-
-/** The nearest-rank percentile: the value at rank `ceil(p / 100 * n)`, as core/tests/perf_report computes it. */
-export function percentile(values, p) {
-  const v = [...values].sort((a, b) => a - b);
-  return v[Math.min(v.length, Math.max(1, Math.ceil((p / 100) * v.length))) - 1];
-}
 
 /** The record of measured metrics `[{ name, unit, values }]` under `header`, in the form of a baseline file. */
 export function recordOf(metrics, header) {
