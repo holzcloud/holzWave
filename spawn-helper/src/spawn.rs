@@ -3,19 +3,22 @@
 
 //! Starting a worker as a person, and leaving it with nothing.
 //!
-//! This file holds the only `unsafe` code of the crate: registering the hook that runs in the child between `fork` and
-//! `exec`, and adopting descriptor 3 inside it.
+//! This file holds the only `unsafe` code of the crate: registering the hooks that run in a child between `fork` and
+//! `exec`, and adopting descriptor 3 inside one of them. The second hook, [`signal_all`], never reaches `exec`.
 
 use crate::caps::Raised;
 use crate::protocol::Mode;
-use crate::validate::{home_path, user_name};
+use crate::validate::{FLOOR, home_path, user_name};
 use rustix::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd};
 use rustix::io::{FdFlags, dup2, fcntl_setfd};
 use rustix::net::{AddressFamily, SocketFlags, SocketType, socketpair};
-use rustix::process::{DumpableBehavior, Pid, PidfdFlags, Resource, Rlimit, pidfd_open, set_dumpable_behavior, setrlimit};
+use rustix::process::{
+    DumpableBehavior, Pid, PidfdFlags, Resource, Rlimit, Signal, geteuid, getuid, kill_process_group, pidfd_open,
+    set_dumpable_behavior, setrlimit,
+};
 use rustix::thread::{
-    CapabilitySet, CapabilitySets, Gid, Uid, clear_ambient_capability_set, set_capabilities, set_no_new_privs, set_thread_groups,
-    set_thread_res_gid, set_thread_res_uid,
+    CapabilitySet, CapabilitySets, Gid, Uid, capabilities, clear_ambient_capability_set, set_capabilities, set_no_new_privs,
+    set_thread_groups, set_thread_res_gid, set_thread_res_uid,
 };
 use std::io;
 use std::os::unix::process::CommandExt;
@@ -152,6 +155,59 @@ pub fn start_worker(cfg: &WorkerConfig<'_>, uid: u32, mode: Mode) -> io::Result<
             }
             let _ = child.wait();
             Err(e.into())
+        }
+    }
+}
+
+/// What the hook of [`signal_all`] reports when the signal is sent: a number no system call answers with.
+const SIGNAL_SENT: i32 = 0x0600_0000;
+
+/// Sends `SIGKILL` to every process of `uid` in one step of the kernel, so that a process that keeps forking cannot slip
+/// between a look at `/proc` and the signal. The caller has raised the capabilities.
+///
+/// A short-lived child takes `uid` as its effective user and `parked`, a system user that no process runs as, as its real
+/// and saved user, drops every capability and calls `kill(-1)`: the kernel then signals what the real or saved user of
+/// which is `uid` (or `parked`) and nothing else. The child is checked to be exactly that before it signals. Because its
+/// real and saved user are not the person's, no process of the person can stop or kill it first.
+///
+/// The child never runs another program: the hook ends the start with [`SIGNAL_SENT`] after the signal.
+#[allow(unsafe_code)]
+pub fn signal_all(uid: u32, parked: u32) -> io::Result<()> {
+    if uid < FLOOR || uid == u32::MAX || parked == 0 || parked >= FLOOR || uid == getuid().as_raw() {
+        return Err(io::Error::from(io::ErrorKind::InvalidInput));
+    }
+    let hook = move || -> io::Result<()> {
+        let person = Uid::from_raw(uid);
+        let aside = Uid::from_raw(parked);
+        set_thread_groups(&[])?;
+        set_thread_res_gid(Gid::from_raw(parked), Gid::from_raw(parked), Gid::from_raw(parked))?;
+        set_thread_res_uid(aside, person, aside)?;
+        let none = CapabilitySet::empty();
+        set_capabilities(None, CapabilitySets { effective: none, permitted: none, inheritable: none })?;
+        clear_ambient_capability_set()?;
+        // With a capability left, or another user, `kill(-1)` would reach processes that are not this person's.
+        let left = capabilities(None)?;
+        if getuid() != aside || geteuid() != person || !left.effective.is_empty() || !left.permitted.is_empty() {
+            return Err(io::Error::from(io::ErrorKind::PermissionDenied));
+        }
+        match kill_process_group(Pid::INIT, Signal::KILL) {
+            Ok(()) | Err(rustix::io::Errno::SRCH) => Err(io::Error::from_raw_os_error(SIGNAL_SENT)),
+            Err(e) => Err(e.into()),
+        }
+    };
+    let mut cmd = Command::new("/");
+    cmd.stdin(Stdio::null()).stdout(Stdio::null());
+    // SAFETY: the hook only makes system calls that are safe after `fork`: no allocation, no lock, no logging.
+    unsafe {
+        cmd.pre_exec(hook);
+    }
+    match cmd.spawn() {
+        Err(e) if e.raw_os_error() == Some(SIGNAL_SENT) => Ok(()),
+        Err(e) => Err(e),
+        // The hook never lets the start succeed; a child that ran would be a bug.
+        Ok(mut child) => {
+            let _ = child.wait();
+            Err(io::Error::other("the signalling child did not report"))
         }
     }
 }

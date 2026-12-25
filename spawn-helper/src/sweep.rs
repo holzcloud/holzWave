@@ -88,22 +88,47 @@ mod linux {
         Ok(signalled)
     }
 
-    /// Signals every process whose real user is `uid`, through process descriptors. The caller has raised `CAP_KILL`.
-    /// `SIGKILL` walks `/proc` again until a pass finds nobody (a process may fork while it is being killed), at most
-    /// twenty times. The answer is the number of distinct processes signalled.
+    /// The system users the signalling child of `SIGKILL` may be parked on; see [`crate::spawn::signal_all`].
+    const PARKED: [u32; 4] = [999, 998, 997, 996];
+
+    /// The first of [`PARKED`] that no process has as its real or saved user.
+    fn free_parked() -> io::Result<u32> {
+        let mut taken = BTreeSet::new();
+        for entry in std::fs::read_dir("/proc")? {
+            let Some(number) = entry.ok().and_then(|e| e.file_name().to_str()?.parse::<i32>().ok()) else { continue };
+            let Ok(text) = std::fs::read_to_string(format!("/proc/{number}/status")) else { continue };
+            let Some(ids) = text.lines().find_map(|line| line.strip_prefix("Uid:")) else { continue };
+            // real, effective, saved, file system
+            let ids: Vec<u32> = ids.split_whitespace().filter_map(|word| word.parse().ok()).collect();
+            taken.extend(ids.first().copied());
+            taken.extend(ids.get(2).copied());
+        }
+        PARKED.into_iter().find(|uid| !taken.contains(uid)).ok_or_else(|| io::Error::other("no user id is free"))
+    }
+
+    /// Signals every process whose real user is `uid`. The caller has raised the capabilities. A walk through `/proc`
+    /// signals each through a process descriptor. For `SIGKILL` the kernel is then asked to kill all of that user's
+    /// processes in one step, which a process that keeps forking cannot escape, and the walk is repeated until a pass
+    /// finds nobody, at most twenty times. The answer is the number of distinct processes the walk signalled.
     pub fn kill_uid(uid: u32, signal: Signal) -> io::Result<u32> {
         if uid < FLOOR || uid == u32::MAX {
             return Err(io::Error::from(io::ErrorKind::InvalidInput));
         }
         let own_pid = std::process::id() as i32;
         let mut done = BTreeSet::new();
-        let passes = if signal == Signal::Kill { 20 } else { 1 };
-        for _ in 0..passes {
+        pass(uid, own_pid, signal, &mut done)?;
+        if signal != Signal::Kill {
+            return Ok(done.len() as u32);
+        }
+        // The walk above has counted; a failure of the one step is reported after the walks below have done what they can.
+        let at_once = free_parked().and_then(|parked| crate::spawn::signal_all(uid, parked));
+        for _ in 0..20 {
+            std::thread::sleep(Duration::from_millis(5));
             if pass(uid, own_pid, signal, &mut done)? == 0 {
                 break;
             }
-            std::thread::sleep(Duration::from_millis(5));
         }
+        at_once?;
         Ok(done.len() as u32)
     }
 }

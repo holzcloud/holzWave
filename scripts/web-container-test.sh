@@ -159,7 +159,7 @@ CAPS_TESTS="spawns_a_worker_as_the_person_with_nothing_left fails_closed_without
     the_helper_reports_a_worker_that_exits kill_uid_ends_every_process_of_the_person
     remove_home_removes_the_tree_and_the_directory the_helper_ends_its_workers_when_the_control_socket_closes
     no_process_in_the_container_has_uid_zero the_stand_in_supervisor_has_no_capabilities
-    kill_uid_ends_a_program_whose_main_thread_has_left"
+    kill_uid_ends_a_program_whose_main_thread_has_left kill_uid_ends_a_program_that_keeps_forking"
 
 # Builds the helper as root and lays out /opt/hw on a fresh volume: the helper (0750, root and the group of the test user, so
 # that a person's worker cannot execute it) with the file capabilities, then whatever `$2` adds. `$1` is the volume, `$2` the

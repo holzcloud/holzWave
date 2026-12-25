@@ -667,6 +667,34 @@ fn kill_uid_ends_a_program_whose_main_thread_has_left() {
 
 #[test]
 #[ignore = "needs the container of scripts/web-container-test.sh"]
+fn kill_uid_ends_a_program_that_keeps_forking() {
+    let mut helper = Helper::start("chain", &[]);
+    let mut bystander = helper.spawn(20043, "serve").expect("spawn");
+    bystander.probe();
+    for round in 0..20 {
+        let mut victim = helper.spawn(20042, "serve").expect("spawn");
+        victim.probe();
+        start_escape(&mut victim, "chain");
+        std::thread::sleep(Duration::from_millis(50));
+        let (answer, _) = helper.request(r#""op":"kill_uid","uid":20042,"signal":"kill""#);
+        assert_eq!(answer["ok"], true, "{answer}");
+        // The chain lives in one process at a time and is easy to miss: look often, and for a while.
+        std::thread::sleep(Duration::from_millis(50));
+        for _ in 0..200 {
+            let left = living_of(20042);
+            assert!(left.is_empty(), "round {round}: processes of 20042 remain after kill_uid: {left:?}");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        helper.wait_event(Duration::from_secs(5)).expect("the worker is reported as ended");
+    }
+    // Nobody else was signalled: the other person's worker answers and the helper holds it.
+    bystander.send("probe");
+    bystander.probe();
+    assert_eq!(helper.workers(), 1);
+}
+
+#[test]
+#[ignore = "needs the container of scripts/web-container-test.sh"]
 fn remove_home_removes_the_tree_and_the_directory() {
     let mut helper = Helper::start("remove", &[]);
     let top = helper.base.parent().expect("the test directory").to_path_buf();
