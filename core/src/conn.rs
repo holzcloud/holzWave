@@ -9,7 +9,7 @@
 //! connection (host, key, reconnect) is in the connection's own type and in its [`ConnState`].
 
 use std::io::{Read, Write};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use crate::Result;
 use crate::remote::proto::WriterView;
@@ -33,20 +33,54 @@ pub enum ConnState {
 }
 
 /// A state shared between the thread that runs a connection and the code that shows it.
-#[derive(Clone, Debug, Default)]
-pub struct SharedState(Arc<Mutex<ConnState>>);
+#[derive(Clone, Default)]
+pub struct SharedState(Arc<State>);
+
+#[derive(Default)]
+struct State {
+    now: Mutex<ConnState>,
+    /// Told when what the pane shows about its connection changed; bound once by the pane.
+    notify: OnceLock<Box<dyn Fn() + Send + Sync>>,
+}
+
+impl std::fmt::Debug for SharedState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("SharedState").field(&self.get()).finish()
+    }
+}
 
 impl SharedState {
     pub fn new(state: ConnState) -> Self {
-        Self(Arc::new(Mutex::new(state)))
+        Self(Arc::new(State { now: Mutex::new(state), notify: OnceLock::new() }))
     }
 
     pub fn get(&self) -> ConnState {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).clone()
+        self.0.now.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// Set what hears of a change. Once; a second call is ignored. It is called with no lock of this state held, from the
+    /// thread that made the change, and must not block.
+    pub fn bind(&self, notify: impl Fn() + Send + Sync + 'static) {
+        let _ = self.0.notify.set(Box::new(notify));
+    }
+
+    /// Say that what the pane shows about its connection changed. A link calls it for what it shows besides the state.
+    pub(crate) fn announce(&self) {
+        if let Some(notify) = self.0.notify.get() {
+            notify();
+        }
     }
 
     pub fn set(&self, state: ConnState) {
-        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = state;
+        let changed = {
+            let mut now = self.0.now.lock().unwrap_or_else(PoisonError::into_inner);
+            let changed = *now != state;
+            *now = state;
+            changed
+        };
+        if changed {
+            self.announce();
+        }
     }
 }
 
@@ -280,5 +314,26 @@ mod tests {
         let b = a.clone();
         b.set(ConnState::Reconnecting { attempt: 2, of: 5, in_secs: 3 });
         assert_eq!(a.get(), ConnState::Reconnecting { attempt: 2, of: 5, in_secs: 3 });
+    }
+
+    #[test]
+    fn a_different_state_is_announced_once_with_no_lock_held_and_the_same_state_not() {
+        let state = SharedState::new(ConnState::Connecting);
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let (seen, counted) = (state.clone(), calls.clone());
+        state.bind(move || {
+            // Asks for the state, as the pane does: a lock held by the caller would deadlock here.
+            let _ = seen.get();
+            counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        });
+        let count = || calls.load(std::sync::atomic::Ordering::SeqCst);
+        state.clone().set(ConnState::Connecting);
+        assert_eq!(count(), 0);
+        state.set(ConnState::Connected);
+        state.set(ConnState::Connected);
+        assert_eq!(count(), 1);
+        state.set(ConnState::Reconnecting { attempt: 1, of: 5, in_secs: 3 });
+        state.set(ConnState::Reconnecting { attempt: 2, of: 5, in_secs: 3 });
+        assert_eq!(count(), 3);
     }
 }

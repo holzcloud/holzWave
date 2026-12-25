@@ -53,6 +53,10 @@ impl Probe {
         }
     }
 
+    fn changes(&self) -> usize {
+        self.events.lock().unwrap().iter().filter(|e| **e == PaneEvent::ConnChanged).count()
+    }
+
     fn held(&self) -> Vec<Option<u32>> {
         self.events
             .lock()
@@ -686,6 +690,43 @@ fn input_the_server_dropped_is_said_in_the_view_for_a_few_seconds_and_never_on_t
         std::thread::sleep(Duration::from_millis(100));
     }
     assert_eq!(pane.remote_view().unwrap().state, RemoteState::None);
+}
+
+#[test]
+fn every_change_of_what_the_header_shows_is_announced_and_the_same_value_is_not() {
+    let device = FakeDevice::start();
+    let hub = hub_with(&device, fast());
+    let mut session = Session::new(80, 24);
+    session.print("busy$ ");
+    let (pane, probe, mut conn) = attached_pane(&device, &hub, 4, &mut session, WriterView::Writing, None, "busy$");
+    wait_for("the attach is announced", || probe.changes() > 0);
+    let settled = || {
+        std::thread::sleep(Duration::from_millis(300));
+        probe.changes()
+    };
+    let before = settled();
+    conn.event(Event::Writer { session: 4, state: WriterView::Writing, epoch: 1 });
+    assert_eq!(settled(), before, "the writer it already is");
+    conn.event(Event::Writer { session: 4, state: WriterView::Free, epoch: 1 });
+    wait_for("the writer change", || probe.changes() > before);
+
+    let before = settled();
+    conn.event(Event::Dropped { session: 4 });
+    wait_for("the dropped state is announced", || probe.changes() > before);
+    let said = settled();
+    // It ends by time, with no further word of the server, and the end is announced too.
+    let deadline = Instant::now() + INPUT_DROPPED_FOR + Duration::from_secs(5);
+    while probe.changes() == said {
+        assert!(Instant::now() < deadline, "the end of the dropped state was never announced");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert_eq!(pane.remote_view().unwrap().state, RemoteState::None);
+
+    let before = settled();
+    drop(conn);
+    wait_state(&pane, |state| matches!(state, ConnState::Reconnecting { .. }));
+    wait_for("the lost connection is announced", || probe.changes() > before);
+    pane.close();
 }
 
 #[test]

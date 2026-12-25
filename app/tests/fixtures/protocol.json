@@ -2037,7 +2037,8 @@
       "integration",
       "host-key-prompt",
       "host-key-prompt-end",
-      "sync-changed"
+      "sync-changed",
+      "connections-changed"
     ],
     "pane-exit": [
       {

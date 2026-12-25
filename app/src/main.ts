@@ -14,8 +14,8 @@ import { attention } from "./attentionstate.js";
 import { initBlocks, openBlock } from "./blocks.js";
 import { initChat } from "./chat.js";
 import { initChrome } from "./chrome.js";
-import { initConnections } from "./connections.js";
-import { initSync } from "./sync.js";
+import { initConnections, pollConnections } from "./connections.js";
+import { initSync, refreshSync } from "./sync.js";
 import { initHistory } from "./historyview.js";
 import { initHostKey } from "./hostkey.js";
 import { initLoginPrompt } from "./loginprompt.js";
@@ -26,7 +26,7 @@ import { initIntegrationActions } from "./integrate.js";
 import { initIntegrationContext } from "./integratecontext.js";
 import { decorateReply } from "./inlinecode.js";
 import { sidebarChat } from "./aisidebar.js";
-import { initSidebar } from "./sidebar.js";
+import { initSidebar, refreshHosts } from "./sidebar.js";
 import { openConnections } from "./connections-ui.js";
 import { initCopyMode } from "./copymode.js";
 import { initHints } from "./hints.js";
@@ -80,6 +80,7 @@ async function main() {
   await initConnections(applyView, () => {
     renderStatus();
     renderOverlay();
+    refreshHosts();
     schedule(); // a pane that gained or lost a connection changes which links get their dots
   }, () => void openConnections());
   // The What's new window: the palette entry and the row of the phone sheet (docs/design.md 6.39).
@@ -129,6 +130,9 @@ async function main() {
     if (info.state !== "open" || !info.resumed) return;
     forgetWorker();
     void call("get_layout").then(applyView, () => {});
+    // A change that was announced while the socket was down reached nobody: ask again.
+    void pollConnections();
+    void refreshSync();
   });
   focusCanvas();
   // The browser build asks its server once what the session is and shows the marks of it in the status line; a no-op on the desktop.

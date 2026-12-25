@@ -490,6 +490,7 @@ async function stateCase(page, url) {
   // The connection drops: the header says so with the counter, the dot changes shape, the status line says it is down.
   await page.evaluate(() => {
     window.__CONNS = [{ pane: 2, profile: "talos", name: "Talos", state: "reconnecting", attempt: 2, of: 5, secs: 3 }];
+    window.__MOCK__.emit("connections-changed", null);
   });
   await page.waitForFunction(() => document.querySelector('.panehead[data-pane="2"] .ph-ctx')?.textContent === "Talos · ⟳ 2/5 in 3 s", null, { timeout: 4000 });
   assert.equal(await head(2).locator(".ph-dot").getAttribute("data-state"), "wait", "the dot is dotted while it reconnects");
@@ -499,6 +500,7 @@ async function stateCase(page, url) {
 
   await page.evaluate(() => {
     window.__CONNS = [{ pane: 2, profile: "talos", name: "Talos", state: "failed", attempt: 0, of: 0, secs: 0 }];
+    window.__MOCK__.emit("connections-changed", null);
   });
   await page.waitForFunction(() => document.querySelector('.panehead[data-pane="2"] .ph-ctx')?.textContent === "Talos · failed, Enter retries", null, { timeout: 4000 });
   assert.equal(await head(2).locator(".ph-dot").getAttribute("data-state"), "failed");

@@ -1,12 +1,13 @@
 // SPDX-FileCopyrightText: 2026 holzcloud.ch
 // SPDX-License-Identifier: GPL-3.0-only
 // Connections on the page: the saved list, the actions that open them (palette: `Connect: <name>`), the dialog that
-// manages them, and the once-a-second look at the state of the panes that run one. The core owns everything; this
+// manages them, and the state of the panes that run one. The core owns everything; this
 // module asks and shows. A connection opens in a new tab, which the core makes and answers with the new view.
 import { registerAction, unregisterAction } from "./actions.js";
 import { openBlock } from "./blocks.js";
-import { call } from "./bridge.js";
+import { call, listen } from "./bridge.js";
 import { focusInput } from "./keyboard.js";
+import { onViewApplied } from "./scene.js";
 import { state } from "./state.js";
 import { REASONS, reasonOf } from "./reasons.js";
 import type { ReasonCode } from "./reasons.js";
@@ -15,10 +16,8 @@ import { setTakeoverHandler } from "./panehead.js";
 import { addSheetRow } from "./phone.js";
 import { showNotice } from "./status.js";
 import type { Connection } from "./connstate.js";
+import { singleFlight } from "./wake.js";
 import type { View } from "./types.js";
-
-/** How often the state of the panes is asked for. A reconnect counter that moves is the reason for once a second. */
-export const POLL_MS = 1000;
 
 let saved: Connection[] = [];
 let applyView: (view: View) => void = () => {};
@@ -96,18 +95,22 @@ export function showOpened(view: View): void {
   focusInput();
 }
 
-/** Ask for the state of the panes' connections once. True when it changed. */
-export async function pollConnections(): Promise<boolean> {
+/**
+ * Ask for the state of the panes' connections: on load, on `connections-changed`, when the panes of this window change and
+ * after a server connection came back. Never on a clock.
+ */
+export const pollConnections = singleFlight(async () => {
   let raw: unknown = null;
   try {
     raw = await call<unknown>("pane_connections");
   } catch {
     // no answer is no connections
   }
-  const changed = setPaneConns(readPaneConns(raw));
-  if (changed) onChange();
-  return changed;
-}
+  if (setPaneConns(readPaneConns(raw))) onChange();
+});
+
+/** The panes of this window when it last looked, so that a new one and one that moved here or away are asked about. */
+let panesSeen: string | null = null;
 
 /** The text of the status line's connection segment. */
 export function connectionSummary(): string {
@@ -115,7 +118,7 @@ export function connectionSummary(): string {
 }
 
 /**
- * Register `connections.open`, load the list and start the poll. `apply` shows the view a connect answers with;
+ * Register `connections.open`, load the list and the state of the panes and listen for its changes. `apply` shows the view a connect answers with;
  * `changed` is called when the list or a pane's state changed, so the headers and the status line draw again;
  * `open` shows the dialog (injected: this module does not import it).
  */
@@ -142,14 +145,21 @@ export async function initConnections(
     },
   });
   // `Take over` of a pane that shows a session of a server: the host moves the write right and every pane's label changes with the next
-  // poll, which is asked for at once. A refusal is the first sentence of its reason code in the status line (docs/design.md 6.37).
+  // announced change, which is asked for at once here too. A refusal is the first sentence of its reason code in the status line (docs/design.md 6.37).
   setTakeoverHandler((pane) => {
     void call<unknown>("pane_takeover", { pane }).then(
       () => pollConnections(),
       (failure: unknown) => showNotice(REASONS[reasonOf(failure)].what),
     );
   });
+  // Listen before the first ask, so that a change in between is not missed.
+  await listen<null>("connections-changed", () => void pollConnections());
+  onViewApplied((held) => {
+    const key = [...held].sort((a, b) => a - b).join();
+    const changed = panesSeen !== null && key !== panesSeen;
+    panesSeen = key;
+    if (changed) void pollConnections();
+  });
   await refreshConnections();
   await pollConnections();
-  setInterval(() => void pollConnections(), POLL_MS);
 }

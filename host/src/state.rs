@@ -516,6 +516,16 @@ pub enum Out {
     Integration(IntegrationEvent),
     /// The state of the sync changed. No state in it, for every window: the page asks `sync_status`.
     SyncChanged,
+    /// What `pane_connections` answers has changed. No state in it, for every window: the page asks it.
+    ///
+    /// Every input of that answer announces, or a page goes stale:
+    /// - the state of a pane's connection and, for a session of a server, who writes, its grid, older lines, its phase and
+    ///   `Not sent`: the pane's `PaneEvent::ConnChanged`;
+    /// - which panes run: a shell that started (`promote_with`), a pane that ended (`pane_gone`) or left the layout
+    ///   (`forget_pane`, which also drops its connection and its session);
+    /// - the name and the kind of a saved connection: `connection_save` and `connection_delete`;
+    /// - the name of the server of a session: a sign-in or sign-out that changes it.
+    ConnectionsChanged,
     /// The application is to end now: the layout is on disk and every shell has been asked to close.
     Exit,
 }
@@ -544,6 +554,7 @@ impl Out {
             Out::HostKeyPromptEnd { .. } => "host-key-prompt-end",
             Out::Integration(_) => "integration",
             Out::SyncChanged => "sync-changed",
+            Out::ConnectionsChanged => "connections-changed",
             Out::Exit => "exit",
         }
     }
@@ -676,7 +687,7 @@ impl Serialize for Out {
             }
             .serialize(serializer),
             Out::Integration(event) => event.serialize(serializer),
-            Out::SyncChanged | Out::Exit => serializer.serialize_unit(),
+            Out::SyncChanged | Out::ConnectionsChanged | Out::Exit => serializer.serialize_unit(),
         }
     }
 }
@@ -2241,7 +2252,7 @@ impl AppCore {
 
     /// Ask the server who this device is. Blocks on the network: not on the main thread.
     pub fn server_refresh(&self) -> crate::server::ServerView {
-        self.server.refresh()
+        self.naming_the_server(|| self.server.refresh())
     }
 
     /// Start a sign-in at a server address. Blocks on the network: not on the main thread.
@@ -2251,7 +2262,7 @@ impl AppCore {
 
     /// One poll of the sign-in in progress. Blocks on the network: not on the main thread.
     pub fn server_sign_in_poll(&self) -> Result<crate::server::SignInPoll, String> {
-        self.server.sign_in_poll()
+        self.naming_the_server(|| self.server.sign_in_poll())
     }
 
     /// Drop the sign-in in progress.
@@ -2261,7 +2272,7 @@ impl AppCore {
 
     /// Sign this device out of the server. Blocks on the network: not on the main thread.
     pub fn server_sign_out(&self) -> Result<crate::server::ServerView, String> {
-        self.server.sign_out()
+        self.naming_the_server(|| self.server.sign_out())
     }
 
     // ---- sessions of a server ---------------------------------------------------------------------------------
@@ -2398,12 +2409,36 @@ impl AppCore {
 
     /// Add or change a connection and its secret; the answer is the connection as saved, or why it was refused.
     pub fn connection_save(&self, profile: Profile, secret: SecretChange) -> Result<ProfileView, String> {
-        self.connections.save(profile, secret).map_err(|e| e.to_string())
+        let saved = self.connections.save(profile, secret).map_err(|e| e.to_string())?;
+        self.connections_changed();
+        Ok(saved)
     }
 
     /// Remove a connection and its secret.
     pub fn connection_delete(&self, id: &str) -> Result<(), String> {
-        self.connections.delete(id).map_err(|e| e.to_string())
+        self.connections.delete(id).map_err(|e| e.to_string())?;
+        self.connections_changed();
+        Ok(())
+    }
+
+    /// Whether `pane` is in the answer of `pane_connections` while it runs: it has a saved connection or a session.
+    fn is_listed(&self, pane: PaneId) -> bool {
+        self.connections.profile_of(pane).is_some() || self.remote_panes.session_of(pane).is_some()
+    }
+
+    /// Say to every window that the answer of `pane_connections` changed (see [`Out::ConnectionsChanged`]).
+    fn connections_changed(&self) {
+        self.sink.send(Target::All, Out::ConnectionsChanged);
+    }
+
+    /// Run what may change the name of the server, which is on the rows of the panes of its sessions, and say so when it did.
+    fn naming_the_server<T>(&self, act: impl FnOnce() -> T) -> T {
+        let before = self.sessions.name();
+        let out = act();
+        if self.sessions.name() != before {
+            self.connections_changed();
+        }
+        out
     }
 
     /// Open connection `id` in a new tab of the window `label`: the tab is made, its pane is told what to run, and the
@@ -2575,8 +2610,8 @@ impl AppCore {
         self.blocks.save_file(&self.connections, source, path, text, expected, expected_digest).map_err(|e| e.to_string())
     }
 
-    /// The connection state of every running pane that has a connection. The webview asks about once a second while it
-    /// shows one.
+    /// The connection state of every running pane that has a connection. The webview asks on load and after
+    /// [`Out::ConnectionsChanged`].
     pub fn pane_connections(&self) -> Vec<ConnView> {
         let running: Vec<(PaneId, PaneHandle)> = lock(&self.panes)
             .iter()
@@ -3325,8 +3360,12 @@ impl AppCore {
         lock(&self.starts).remove(&pane);
         lock(&self.pane_targets).remove(&pane);
         lock(&self.pane_places).remove(&pane);
+        let listed = self.is_listed(pane);
         self.connections.forget(pane);
         self.remote_panes.forget(pane);
+        if listed {
+            self.connections_changed();
+        }
         // The selection, the held mark and the shell overlay of an integration pane, and the page is told.
         self.integrations.pane_closed(pane);
         // A chat pane that leaves the layout ends the shares of its chat: the block is read before it is forgotten.
@@ -4185,6 +4224,7 @@ impl AppCore {
                     sink.send(target, Out::CommandEnd { pane, code: exit });
                 }
             }
+            PaneEvent::ConnChanged => sink.send(Target::All, Out::ConnectionsChanged),
             PaneEvent::Exited { code } => {
                 if let Some(core) = me.upgrade() {
                     core.pane_gone(pane, code);
@@ -4325,6 +4365,9 @@ impl AppCore {
                     handle.close();
                 }
                 drop(panes);
+                if self.is_listed(pane) {
+                    self.connections_changed();
+                }
                 // A setting changed between building the spec and now: `push_to_panes` did not see this pane.
                 let now = lock(&self.config).look();
                 Self::push_to_pane(&handle, &started_with, &now);
@@ -4383,7 +4426,12 @@ impl AppCore {
             }
             slot
         };
+        // A pane that stays in the layout (the app ends with it) is not forgotten below: it stopped running all the same.
+        let ran = matches!(slot, Some(Slot::Running(_)));
         drop(slot);
+        if ran && self.is_listed(pane) {
+            self.connections_changed();
+        }
 
         if let Some((label, view)) = layout_event {
             self.forget_pane(pane);
@@ -5468,6 +5516,46 @@ mod tests {
         core.sync_off();
         let sent: Vec<Target> = lock(&rec.log).iter().filter(|(_, out)| *out == Out::SyncChanged).map(|(to, _)| to.clone()).collect();
         assert_eq!(sent, vec![Target::All]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn every_change_of_what_pane_connections_answers_is_sent_to_every_window() {
+        let dir = Scratch::new("conn-changed");
+        let mut profiles = holzwave_core::profiles::Profiles::default();
+        let profile = Profile {
+            user: "holz".into(),
+            key_path: "/nonexistent/holzwave-test-key".into(),
+            ..Profile::new("web-1", "Web 1", "web1.example.invalid")
+        };
+        profiles.upsert(profile.clone()).unwrap();
+        profiles.save(&dir.0).unwrap();
+        let (core, rec) = core_in(&dir, "sh", &[]);
+        let sent = || {
+            let log = lock(&rec.log);
+            let hints: Vec<&Target> = log.iter().filter(|(_, out)| *out == Out::ConnectionsChanged).map(|(to, _)| to).collect();
+            assert!(hints.iter().all(|to| **to == Target::All), "{hints:?}");
+            hints.len()
+        };
+        let remote = core.split(true).focus;
+        core.connections.assign(remote, "web-1").unwrap();
+        core.start_pane(remote, 80, 24, 8, 16).expect("the pane starts");
+        // The name does not resolve: the link goes from connecting to failed, and the pane announces it.
+        let failed = || core.pane_connections().iter().any(|v| v.pane == remote && v.state == "failed");
+        assert!(wait_until(Duration::from_secs(20), failed), "{:?}", core.pane_connections());
+        assert!(wait_until(Duration::from_secs(5), || sent() >= 2), "the start and the change of state: {}", sent());
+
+        let before = sent();
+        core.connection_save(Profile { name: "Renamed".into(), ..profile }, SecretChange::Keep).expect("a rename");
+        assert_eq!(sent(), before + 1, "a rename");
+        let local = core.split(true).focus;
+        core.close_pane(local);
+        assert_eq!(sent(), before + 1, "a pane with no connection is not in the answer");
+        core.close_pane(remote);
+        assert!(wait_until(Duration::from_secs(5), || sent() > before + 1), "a closed pane");
+        let before = sent();
+        core.connection_delete("web-1").expect("a delete");
+        assert_eq!(sent(), before + 1, "a delete");
     }
 
     // ---- the notes of the layout and session repair: file names, never the folder ---------------------------------

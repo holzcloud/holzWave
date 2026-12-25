@@ -56,7 +56,7 @@ test("the view has exactly the documented keys at every level", () => {
 });
 
 test("the event names and the title, cwd and pane-exit payloads are pinned", () => {
-  assert.deepEqual(golden.events.names, ["frame", "layout", "title", "cwd", "pane-exit", "settings", "incoming-drop", "drag-hover", "drag-end", "ai", "ai-ask", "history-open", "login-prompt", "login-prompt-end", "bell", "command-end", "integration", "host-key-prompt", "host-key-prompt-end", "sync-changed"]);
+  assert.deepEqual(golden.events.names, ["frame", "layout", "title", "cwd", "pane-exit", "settings", "incoming-drop", "drag-hover", "drag-end", "ai", "ai-ask", "history-open", "login-prompt", "login-prompt-end", "bell", "command-end", "integration", "host-key-prompt", "host-key-prompt-end", "sync-changed", "connections-changed"]);
   // The program in a pane rang the bell: the id of the pane and nothing else.
   assert.deepEqual(golden.events.bell, { pane: 3 });
   // A command ended in a pane: the id and the OSC 133 status (a number or null), nothing of the command or its output.

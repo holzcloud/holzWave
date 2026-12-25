@@ -341,11 +341,7 @@ export async function initSidebar(): Promise<void> {
     info.append(button);
   }
   registerAction({ id: "sidebar.toggle", title: "Show or hide the sidebar", run: toggleSidebar });
-  // The hosts follow the connections; the widget files are read again now and then (a hand edit shows up).
-  setInterval(() => {
-    if (!shown || aiFormShown()) return;
-    drawHostsIfChanged();
-  }, 1000);
+  // The widget files are read again now and then (a hand edit shows up).
   setInterval(() => {
     if (shown && !aiFormShown()) void loadWidgets();
   }, 10_000);
@@ -353,7 +349,9 @@ export async function initSidebar(): Promise<void> {
 }
 
 let lastHosts = "";
-function drawHostsIfChanged(): void {
+/** The hosts follow the connections: called when the list or a pane's state changed. Draws while the sidebar is shown. */
+export function refreshHosts(): void {
+  if (!shown || aiFormShown()) return;
   const key = JSON.stringify([connections().map((c) => [c.id, c.name, c.kind]), [...paneConns.values()].map((c) => [c.profile, c.state, c.attempt, c.of])]);
   if (key === lastHosts) return;
   lastHosts = key;

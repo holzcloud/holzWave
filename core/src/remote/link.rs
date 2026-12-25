@@ -167,6 +167,16 @@ struct Inner {
     dropped_until: Option<Instant>,
 }
 
+/// The view as the header shows it, the dropped input still counted until the reader takes it away, and without the count
+/// of dropped bytes, which the header does not show.
+fn shown(inner: &Inner) -> RemoteView {
+    let mut view = inner.view.clone();
+    if view.state == RemoteState::None && inner.dropped_until.is_some() {
+        view.state = RemoteState::InputDropped;
+    }
+    view
+}
+
 /// Makes a new subscription to the same session, for a pane whose sign-in ended and that is asked to try again.
 pub type Renew = Arc<dyn Fn() -> Subscription + Send + Sync>;
 
@@ -237,6 +247,28 @@ impl Shared {
         self.handle.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
+    /// Change what is behind the view and announce it when what the header shows differs.
+    fn change<R>(&self, f: impl FnOnce(&mut Inner) -> R) -> R {
+        let (out, changed) = {
+            let mut inner = self.lock();
+            let before = shown(&inner);
+            let out = f(&mut inner);
+            (out, shown(&inner) != before)
+        };
+        if changed {
+            self.state.announce();
+        }
+        out
+    }
+
+    /// The time during which the header says that input was dropped is over at `now`: it goes and that is announced. The
+    /// reader calls this every time it looks again, so the end is said within the wait of one look.
+    fn expire_dropped(&self, now: Instant) {
+        if self.lock().dropped_until.is_some_and(|until| now >= until) {
+            self.change(|inner| inner.dropped_until = None);
+        }
+    }
+
     fn view(&self) -> RemoteView {
         let inner = self.lock();
         let mut view = inner.view.clone();
@@ -273,18 +305,19 @@ impl Shared {
     /// Typed bytes that were not sent and are not kept: counted, and the view says so until this pane sends a key again.
     fn not_sent(&self, bytes: usize) {
         self.dropped.fetch_add(bytes as u64, Ordering::Relaxed);
-        self.lock().view.not_sent = true;
+        self.change(|inner| inner.view.not_sent = true);
     }
 
     /// The older lines that were asked for do not come as asked: the request could not be sent, or the connection went before
     /// the answer. The pane may ask again, and the header no longer says they are loading. A reconnect still attaches with
     /// the longer tail.
     fn older_not_coming(&self) {
-        let mut inner = self.lock();
-        inner.older = false;
-        if inner.view.state == RemoteState::LoadingOlder {
-            inner.view.state = RemoteState::None;
-        }
+        self.change(|inner| {
+            inner.older = false;
+            if inner.view.state == RemoteState::LoadingOlder {
+                inner.view.state = RemoteState::None;
+            }
+        });
     }
 
     /// The pane starts to write: the session takes the size of its tile, once, when that is not the size it has.
@@ -314,15 +347,17 @@ impl RemoteControl for Shared {
     }
 
     fn load_older(&self) -> Result<()> {
-        let tail = {
-            let mut inner = self.lock();
-            if !inner.view.more || inner.older || self.state.get() != ConnState::Connected {
-                return Ok(());
+        let connected = self.state.get() == ConnState::Connected;
+        let Some(tail) = self.change(|inner| {
+            if !inner.view.more || inner.older || !connected {
+                return None;
             }
             inner.older = true;
             inner.view.state = RemoteState::LoadingOlder;
             inner.tail = inner.tail.max(1).saturating_mul(2).min(MAX_TAIL);
-            inner.tail
+            Some(inner.tail)
+        }) else {
+            return Ok(());
         };
         self.handle().reattach(Some(tail), Cause::Older).inspect_err(|_| self.older_not_coming())?;
         Ok(())
@@ -406,7 +441,7 @@ impl ServerReader {
         let sub = (self.shared.renew)();
         *self.shared.handle.lock().unwrap_or_else(PoisonError::into_inner) = sub.handle();
         self.sub = sub;
-        self.shared.lock().view.state = RemoteState::Attaching;
+        self.shared.change(|inner| inner.view.state = RemoteState::Attaching);
         self.reconnect_noticed = false;
         self.unreachable_noticed = false;
         self.say(NOTICE_ATTACHING);
@@ -420,8 +455,7 @@ impl ServerReader {
                 // One lock across the answer: a key typed meanwhile is either in the keep before it is taken, or sees the attach
                 // and goes to the hub after the kept ones, because the state says connected only when they are sent.
                 let mut keep = self.shared.first_keep();
-                {
-                    let mut inner = self.shared.lock();
+                self.shared.change(|inner| {
                     let older = std::mem::take(&mut inner.older);
                     // A longer tail that brought nothing more has reached what the server keeps.
                     let grew = snapshot > inner.snapshot;
@@ -431,7 +465,7 @@ impl ServerReader {
                     inner.view.writer = writer;
                     inner.view.more = more && (!older || grew);
                     inner.view.state = RemoteState::None;
-                }
+                });
                 self.reconnect_noticed = false;
                 self.unreachable_noticed = false;
                 self.shared.attached_once.store(true, Ordering::SeqCst);
@@ -465,17 +499,16 @@ impl ServerReader {
                 self.pos = 0;
             }
             SubEvent::Writer(writer) => {
-                self.shared.lock().view.writer = writer;
+                self.shared.change(|inner| inner.view.writer = writer);
                 if writer == WriterView::Writing {
                     self.shared.send_tile_if_needed();
                 }
             }
             SubEvent::Size(cols, rows) => {
-                {
-                    let mut inner = self.shared.lock();
+                self.shared.change(|inner| {
                     inner.view.cols = cols;
                     inner.view.rows = rows;
-                }
+                });
                 // After the live bytes before it: they were written at the old size.
                 self.sink.grid_in_order(cols, rows);
             }
@@ -488,7 +521,7 @@ impl ServerReader {
                     Cause::Resync => (NOTICE_RESYNCING, RemoteState::Resyncing),
                     Cause::Older => (NOTICE_LOADING_OLDER, RemoteState::LoadingOlder),
                 };
-                self.shared.lock().view.state = state;
+                self.shared.change(|inner| inner.view.state = state);
                 if cause == Cause::Older {
                     // The distance from the bottom is read before the notice goes on the screen: the notice is not in the
                     // session and its rows must not count.
@@ -517,7 +550,7 @@ impl ServerReader {
             }
             // Only the header says it: a line on the screen would move the session's own text, which the server's screen does
             // not have.
-            SubEvent::InputDropped => self.shared.lock().dropped_until = Some(Instant::now() + INPUT_DROPPED_FOR),
+            SubEvent::InputDropped => self.shared.change(|inner| inner.dropped_until = Some(Instant::now() + INPUT_DROPPED_FOR)),
             // The hub kept what was typed and could not send it in the end, or could not keep it: the header says so, the screen
             // does not.
             SubEvent::NotSent { bytes } => self.shared.not_sent(bytes),
@@ -572,6 +605,7 @@ impl Read for ServerReader {
                 self.shared.state.set(ConnState::Closed);
                 return Ok(0);
             }
+            self.shared.expire_dropped(Instant::now());
             let signed_out = self.shared.signed_out.load(Ordering::SeqCst);
             match self.sub.recv(if signed_out { Duration::from_millis(50) } else { READ_WAIT }) {
                 Some(event) => self.event(event),
@@ -605,7 +639,7 @@ impl Write for ServerWriter {
             ConnState::Connected => {
                 if self.shared.lock().view.writer == WriterView::Writing {
                     match self.shared.handle().input(buf) {
-                        Ok(()) => self.shared.lock().view.not_sent = false,
+                        Ok(()) => self.shared.change(|inner| inner.view.not_sent = false),
                         // The hub is gone: nothing went anywhere.
                         Err(_) => self.dropped(buf.len()),
                     }

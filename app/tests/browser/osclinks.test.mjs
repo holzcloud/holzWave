@@ -911,13 +911,17 @@ async function dotsConnectionCase(page, url) {
   // A connection that appears after the rows were drawn takes the dots away on the next draw, with no new frame from the core.
   const l = await open(page, url, { rows: POLICY_ROWS() });
   // The init scripts of the cases before this one stay on the page and may give a pane a connection: no connection at the start.
-  await page.evaluate(() => window.__MOCK__.on("pane_connections", () => []));
+  await page.evaluate(() => {
+    window.__MOCK__.on("pane_connections", () => []);
+    window.__MOCK__.emit("connections-changed", null);
+  });
   await page.waitForFunction(() => window.__conns.size === 0, null, { timeout: 8000 });
   await frames(page, 3);
   assert.ok((await dotInk(page, l, 1, 3, 4, 7)) > 0, "a local pane: a file link has dots");
-  await page.evaluate(() =>
-    window.__MOCK__.on("pane_connections", () => [{ pane: 1, profile: "talos", name: "Talos", state: "connected", attempt: 0, of: 0, secs: 0 }]),
-  );
+  await page.evaluate(() => {
+    window.__MOCK__.on("pane_connections", () => [{ pane: 1, profile: "talos", name: "Talos", state: "connected", attempt: 0, of: 0, secs: 0 }]);
+    window.__MOCK__.emit("connections-changed", null);
+  });
   await page.waitForFunction(() => window.__conns.size === 1, null, { timeout: 8000 });
   await frames(page, 3);
   assert.equal(await dotInk(page, l, 1, 3, 4, 7), 0, "the pane has a connection now: the dots of the file link are gone");

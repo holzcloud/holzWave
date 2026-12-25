@@ -123,10 +123,10 @@ async function aBlipReachesTheSameWorker(page) {
   assert.equal((await callsOf(page, "get_layout")).length, layouts + 1, "the layout is asked for once");
   assert.deepEqual(panesOf((await callsOf(page, "start_pane")).slice(starts)), [1, 2, 3, 4], "start_pane once more per pane");
   assert.deepEqual(panesOf((await callsOf(page, "request_full")).slice(fulls)), [1, 2, 3, 4], "request_full once more per pane");
-  // Nothing else is sent again: what follows the reconnect is the layout, the starts, the full frames, the polls that run anyway
+  // Nothing else is sent again: what follows the reconnect is the layout, the starts, the full frames, the asks for the state that may have been announced meanwhile,
   // and the animation setting of pictures, which the picture store tells every socket that opens again on its own.
   const again = new Set(await sentSince(page, from));
-  for (const cmd of ["get_layout", "start_pane", "request_full", "pane_connections", "integration_context", "set_image_animation"]) {
+  for (const cmd of ["get_layout", "start_pane", "request_full", "pane_connections", "sync_status", "integration_context", "set_image_animation"]) {
     again.delete(cmd);
   }
   assert.deepEqual([...again], [], "nothing else is sent again after a blip");

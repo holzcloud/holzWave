@@ -217,7 +217,7 @@ thread and is driven over a channel (section 5). This shapes the whole concurren
 
 ## 6. The app protocol
 
-The webview talks to the core through a deny-by-default set of 151 commands and 19 events. The tables below list the
+The webview talks to the core through a deny-by-default set of 151 commands and 21 events. The tables below list the
 commands of the terminal core, of the AI chat and of the integrations; the golden lists every command. Seven commands of the
 desktop app (`server_status`, `server_refresh`, `server_sign_in_start`, `server_sign_in_poll`, `server_sign_in_cancel`,
 `server_sign_out` and `sync_use_server`) link the app to a holzWave server, and six more (`server_sessions`,
@@ -300,6 +300,8 @@ that only bound their numbers and push to the pane's queue.
 | `host-key-prompt` | `{id, connection, host, port, key_type, fingerprint, known_types}`: a host presented a key for the first time; every window. `connection`, `host` and `port` are the person's own saved connection, `key_type` and `fingerprint` (SHA-256) are computed from the key. `known_types` lists the types of the other keys holzWave's own known hosts or `~/.ssh/known_hosts` hold for the host (sorted, at most 8; empty for a host no file knows), and the page refuses a question whose list is not a list of such names. The page answers with `host_key_answer(id, trust)`; an unknown or old id changes nothing |
 | `host-key-prompt-end` | `{id, outcome}`: the question is over (`answered` when the key was trusted, `cancelled` when it was refused, or `timed_out`); every window takes its dialog away |
 | `integration` | `{seq, kind, tool, pane, code}`, to every window: something the integrations show changed. `kind` is `tools`, `context`, `profiles` or `held`; `tool` and `pane` name what it is about, `null` when it is about none; `code` is the status of the tool in a `held` event. It carries no data: the page asks (`integration_tools`, `integration_context`) and is right again even after it missed an event |
+| `sync-changed` | `null`, to every window: the state of the sync changed; the page asks `sync_status`. It asks once on load too, and never on a clock |
+| `connections-changed` | `null`, to every window: what `pane_connections` answers changed (a pane's connection or its view of a session, a pane that started or went, a saved connection that was renamed or removed, the name of the server); the page asks it. It asks too on load, when the panes of its window change and after a server connection came back |
 
 **AI events.** A chat turn is a stream of `ai` events with a sequence number that starts at 1 in each turn and goes up by
 one. The webview can reload at any time, so the stream is not a channel: a page that sees a gap, opens a chat or comes back

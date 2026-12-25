@@ -1924,6 +1924,8 @@
   // The sentences are the host's own fixed sentences.
   const SESSION_NOT_FOUND = "That session is not on the server any more.";
   const NOT_A_SESSION_PANE = "This pane does not show a session on a server.";
+  // As the core does: every change of what `pane_connections` answers is announced.
+  const connectionsChanged = () => void window.__MOCK__.emit("connections-changed", null);
   const sessionStart = () => ({ rows: [], panes: new Map(), opened: null, errors: new Map(), calls: [] });
   let sessionState = sessionStart();
   const sessionCall = (command, args) => {
@@ -1957,6 +1959,7 @@
       if (at < 0) throw SESSION_NOT_FOUND;
       sessionState.rows.splice(at, 1);
       for (const conn of sessionState.panes.values()) if (conn.remote.session === args.session) conn.state = "closed";
+      connectionsChanged();
       return null;
     },
     async pane_takeover(args) {
@@ -1965,11 +1968,13 @@
       for (const other of sessionState.panes.values()) {
         if (other.remote.session === conn.remote.session) other.remote.writer = other === conn ? "writing" : "watching";
       }
+      connectionsChanged();
       return null;
     },
     async pane_load_older(args) {
       sessionCall("pane_load_older", args);
       sessionPane(args?.pane).remote.more = false;
+      connectionsChanged();
       return null;
     },
   };
@@ -1999,9 +2004,11 @@
       Object.assign(conn, rest, { pane });
       if (remote) Object.assign(conn.remote, remote);
       sessionState.panes.set(pane, conn);
+      connectionsChanged();
     },
     dropPane(pane) {
       sessionState.panes.delete(pane);
+      connectionsChanged();
     },
     get calls() {
       return structuredClone(sessionState.calls);

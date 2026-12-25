@@ -443,6 +443,8 @@ pub enum PaneEvent {
     Frame(FrameMsg),
     /// The program set the window title (sanitised and bounded by the engine).
     Title(String),
+    /// What [`PaneHandle::conn_state`] or [`PaneHandle::remote_view`] answers has changed. No state in it: ask.
+    ConnChanged,
     /// The working directory of the shell changed.
     Cwd(String),
     /// The program rang the bell (BEL). At most one per [`crate::attention::GAP`] per pane.
@@ -707,6 +709,9 @@ impl PasteReply {
 
 /// A message from the shell to the engine thread.
 enum Control {
+    /// The connection of the pane announced a change. The flag keeps the queue to one of these: it is cleared here before
+    /// the sink hears it, so a later change queues the next.
+    ConnChanged(Arc<AtomicBool>),
     Key(DomKey),
     Edit(EditAction),
     Text(String),
@@ -1902,6 +1907,10 @@ impl<E: TerminalEngine, S: FnMut(PaneEvent)> Actor<E, S> {
                     self.dirty = true;
                 }
             }
+            Control::ConnChanged(waiting) => {
+                waiting.store(false, Ordering::SeqCst);
+                (self.sink)(PaneEvent::ConnChanged);
+            }
             // `run` ends the loop on Close before it gets here.
             Control::Close => {}
         }
@@ -2280,7 +2289,16 @@ fn engine_main<E, F, S>(
         Err(e) => return fail(&mut sink, &queue, e),
     };
     let pid = pty.process_id();
-    *conn.lock().unwrap_or_else(PoisonError::into_inner) = pty.shared_state();
+    let state = pty.shared_state();
+    if let Some(state) = &state {
+        let (queue, waiting) = (queue.clone(), Arc::new(AtomicBool::new(false)));
+        state.bind(move || {
+            if !waiting.swap(true, Ordering::SeqCst) {
+                queue.push_control(Control::ConnChanged(waiting.clone()));
+            }
+        });
+    }
+    *conn.lock().unwrap_or_else(PoisonError::into_inner) = state;
     *remote.lock().unwrap_or_else(PoisonError::into_inner) = pty.remote_control();
     let (Some(reader), Some(writer)) = (pty.take_reader(), pty.take_writer()) else {
         let _ = pty.close();

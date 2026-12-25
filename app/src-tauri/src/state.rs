@@ -574,6 +574,7 @@ mod protocol {
             },
             Out::HostKeyPromptEnd { id: "0123456789abcdef0123456789abcdef".into(), outcome: PromptEnd::Answered },
             Out::SyncChanged,
+            Out::ConnectionsChanged,
         ];
         let names: Vec<&str> = events.iter().map(Out::name).collect();
         let payload = |i: usize| to_value(&events[i]);
