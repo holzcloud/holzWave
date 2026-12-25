@@ -26,7 +26,7 @@ import { missingNames } from "./perf-app-metrics.mjs";
 const root = fileURLToPath(new URL("../", import.meta.url));
 
 /** The scenarios of a full run, in this order. */
-export const SCENARIOS = ["memory"];
+export const SCENARIOS = ["memory", "idle", "panes"];
 
 /** The load below which a launch starts at once, and how long one run waits for it in all. */
 const QUIET_LOAD = 2.0;
@@ -126,15 +126,16 @@ export function parseEvents(text) {
 
 /**
  * One launch of the measurement build: a new data folder, a new work folder, a new process. `next()` answers the next
- * line of the harness; `stop()` ends the app this launch started.
+ * line of the harness, `expect(event)` and `value(name)` the next one of that kind; `stop()` ends the app this launch
+ * started. `load`, `sleep` and `now` are the system's unless a test gives others.
  */
-function sessionFactory({ adapter, appPath, workRoot, quick, loads, lastProcesses }) {
+export function sessionFactory({ adapter, appPath, workRoot, quick, loads, lastProcesses, load = () => loadavg()[0] }) {
   let launches = 0;
   let waitBudget = QUIET_BUDGET_MS;
 
   async function quiet() {
     if (quick) return;
-    while (loadavg()[0] >= QUIET_LOAD && waitBudget > 0) {
+    while (load() >= QUIET_LOAD && waitBudget > 0) {
       await sleep(10_000);
       waitBudget -= 10_000;
     }
@@ -147,7 +148,7 @@ function sessionFactory({ adapter, appPath, workRoot, quick, loads, lastProcesse
     rmSync(workDir, { recursive: true, force: true });
     mkdirSync(workDir, { recursive: true });
     const stdoutPath = join(workDir, "stdout.txt");
-    const before = loadavg()[0];
+    const before = load();
     await adapter.resetData();
     const env = {
       SHELL: "/bin/sh",
@@ -190,8 +191,18 @@ function sessionFactory({ adapter, appPath, workRoot, quick, loads, lastProcesse
           await sleep(100);
         }
       },
+      async expect(name, timeoutMs) {
+        const event = await this.next(timeoutMs);
+        if (event.event !== name) throw new Error(`the harness said ${event.event}, not ${name}`);
+        return event;
+      },
+      async value(name, timeoutMs) {
+        const event = await this.expect("value", timeoutMs);
+        if (event.name !== name) throw new Error(`the harness gave ${event.name}, not ${name}`);
+        return event.value;
+      },
       async stop() {
-        const after = loadavg()[0];
+        const after = load();
         loads.push({ scenario, launch: launches, before, after, underLoad: Math.max(before, after) >= QUIET_LOAD });
         await adapter.stop(pid);
       },
@@ -245,6 +256,7 @@ async function measure({ quick, scenario, launches, appPath }) {
       workDir: workRoot,
       session,
       sleep,
+      now: Date.now,
       fact: (key, value) => {
         facts[key] = value;
       },

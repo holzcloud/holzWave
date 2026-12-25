@@ -48,6 +48,9 @@ mod files_protocol;
 mod local_network;
 mod menu;
 mod navigation;
+// The measurement harness of `scripts/perf-app.sh`: only in a build with the feature, never in a shipped one.
+#[cfg(all(feature = "perf-harness", not(target_os = "android")))]
+mod perf_harness;
 #[cfg(test)]
 mod state;
 // The operating system's text size is read by the desktop host; Android's host does not read it yet.
@@ -422,6 +425,9 @@ fn platform_host(app: &tauri::App) -> Result<Arc<dyn Host>, Box<dyn std::error::
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // What a measurement asked of this process; an unusable ask ends it before anything is built.
+    #[cfg(all(feature = "perf-harness", not(target_os = "android")))]
+    let measured = perf_harness::from_env();
     let builder = tauri::Builder::default().runtime(tauri_runtime_wry::Wry::default()).plugin(navigation_rule());
     // macOS: no default menu (it owns Cmd+W, Close Window) but the explicit one of `menu.rs`. The other platforms
     // draw their own chrome and have no native menu at all.
@@ -443,7 +449,7 @@ pub fn run() {
         window.create = false;
     }
     builder
-        .setup(|app| {
+        .setup(move |app| {
             let dir = app.path().app_data_dir()?;
             let tracker = Arc::new(WindowTracker::default());
             app.manage(tracker.clone());
@@ -453,6 +459,9 @@ pub fn run() {
             protected.extend(app.path().app_config_dir().ok());
             protected.extend(ipc_dir(app.handle()));
             let host = platform_host(app)?;
+            // A measured app keeps its secrets in memory: a measurement never opens the keychain.
+            #[cfg(all(feature = "perf-harness", not(target_os = "android")))]
+            let host = if measured.is_some() { perf_harness::with_memory_secrets(host) } else { host };
             let parts = AiParts::with_secrets(host.secrets()).protecting(protected);
             let core = AppCore::new_with_host(dir, sink, ShellSpec::default(), Some(parts), None, host);
             // The page of this shell acknowledges every frame it applied, so a pane has one frame on its way at a time and a
@@ -495,6 +504,10 @@ pub fn run() {
                         Err(e) => eprintln!("holzwave: cannot restore the window {label}: {e}"),
                     }
                 }
+            }
+            #[cfg(all(feature = "perf-harness", not(target_os = "android")))]
+            if let Some(plan) = measured {
+                perf_harness::start(plan, app.handle().clone(), core.clone());
             }
             // Android: the foreground service that keeps shells and connections alive in the background is told how many
             // there are, and its `Stop all` ends them.

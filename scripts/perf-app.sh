@@ -5,8 +5,8 @@
 #
 #   sh scripts/perf-app.sh [--only macos|linux|size] [--quick] [--launches N] [--scenario NAME] [--no-build]
 #
-# The macOS part builds the release app with its own identifier (app/src-tauri/tauri.perf.conf.json) into
-# target/perf-app, so the release bundle and the installed app are never touched, then starts, observes and stops only
+# The macOS part builds the release app with its own identifier (app/src-tauri/tauri.perf.conf.json) and the
+# measurement harness (the cargo feature perf-harness, in no shipped build) into target/perf-app, so the release bundle and the installed app are never touched, then starts, observes and stops only
 # that build. It needs an unlocked screen for the figures that need painting; without it those are listed as not
 # measured. `--quick` is one launch with short windows, a check of the path, never a record (target/perf-app/quick/).
 #
@@ -64,7 +64,7 @@ build_macos() {
             sh scripts/wsh-sidecar.sh "$(uname -m | sed s/arm64/aarch64/)-apple-darwin" &&
             sh scripts/wsh-linux.sh all &&
             CARGO_TARGET_DIR="$PWD/target/perf-app" npm --prefix app run tauri -- build --bundles app \
-                --config src-tauri/tauri.wsh.conf.json --config src-tauri/tauri.perf.conf.json &&
+                --features perf-harness --config src-tauri/tauri.wsh.conf.json --config src-tauri/tauri.perf.conf.json &&
             cargo build --release --locked -p holzwave-perf-probe
     } > target/perf-app/build.log 2>&1 || status=$?
     cp "$saved" "$manifest"

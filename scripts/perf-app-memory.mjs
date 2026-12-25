@@ -4,10 +4,10 @@
 // locked screen does not stop it. Node built-ins only.
 
 export const needsPaint = false;
-export const needsHarness = false;
+export const needsHarness = true;
 export const names = ["app.memory_one_pane_mib"];
 
-const SETTLE_MS = 10_000;
+const EVENT_TIMEOUT_MS = 60_000;
 const MIB = 1048576;
 
 /** Whether the list holds the process that runs the page: without it the figure is not the whole app. */
@@ -26,7 +26,9 @@ export async function run(ctx) {
   for (let i = 0; i < ctx.launches; i += 1) {
     const session = await ctx.session({ scenario: "memory" });
     try {
-      await ctx.sleep(SETTLE_MS);
+      // The harness sizes the window, waits the settle time and then asks for the sample.
+      await session.expect("ready", EVENT_TIMEOUT_MS);
+      await session.expect("sample", EVENT_TIMEOUT_MS);
       values.push(footprintMib(await session.processes()));
     } finally {
       await session.stop();

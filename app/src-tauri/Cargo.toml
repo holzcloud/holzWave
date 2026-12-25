@@ -15,6 +15,11 @@ publish = false
 name = "holzwave_app_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[features]
+# The measurement harness of scripts/perf-app.sh (src/perf_harness.rs): off by default and never in a shipped build (a
+# policy test keeps it so).
+perf-harness = []
+
 [build-dependencies]
 tauri-build = { version = "=3.0.0-alpha.5", features = [] }
 

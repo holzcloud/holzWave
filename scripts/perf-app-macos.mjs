@@ -15,7 +15,7 @@ import { promisify } from "node:util";
 const run = promisify(execFile);
 const root = fileURLToPath(new URL("../", import.meta.url));
 
-/** The identifier of the measurement build (app/src-tauri/tauri.perf.conf.json): its own data, never the installed app's. */
+/** The identifier of the measurement build (its configuration overlay): its own data, never the installed app's. */
 export const IDENTIFIER = "ch.holzcloud.holzwave.perf";
 
 export const defaultAppPath = () => join(root, "target/perf-app/release/bundle/macos/holzWave.app");

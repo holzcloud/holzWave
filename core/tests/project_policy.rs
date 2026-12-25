@@ -4658,3 +4658,84 @@ fn every_start_of_a_child_with_pipes_goes_through_the_spawn_gate() {
         "the integration runner starts its child under the gate"
     );
 }
+
+// ---- the measurement harness is in no shipped build --------------------------------------------------------
+
+/// The words that turn the measurement harness of the app on: the cargo feature and its Tauri configuration overlay.
+const HARNESS_WORDS: [&str; 2] = ["perf-harness", "tauri.perf.conf"];
+
+/// What is wrong with the files that build a package, one sentence each: any of them that names the harness. The
+/// measurement scripts (`scripts/perf-*.sh`) and the overlay itself are the only ones that may.
+fn harness_problems(files: &[(String, String)]) -> Vec<String> {
+    let may = |path: &str| {
+        path == "app/src-tauri/tauri.perf.conf.json"
+            || path.strip_prefix("scripts/perf-").is_some_and(|rest| rest.ends_with(".sh") && !rest.contains('/'))
+    };
+    files
+        .iter()
+        .filter(|(path, _)| !may(path))
+        .flat_map(|(path, text)| {
+            HARNESS_WORDS
+                .iter()
+                .filter(|word| text.contains(**word))
+                .map(move |word| format!("{path} names {word}: no shipped build may turn the measurement harness on"))
+        })
+        .collect()
+}
+
+/// Every text file that takes part in building or releasing a package.
+fn packaging_files() -> Vec<(String, String)> {
+    fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+        let Ok(entries) = fs::read_dir(dir) else { return };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                walk(&path, out);
+            } else {
+                out.push(path);
+            }
+        }
+    }
+    let mut files = Vec::new();
+    for dir in ["scripts", "packaging", ".github", "Casks", ".cargo"] {
+        walk(&root().join(dir), &mut files);
+    }
+    let tauri = root().join("app/src-tauri");
+    files.extend(
+        fs::read_dir(&tauri)
+            .expect("the app folder")
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| path.extension().is_some_and(|e| e == "json")),
+    );
+    files.extend(["app/package.json", "Cargo.toml"].map(|file| root().join(file)));
+    files.sort();
+    files.iter().filter_map(|path| fs::read_to_string(path).ok().map(|text| (shown(path), text))).collect()
+}
+
+#[test]
+fn the_measurement_harness_is_in_no_shipped_build() {
+    let files = packaging_files();
+    for must in ["scripts/release-macos.sh", "app/src-tauri/tauri.conf.json", "scripts/perf-app.sh"] {
+        assert!(files.iter().any(|(path, _)| path == must), "{must} is not scanned: is the walk broken?");
+    }
+    let problems = harness_problems(&files);
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+
+    let manifest = read("app/src-tauri/Cargo.toml");
+    assert!(manifest.contains("\nperf-harness = []\n"), "the feature is declared and turns nothing else on");
+    let default = manifest.lines().find(|line| line.trim_start().starts_with("default =") || line.trim_start().starts_with("default="));
+    assert!(default.is_none_or(|line| !line.contains("perf-harness")), "the harness is no default feature");
+}
+
+#[test]
+fn the_harness_guard_reports_a_release_script_that_names_the_feature() {
+    let files = [
+        ("scripts/release-macos.sh".to_owned(), "tauri build --features perf-harness".to_owned()),
+        ("scripts/perf-app.sh".to_owned(), "tauri build --features perf-harness".to_owned()),
+        ("app/src-tauri/tauri.wsh.conf.json".to_owned(), "tauri.perf.conf.json".to_owned()),
+    ];
+    let problems = harness_problems(&files);
+    assert_eq!(problems.len(), 2, "{problems:?}");
+    assert!(problems[0].starts_with("scripts/release-macos.sh"), "{problems:?}");
+}
