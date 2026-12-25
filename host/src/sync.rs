@@ -10,7 +10,7 @@
 //! against the new one treats it as new and never reads an empty target as the deletion of local files.
 
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, TryLockError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, TryLockError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use holzwave_core::persist::{read_limited, write_atomic};
@@ -180,6 +180,8 @@ pub struct SyncRuntime {
     dir: PathBuf,
     secrets: Arc<dyn SecretStore>,
     view: Mutex<SyncView>,
+    /// Signalled when a sync was set up ([`SyncRuntime::wait_configured`]).
+    set_up: Condvar,
     /// Held for the whole of a run and for every change of the account (`off`, `save`, `use_server`), so the two never
     /// interleave: a run cannot write the record of an account that was deleted under it, and a new account is always
     /// validated by a run of its own. A background run that finds it held does not queue up (see [`SyncRuntime::run`]).
@@ -204,7 +206,7 @@ impl SyncRuntime {
             ..SyncView::default()
         };
         let view = SyncView { state: if view.configured { "idle" } else { "off" }, ..view };
-        Self { dir, secrets, view: Mutex::new(view), run_lock: Mutex::new(()), applier: OnceLock::new(), notifier: OnceLock::new(), server }
+        Self { dir, secrets, view: Mutex::new(view), set_up: Condvar::new(), run_lock: Mutex::new(()), applier: OnceLock::new(), notifier: OnceLock::new(), server }
     }
 
     /// Set the step that applies the downloads of the files the app does not own. Once; a second call is ignored. The
@@ -232,6 +234,17 @@ impl SyncRuntime {
         lock(&self.run_lock)
     }
 
+    /// Sleep until a sync is set up, and answer whether there was anything to wait for. The background thread waits here,
+    /// so an app without a sync has no timer of its own.
+    pub fn wait_configured(&self) -> bool {
+        let mut view = lock(&self.view);
+        let had_to_wait = !view.configured;
+        while !view.configured {
+            view = self.set_up.wait(view).unwrap_or_else(PoisonError::into_inner);
+        }
+        had_to_wait
+    }
+
     pub fn view(&self) -> SyncView {
         lock(&self.view).clone()
     }
@@ -242,6 +255,9 @@ impl SyncRuntime {
             let mut view = lock(&self.view);
             let before = view.clone();
             f(&mut view);
+            if view.configured && !before.configured {
+                self.set_up.notify_all();
+            }
             *view != before
         };
         if changed && let Some(notify) = self.notifier.get() {
@@ -711,6 +727,21 @@ mod tests {
         assert_eq!(calls.load(Ordering::SeqCst), 1);
         rt.set(|v| v.state = "idle");
         assert_eq!(calls.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn the_wait_for_a_setup_sleeps_until_a_sync_is_configured_and_not_at_all_afterwards() {
+        let (rt, _secrets, _dir) = runtime("parked");
+        let rt = Arc::new(rt);
+        let (done, woke) = std::sync::mpsc::channel();
+        let waiter = rt.clone();
+        std::thread::spawn(move || done.send(waiter.wait_configured()));
+        assert!(woke.recv_timeout(std::time::Duration::from_millis(200)).is_err(), "woke with nothing set up");
+        rt.set(|v| v.state = "idle");
+        assert!(woke.recv_timeout(std::time::Duration::from_millis(100)).is_err(), "woke on another change");
+        rt.set(|v| v.configured = true);
+        assert_eq!(woke.recv_timeout(std::time::Duration::from_secs(5)), Ok(true), "it had to wait");
+        assert!(!rt.wait_configured(), "set up already: no wait");
     }
 
     /// A runtime whose applier answers `promoted` and counts its calls.

@@ -19,7 +19,7 @@ import {
 } from "./syncstate.js";
 import { STRINGS, syncLine } from "./vaultstate.js";
 import type { SyncStatus, Transport } from "./syncstate.js";
-import { singleFlight } from "./wake.js";
+import { singleFlight, every } from "./wake.js";
 
 /**
  * What the state line of the popover says: a plain line, or the reason of a failure. A failure is its code (docs/design.md 6.37): the
@@ -135,14 +135,14 @@ async function show(): Promise<void> {
     box.setAttribute("aria-modal", "true");
     box.setAttribute("aria-labelledby", "sy-title");
     let pop: () => void = () => {};
-    let unlockTimer: ReturnType<typeof setInterval> | null = null;
+    let unlockTimer: (() => void) | null = null;
     let gone = false;
     /** One signal for each drawing of the popover, so the armed `Turn off` of an old drawing goes with it (docs/design.md 6.37). */
     let drawn = new AbortController();
     const finish = (): void => {
       gone = true;
       drawn.abort();
-      if (unlockTimer !== null) clearInterval(unlockTimer);
+      unlockTimer?.();
       unlockTimer = null;
       pop();
       backdrop.remove();
@@ -211,12 +211,13 @@ async function show(): Promise<void> {
       else connect.setAttribute("aria-describedby", line.id);
       // While the secrets are locked the dialog waits for the unlock by itself, as the sign-in dialog does.
       if (link.locked && unlockTimer === null && !gone) {
-        unlockTimer = setInterval(() => {
+        // The person waits for this unlock, perhaps at another program: it goes on while the window is not in front.
+        unlockTimer = every(2000, () => {
           void call<unknown>("server_status").then(
             (raw) => {
               const now = readServerView(raw);
               if (gone || now.locked) return;
-              if (unlockTimer !== null) clearInterval(unlockTimer);
+              unlockTimer?.();
               unlockTimer = null;
               loaded = false;
               refreshed = false;
@@ -225,7 +226,7 @@ async function show(): Promise<void> {
             },
             () => {},
           );
-        }, 2000);
+        }, { waiting: true });
       }
     };
     backdrop.addEventListener("pointerdown", (e) => {

@@ -564,12 +564,16 @@ pub fn run() {
             // Android debug builds only: the steps of the emulator's self-test of the vault. Release builds do not contain it.
             #[cfg(all(target_os = "android", debug_assertions))]
             android::selftest::start(core.clone(), app.state::<Arc<android::host::AndroidHost>>().inner().clone());
-            // The scheduled sync: a first run shortly after the start, then every five minutes. It does nothing while sync
-            // is off, and a failure is only the state the page shows.
+            // The scheduled sync: a first run shortly after the start, then every five minutes. While no sync is set up the
+            // thread sleeps with no timer, and a failure is only the state the page shows.
             let background = core.clone();
             std::thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_secs(10));
                 loop {
+                    // Asleep, with no timer, until a sync is set up; setting it up makes a run of its own.
+                    if background.sync_wait_configured() {
+                        std::thread::sleep(std::time::Duration::from_secs(300));
+                    }
                     background.sync_background();
                     std::thread::sleep(std::time::Duration::from_secs(300));
                 }

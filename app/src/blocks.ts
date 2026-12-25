@@ -7,6 +7,7 @@
 // through an allow-list sanitiser (core/src/preview.rs). Images and video are shown from `blob:` URLs, never from a
 // path. While a block pane has the focus it takes the navigation keys (the key handler stack); everything with a
 // modifier stays with the shortcuts.
+import { every } from "./wake.js";
 import { registerAction } from "./actions.js";
 import { call } from "./bridge.js";
 import { chatClosed, mountChat } from "./chat.js";
@@ -826,9 +827,11 @@ function monitorBlock(info: BlockInfo, root: HTMLElement): Instance {
     showNote("no_answer", code);
   };
   let alive = true;
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  /** A sample that is out is not asked for twice. */
+  let sampling = false;
   const tick = async (): Promise<void> => {
-    if (!alive) return;
+    if (!alive || sampling) return;
+    sampling = true;
     // A hidden window (or a tab that is not shown) costs nothing: the sample waits.
     if (!document.hidden && root.offsetParent !== null) {
       try {
@@ -839,10 +842,12 @@ function monitorBlock(info: BlockInfo, root: HTMLElement): Instance {
         if (alive && remote()) failed(reasonOf(e, "host_timeout"));
       }
     }
-    if (alive) timer = setTimeout(() => void tick(), 1000);
+    sampling = false;
   };
   if (remote()) showNote("connecting", "");
   void tick();
+  // Paused while the window is not in front, and one sample at once when it is back (wake.ts).
+  const stopTimer = every(1000, () => void tick());
   return {
     pane: info.pane,
     root,
@@ -857,7 +862,7 @@ function monitorBlock(info: BlockInfo, root: HTMLElement): Instance {
     },
     dispose() {
       alive = false;
-      clearTimeout(timer);
+      stopTimer();
       root.replaceChildren();
     },
   };

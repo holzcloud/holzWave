@@ -2383,6 +2383,11 @@ impl AppCore {
     }
 
     /// The scheduled run.
+    /// Sleep until a sync is set up, and answer whether there was anything to wait for ([`SyncRuntime::wait_configured`]).
+    pub fn sync_wait_configured(&self) -> bool {
+        self.sync.wait_configured()
+    }
+
     pub fn sync_background(&self) {
         self.sync.background();
     }

@@ -5,6 +5,7 @@
 // Every string goes in with `textContent`. The sidebar's fields are text fields of the page: they keep their own keys, and
 // `Escape` gives the keyboard back to the terminal. A command from the history or a widget is put on the prompt of the
 // focused pane and never run; a link is opened by the system.
+import { every } from "./wake.js";
 import { registerAction } from "./actions.js";
 import { aiFormShown, columnChanged, initAiSidebar, showSidebarForm } from "./aisidebar.js";
 import { call } from "./bridge.js";
@@ -31,7 +32,8 @@ let shown = false;
 let focusInput: () => void = () => {};
 /** Puts a text on a prompt in the order of the pane's pastes and keys (keyboard.ts, loaded with the sidebar). */
 let pasteOnPrompt: (pane: number, text: string) => Promise<unknown> = () => Promise.resolve(null);
-let timers: ReturnType<typeof setInterval>[] = [];
+/** Stops the clocks of the drawn timer widgets. */
+let timers: (() => void)[] = [];
 let hostsBox: HTMLElement | null = null;
 let widgetsBox: HTMLElement | null = null;
 let lastWidgets = "";
@@ -222,7 +224,7 @@ function timerWidget(box: HTMLElement, def: Extract<WidgetDef, { kind: "timer" }
   });
   reset.addEventListener("click", () => set(IDLE));
   draw();
-  timers.push(setInterval(draw, 1000));
+  timers.push(every(1000, draw));
 }
 
 function listWidget(box: HTMLElement, def: Extract<WidgetDef, { kind: "list" }>): void {
@@ -257,7 +259,7 @@ async function loadWidgets(): Promise<void> {
   if (key === lastWidgets) return;
   lastWidgets = key;
   const { widgets, notes, warnings } = readWidgets(raw);
-  for (const t of timers) clearInterval(t);
+  for (const stop of timers) stop();
   timers = [];
   widgetsBox.replaceChildren();
   for (const def of widgets) {
@@ -342,9 +344,9 @@ export async function initSidebar(): Promise<void> {
   }
   registerAction({ id: "sidebar.toggle", title: "Show or hide the sidebar", run: toggleSidebar });
   // The widget files are read again now and then (a hand edit shows up).
-  setInterval(() => {
+  every(10_000, () => {
     if (shown && !aiFormShown()) void loadWidgets();
-  }, 10_000);
+  });
   if (remembered()) setSidebar(true);
 }
 

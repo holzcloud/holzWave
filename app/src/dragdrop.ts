@@ -24,6 +24,7 @@
 // pointer in its own coordinates, works out the zone and shows the outline; `drag-end` (sent when the pointer leaves it,
 // on Escape, on any release, or when a window closes) takes it away, and so does a second without news. Nothing moves
 // before the release.
+import { every } from "./wake.js";
 import { registerAction } from "./actions.js";
 import { call, listen } from "./bridge.js";
 import { el } from "./dom.js";
@@ -203,7 +204,8 @@ function showOutline(box: Box | null): void {
 
 // ---- the outline in another window while the drag is outside this one -----------------------------------------------
 
-let hoverTimer: ReturnType<typeof setInterval> | undefined;
+/** Stops the hover poll; there is one only during a drag outside the window. */
+let hoverTimer: (() => void) | undefined;
 /** A `drag_over` went out, so a `drag_end` is owed to the window it was shown in. */
 let hoverSent = false;
 let hoverPending = false;
@@ -230,13 +232,13 @@ function pollHover(): void {
 function hoverOutside(outside: boolean): void {
   if (outside && hoverTimer === undefined) {
     pollHover();
-    hoverTimer = setInterval(pollHover, HOVER_POLL_MS);
+    hoverTimer = every(HOVER_POLL_MS, pollHover);
   } else if (!outside) stopHover();
 }
 
 /** Stop asking; if the outline was shown anywhere, tell the shell the drag is over. */
 function stopHover(): void {
-  clearInterval(hoverTimer);
+  hoverTimer?.();
   hoverTimer = undefined;
   if (!hoverSent) return;
   hoverSent = false;

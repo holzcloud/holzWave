@@ -14,6 +14,7 @@
 // The page never holds a secret: the host's views have no member for a token or a device code, and the code on the screen is the user
 // code only. Every string is put in with `textContent`; the host's own sentences are bounded first. A timer lives only while the wait
 // does, and every way out (Cancel, Escape, a failure, an approval) clears it. A click outside does nothing, as in the other layers.
+import { after, every } from "./wake.js";
 import { call } from "./bridge.js";
 import { armed, el } from "./dom.js";
 import {
@@ -88,8 +89,8 @@ async function run(returnTo?: HTMLElement | null): Promise<ServerView | null> {
       let grant: SignInView | null = null;
       let wait: WaitState | null = null;
       let sentence = "";
-      let timer: ReturnType<typeof setTimeout> | null = null;
-      let unlockTimer: ReturnType<typeof setInterval> | null = null;
+      let timer: (() => void) | null = null;
+      let unlockTimer: (() => void) | null = null;
       let pacer: Pacer | null = null;
       let screen: 1 | 2 = 1;
       let typed = view.url;
@@ -111,9 +112,9 @@ async function run(returnTo?: HTMLElement | null): Promise<ServerView | null> {
       const box = layer.box;
 
       function stopTimers(): void {
-        if (timer !== null) clearTimeout(timer);
+        timer?.();
         timer = null;
-        if (unlockTimer !== null) clearInterval(unlockTimer);
+        unlockTimer?.();
         unlockTimer = null;
       }
 
@@ -143,7 +144,8 @@ async function run(returnTo?: HTMLElement | null): Promise<ServerView | null> {
 
       function watchLock(): void {
         if (!locked || unlockTimer !== null || closed) return;
-        unlockTimer = setInterval(() => {
+        // The person waits for this unlock, perhaps at another program: it goes on while the window is not in front.
+        unlockTimer = every(UNLOCK_POLL_MS, () => {
           void status().then((now) => {
             if (closed || !locked || now.locked) return;
             locked = false;
@@ -151,11 +153,11 @@ async function run(returnTo?: HTMLElement | null): Promise<ServerView | null> {
             // The locked sentence of a refused approval is not true any more: the grant it ended is gone, so the state is the plain
             // failure with `Start again` (a start refused as locked has no state and gets `Start again` from drawActions).
             if (sentence === LOCKED_LINE) sentence = "";
-            if (unlockTimer !== null) clearInterval(unlockTimer);
+            unlockTimer?.();
             unlockTimer = null;
             draw();
           });
-        }, UNLOCK_POLL_MS);
+        }, { waiting: true });
       }
 
       const lockedLine = (parent: HTMLElement): void => {
@@ -345,7 +347,8 @@ async function run(returnTo?: HTMLElement | null): Promise<ServerView | null> {
 
       function schedule(mine: number): void {
         if (mine !== generation || closed || pacer === null) return;
-        timer = setTimeout(() => void tick(mine), pacer.wait(performance.now()));
+        // A one-shot of its own, so it goes on while the person approves in the browser and this window is not in front.
+        timer = after(pacer.wait(performance.now()), () => void tick(mine));
       }
 
       async function tick(mine: number): Promise<void> {

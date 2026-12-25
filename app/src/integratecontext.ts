@@ -6,6 +6,7 @@
 // `textContent`. It decides nothing about a context and builds no name, argument or program: a choice is a key of a list the
 // core sent, and the reach of a choice (a pane, or the pick that new blocks start from) is read from the core's lists. The
 // status line and the pane headers read the same answer, so the three places cannot disagree.
+import { every } from "./wake.js";
 import { registerAction } from "./actions.js";
 import { call } from "./bridge.js";
 import { paneBlocks } from "./blockstate.js";
@@ -658,9 +659,9 @@ export function initIntegrationContext(handed: ContextDeps): void {
   onHint((h) => {
     if (h.kind === "context" || h.kind === "tools" || h.kind === "held" || h.gap) schedule();
   });
-  setInterval(() => {
+  every(TICK_MS, () => {
     if (visible()) schedule(0);
-  }, TICK_MS);
+  });
   document.addEventListener("visibilitychange", () => {
     if (visible() && owed) {
       owed = false;

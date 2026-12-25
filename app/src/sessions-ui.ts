@@ -6,6 +6,7 @@
 // calls the source. The source is a parameter: the desktop wires it to the host's commands (`desktopSource`), and the browser build
 // to the same commands of its own worker (`webSource`), whose row is `This server` with no sign-in (6.30). Every value is set with
 // `textContent`.
+import { every } from "./wake.js";
 import { armed, el, setText } from "./dom.js";
 import { armSignOut, openServerSignIn } from "./serversignin.js";
 import { reasonOf } from "./reasons.js";
@@ -144,7 +145,7 @@ export function buildServerRow(parent: HTMLElement, source: ServerSource, hooks:
     resets++;
   };
   let busy = false;
-  let timer: ReturnType<typeof setInterval> | null = null;
+  let stopTimer: (() => void) | null = null;
   let disposed = false;
 
   /** Run one action; a second press while one runs does nothing (two presses of Attach open one pane). */
@@ -401,8 +402,8 @@ export function buildServerRow(parent: HTMLElement, source: ServerSource, hooks:
   function dispose(): void {
     if (disposed) return;
     disposed = true;
-    if (timer !== null) clearInterval(timer);
-    timer = null;
+    stopTimer?.();
+    stopTimer = null;
     drawn.abort();
   }
 
@@ -410,6 +411,6 @@ export function buildServerRow(parent: HTMLElement, source: ServerSource, hooks:
   // The desktop reads the host's own view first (no network), so a slow server leaves the state and `Sign out` on the row while the
   // answer of the server is out; then it asks the server. The browser build has only the list, read once.
   void (web !== null ? read(true) : read(false).then(() => (disposed ? undefined : read(true))));
-  timer = setInterval(tick, REFRESH_MS);
+  stopTimer = every(REFRESH_MS, tick);
   return { refresh, dispose };
 }

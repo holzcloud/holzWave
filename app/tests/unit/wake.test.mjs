@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // The counted timers of the page and the one-ask-in-flight rule (wake.ts): no DOM is needed.
 import test from "node:test";
+import { readdirSync, readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { after, every, setActive, singleFlight, wakeCount } from "../../dist/wake.js";
 
@@ -75,4 +76,10 @@ test("a periodic timer stops while the window is not active and runs once when i
   assert.deepEqual([ran, late], [2, 1], "a stopped one stays stopped");
   stopWait();
   stopLate();
+});
+
+test("no page module but wake.ts runs a periodic timer of its own", () => {
+  const src = new URL("../../src/", import.meta.url);
+  const own = readdirSync(src).filter((name) => name.endsWith(".ts") && readFileSync(new URL(name, src), "utf8").includes("setInterval("));
+  assert.deepEqual(own, ["wake.ts"]);
 });

@@ -4,6 +4,7 @@
 // Talos, Azure, GAM) as a table, a list of values or a text. The core runs the tool and cleans what it printed; this
 // module asks for a view, draws the model it gets with `textContent` (integrateview.ts) and says what it is doing in
 // words. It builds no name, no argument list and no program: it sends the facts the core listed.
+import { every } from "./wake.js";
 import { registerAction, unregisterAction } from "./actions.js";
 import { call } from "./bridge.js";
 import { el, loadStyles, setAttr, setText } from "./dom.js";
@@ -522,7 +523,7 @@ export function integrationBlock(info: BlockInfo, root: HTMLElement, deps: Deps)
 
   const interval = (): number | null => toolOf(current.source)?.verbs.find((v) => v.id === current.path)?.refresh_secs ?? null;
 
-  const timer = setInterval(() => {
+  const stopTimer = every(1000, () => {
     if (!alive) return;
     if (phase === "ready" && fault === null && refusal === null) setText(status, ageWords((Date.now() - received) / 1000));
     // Only a block that is on screen, in a visible window, with no request of its own on the way, reads by itself.
@@ -530,7 +531,7 @@ export function integrationBlock(info: BlockInfo, root: HTMLElement, deps: Deps)
       secs: interval(), last: lastStart, now: Date.now(), hidden: document.hidden, shown: root.offsetParent !== null, busy, alive,
     });
     if (due && !unusable()) void run();
-  }, 1000);
+  });
 
   const hint = (h: Hint): void => {
     if (!alive) return;
@@ -594,7 +595,7 @@ export function integrationBlock(info: BlockInfo, root: HTMLElement, deps: Deps)
     },
     dispose() {
       alive = false;
-      clearInterval(timer);
+      stopTimer();
       unhint();
       closePicker("none");
       untools();
