@@ -3186,3 +3186,30 @@ fn an_older_list_of_connections_or_integrations_from_the_server_is_not_taken() {
         assert!(text(&b, name).unwrap().contains("gone"), "{name}");
     }
 }
+
+#[test]
+fn an_older_secrets_file_from_the_server_does_not_put_an_old_password_back() {
+    let srv = server();
+    let (a, b) = (device("a-replay-pw"), device("b-replay-pw"));
+    save_connections(&a, &["web"]);
+    let version = |password: &str| {
+        a.secrets.set("ssh:web", password).unwrap();
+        connect(&srv, &a, "pw").unwrap().sync_once().unwrap();
+        blob_of(&srv, SECRETS)
+    };
+    version("password-one-0001");
+    let old = version("password-two-0002");
+    version("password-new-0003");
+    connect(&srv, &b, "pw").unwrap().sync_once().unwrap();
+    promote_incoming(&b.dir);
+    let held = |d: &Device| d.secrets.get("ssh:web").unwrap();
+    assert_eq!(held(&b).as_deref(), Some("password-new-0003"));
+    serve_again(&srv, SECRETS, old);
+    let report = connect(&srv, &b, "pw").unwrap().sync_once().unwrap();
+    assert!(report.errors.iter().any(|(n, e)| n == SECRETS && e.contains("not newer than")), "{report:?}");
+    assert_eq!(held(&b).as_deref(), Some("password-new-0003"));
+    forget_record(&b);
+    let report = connect(&srv, &b, "pw").unwrap().sync_once().unwrap();
+    assert!(report.errors.is_empty(), "{report:?}");
+    assert_eq!(held(&b).as_deref(), Some("password-two-0002"));
+}

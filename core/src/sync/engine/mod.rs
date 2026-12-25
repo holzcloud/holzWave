@@ -63,8 +63,8 @@ const FIXED: [&str; 6] = ["layout.json", "settings.json", "connections.json", "w
 /// The synced name of the integration profiles.
 const INTEGRATIONS: &str = profiles::FILE;
 /// The names whose older version is never taken: an old list would bring back a removed host or a profile without its
-/// production mark.
-const NEVER_OLDER: [&str; 2] = ["connections.json", INTEGRATIONS];
+/// production mark, and old secrets would undo a changed password.
+const NEVER_OLDER: [&str; 3] = [CONNECTIONS, INTEGRATIONS, SECRETS];
 /// The folders whose `<name>.json` files are synced one by one.
 const DIRS: [&str; 2] = ["themes", "widgets"];
 const STATE: &str = "sync_state.json";

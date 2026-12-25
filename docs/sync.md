@@ -92,8 +92,8 @@ you typed it, so enter it again on another one). The three AI settings (`ai_loca
   device last saw is noticed when that device next changes the file, not at its next run; nothing is lost, the other
   version is kept. The one race that is left is a third write between a device's read and its write inside that same
   second. A write without the checksum header (the client never does that) leaves a Nextcloud file with no reported
-  checksum, so the ETag and the read before a write are what protect it then. There is no rollback protection: a server
-  that replays an old valid blob is the limit the sync has for any file.
+  checksum, so the ETag and the read before a write are what protect it then. The format has no rollback protection: a
+  computer only refuses an older version of the files named under **Conflicts**, and only once it has seen the newer one.
 - **Conflicts:** when both sides changed, the higher stamp wins and the loser is kept: a replaced server version in
   `backups/` on the server (named by the file name, the version's counter and the writer's id; a name too long for that
   is shortened to its first 64 characters, a hash and `.hwx`), a replaced local version in `sync-conflicts/` next to the
@@ -102,10 +102,10 @@ you typed it, so enter it again on another one). The three AI settings (`ai_loca
   `sync-conflicts/` first (the file name with `/` as `.`, then the time), and the run after that lists it as a conflict.
   The copy is the whole file; nothing is merged. The same rule covers both ways a staged file reaches its place (below).
   A server version that does not count past the one a device recorded (the server was restored, or serves an older file)
-  is not taken for `connections.json` and `integrations.json`: the local file stays and the run reports it. Turning the
-  sync off and on takes the server's version, as on a first connect. A computer that never saw the newer version cannot
-  tell. Any other such file is still taken, but the local file is copied to `sync-conflicts/` first and listed as a
-  conflict (never the secrets).
+  is not taken for `connections.json`, `integrations.json` and the secrets: the local file and the keychain stay and the
+  run reports it. Turning the sync off and on takes the server's version, as on a first connect. A computer that never
+  saw the newer version cannot tell. Any other such file is still taken, but the local file is copied to
+  `sync-conflicts/` first and listed as a conflict.
   The same copy is kept when a download would not load (another version, a damaged file) and the file it replaces does.
 - **What is applied at once:** after every run the app moves into place what it does not own: the themes, the widgets
   and the texts of the note widgets (`themes/*.json`, `widgets/*.json`, `widget_notes.json`). A theme is announced to
@@ -222,7 +222,8 @@ to be signed in to the server as a device, once, in the person's browser. The wi
   list. The token is only in the OS keychain, under the account `server:token`, and the receiver of `secrets.json` refuses
   that account (it accepts `ssh:<id>` and `int:<profile id>:<NAME>` only), so no other computer can set it.
 - **The limit the format always had.** A server can serve an older valid file instead of the newest one; nothing in the
-  format detects that (no rollback protection), on the server exactly as on WebDAV.
+  format detects that (no rollback protection), on the server exactly as on WebDAV. What one computer refuses of it is
+  said under **Conflicts** above.
 
 Tested with the real engine on two devices of one person against the real server in one process: the same files arrive with
 one passphrase, the newer stamp wins and the older version is kept in `backups/`, a lost race is settled, another person can
