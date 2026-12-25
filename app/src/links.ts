@@ -418,6 +418,12 @@ export function isLinkModifier(e: { metaKey?: boolean; ctrlKey?: boolean }, os: 
 export const canRevealPaths = (): boolean => state.os !== "android" && state.os !== "web";
 
 /**
+ * Whether a path printed in `pane` is one of this computer: not in a pane of a connection or of a server session, whose
+ * programs print the names of files on another machine. The core refuses those as well.
+ */
+export const revealsFrom = (pane: number): boolean => canRevealPaths() && !paneConns.has(pane);
+
+/**
  * Open `url` the way the platform opens a link. On the desktop `desktop` is called, as before: the caller keeps its own
  * `open_url` call. In the browser build the address is checked again (http, https or mailto, no blank or control
  * character) and opened in a new tab that cannot reach this page; a mail address goes through an anchor without a target
@@ -520,11 +526,11 @@ export function activateLink(pane: number, target: Target): void {
   // A refusal of the host is answered in the status line; the click itself stays what it was, a call started from the gesture.
   const refused = (reason: unknown): void => d.say(refusalSentence(reason), "warn");
   if (target.source !== "osc8") {
-    const action = linkAction(target, state.cwdPaths.get(pane) ?? null, canRevealPaths());
+    const action = linkAction(target, state.cwdPaths.get(pane) ?? null, revealsFrom(pane));
     if (action?.command === "open_url") {
       const { url } = action.args;
       openUrl(url, () => void d.call("open_url", { url }).catch(refused));
-    } else if (action) void d.call(action.command, action.args).catch(refused);
+    } else if (action) void d.call(action.command, { ...action.args, pane }).catch(refused);
     return;
   }
   const url = target.text;
@@ -578,7 +584,7 @@ export async function initLinks(): Promise<void> {
     if (marked) return { hit, target: marked };
     if (!guessed) return null; // without the gesture only a marked link shows anything: no detection work per pointer move
     const target = targetAt(findTargets(rowCells(mirror, hit.cell[1])), hit.cell[0]);
-    return target && target.kind !== "hash" && linkAction(target, null, canRevealPaths()) !== null ? { hit, target } : null;
+    return target && target.kind !== "hash" && linkAction(target, null, revealsFrom(hit.pane)) !== null ? { hit, target } : null;
   };
 
   // What is drawn: an underline over the target and, with the gesture held, the pointer cursor. A link the program marked

@@ -88,8 +88,9 @@ pub fn open_url(core: &AppCore, url: String, pane: Option<PaneId>) -> Result<(),
 }
 
 /// Reveal a file or folder in the file manager and never run it. `path` is absolute, `~/...` or relative to `base` (the
-/// pane's working directory); it has to exist. It starts a process on the machine that runs the core, so the browser build
-/// does not have it.
-pub fn reveal_path(core: &AppCore, path: String, base: Option<String>) -> Result<(), String> {
-    core.reveal_path(&path, base.as_deref())
+/// pane's working directory); it has to exist. `pane` is the pane that shows the path: in one of a connection or of a server
+/// session the path names a file on another computer, so it is refused. It starts a process on the machine that runs the
+/// core, so the browser build does not have it.
+pub fn reveal_path(core: &AppCore, path: String, base: Option<String>, pane: PaneId) -> Result<(), String> {
+    core.reveal_path(pane, &path, base.as_deref())
 }

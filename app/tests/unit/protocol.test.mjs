@@ -185,7 +185,7 @@ test("the app info and the pointer commands are pinned", () => {
   assert.deepEqual(golden.mouse.buttons, ["left", "middle", "right", "none"]);
   assert.deepEqual(golden.commands.app_info, []);
   assert.deepEqual(golden.commands.open_url, ["url", "pane"]);
-  assert.deepEqual(golden.commands.reveal_path, ["path", "base"]);
+  assert.deepEqual(golden.commands.reveal_path, ["path", "base", "pane"]);
   // The Local Network permission of macOS: the page asks the state, answers the notice with one boolean and opens the system
   // settings with nothing from the page (the shell has one fixed link).
   assert.deepEqual(golden.commands.local_network_status, []);

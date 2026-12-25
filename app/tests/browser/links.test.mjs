@@ -84,6 +84,30 @@ const spyClipboard = (page) =>
   });
 const copied = (page) => page.evaluate(() => window.__exec.map((e) => e[2]).concat(window.__written));
 
+/** A pane of a connection or of a server session prints the names of files over there: none of them is a link here. */
+async function otherComputerCase(page, url) {
+  await page.addInitScript(() =>
+    window.__MOCK__.on("pane_connections", () => [
+      { pane: 2, profile: "talos", name: "Talos", state: "connected", attempt: 0, of: 0, secs: 0 },
+    ]),
+  );
+  const g = await open(page, url);
+  await page.waitForFunction(() => window.__MOCK__.callsOf("pane_connections").length >= 1);
+  await frames(page);
+  await emit(page, "cwd", { pane: 2, cwd: "/home/u/proj" });
+  await reset(page);
+  await page.keyboard.down("Meta");
+  await page.mouse.move(...g.pt(2, 8, 1));
+  await frames(page);
+  assert.equal(await page.evaluate(() => document.querySelector("#overlay .linkhover")), null, "no underline on a path over there");
+  await page.mouse.click(...g.pt(2, 8, 1));
+  await page.keyboard.up("Meta");
+  await frames(page);
+  assert.deepEqual(await callsOf(page, "reveal_path"), [], "Cmd+click reveals nothing from a pane of another computer");
+  await modClick(page, "Meta", g.pt(1, 8, 1));
+  assert.deepEqual(await callsOf(page, "reveal_path"), [{ path: "./src/main.rs", base: null, pane: 1 }], "a pane of this computer");
+}
+
 export default async function ({ page, url, errors, engine }) {
   page.setDefaultTimeout(6000);
   await clickCase(page, url);
@@ -94,6 +118,7 @@ export default async function ({ page, url, errors, engine }) {
   await noTargetCase(page, url);
   await androidPathCase(page, url);
   await androidFileRefusalCase(page, url);
+  await otherComputerCase(page, url); // last: its connection stays for every later load of this page
   assert.deepEqual(errors, [], "the page reported errors");
 }
 
@@ -110,7 +135,7 @@ async function clickCase(page, url) {
   await modClick(page, "Meta", g.pt(2, 8, 1));
   assert.deepEqual(
     await callsOf(page, "reveal_path"),
-    [{ path: "./src/main.rs", base: "/home/u/proj" }],
+    [{ path: "./src/main.rs", base: "/home/u/proj", pane: 2 }],
     "Cmd+click on a path reveals it, with the pane's working directory as the base and no :line:col",
   );
   assert.equal((await callsOf(page, "open_url")).length, 1, "a path is not opened");
@@ -122,14 +147,14 @@ async function clickCase(page, url) {
   // A pane that reported no directory has no base.
   await reset(page);
   await modClick(page, "Meta", g.pt(1, 8, 1));
-  assert.deepEqual(await callsOf(page, "reveal_path"), [{ path: "./src/main.rs", base: null }]);
+  assert.deepEqual(await callsOf(page, "reveal_path"), [{ path: "./src/main.rs", base: null, pane: 1 }]);
 
   // A directory with a character that is not shown is used as it is: a cleaned path could name another folder.
   await emit(page, "cwd", { pane: 2, cwd: "/home/u/pro\u200bj" });
   await reset(page);
   await page.waitForTimeout(450);
   await modClick(page, "Meta", g.pt(2, 8, 1));
-  assert.deepEqual(await callsOf(page, "reveal_path"), [{ path: "./src/main.rs", base: "/home/u/pro\u200bj" }]);
+  assert.deepEqual(await callsOf(page, "reveal_path"), [{ path: "./src/main.rs", base: "/home/u/pro\u200bj", pane: 2 }]);
 
   // A hash and plain text are not links: Cmd+click there is an ordinary press.
   await reset(page);
@@ -250,7 +275,7 @@ async function hintCase(page, url) {
   await page.keyboard.press("Meta+Shift+Space");
   await page.waitForFunction(() => document.querySelectorAll("#overlay [data-hint]").length > 0);
   await page.keyboard.press("Shift+b");
-  assert.deepEqual(await callsOf(page, "reveal_path"), [{ path: "./src/main.rs", base: "/home/u/proj" }]);
+  assert.deepEqual(await callsOf(page, "reveal_path"), [{ path: "./src/main.rs", base: "/home/u/proj", pane: 2 }]);
 
   // A hash cannot be opened: the label copies it, Shift or not.
   await page.keyboard.press("Meta+Shift+Space");

@@ -2847,7 +2847,7 @@ gesture held the link under the pointer gets a solid underline in `--hw-rose` an
 | Long press on a phone or a tablet | the whole link selected, with the handles and the menu `Open`, `Copy`, `Paste` (6.6) | the selection's wash and handles, and the word `Open` |
 | The program already underlined the text | its own underline stays, no dotted line | found by hover and by hint mode |
 | A scheme that is not allowed | nothing: plain text | no underline, no click |
-| A `file` link in a server pane or in a browser | nothing: plain text | no underline, no click |
+| A `file` link or a printed file path in a pane of a connection or of a server session, or in a browser | nothing: plain text | no underline, no click |
 | A link that cannot be opened | the notice segment of the status line holds the host's sentence for the usual time, with no mark of its own (on a phone the notice line of 6.6); the link's own text is not marked | the words; the `LINK` segment may stay beside it; on a phone also the `!` mark and an underline (6.6) |
 
 **The target in the status line.** A segment at the left of the status line holds the label `LINK` (uppercase, tracked, `.label`) and the target in
@@ -2883,8 +2883,9 @@ otherwise. A range with another scheme is text and gets no underline. The list a
 `docs/config.md`, like the `shell` setting; the Settings dialog has no row for either.
 
 **The `file` link.** On the desktop, in a local pane, a click with the gesture shows the file in its folder, as `Reveal` does for a file of the Files
-pane, and never opens or starts it; the question above applies to it when the text differs. In a pane of a server (an SSH pane, or any pane in a
-browser) a `file` link is not a link: no underline, no click, and hint mode skips it.
+pane, and never opens or starts it; the question above applies to it when the text differs. In a pane of a connection (SSH, WSL, Docker) or of a
+server session, and in any pane in a browser, a `file` link and a printed file path are not links: the name is of a file on another
+computer, so there is no underline and no click, and hint mode does not open them.
 
 **Hint mode** lists the marked links with the same labels as the printed ones, in reading order with the marked links ahead of the printed ones on their row (a printed address that lies over a marked link is not listed twice). Choosing one with `Shift` held does what the click does, including the question; choosing it without `Shift` copies its address, as for a printed one.
 

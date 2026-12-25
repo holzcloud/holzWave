@@ -11,7 +11,7 @@ import { registerAction } from "./actions.js";
 import { rowCells } from "./frames.js";
 import { isModifierKey } from "./keymap.js";
 import { pushKeyHandler } from "./keystack.js";
-import { activateLink, canRevealPaths, findTargets, linkAction, linkAllowed, linkDeps, mergeTargets, osc8Targets, pagePolicy } from "./links.js";
+import { activateLink, findTargets, linkAction, linkAllowed, linkDeps, mergeTargets, osc8Targets, pagePolicy, revealsFrom } from "./links.js";
 import type { Target } from "./links.js";
 import { state } from "./state.js";
 
@@ -142,7 +142,7 @@ export async function initHints(): Promise<void> {
         const cwd = state.cwdPaths.get(pane) ?? null;
         // Shift opens what opens (a marked link asks first when its text and address differ, as a click does) or reveals a
         // path; the plain letter copies the text as printed, and for a marked link its address.
-        if (open && t.kind !== "hash" && (t.source === "osc8" || linkAction(t, cwd, canRevealPaths()) !== null)) activateLink(pane, t);
+        if (open && t.kind !== "hash" && (t.source === "osc8" || linkAction(t, cwd, revealsFrom(pane)) !== null)) activateLink(pane, t);
         else if (!(open && t.kind === "path")) writeClipboard(t.text); // a path the browser cannot show is not copied by Shift
       }
     }

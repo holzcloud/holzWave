@@ -3430,7 +3430,7 @@ impl AppCore {
                 return Err("a file link needs a running pane on this computer".into());
             }
             let path = file_link_path(os, url)?;
-            return self.reveal_path(&path, None);
+            return self.reveal(&path, None);
         }
         let launch = open_launch(os, url, &schemes, &process_env)?;
         self.launch(&launch)
@@ -3457,13 +3457,31 @@ impl AppCore {
         })
     }
 
-    /// Reveal a file or folder in the platform file manager. `path` is absolute, starts with `~/`, or is relative
+    /// Reveal a file or folder in the platform file manager, for a path that `pane` shows. A pane of a connection or of a
+    /// server session shows the files of another computer, so its paths are refused, as its `file` links are: the other side
+    /// must not choose what is shown here. So is a pane that is not open. `path` is absolute, starts with `~/`, or is relative
     /// to `base` (the working directory of the pane); it has to exist. What is revealed is shown and never run
     ///. Only the desktops have a file manager: on Android and in the page in a browser the answer is
     /// [`NO_FILES_TEXT`].
     ///
     /// Touches the file system and starts a process, so the command is async.
-    pub fn reveal_path(&self, path: &str, base: Option<&str>) -> Result<(), String> {
+    pub fn reveal_path(&self, pane: PaneId, path: &str, base: Option<&str>) -> Result<(), String> {
+        if matches!(self.host.platform(), Platform::MacOs | Platform::Windows | Platform::Linux) {
+            if !matches!(self.pane_runs(pane), PaneRuns::Unsaved) {
+                return Err("a path in a pane of a connection names a file on another computer".into());
+            }
+            if self.shows_another_computer(pane) {
+                return Err("a path in a pane of a server session names a file on another computer".into());
+            }
+            if !self.pane_is_open(pane) {
+                return Err("a path is only shown from a pane that is open".into());
+            }
+        }
+        self.reveal(path, base)
+    }
+
+    /// The lookup and the launch of [`AppCore::reveal_path`], for a caller that knows the path is one of this computer.
+    fn reveal(&self, path: &str, base: Option<&str>) -> Result<(), String> {
         let platform = self.host.platform();
         if !matches!(platform, Platform::MacOs | Platform::Windows | Platform::Linux) {
             return Err(NO_FILES_TEXT.into());
@@ -8506,6 +8524,29 @@ mod tests {
         assert!(lock(&LAUNCHED).iter().all(|launch| !launch.args.iter().any(|arg| arg.contains("elsewhere-file"))));
     }
 
+    #[test]
+    fn a_path_printed_in_a_pane_that_shows_a_session_of_a_server_is_not_looked_up_on_this_computer() {
+        let (core, _rec, dir) = recording_core();
+        let folder = real_dir(&dir, "printed-elsewhere");
+        std::fs::write(folder.join("printed-elsewhere.txt"), "x").unwrap();
+        let file = folder.join("printed-elsewhere.txt").display().to_string();
+        let base = folder.display().to_string();
+        let pane = only_pane(&core);
+        core.start_pane(pane, 80, 24, 0, 0).expect("starts");
+        assert!(core.remote_panes.assign(pane, 7));
+
+        for (path, base) in [(file.as_str(), None), ("printed-elsewhere.txt", Some(base.as_str()))] {
+            let refused = core.reveal_path(pane, path, base).expect_err("the path names a file over there");
+            assert!(!refused.contains("printed-elsewhere"), "{refused}");
+        }
+        assert!(core.reveal_path(pane + 1000, &file, None).is_err(), "a pane that is not open shows nothing");
+        assert!(lock(&LAUNCHED).iter().all(|launch| !launch.args.iter().any(|arg| arg.contains("printed-elsewhere"))));
+
+        // A pane of this computer reveals as before.
+        core.remote_panes.forget(pane);
+        assert_eq!(core.reveal_path(pane, "printed-elsewhere.txt", Some(&base)), Ok(()));
+    }
+
     /// Every character that a link must never carry, one example or the whole range each: the controls, the blanks,
     /// the soft hyphen, the Arabic letter mark, the zero-width and direction characters, the line and paragraph
     /// separators, the embedding and isolate controls, the byte order mark, the annotation marks and the tag characters.
@@ -9042,8 +9083,8 @@ mod tests {
         let pane = 7;
         assert_eq!(core.open_url("file:///data/x", Some(pane)), Err(FILES_SENTENCE.to_owned()));
         assert_eq!(core.open_url("file:///data/x", None), Err(FILES_SENTENCE.to_owned()));
-        assert_eq!(core.reveal_path("/data/x", None), Err(FILES_SENTENCE.to_owned()));
-        assert_eq!(core.reveal_path("~/x", Some("/data")), Err(FILES_SENTENCE.to_owned()));
+        assert_eq!(core.reveal("/data/x", None), Err(FILES_SENTENCE.to_owned()));
+        assert_eq!(core.reveal("~/x", Some("/data")), Err(FILES_SENTENCE.to_owned()));
         assert!(lock(&opener.urls).is_empty());
 
         *lock(&opener.answer) = Some(crate::seams::OpenError::NoApp);
@@ -9062,7 +9103,7 @@ mod tests {
         // The page in a browser has no opener of its own.
         let (page, _dir) = core_with_opener(Platform::Web, None);
         assert_eq!(page.open_url("https://example.org/", None), Err(NO_OPENER_SENTENCE.to_owned()));
-        assert_eq!(page.reveal_path("/tmp", None), Err(FILES_SENTENCE.to_owned()));
+        assert_eq!(page.reveal("/tmp", None), Err(FILES_SENTENCE.to_owned()));
 
         // The fallback arms of the launchers answer in the same words.
         assert_eq!(open_launch("plan9", "https://example.org/", &web(), &no_env), Err(NO_OPENER_SENTENCE.to_owned()));
@@ -9464,7 +9505,7 @@ mod tests {
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
         let target = script.to_str().unwrap().to_owned();
 
-        assert_eq!(core.reveal_path(&target, None), Ok(()));
+        assert_eq!(core.reveal(&target, None), Ok(()));
 
         // macOS selects the file; Linux has no reveal and opens the folder that holds it.
         let shown = if cfg!(target_os = "macos") { target.clone() } else { root.to_str().unwrap().to_owned() };
@@ -9482,8 +9523,8 @@ mod tests {
         let missing = dir.0.join("nothing-here-reveal-1");
         let missing_text = missing.to_str().unwrap().to_owned();
 
-        assert!(core.reveal_path(&missing_text, None).is_err());
-        assert!(core.reveal_path("nothing-here-reveal-2", Some(dir.0.to_str().unwrap())).is_err());
+        assert!(core.reveal(&missing_text, None).is_err());
+        assert!(core.reveal("nothing-here-reveal-2", Some(dir.0.to_str().unwrap())).is_err());
 
         assert!(launches_with(&missing_text).is_empty());
         assert!(launches_with(dir.0.join("nothing-here-reveal-2").to_str().unwrap()).is_empty());

@@ -137,7 +137,7 @@ const ROWS: &[Row] = &[
     row("app_info", Nothing, &[]),
     row("markdown_render", Nothing, &[("text", "2 MiB")]),
     row("open_url", Crosses(FOR_PANE), &[("url", "2048 bytes, listed schemes only")]),
-    row("reveal_path", Nothing, &[("path", "4096 bytes, an existing file"), ("base", "4096 bytes")]),
+    row("reveal_path", Crosses(FOR_PANE), &[("path", "4096 bytes, an existing file"), ("base", "4096 bytes")]),
     row("connections_list", Nothing, &[]),
     row("connection_save", Nothing, &[("profile", "256 bytes a text, id 64"), ("secret", "4096 bytes, kept by the secret store")]),
     row("connection_delete", Nothing, &[("id", LOOKED_UP)]),
@@ -386,7 +386,7 @@ impl World {
             "attach_pane" => answered(layout::attach_pane(core, window, get(args, "pane")?, get(args, "target")?, get(args, "edge")?, get(args, "workspace")?)),
             "attach_tab" => answered(layout::attach_tab(core, window, get(args, "pane")?, get(args, "workspace")?)),
             "open_url" => answered(settings::open_url(core, get(args, "url")?, get(args, "pane")?)),
-            "reveal_path" => answered(settings::reveal_path(core, get(args, "path")?, get(args, "base")?)),
+            "reveal_path" => answered(settings::reveal_path(core, get(args, "path")?, get(args, "base")?, get(args, "pane")?)),
             "whats_new_seen" => written(settings::whats_new_seen(core)),
             "whats_new_mark_seen" => {
                 settings::whats_new_mark_seen(core);
@@ -705,7 +705,7 @@ fn a_value_past_its_own_bound_is_refused_or_cut() {
         ("file_grant", json!({"source": "local", "path": path})),
         ("file_save", json!({"source": "local", "path": path, "text": "", "expected_modified": null, "expected_digest": null})),
         ("block_update", json!({"pane": pane, "path": path})),
-        ("reveal_path", json!({"path": path, "base": null})),
+        ("reveal_path", json!({"path": path, "base": null, "pane": pane})),
     ] {
         refused(name, args);
     }

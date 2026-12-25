@@ -431,7 +431,7 @@ macro_rules! host_commands {
             }
             {
                 name: reveal_path, shell: generated, group: settings, scope: none, mode: async, cap: CAP_DEFAULT,
-                args: [path: String, base: Option<String>],
+                args: [path: String, base: Option<String>, pane: PaneId],
                 answers: (), fails: String,
                 run: settings::reveal_path, web: unavailable
             }
