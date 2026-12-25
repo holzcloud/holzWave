@@ -408,6 +408,30 @@ fn a_text_far_over_its_bound_is_refused_before_it_is_read_and_ends_the_connectio
 }
 
 #[test]
+fn a_hostile_server_that_never_finishes_a_message_does_not_hold_the_connection_past_a_sign_out() {
+    let device = FakeDevice::start();
+    let hub = plain_hub(&device);
+    let (sub, mut conn) = attach_plain(&device, &hub, 3, b"snap");
+    // The first fragment of a text message and then empty continuations without a pause and without an end. They add nothing to
+    // the message, so no bound on its size is ever reached.
+    let flood = std::thread::spawn(move || {
+        let fragments = [0u8; 2 * 32 * 1024];
+        let end = Instant::now() + Duration::from_secs(8);
+        let mut reading = conn.raw_stream(&[0x01, 0x00]);
+        while reading && Instant::now() < end {
+            reading = conn.raw_stream(&fragments);
+        }
+    });
+    std::thread::sleep(Duration::from_millis(300));
+    let asked = Instant::now();
+    hub.disconnect();
+    let events = events_until(&sub, is_lost);
+    assert_eq!(events.last(), Some(&SubEvent::Lost(HubError::Fault(Fault::SignedOut))));
+    assert!(asked.elapsed() < Duration::from_secs(3), "the sign-out waited {:?} for the server to stop", asked.elapsed());
+    flood.join().unwrap();
+}
+
+#[test]
 fn a_reader_that_does_not_keep_up_is_attached_again_and_its_queue_never_passes_its_bound() {
     let device = FakeDevice::start();
     let bound = 64 * 1024;

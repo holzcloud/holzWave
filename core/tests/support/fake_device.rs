@@ -488,6 +488,12 @@ impl Conn {
         let _ = self.ws.flush();
     }
 
+    /// Writes bytes onto the connection as they are, under the WebSocket layer: frames that no well-behaved server sends.
+    /// `false` once the client has gone.
+    pub fn raw_stream(&mut self, bytes: &[u8]) -> bool {
+        std::io::Write::write_all(self.ws.get_mut(), bytes).is_ok()
+    }
+
     /// Sends one WebSocket ping, as a server does to say that it is there.
     pub fn ping(&mut self) {
         self.send(Message::Ping(Vec::new().into()));

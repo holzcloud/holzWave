@@ -342,10 +342,18 @@ pub fn platform_tls() -> Result<Arc<rustls::ClientConfig>, WsError> {
 /// The TCP connection under both kinds of stream. While the handshakes run it has a budget of time: every read and write is
 /// given only what is left of it as its timeout, the time it blocked is taken off, and once nothing is left every read and
 /// write fails as timed out. After the handshakes there is no budget and the caller's timeouts apply.
+///
+/// After the handshakes a wait also has a deadline. The library reads until a whole message is there, so a socket timeout alone
+/// never ends the read of a peer that goes on sending parts of one (empty fragments add nothing to the message, so no size bound
+/// ends it either): past the deadline a read is timed out, after at least one read of the socket, so that a message that is
+/// arriving makes progress with every wait. The library keeps what it has.
 struct Sock {
     tcp: TcpStream,
     budget: Option<Duration>,
     write_timeout: Duration,
+    read_deadline: Option<Instant>,
+    /// Whether the socket was read since the deadline was set.
+    read_done: bool,
 }
 
 impl Sock {
@@ -367,6 +375,12 @@ impl Sock {
         result
     }
 
+    /// Ends the reads of the wait that starts now at `deadline`.
+    fn read_until(&mut self, deadline: Instant) {
+        self.read_deadline = Some(deadline);
+        self.read_done = false;
+    }
+
     /// The handshakes are done: the read timeout is the caller's again (set before the next read) and the write timeout is
     /// the one of the limits.
     fn end_budget(&mut self) -> io::Result<()> {
@@ -377,6 +391,10 @@ impl Sock {
 
 impl Read for Sock {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if self.read_done && self.read_deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        self.read_done = true;
         self.timed(TcpStream::set_read_timeout, Duration::MAX, |tcp| tcp.read(buf))
     }
 }
@@ -535,7 +553,13 @@ impl WsClient {
         let tcp = open(url, &limits)?;
         tcp.set_nodelay(true).map_err(|_| Fault::Unreachable)?;
         // Both handshakes together may wait on the network for the handshake bound, however the peer spreads its bytes.
-        let sock = Sock { tcp, budget: Some(limits.handshake_timeout), write_timeout: limits.write_timeout };
+        let sock = Sock {
+            tcp,
+            budget: Some(limits.handshake_timeout),
+            write_timeout: limits.write_timeout,
+            read_deadline: None,
+            read_done: false,
+        };
         let stream = match tls {
             Some(config) => {
                 let name = ServerName::try_from(url.host().to_owned()).map_err(|_| Fault::Protocol)?;
@@ -603,6 +627,7 @@ impl WsClient {
             return Ok(Recv::Closed(code));
         }
         let deadline = Instant::now() + wait;
+        self.ws.get_mut().sock_mut().read_until(deadline);
         loop {
             self.set_read_timeout(deadline.saturating_duration_since(Instant::now()))?;
             let read = self.ws.read();
@@ -679,6 +704,7 @@ impl WsClient {
         self.ws.close(Some(frame)).map_err(map_error)?;
         self.closed = Some(code);
         let deadline = Instant::now() + CLOSE_WAIT;
+        self.ws.get_mut().sock_mut().read_until(deadline);
         while Instant::now() < deadline {
             self.set_read_timeout(deadline.saturating_duration_since(Instant::now()))?;
             match self.ws.read() {
