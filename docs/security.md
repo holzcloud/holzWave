@@ -58,6 +58,11 @@ These are fixed in the source and are not in a release yet. 0.0.2 and earlier do
 - Server: a sign-in that gave up while a worker was starting could lock that person out until the server restarted.
 - Server: a program detached from a pane kept running after its account was disabled or deleted, if no worker ran.
 - Server: a program could escape the kill that ends a person's processes, by ending its main thread or by forking on and on.
+- A link of a previewed Markdown file opened in the browser build without a question, whatever its text said, and a link
+  whose address named a user opened without one in a pane.
+- A history hit showed a command without marking the characters in it that hide or reorder text.
+- A search that stopped at the engine's bound showed the number of matches it held as the total.
+- A PDF of any length was taken into the memory of the window.
 - A path printed in a pane of a server session, an SSH or another connection was shown in this computer's file manager
   after a click, so the other side chose what appeared.
 - A holzWave server could stop the app from signing out or detaching by never finishing a message.

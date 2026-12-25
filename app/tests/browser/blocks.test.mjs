@@ -22,6 +22,7 @@ export default async function ({ page, url, errors }) {
   await pdfDamagedCase(page, url);
   await pdfHugePageCase(page, url);
   await pdfFailedLoadCase(page, url);
+  await pdfSizeCase(page, url);
   await safeHtmlCase(page, url);
   // That case feeds the allow-list hostile markup: the policy reports the style and the handlers it parses, nothing else.
   await dropInertReports(page, errors);
@@ -771,6 +772,51 @@ async function pdfFailedLoadCase(page, url) {
   assert.equal(result.failed, true, "the viewer says the file cannot be shown");
   assert.equal(result.ended, result.started, "no worker is left behind");
   assert.ok(result.started > 0, "a worker was started");
+}
+
+// PDF.js takes the whole length of a document into memory, so a length above 256 MiB is refused before anything is read;
+// a document of exactly that length opens. The long one is virtual: its head and its tail, with nothing in between.
+async function pdfSizeCase(page, url) {
+  const MAX = 256 * 2 ** 20;
+  const GRANT = { url: "holzfile://localhost/fedcba9876543210fedcba9876543210", token: "fedcba9876543210fedcba9876543210", mime: "application/pdf", size: MAX };
+  const pdf = (size) => ({ name: "big.pdf", size, content: "pdf", mime: "application/pdf", language: null, html: null, text: null });
+  await page.addInitScript((text) => {
+    const split = text.indexOf("startxref");
+    const bytes = Uint8Array.from(text, (c) => c.charCodeAt(0));
+    // Two words after the trailer: the parser looks that far ahead and would else read through the whole middle.
+    const head = new Uint8Array([...bytes.subarray(0, split), ...new TextEncoder().encode("null null\n")]);
+    const tail = bytes.subarray(split);
+    window.__MOCK__.on("file_range", ({ offset, len }) => {
+      const out = new Uint8Array(len).fill(10);
+      const total = window.__OPEN.size;
+      for (const [at, part] of [[0, head], [total - tail.length, tail]]) {
+        const from = Math.max(offset, at);
+        const to = Math.min(offset + len, at + part.length);
+        if (from < to) out.set(part.subarray(from - at, to - at), from - offset);
+      }
+      return out;
+    });
+  }, squarePdf(100));
+
+  await open(page, url, [PREVIEW("/home/holz/big.pdf")], { __OPEN: pdf(MAX + 1), __GRANT: GRANT });
+  await page.waitForSelector('.block[data-pane="2"] .bk-message, .pdf-canvas');
+  assert.equal(await page.locator('.block[data-pane="2"] .bk-message').textContent(), "This PDF is larger than the 256 MB the viewer opens.");
+  assert.equal(await page.locator(".pdf-canvas").count(), 0);
+  assert.deepEqual(
+    await page.evaluate(() => [window.__MOCK__.callsOf("file_grant").length, window.__MOCK__.callsOf("file_range").length]),
+    [0, 0],
+    "nothing of it is asked for",
+  );
+
+  await open(page, url, [PREVIEW("/home/holz/big.pdf")], { __OPEN: pdf(MAX), __GRANT: GRANT });
+  await page.waitForFunction(() => document.querySelector(".pdf-count")?.textContent === "1 / 1", null, { timeout: 30_000 });
+  // The viewer goes on reading the long middle: close it.
+  await page.evaluate(() => {
+    window.__BLOCKS = [];
+    window.__MOCK__.setView({ ...window.__MOCK__.view(), panes: [[1, { x: 0, y: 0, w: 1, h: 1 }]], dividers: [], focus: 1 });
+    window.__MOCK__.emit("layout", window.__MOCK__.view());
+  });
+  await page.waitForSelector(".pdf-canvas", { state: "detached" });
 }
 
 // A damaged PDF: the document opens (its page tree counts two pages) but the first page is a reference to nothing. The page request

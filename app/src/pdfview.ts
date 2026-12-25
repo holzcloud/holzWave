@@ -57,6 +57,9 @@ export interface PdfView {
   dispose(): void;
 }
 
+/** The longest document the viewer takes: PDF.js keeps the whole length in one buffer. */
+export const MAX_PDF_BYTES = 256 * 2 ** 20;
+
 /** The most pixels of a page's bitmap, and the longest side of it: a page can say it is any size. */
 export const MAX_CANVAS_PIXELS = 2 ** 25;
 export const MAX_CANVAS_SIDE = 16384;

@@ -17,7 +17,7 @@ import type { MonNoteKind, MonReading, MonSample } from "./monitorstate.js";
 import { integrationBlock } from "./integrate.js";
 import { showEditor } from "./editorview.js";
 import type { EditorHandle } from "./editorview.js";
-import { showPdf } from "./pdfview.js";
+import { MAX_PDF_BYTES, showPdf } from "./pdfview.js";
 import type { PdfView } from "./pdfview.js";
 import { openDocumentLink } from "./links.js";
 import { fixLinks } from "./renderedlinks.js";
@@ -611,6 +611,10 @@ function previewBlock(info: BlockInfo, root: HTMLElement): Instance {
           break;
         }
         case "pdf": {
+          if (opened.size > MAX_PDF_BYTES) {
+            message(`This PDF is larger than the ${humanSize(MAX_PDF_BYTES)} the viewer opens.`);
+            break;
+          }
           // Read in ranges through the core with a grant of its own; PDF.js is loaded only now.
           const granted = await call<Granted>("file_grant", { source: current.source, path: current.path });
           if (mine !== token) {
