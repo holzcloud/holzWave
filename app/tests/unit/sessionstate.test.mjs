@@ -334,3 +334,9 @@ test("the older-lines latch asks once at the top, only for a remote pane with mo
   latch.forget(2);
   assert.equal(at(2, remote(false)), false, "when more turns false the page stops asking");
 });
+
+test("the page takes as long a list as the core does, so a server set above its default still shows its sessions", () => {
+  const proto = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../../core/src/remote/proto.rs"), "utf8");
+  const listed = Number(/pub const MAX_LISTED: usize = (\d+);/.exec(proto)[1]);
+  assert.equal(MAX_SESSIONS, listed);
+});

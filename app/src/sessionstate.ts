@@ -122,8 +122,8 @@ export interface SessionRow {
   held: boolean;
 }
 
-/** The most sessions the page takes in one list; a longer list is refused as a whole. */
-export const MAX_SESSIONS = 64;
+/** The most sessions the page takes in one list, as the core does; a longer list is refused as a whole. */
+export const MAX_SESSIONS = 1024;
 export const MAX_TITLE = 128;
 export const MAX_DIR = 512;
 /** The grid clamps of the host. */
