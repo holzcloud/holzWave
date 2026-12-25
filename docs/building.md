@@ -124,6 +124,64 @@ Windows and Linux are built from source as described in [build-windows.md](build
 
 **Local network permission (macOS).** `plugins/local-network` is a workspace crate with a first-party Swift package behind two integer C functions (whether the system has the Local Network privacy setting, macOS 15 or later, and one bounded Bonjour browse that reads allowed, denied or unknown); it is not a Tauri plugin and no dependency beyond `swift-rs`, which is already locked for the Apple on-device AI crate. The app depends on it in the macOS target table of `app/src-tauri/Cargo.toml`, and `app/src-tauri/Info.plist` (merged into the bundle by Tauri and embedded into a development binary) holds the text of the system question and the Bonjour type, which a test pins equal to the Swift source. `cargo run -p holzwave-local-network --example probe` prints whether the setting applies and what the probe reads. No test calls the real probe, and the limit is that a program started from Terminal is exempt from the setting: the probe reads `allowed` there whatever the setting is, so the system question, the denial and the Settings link can only be seen with the app bundle started from Finder (not run by an automated test). `sh scripts/bundle-check-macos.sh` checks that the built bundle's `Info.plist` carries the usage text and the Bonjour type.
 
+## Measuring the whole app
+
+One command measures the packaged app with all its processes (the app and its web engine processes) and the sizes of the
+packages. A person runs it; no CI file does.
+
+```sh
+sh scripts/perf-app.sh                        # macOS, then the Linux container, then the package sizes
+sh scripts/perf-app.sh --only macos           # or --only linux, --only size
+sh scripts/perf-app.sh --only macos --quick   # one launch with short windows: checks the path, never a record
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--only macos\|linux\|size` | one part only |
+| `--quick` | one launch per scenario, short windows; the files go to `target/perf-app/quick/` |
+| `--launches N` | 1 to 99 launches per scenario (default 5, start 10) |
+| `--scenario NAME` | one of `memory`, `idle`, `panes`, `start`, `latency`, `firstuse` |
+| `--no-build` | use the macOS build of the last run; the record names the commit that build was made from |
+
+**What it needs.** An unlocked screen for the figures that need painting (idle states, start, key to paint, output, first
+use); with a locked screen they are listed as not measured. Docker for the Linux part (and the image of
+`sh scripts/linux-container-bundle.sh`). A quiet machine: a run waits up to 30 minutes for a load below 2 and records the
+load of every launch.
+
+**What it touches.** The macOS part builds a second app with its own identifier (`ch.holzcloud.holzwave.perf`) and the cargo
+feature `perf-harness`, which no shipped build has, into `target/perf-app`. It starts, observes and stops only that build,
+keeps its secrets in memory, and never reads the installed app's data. During the unfocused figure it brings Finder to the
+front. It needs no `sudo` and no permission.
+
+**Output.** `target/perf-app/macos.json` and `linux.json` (the records), with `-processes.json`, `-not-measured.json` and
+`-load.json` beside them, and `size.json`. A figure that could not be measured is listed with its reason, never written as
+zero. The first records and their conditions are in [perf/app-baseline.md](../perf/app-baseline.md). The Linux figures come
+from a virtual display with software drawing and are information only.
+
+**Package sizes.** `--only size` measures what the release builds of this commit left in `target/`; an older artifact is not
+measured. `node scripts/perf-size.mjs --build` runs the release build scripts first (none publishes; they need a clean tree),
+`--targets macos,linux-arm64,linux-amd64,windows,server` limits them, and `--released v1.2.3` reads the sizes of a release's
+assets with `gh`. On a Mac where `rust-objcopy` cannot load `libLLVM.dylib`, release builds keep their debug information and
+come out too large; `rustup component add llvm-tools` or `DYLD_FALLBACK_LIBRARY_PATH` pointing at the toolchain's `lib/`
+for the compiler fixes it.
+
+**The budget gate.**
+
+```sh
+node scripts/perf-budget.mjs <budgets.json> <record.json>... [--proposed]
+```
+
+Exit status 0: every budget holds. 1: at least one is broken. 2: it cannot judge (a missing figure, another machine or unit,
+a quick run, budgets that are not approved). A budgets file whose `approved` is `null` is judged only with `--proposed`.
+Approved budgets will live in `perf/budgets/`; there are none yet.
+
+**Energy by hand.** `powermetrics` shows per-process wake-ups and an energy impact figure, but needs `sudo`, so no script
+runs it. With the app running and idle:
+
+```sh
+sudo powermetrics --samplers tasks --show-process-energy -i 5000 -n 6
+```
+
 ## The server image and its tests
 
 The web build ([server.md](server.md)) is one image built from `packaging/docker/Dockerfile` in three stages: the page with
