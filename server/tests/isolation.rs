@@ -1194,9 +1194,11 @@ mod container {
         // A delete is not a wipe. The test reads only the metadata of the directory, never its contents.
         assert_eq!(mode_of(&carol.home), 0o700, "the home is still there with mode 0700");
         assert_eq!(owner_of(&carol.home), (carol.uid, carol.uid), "and with the same owner");
-        // The only path into the home is still carol's own worker: a fresh one, attached straight to the supervisor (the
-        // HTTP layer would refuse a deleted account; the supervisor does not look at account state).
-        let mut fresh = world.socket(&carol).await;
+        // The supervisor that saw the deletion starts no worker for her again.
+        assert!(world.supervisor.attach(carol.key).await.is_err(), "no new worker for a deleted account");
+        // The only path into the home is still a worker of her user id: one of a supervisor that never heard of the deletion.
+        let after = world.second_supervisor();
+        let mut fresh = world.socket_of(&after, &carol).await;
         let opened = fresh.call("file_open", &json!({"source": "local", "path": carol_file})).await;
         match opened {
             Reply::Ok(value) => assert_eq!(value["text"].as_str(), Some(carol_text.as_str()), "the file she wrote is still there"),
@@ -1205,6 +1207,8 @@ mod container {
         let kept = fresh.call("files_list", &data_dir).await;
         assert!(matches!(&kept, Reply::Ok(listing) if holds_store(listing)), "her store file is still there: {kept:?}");
         drop(fresh);
+        after.shutdown().await;
+        drop(after);
 
         // The others are untouched.
         assert_eq!(world.worker_pid(&bob), Some(bob_worker), "bob's worker is the same process");
@@ -1217,6 +1221,35 @@ mod container {
         let dave = world.person("dave").await;
         assert_eq!(carol.uid, 20_002);
         assert_eq!(dave.uid, 20_003, "the next account gets the next user id, not carol's");
+        world.finish().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "container test: sh scripts/web-container-test.sh isolation"]
+    async fn teardown_a_disabled_or_deleted_account_loses_the_programs_it_detached() {
+        let world = World::start_with(Options { idle: Duration::from_secs(2), ..Options::default() }).await;
+        let alice = world.person("alice").await; // the administrator
+        let bob = world.person("bob").await;
+        let carol = world.person("carol").await;
+        // A program in a session of its own outlives the pane, and the worker too.
+        let detach = "setsid sleep 600 < /dev/null > /dev/null 2>&1 &";
+        for person in [&bob, &carol] {
+            assert_eq!(world.shell(person, detach).await.status, 0);
+        }
+        let sleeps = |uid: u32| world.procs_of(uid).iter().filter(|row| row.name == "sleep").count();
+        bob.hang_up().await;
+        world.wait_until("bob's worker is still there", 15, || !world.supervisor.account_stats(bob.key).worker_running).await;
+        world.wait_until("bob's worker process is still there", 5, || world.worker_pid(&bob).is_none()).await;
+        assert_eq!(sleeps(bob.uid), 1, "bob's detached program outlives his worker");
+        assert!(sleeps(carol.uid) == 1 && world.supervisor.account_stats(carol.key).worker_running);
+
+        world.disable_account(&bob);
+        world.delete_account(&carol);
+        world.wait_until("a process of bob is left after the disable", 5, || world.procs_of(bob.uid).is_empty()).await;
+        world.wait_until("a process of carol is left after the delete", 5, || world.procs_of(carol.uid).is_empty()).await;
+        assert!(world.supervisor.attach(bob.key).await.is_err(), "a disabled account gets no new worker");
+        assert!(world.worker_pid(&alice).is_some(), "alice's worker is not touched");
+        assert_eq!(world.shell(&alice, "echo alive").await.text.trim(), "alive");
         world.finish().await;
     }
 

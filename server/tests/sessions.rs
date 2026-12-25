@@ -1569,18 +1569,45 @@ async fn observer_delete_does_the_same_and_a_real_worker_leaves_its_home_where_i
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn observer_enable_starts_nothing_and_a_call_for_an_account_without_a_worker_does_nothing() {
+async fn observer_disable_without_a_worker_starts_nothing_and_still_kills_the_user_id() {
     let env = ScriptEnv::start_with(quick_settings()).await;
     let people = people(Arc::new(env.supervisor.clone()));
-    // Carol never had a worker: disabling her tells the observer, which finds nothing to end.
+    // Carol has no worker: a program she detached from a pane may still run under her user id.
     people.accounts.disable(people.root.id, None, people.second.id).expect("disable");
+    wait_until("kill_uid", || env.launcher.kills() == vec![people.second.uid]).await;
     people.accounts.enable(people.root.id, None, people.second.id).expect("enable");
-    tokio::time::sleep(Duration::from_millis(200)).await;
     assert_eq!(env.launcher.launches(), 0, "nothing was started");
-    assert!(env.launcher.kills().is_empty(), "nothing was killed");
     assert_eq!(env.supervisor.stats().workers, 0);
     let _client = env.client(key_of(&people.second)).await;
     assert_eq!(env.launcher.launches(), 1, "she gets a worker when she signs in again");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn observer_disable_after_the_worker_ended_still_kills_the_user_id() {
+    let env = ScriptEnv::start_with(quick_settings()).await;
+    let people = people(Arc::new(env.supervisor.clone()));
+    let bob = key_of(&people.first);
+    let _client = env.client(bob).await;
+    env.launcher.script(PATIENCE).close();
+    wait_until("the worker to be gone", || !env.supervisor.account_stats(bob).worker_running).await;
+    assert!(env.launcher.kills().is_empty(), "a worker that ends by itself is not a reason to kill");
+    people.accounts.disable(people.root.id, None, people.first.id).expect("disable");
+    wait_until("kill_uid", || env.launcher.kills() == vec![bob.uid]).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn observer_an_ended_account_gets_no_worker_until_it_is_enabled() {
+    let env = ScriptEnv::start_with(quick_settings()).await;
+    let people = people(Arc::new(env.supervisor.clone()));
+    let bob = key_of(&people.first);
+    people.accounts.disable(people.root.id, None, people.first.id).expect("disable");
+    // An attach that was admitted just before the disable arrives just after it.
+    let late = env.supervisor.attach(bob).await;
+    assert!(matches!(late, Err(AttachError::Launch(_))), "no worker for a disabled account");
+    assert_eq!(env.launcher.launches(), 0);
+    people.accounts.enable(people.root.id, None, people.first.id).expect("enable");
+    let _client = env.client(bob).await;
+    assert_eq!(env.launcher.launches(), 1);
 }
 
 // ---- the wipes ------------------------------------------------------------------------------------------------------------

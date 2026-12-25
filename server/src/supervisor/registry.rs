@@ -831,6 +831,9 @@ struct Slot {
     launch: tokio::sync::Mutex<()>,
     current: Mutex<Option<Arc<Worker>>>,
     store: watch::Sender<Option<StoreState>>,
+    /// The account was disabled or deleted: no worker is started for it until it is enabled again. An attach that was admitted
+    /// just before the change can arrive after it.
+    ended: AtomicBool,
 }
 
 impl Slot {
@@ -903,6 +906,7 @@ impl Supervisor {
                     launch: tokio::sync::Mutex::new(()),
                     current: Mutex::new(None),
                     store: watch::channel(None).0,
+                    ended: AtomicBool::new(false),
                 })
             })
             .clone()
@@ -934,6 +938,9 @@ impl Supervisor {
         }
         if let Some(worker) = slot.usable() {
             return Ok(worker);
+        }
+        if slot.ended.load(Ordering::SeqCst) {
+            return Err(AttachError::Launch("the account was ended".into()));
         }
         self.start_worker(slot).await
     }
@@ -1281,16 +1288,18 @@ impl Supervisor {
 }
 
 impl Supervisor {
-    /// Ends the worker of an account that was disabled or deleted: its sockets close with 4401, the worker is asked to shut
-    /// down, and whatever is left of the user's processes is killed after the bound. The home and the store stay.
+    /// Ends everything of an account that was disabled or deleted. A running worker is ended: its sockets close with 4401 and
+    /// it is asked to shut down. Then, with or without a worker, whatever is left of the user's processes is killed: a program
+    /// detached from a pane outlives its worker. The home and the store stay.
     async fn end_account(&self, slot: Arc<Slot>, uid: u32) {
         // Waits for a start that is in progress, so that its worker is ended too.
         let _launching = slot.launch.lock().await;
-        let Some(worker) = slot.live() else { return };
         log::event(Level::Info, "supervisor.account_ended", &[("account", &slot.key.id.to_string())]);
-        worker.begin_end(Some((CLOSE_ACCOUNT_ENDED, "the account was ended")));
-        if !worker.wait_done(self.shared.settings.shutdown_timeout).await {
-            worker.die();
+        if let Some(worker) = slot.live() {
+            worker.begin_end(Some((CLOSE_ACCOUNT_ENDED, "the account was ended")));
+            if !worker.wait_done(self.shared.settings.shutdown_timeout).await {
+                worker.die();
+            }
         }
         let _ = self.shared.launcher.kill_uid(uid).await;
     }
@@ -1299,9 +1308,16 @@ impl Supervisor {
 /// A disabled or deleted account loses its worker and its sockets; its home and its store stay where they are.
 impl AccountObserver for Supervisor {
     fn account_ended(&self, account: AccountId, uid: u32, _ending: Ending) {
-        // An account that never had a worker has no slot: there is nothing to end.
-        let Some(slot) = self.shared.slots().get(&account).cloned() else { return };
+        let slot = self.slot(AccountKey { id: account, uid });
+        // Marked at once, so that nothing starts a worker while the task below waits for its turn.
+        slot.ended.store(true, Ordering::SeqCst);
         let supervisor = self.clone();
         self.shared.runtime.spawn(async move { supervisor.end_account(slot, uid).await });
+    }
+
+    fn account_enabled(&self, account: AccountId) {
+        if let Some(slot) = self.shared.slots().get(&account) {
+            slot.ended.store(false, Ordering::SeqCst);
+        }
     }
 }

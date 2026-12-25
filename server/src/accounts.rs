@@ -279,6 +279,9 @@ pub trait AccountObserver: Send + Sync {
     /// Called once per change, after it committed, with the account and its operating-system user id. A panic in here is
     /// caught and logged; it does not undo the change.
     fn account_ended(&self, _account: AccountId, _uid: u32, _ending: Ending) {}
+
+    /// Called once after a disabled account was enabled again and the change committed.
+    fn account_enabled(&self, _account: AccountId) {}
 }
 
 /// The observer that does nothing.
@@ -334,6 +337,14 @@ impl Accounts {
     pub fn with_observer(mut self, observer: Arc<dyn AccountObserver>) -> Accounts {
         self.observer = observer;
         self
+    }
+
+    /// Tells the observer that an account is enabled again; a panic of it is logged by name like the one above.
+    fn notify_enabled(&self, account: AccountId) {
+        let observer = &self.observer;
+        if catch_unwind(AssertUnwindSafe(|| observer.account_enabled(account))).is_err() {
+            log::event(Level::Error, "accounts.observer_panicked", &[("ending", "enabled")]);
+        }
     }
 
     /// Tells the observer, and logs by name a panic of it.
@@ -853,6 +864,9 @@ impl Accounts {
             &result,
             &[(DetailKey::State, DetailValue::Text(AccountState::Active.as_str()))],
         );
+        if result.is_ok() {
+            self.notify_enabled(target);
+        }
         result
     }
 

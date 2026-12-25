@@ -282,7 +282,8 @@ invitation (1, 3, 7, 14 or 30 days, 7 preselected, role `member` preselected), a
 link is `<public_url>/#invite=<token>`; the part after `#` never goes to a server. The person chooses a user name and a
 sign-in method, saves a recovery code and is in. In the same dialog an administrator can change a role, disable and enable an
 account, lift a sign-in lock, reset a person's secrets and delete an account. The last administrator cannot be demoted,
-disabled or deleted; an administrator who was invited and has no way to sign in yet does not count. Disabling or deleting an account ends its sockets and its worker at once and keeps the home.
+disabled or deleted; an administrator who was invited and has no way to sign in yet does not count. Disabling or deleting an account ends its sockets and its worker at once, kills every
+program that still runs under its user id (also one detached with `nohup` or `setsid`) and keeps the home.
 
 ## Recovery and the secret store
 

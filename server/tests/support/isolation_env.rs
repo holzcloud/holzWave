@@ -543,6 +543,18 @@ impl World {
         path
     }
 
+    /// Another supervisor over the same helper, as after a restart of the server: it has heard of no account.
+    pub fn second_supervisor(&self) -> Supervisor {
+        let launcher = Arc::new(HelperLauncher::new(self.helper.clone()));
+        Supervisor::new(launcher, SupervisorSettings::default(), Arc::new(SystemClock))
+    }
+
+    /// A socket for the person on another supervisor.
+    pub async fn socket_of(&self, supervisor: &Supervisor, person: &Person) -> Sock {
+        let (handle, rx) = supervisor.attach(person.key).await.unwrap_or_else(|e| panic!("attach a socket: {e:?}"));
+        Sock::new(handle, rx, person.recorder.clone())
+    }
+
     // ---- the process table --------------------------------------------------------------------------------------------
 
     /// Every process of the container, read from `/proc`.
@@ -620,6 +632,12 @@ impl World {
     pub fn delete_account(&self, person: &Person) {
         let admin = self.admin();
         self.accounts.delete(admin.id, None, person.account.id).unwrap_or_else(|e| panic!("delete {}: {e:?}", person.name));
+    }
+
+    /// Disables a person's account through the accounts service, so that the observer runs.
+    pub fn disable_account(&self, person: &Person) {
+        let admin = self.admin();
+        self.accounts.disable(admin.id, None, person.account.id).unwrap_or_else(|e| panic!("disable {}: {e:?}", person.name));
     }
 
     /// Closes every pane of the person (the worker stays).
