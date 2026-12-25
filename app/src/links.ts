@@ -15,6 +15,7 @@ import { INVERSE } from "./frame.js";
 import { rowCells } from "./frames.js";
 import type { PaneMirror } from "./frames.js";
 import { gridRect } from "./geometry.js";
+import { cleanLine } from "./safetext.js";
 import { DEFAULT_LINK_SCHEMES } from "./settings-model.js";
 import { state } from "./state.js";
 import type { NoticeTone } from "./status.js";
@@ -512,6 +513,21 @@ export function pagePolicy(pane: number): LinkPolicy {
     web: state.os === "web",
     remote: paneConns.has(pane),
   };
+}
+
+/**
+ * Open `target`, a link of a rendered document whose visible text is `shown`, from the click itself: at once when the two
+ * say the same thing, else after the question. `open_url` gets no pane; the browser build opens a new tab.
+ */
+export function openDocumentLink(shown: string, target: string): void {
+  const d = deps;
+  if (!d) return;
+  const open = (): void => openUrl(target, () => void d.call("open_url", { url: target }).catch((r: unknown) => d.say(refusalSentence(r), "warn")));
+  if (!linkTextDiffers(shown, target)) {
+    open();
+    return;
+  }
+  d.ask?.(cleanLine(shown), target, open);
 }
 
 /**

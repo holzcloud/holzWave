@@ -45,6 +45,7 @@ import { IntentSlot } from "./inlinestate.js";
 import type { ChatIntent } from "./inlinestate.js";
 import { focusInput } from "./keyboard.js";
 import { openUrl, refusalSentence } from "./links.js";
+import { fixLinks } from "./renderedlinks.js";
 import { onOverlayRender, renderOverlay } from "./overlay.js";
 import { DEVICE_OFF, readDevice, withDevice } from "./ondevice.js";
 import type { DeviceView } from "./ondevice.js";
@@ -94,8 +95,6 @@ const MARKDOWN_KEPT = 64;
 const MARKDOWN_BUDGET = 8 * 1024 * 1024;
 /** The longest rendered reply the page copies; a longer answer leaves the reply as plain text. */
 const MAX_RENDERED = 8 * 1024 * 1024;
-/** The longest address written after the text of a link that is not one, in characters. */
-const SHOWN_HREF = 300;
 
 /** The two sentences of the page that a send and the opening of the consent card share. */
 const CHOOSE_FIRST = "Choose a provider first.";
@@ -578,28 +577,6 @@ function drawWho(a: Article, role: string, label: string): void {
     const stat = el("span", "chat-stat");
     stat.textContent = label;
     a.who.append(document.createTextNode(" · "), stat);
-  }
-}
-
-/**
- * Make every link of a rendered reply safe to show: one without an address is its text, one whose address carries data
- * is its text followed by the address in brackets, and the rest keep the address as a tooltip and the class `chat-link`.
- * A link never opens a window by itself: the click handler of the log opens it through the shell.
- */
-function fixLinks(root: Element): void {
-  for (const link of Array.from(root.querySelectorAll("a"))) {
-    const href = link.getAttribute("href");
-    if (href === null || href === "") {
-      link.replaceWith(document.createTextNode(link.textContent ?? ""));
-    } else if (linkKind(href) === "inert") {
-      const shown = Array.from(href).slice(0, SHOWN_HREF).join("");
-      link.replaceWith(document.createTextNode(`${link.textContent ?? ""} [${shown}]`));
-    } else {
-      link.removeAttribute("target");
-      link.classList.add("chat-link");
-      // A tooltip hides nothing of the address it names.
-      link.title = cleanBlock(href) === href ? href : encodeURI(href);
-    }
   }
 }
 
@@ -1217,7 +1194,7 @@ class Mounted implements ChatView {
     a.text.replaceChildren();
     appendSafe(html, a.text);
     a.text.classList.add("chat-md");
-    fixLinks(a.text);
+    fixLinks(a.text, "chat-link");
     cleanRendered(a.text);
     if (decorate === null) return;
     const session = this.session;

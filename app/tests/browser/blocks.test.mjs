@@ -12,6 +12,7 @@ export default async function ({ page, url, errors }) {
   await actionsCase(page, url);
   await browserCase(page, url);
   await previewCase(page, url);
+  await previewLinksCase(page, url);
   await hiddenNamesCase(page, url);
   await failureCase(page, url);
   await editFlagCase(page, url);
@@ -305,6 +306,56 @@ async function previewCase(page, url) {
   await page.waitForSelector(".bk-message");
   assert.match(await page.locator(".bk-message").textContent(), /No preview for this kind of file yet \(application\/octet-stream, 2 KB\)/);
 
+}
+
+// A link of a previewed document is a link like one of an AI reply: an address that carries data or a user name is text, and
+// one whose text names another place asks first. No window is opened by the link itself.
+async function previewLinksCase(page, url) {
+  const HREF = "https://example.invalid/";
+  const html = [
+    `<p><a href="${HREF}docs">${HREF}docs</a></p>`,
+    `<p><a href="${HREF}x">https://bank.example</a></p>`,
+    `<p><a href="${HREF}q?d=1">data</a> <a href="https://me@example.invalid/">me</a> <a href="${HREF}\u202e?d">hidden</a></p>`,
+  ].join("");
+  const popups = [];
+  const onPage = (p) => popups.push(p.url());
+  page.context().on("page", onPage);
+  await page.addInitScript(() => {
+    window.__opened = [];
+    window.open = (...args) => (window.__opened.push(args[0]), null);
+  });
+  await open(page, url, [PREVIEW("/home/holz/links.md")], {
+    __OPEN: { name: "links.md", size: 10, content: "markdown", mime: "text/markdown", language: null, html, text: "links" },
+  });
+  await page.waitForSelector(".md a");
+  const links = page.locator(".md a");
+  assert.deepEqual(await links.allTextContents(), [`${HREF}docs`, "https://bank.example"], "the links that are left");
+  assert.deepEqual(await page.locator(".md p").nth(2).textContent(), `data [${HREF}q?d=1] me [https://me@example.invalid/] hidden [${HREF}?d]`);
+  assert.equal(await page.locator(".md a[target]").count(), 0, "no link opens a window by itself");
+  // What was opened, on either backend: the command of the desktop or the new tab of the browser.
+  const opened = () => page.evaluate(() => [...window.__MOCK__.callsOf("open_url").map((a) => a.url), ...window.__opened]);
+
+  await links.nth(0).click();
+  assert.equal(await page.locator(".dlg-link").count(), 0, "a text that is the address asks nothing");
+  assert.deepEqual(await opened(), [`${HREF}docs`]);
+
+  await links.nth(1).click();
+  await page.waitForSelector(".dlg-link");
+  assert.equal(await page.locator(".dlg-shown").textContent(), "https://bank.example");
+  assert.equal(await page.locator(".dlg-target").textContent(), `${HREF}x`);
+  assert.equal((await opened()).length, 1, "nothing opens before the answer");
+  await page.click(".dlg-cancel");
+  await page.waitForSelector(".dlg-link", { state: "detached" });
+  assert.equal((await opened()).length, 1, "Cancel opens nothing");
+  await links.nth(1).click();
+  await page.click(".dlg-open");
+  await page.waitForSelector(".dlg-link", { state: "detached" });
+  assert.deepEqual(await opened(), [`${HREF}docs`, `${HREF}x`]);
+
+  await links.nth(1).click({ button: "middle" });
+  assert.equal((await opened()).length, 2, "a middle click does nothing");
+  page.context().off("page", onPage);
+  assert.deepEqual(popups, [], "no window was opened by a link");
 }
 
 /** The two sentences of the codes of docs/design.md 6.37 that a pane says: never the words of the core or of the other computer. */

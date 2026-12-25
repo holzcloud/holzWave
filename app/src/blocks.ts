@@ -10,6 +10,7 @@
 import { registerAction } from "./actions.js";
 import { call } from "./bridge.js";
 import { chatClosed, mountChat } from "./chat.js";
+import { linkKind } from "./chatview.js";
 import { el, loadStyles, setText } from "./dom.js";
 import { bar, bytes, memory, noteWords, rate, readReading, uptime } from "./monitorstate.js";
 import type { MonNoteKind, MonReading, MonSample } from "./monitorstate.js";
@@ -18,6 +19,8 @@ import { showEditor } from "./editorview.js";
 import type { EditorHandle } from "./editorview.js";
 import { showPdf } from "./pdfview.js";
 import type { PdfView } from "./pdfview.js";
+import { openDocumentLink } from "./links.js";
+import { fixLinks } from "./renderedlinks.js";
 import { appendSafe } from "./safehtml.js";
 import { paneRect } from "./geometry.js";
 import { focusInput } from "./keyboard.js";
@@ -404,6 +407,23 @@ function filesBlock(info: BlockInfo, root: HTMLElement): Instance {
 
 // ---- the preview -------------------------------------------------------------------------------------------------
 
+/**
+ * The clicks on the links of a previewed document: the page never follows one by itself. A click opens the address as it
+ * is read (`URL.href`), after the question when the text names another place; a middle click does nothing.
+ */
+function catchLinks(doc: HTMLElement): void {
+  doc.addEventListener("click", (e) => {
+    const link = e.target instanceof Element ? e.target.closest("a") : null;
+    if (link === null) return;
+    e.preventDefault();
+    const href = link.getAttribute("href");
+    if (href !== null && linkKind(href) === "open") openDocumentLink(link.textContent ?? "", new URL(href).href);
+  });
+  doc.addEventListener("auxclick", (e) => {
+    if (e.target instanceof Element && e.target.closest("a") !== null) e.preventDefault();
+  });
+}
+
 function previewBlock(info: BlockInfo, root: HTMLElement): Instance {
   root.classList.add("block-preview");
   const body = el("div", "bk-body", root);
@@ -546,8 +566,11 @@ function previewBlock(info: BlockInfo, root: HTMLElement): Instance {
           const doc = el("div", "md", body);
           // The core cleaned this HTML; the page copies it through an allow-list of its own and never uses innerHTML.
           doc.tabIndex = 0;
-          if (opened.html) appendSafe(opened.html, doc);
-          else doc.textContent = opened.text ?? "";
+          if (opened.html) {
+            appendSafe(opened.html, doc);
+            fixLinks(doc, "md-link");
+            catchLinks(doc);
+          } else doc.textContent = opened.text ?? "";
           break;
         }
         case "text": {

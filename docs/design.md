@@ -397,6 +397,11 @@ video (a bar with time, volume and speed), Markdown (Manrope, the one place in t
 (line numbers, syntax colours from the `--hw-*` tokens). Unsaved changes show as `● unsaved` in the preview's status line (amber, with the words as the second cue), and closing the pane asks first. `Cmd/Ctrl+S` saves, `Escape` gives the keyboard back to the terminal; on a Markdown page `e` opens its source. The file browser is a pane too: `Space` on a file opens its preview beside it,
 and the path chip switches between local and an SSH host.
 
+**Links of a previewed document.** A link of a Markdown preview follows the rule of a link in a reply (6.12): an address with a
+query string or a user name is not a link, it is text followed by the address in brackets. A link opens by a click only, never
+by a middle click, and shows its address as its tooltip; in the desktop app the system browser opens it, in the browser build a
+new tab. When its visible text and its address say different things, the click asks first with the question of 6.31.
+
 ### 6.6 Mobile
 
 On Android a pane fills the screen. Tabs and workspaces move into a sheet from the bottom: workspace pills on
