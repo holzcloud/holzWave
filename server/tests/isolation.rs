@@ -1276,4 +1276,195 @@ mod container {
         println!("teardown: the end of the supervisor took {took:?}; no process of the range and no helper is left");
         assert!(took < Duration::from_secs(5), "the end took {took:?}");
     }
+
+    // ---- sessions of an app -----------------------------------------------------------------------------------------------
+
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "container test: sh scripts/web-container-test.sh isolation"]
+    async fn panes_a_session_of_the_other_person_cannot_be_seen_typed_into_taken_over_or_ended() {
+        use holzwave_server::wire::{Ses, SesAnswer};
+        use holzwave_server::worker::sessions::SesError;
+
+        let world = World::start().await;
+        let alice = world.person("alice").await;
+        let bob = world.person("bob").await;
+        let mut bobs = world.device(&bob).await;
+        let SesAnswer::Created { session } = bobs.ask(|socket, request| Ses::New { socket, request, cols: 80, rows: 24 }).await else {
+            panic!("bob starts a session")
+        };
+        let SesAnswer::Attached(held) = bobs.ask(|socket, request| Ses::Attach { socket, request, session, tail: None, resume: None }).await else {
+            panic!("bob attaches")
+        };
+        // The marker is put together by the shell, so that it shows only once the command has run.
+        let socket = bobs.id();
+        bobs.send(Ses::Input { socket, session, epoch: held.epoch, seq: held.next, bytes: b"echo hw-bob-\"\"one\r".to_vec() });
+        bobs.until_screen("hw-bob-one").await;
+
+        let mut alices = world.device(&alice).await;
+        let listed = alices.ask(|socket, request| Ses::List { socket, request }).await;
+        assert_eq!(listed, SesAnswer::Listed(Vec::new()), "alice's list holds no session of bob");
+        let not_found = SesAnswer::Failed(SesError::NotFound);
+        let attach = alices.ask(|socket, request| Ses::Attach { socket, request, session, tail: None, resume: None }).await;
+        assert_eq!(attach, not_found, "attach");
+        // Not even with the token of bob's attachment.
+        let with_token = alices
+            .ask(|socket, request| Ses::Attach { socket, request, session, tail: None, resume: Some(held.resume.clone()) })
+            .await;
+        assert_eq!(with_token, not_found, "attach with bob's token");
+        assert_eq!(alices.ask(|socket, request| Ses::Takeover { socket, request, session }).await, not_found, "takeover");
+        assert_eq!(alices.ask(|socket, request| Ses::Resize { socket, request, session, cols: 20, rows: 5 }).await, not_found, "resize");
+        assert_eq!(alices.ask(|socket, request| Ses::End { socket, request, session }).await, not_found, "end");
+        let socket = alices.id();
+        alices.send(Ses::Input { socket, session, epoch: held.epoch, seq: held.next + 1, bytes: b"echo hw-alice-marker\r".to_vec() });
+        alices.settle(Duration::from_millis(500)).await;
+
+        // Bob still holds the right to write under the same epoch and the same count, and nothing of alice reached his shell.
+        let socket = bobs.id();
+        bobs.send(Ses::Input { socket, session, epoch: held.epoch, seq: held.next + 1, bytes: b"echo hw-bob-\"\"two\r".to_vec() });
+        bobs.until_screen("hw-bob-two").await;
+        assert!(!bobs.screen.contains("hw-alice-marker"), "alice's input never reached bob's shell");
+        assert!(alices.screen.is_empty(), "alice got no byte of any screen");
+        assert!(!alice.saw("hw-bob-").await, "nothing alice received holds what bob typed");
+        drop((bobs, alices));
+        world.finish().await;
+    }
+
+    // ---- downloads and uploads -----------------------------------------------------------------------------------------
+
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "container test: sh scripts/web-container-test.sh isolation"]
+    async fn homes_a_download_token_of_the_other_person_answers_nothing() {
+        use holzwave_server::wire::{Ctl, FileWhat, ResBody};
+
+        let world = World::start().await;
+        let alice = world.person("alice").await;
+        let bob = world.person("bob").await;
+        let picture = format!("{}/picture.png", bob.home.display());
+        let made = world.shell(&bob, &format!("printf '\\211PNG\\r\\n\\032\\nhw-bob-picture' > '{picture}'")).await;
+        assert_eq!(made.status, 0, "{}", made.text);
+        let Reply::Ok(grant) = bob.ask("file_grant", json!({"source": "local", "path": picture})).await else {
+            panic!("bob's worker grants his picture")
+        };
+        let token = grant["token"].as_str().expect("a token").to_owned();
+
+        for (what, offset, length) in [(FileWhat::Stat, 0, 0), (FileWhat::Read, 0, 64)] {
+            let call = |person: &Person| {
+                let control = Ctl::FileServe { request: world.supervisor.file_id(), what, token: token.clone(), offset, length };
+                world.supervisor.file_call(person.key, control, false)
+            };
+            let own = call(&bob).await.expect("bob's worker answers");
+            assert!(!matches!(own, ResBody::Err(_)), "the grant works for its owner: {what:?}");
+            let other = call(&alice).await.expect("alice's worker answers");
+            assert!(matches!(&other, ResBody::Err(why) if why.contains("no such file") || why.contains("not found")), "{what:?} with bob's token: {other:?}");
+        }
+        let grant_for_alice = alice.ask("file_grant", json!({"source": "local", "path": picture})).await;
+        assert!(!grant_for_alice.is_ok() && is_permission_error(&grant_for_alice.text()), "alice is refused a grant: {}", grant_for_alice.text());
+        world.finish().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "container test: sh scripts/web-container-test.sh isolation"]
+    async fn homes_an_upload_cannot_land_in_the_other_home() {
+        use holzwave_server::wire::{Ctl, ResBody};
+
+        let world = World::start().await;
+        let alice = world.person("alice").await;
+        let bob = world.person("bob").await;
+        world.open_panes(&bob, 1).await;
+        let before = world.shell(&bob, "ls -a1").await.text;
+        let link = world.shell(&alice, &format!("ln -s '{}' '{}/link'", bob.home.display(), alice.home.display())).await;
+        assert_eq!(link.status, 0, "{}", link.text);
+
+        let open = |folder: &str, name: &str| {
+            let id = world.supervisor.file_id();
+            let control = Ctl::UploadOpen { id, size: 4, folder: folder.to_owned(), name: name.to_owned() };
+            (id, world.supervisor.file_call(alice.key, control, true))
+        };
+        let up = format!("../{}", bob.uid);
+        for (folder, name) in [(up.as_str(), "planted.txt"), ("link", "planted.txt"), ("up", "../planted.txt"), (bob.home.to_str().expect("text"), "planted.txt")] {
+            let (_, answer) = open(folder, name);
+            let answer = answer.await.expect("alice's worker answers");
+            assert!(matches!(answer, ResBody::Err(_)), "upload into {folder:?} as {name:?} is refused: {answer:?}");
+        }
+        // The same frames with a folder of her own store a file, so the refusals above are about the place.
+        let (id, answer) = open("up", "own.txt");
+        assert!(!matches!(answer.await.expect("an answer"), ResBody::Err(_)));
+        for control in [Ctl::UploadPiece { id, bytes: b"mine".to_vec() }, Ctl::UploadClose { id, commit: true }] {
+            let answer = world.supervisor.file_call(alice.key, control, false).await.expect("an answer");
+            assert!(!matches!(answer, ResBody::Err(_)), "{answer:?}");
+        }
+        assert_eq!(alice.read(&format!("{}/up/own.txt", alice.home.display())).await.expect("her file"), "mine");
+        assert_eq!(world.shell(&bob, "ls -a1").await.text, before, "bob's home holds what it held");
+        world.finish().await;
+    }
+
+    // ---- what the server listens on inside the container, and what people share -------------------------------------------
+
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "container test: sh scripts/web-container-test.sh isolation"]
+    async fn homes_server_the_health_socket_is_out_of_reach_of_a_person() {
+        use holzwave_server::http::app::Shutdown;
+        use holzwave_server::http::health::{self, Health, Readiness};
+        use std::os::unix::fs::PermissionsExt;
+        use std::sync::Arc;
+
+        let world = World::start().await;
+        let alice = world.person("alice").await;
+        let dir = world.data.join("run");
+        std::fs::create_dir(&dir).expect("the runtime directory");
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).expect("its mode");
+        let shutdown = Shutdown::new();
+        let _server = health::serve(&dir, Arc::new(Readiness::new()), shutdown.clone()).await.expect("the health socket");
+        let socket = dir.join(health::SOCKET_NAME).display().to_string();
+        assert_eq!(mode_of(&dir.join(health::SOCKET_NAME)), 0o600);
+        let asked = dir.clone();
+        let own = tokio::task::spawn_blocking(move || health::probe(&asked, Duration::from_secs(5))).await.expect("the probe");
+        assert_eq!(own, Health::Healthy, "the server's own user is answered");
+
+        for command in [format!("ls '{}'", dir.display()), format!("ls -l '{socket}'"), format!("cat '{socket}'")] {
+            let attempt = world.attempt(&alice, How::Shell(&command)).await;
+            assert_refused(&command, &attempt, "");
+        }
+        let config = format!("{}/hc.json", alice.home.display());
+        let probe = format!(
+            "printf '{{\"runtime_dir\":\"%s\"}}' '{}' > '{config}' && HOLZWAVE_SERVER_CONFIG='{config}' '{}' healthcheck",
+            dir.display(),
+            var("HW_WORKER")
+        );
+        let answered = world.shell(&alice, &probe).await;
+        assert_ne!(answered.status, 0, "alice is not answered: {}", answered.text);
+        assert!(answered.text.contains("nothing answers on") && !answered.text.contains("healthy"), "{}", answered.text);
+        shutdown.trigger();
+        world.finish().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "container test: sh scripts/web-container-test.sh isolation"]
+    async fn limits_a_recorded_limit_tmp_and_dev_shm_are_shared_and_a_private_file_there_stays_private() {
+        let world = World::start().await;
+        let alice = world.person("alice").await;
+        let bob = world.person("bob").await;
+        for shared in ["/tmp", "/dev/shm"] {
+            let secret = canary("alice");
+            let path = format!("{shared}/hw-alice");
+            let made = world.shell(&alice, &format!("umask 077; printf '%s' '{secret}' > '{path}'")).await;
+            assert_eq!(made.status, 0, "{shared}: {}", made.text);
+            // The recorded limit: the directory is one for all, so the name is seen.
+            let seen = world.shell(&bob, &format!("ls '{shared}'")).await;
+            assert!(seen.text.lines().any(|line| line == "hw-alice"), "{shared} is shared: {}", seen.text);
+            // What is in a private file stays private, and the file cannot be changed, replaced or removed.
+            for command in [
+                format!("cat '{path}'"),
+                format!("printf x > '{path}'"),
+                format!("rm -f '{path}'"),
+                format!("mv '{path}' '{path}-taken'"),
+                format!("chmod 0644 '{path}'"),
+            ] {
+                let attempt = world.attempt(&bob, How::Shell(&command)).await;
+                assert_refused(&command, &attempt, &secret);
+            }
+            assert_eq!(world.shell(&alice, &format!("cat '{path}' && rm '{path}'")).await.text, secret, "{shared}: the file is intact");
+        }
+        world.finish().await;
+    }
 }

@@ -31,6 +31,7 @@ use holzwave_server::store::{Account, Role, Store, StoreError, Tx};
 use holzwave_server::supervisor::{
     AccountKey, HelperClient, HelperLauncher, HelperSettings, Outbound, SocketHandle, SocketRx, Supervisor, SupervisorSettings,
 };
+use holzwave_server::wire::{Ses, SesAnswer};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
@@ -207,6 +208,71 @@ impl Sock {
             .await?;
         let Outbound::Text(text) = found else { unreachable!() };
         serde_json::from_str(&text).ok()
+    }
+}
+
+// ---- device sockets ---------------------------------------------------------------------------------------------------
+
+/// A device socket of a person, attached straight to the supervisor: what an app uses for its sessions. Every message goes into
+/// the person's recorder.
+pub struct DeviceSock {
+    handle: SocketHandle,
+    rx: SocketRx,
+    recorder: Recorder,
+    next: u64,
+    /// The snapshot and live bytes of every session this socket got, as text.
+    pub screen: String,
+}
+
+impl DeviceSock {
+    pub fn id(&self) -> u32 {
+        self.handle.id()
+    }
+
+    /// Sends a frame that has no answer.
+    pub fn send(&self, frame: Ses) {
+        self.handle.ses(frame).unwrap_or_else(|e| panic!("a session frame: {e:?}"));
+    }
+
+    /// Takes the next message and keeps what it says. `None` when none came in time.
+    async fn step(&mut self, wait: Duration) -> Option<Ses> {
+        let message = tokio::time::timeout(wait, self.rx.recv()).await.ok()??;
+        record(&self.recorder, &message);
+        let Outbound::Ses(ses) = message else { panic!("a device socket is sent session frames only: {message:?}") };
+        if let Ses::Snapshot { bytes, .. } | Ses::Live { bytes, .. } = &*ses {
+            self.screen.push_str(&String::from_utf8_lossy(bytes));
+        }
+        Some(*ses)
+    }
+
+    /// Sends the request `make` builds from the socket's number and the request number, and waits for its answer.
+    pub async fn ask(&mut self, make: impl FnOnce(u32, u64) -> Ses) -> SesAnswer {
+        let request = self.next;
+        self.next += 1;
+        let frame = make(self.id(), request);
+        self.send(frame);
+        let deadline = Instant::now() + REPLY_WAIT;
+        loop {
+            match self.step(deadline.saturating_duration_since(Instant::now())).await {
+                Some(Ses::Answer { request: answered, answer, .. }) if answered == request => return answer,
+                Some(_) => {}
+                None => panic!("no answer to session request {request}"),
+            }
+        }
+    }
+
+    /// Reads until the screen holds `needle`.
+    pub async fn until_screen(&mut self, needle: &str) {
+        let deadline = Instant::now() + RESULT_WAIT;
+        while !self.screen.contains(needle) {
+            let left = deadline.saturating_duration_since(Instant::now());
+            assert!(self.step(left).await.is_some(), "the screen never showed {needle}");
+        }
+    }
+
+    /// Reads whatever arrives within `quiet`.
+    pub async fn settle(&mut self, quiet: Duration) {
+        while self.step(quiet).await.is_some() {}
     }
 }
 
@@ -541,6 +607,12 @@ impl World {
         let read = person.read(&path).await.unwrap_or_else(|e| panic!("{} reads their own {name}: {e}", person.name));
         assert_eq!(read, text, "the owner reads back what the shell wrote");
         path
+    }
+
+    /// A device socket of the person.
+    pub async fn device(&self, person: &Person) -> DeviceSock {
+        let (handle, rx) = self.supervisor.attach_device(person.key).await.unwrap_or_else(|e| panic!("attach a device: {e:?}"));
+        DeviceSock { handle, rx, recorder: person.recorder.clone(), next: 1, screen: String::new() }
     }
 
     /// Another supervisor over the same helper, as after a restart of the server: it has heard of no account.
