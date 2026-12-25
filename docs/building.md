@@ -162,8 +162,8 @@ from a virtual display with software drawing and are information only.
 measured. `node scripts/perf-size.mjs --build` runs the release build scripts first (none publishes; they need a clean tree),
 `--targets macos,linux-arm64,linux-amd64,windows,server` limits them, and `--released v1.2.3` reads the sizes of a release's
 assets with `gh`. On a Mac where `rust-objcopy` cannot load `libLLVM.dylib`, release builds keep their debug information and
-come out too large; `rustup component add llvm-tools` or `DYLD_FALLBACK_LIBRARY_PATH` pointing at the toolchain's `lib/`
-for the compiler fixes it.
+come out too large; `DYLD_FALLBACK_LIBRARY_PATH` pointing at the toolchain's `lib/`
+for the compiler works around it (`rustup component add llvm-tools` may also help; not tried).
 
 **The budget gate.**
 
