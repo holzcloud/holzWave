@@ -41,6 +41,10 @@ These are fixed in the source and are not in a release yet. 0.0.2 and earlier do
 - Server: a new recovery code on screen could be thrown away by another button, and a failed replacement removed the old one.
 - Server: an upload still under way when its account was deleted or disabled, or its device revoked, was stored.
 - Server: an administrator could end the only account able to sign in as one, if another had been invited and never enrolled.
+- Server: a person's own programs could steer their worker so that the memory of the server grew without bound.
+- Server: a sign-in that gave up while a worker was starting could lock that person out until the server restarted.
+- Server: a program detached from a pane kept running after its account was disabled or deleted, if no worker ran.
+- Server: a program could escape the kill that ends a person's processes, by ending its main thread or by forking on and on.
 - A flood of small pictures filled a pane's picture store for good.
 - The pictures of all panes together had no bound.
 - Titles and names kept characters that hide or reorder text.
