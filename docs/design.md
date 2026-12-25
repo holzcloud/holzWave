@@ -648,7 +648,7 @@ popover under it (a floating layer, 24 rem wide), and so do the palette entries 
 
 `Cmd+Shift+H` (`Ctrl+Shift+H`) or `Search the history` in the palette opens a floating dialog built like the palette: a
 field, the matching commands below it, a foot with the keys. Matches are fuzzy; the matched letters are rose **and
-underlined**. Beside a command: its directory (home as `~`), how long ago, `×n` when it was run more than once, and
+underlined**. A character of a command that shows nothing or reorders text is drawn as `<U+XXXX>`, a control character as its picture (`␊` for a line break), in the dialog and in the sidebar alike, as in the paste preview; the command that goes to the prompt is the one that was typed. Beside a command: its directory (home as `~`), how long ago, `×n` when it was run more than once, and
 `exit n` in words when it failed. `Enter` puts the command on the prompt of the focused pane and closes; it never
 runs it. `Shift+Delete` forgets the chosen command, `Clear all` (asks a second time: `Press again to clear all`, 6.37) forgets everything, `Escape`
 closes. The list is the history of the host the focused pane runs on: commands typed in a local pane are found from local

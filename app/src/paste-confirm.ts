@@ -53,8 +53,11 @@ const CONTROL_SEQUENCE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/
  */
 const INVISIBLE = /[\p{Cc}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\ufff9-\ufffb]/gu;
 
-/** A control character as its picture (U+2400 block), anything else invisible as `<U+XXXX>`. */
-function mark(line: string): string {
+/**
+ * A control character as its picture (U+2400 block), anything else invisible as `<U+XXXX>`. For reading only: the paste
+ * preview and a history hit show it, the text itself is not changed.
+ */
+export function markHidden(line: string): string {
   return line.replace(INVISIBLE, (c) => {
     const n = c.codePointAt(0) as number;
     if (n <= 0x1f) return String.fromCharCode(0x2400 + n);
@@ -78,7 +81,7 @@ export function previewOf(text: string): Preview {
   let start = 0;
   const take = (end: number): void => {
     lines += 1;
-    if (shown.length < PREVIEW_LINES) shown.push(mark(cut(text.slice(start, Math.min(end, start + PREVIEW_COLUMNS * 4)))));
+    if (shown.length < PREVIEW_LINES) shown.push(markHidden(cut(text.slice(start, Math.min(end, start + PREVIEW_COLUMNS * 4)))));
   };
   BREAK.lastIndex = 0;
   for (let m = BREAK.exec(text); m !== null; m = BREAK.exec(text)) {

@@ -11,6 +11,7 @@ import { pushKeyHandler } from "./keystack.js";
 import { state } from "./state.js";
 import { meta, pieces, readHits, readOpenPane } from "./historystate.js";
 import type { Hit } from "./historystate.js";
+import { markHidden } from "./paste-confirm.js";
 
 export const HISTORY_ACTION = "history.open";
 const LIMIT = 50;
@@ -80,8 +81,8 @@ async function show(target?: number): Promise<void> {
         row.setAttribute("role", "option");
         const cmd = el("span", "palette-title history-cmd", row);
         for (const [text, hit] of pieces(h.cmd, h.marks)) {
-          if (hit) el("mark", "", cmd).textContent = text;
-          else cmd.append(document.createTextNode(text));
+          if (hit) el("mark", "", cmd).textContent = markHidden(text);
+          else cmd.append(document.createTextNode(markHidden(text)));
         }
         const m = el("span", "history-meta", row);
         m.textContent = meta(h, now);

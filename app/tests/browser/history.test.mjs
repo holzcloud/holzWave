@@ -86,5 +86,34 @@ export default async function ({ page, url, errors }) {
   await page.waitForSelector(".history");
   await page.keyboard.press("Escape");
   await page.waitForSelector(".history", { state: "detached" });
+  await hiddenCharactersCase(page);
   assert.deepEqual(errors, [], "the page reported errors");
+}
+
+/** A hit that holds characters that show nothing or reorder text says so, and the command itself stays as it was typed. */
+async function hiddenCharactersCase(page) {
+  const cmd = "echo safe\u202e txt.exe\u200b\nrm -r x";
+  const marked = "echo safe<U+202E> txt.exe<U+200B>\u240arm -r x";
+  await page.evaluate((c) => {
+    window.__MOCK__.on("widgets_list", () => ({ widgets: [], notes: {}, warnings: [] }));
+    window.__MOCK__.on("history_search", () => [{ cmd: c, cwd: "/x", host: "local", last: 1, count: 1, exit: 0, marks: [0, 9] }]);
+  }, cmd);
+  const pasted = () => page.evaluate(() => window.__MOCK__.callsOf("paste").at(-1)?.text);
+
+  await page.keyboard.press("Meta+Shift+H");
+  await page.waitForSelector(".history .history-row");
+  assert.equal(await page.locator(".history-cmd").textContent(), marked);
+  await page.keyboard.press("Enter");
+  await page.waitForSelector(".history", { state: "detached" });
+  assert.equal(await pasted(), cmd, "the command goes to the prompt unchanged");
+
+  await page.keyboard.press("Meta+b");
+  await page.locator(".sb-input").fill("echo");
+  await page.waitForFunction(() => document.querySelectorAll(".sb-row .sb-cmd").length === 1);
+  assert.equal(await page.locator(".sb-row .sb-cmd").textContent(), marked);
+  const before = await page.evaluate(() => window.__MOCK__.callsOf("paste").length);
+  await page.locator(".sb-row").click();
+  await page.waitForFunction((n) => window.__MOCK__.callsOf("paste").length === n + 1, before);
+  assert.equal(await pasted(), cmd);
+  await page.keyboard.press("Meta+b");
 }

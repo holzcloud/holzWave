@@ -20,6 +20,7 @@ import { fit } from "./scene.js";
 import { state } from "./state.js";
 import { IDLE, hostState, left, mmss, pause, phaseWord, progress, readWidgets, resume, start, tick } from "./sidebarstate.js";
 import type { TimerState, WidgetDef } from "./sidebarstate.js";
+import { markHidden } from "./paste-confirm.js";
 
 const KEY = "holzwave.sidebar";
 const HISTORY_ROWS = 8;
@@ -117,7 +118,7 @@ function buildHistory(parent: HTMLElement): void {
       const row = el("li", "sb-row", list);
       row.setAttribute("role", "option");
       row.title = meta(h, now);
-      el("span", "sb-cmd", row).textContent = h.cmd;
+      el("span", "sb-cmd", row).textContent = markHidden(h.cmd);
       row.addEventListener("click", () => toPrompt(h.cmd));
     });
     if (hits.length === 0) el("li", "sb-empty", list).textContent = input.value.trim() === "" ? "Nothing typed yet. See wsh init." : "No match";
