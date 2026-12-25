@@ -173,7 +173,7 @@ node scripts/perf-budget.mjs <budgets.json> <record.json>... [--proposed]
 
 Exit status 0: every budget holds. 1: at least one is broken. 2: it cannot judge (a missing figure, another machine or unit,
 a quick run, budgets that are not approved). A budgets file whose `approved` is `null` is judged only with `--proposed`.
-Approved budgets will live in `perf/budgets/`; there are none yet.
+The approved budgets are in `perf/budgets/approved.json`: hold limits, approved by the owner on 2026-12-25.
 
 **Energy by hand.** `powermetrics` shows per-process wake-ups and an energy impact figure, but needs `sudo`, so no script
 runs it. With the app running and idle:

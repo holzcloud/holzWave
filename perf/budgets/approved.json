@@ -1,0 +1,145 @@
+{
+  "approved": "project owner, 2026-12-25: hold limits of the first measured baseline",
+  "budgets": [
+    {
+      "metric": "app.memory_many_panes_mib",
+      "os": "darwin",
+      "stat": "p95",
+      "max": 204.1,
+      "unit": "mib",
+      "machine": "Apple M1 Max",
+      "build": "release build of commit 0510c64 with the measurement harness",
+      "method": "sh scripts/perf-app.sh --only macos, 5 launches"
+    },
+    {
+      "metric": "app.memory_one_pane_mib",
+      "os": "darwin",
+      "stat": "p95",
+      "max": 183.8,
+      "unit": "mib",
+      "machine": "Apple M1 Max",
+      "build": "release build of commit 0510c64 with the measurement harness",
+      "method": "sh scripts/perf-app.sh --only macos, 5 launches"
+    },
+    {
+      "metric": "app.memory_pane_scrollback_mib",
+      "os": "darwin",
+      "stat": "p95",
+      "max": 6.8,
+      "unit": "mib",
+      "machine": "Apple M1 Max",
+      "build": "release build of commit 0510c64 with the measurement harness",
+      "method": "sh scripts/perf-app.sh --only macos, 5 launches"
+    },
+    {
+      "metric": "size.linux_amd64_deb_mib",
+      "os": "darwin",
+      "stat": "p95",
+      "max": 20.1,
+      "unit": "mib",
+      "machine": "Apple M1 Max",
+      "build": "release packages of commit 0510c64",
+      "method": "node scripts/perf-size.mjs --build"
+    },
+    {
+      "metric": "size.linux_amd64_rpm_mib",
+      "os": "darwin",
+      "stat": "p95",
+      "max": 15.8,
+      "unit": "mib",
+      "machine": "Apple M1 Max",
+      "build": "release packages of commit 0510c64",
+      "method": "node scripts/perf-size.mjs --build"
+    },
+    {
+      "metric": "size.linux_arm64_appimage_mib",
+      "os": "darwin",
+      "stat": "p95",
+      "max": 103,
+      "unit": "mib",
+      "machine": "Apple M1 Max",
+      "build": "release packages of commit 0510c64",
+      "method": "node scripts/perf-size.mjs --build"
+    },
+    {
+      "metric": "size.linux_arm64_deb_mib",
+      "os": "darwin",
+      "stat": "p95",
+      "max": 20,
+      "unit": "mib",
+      "machine": "Apple M1 Max",
+      "build": "release packages of commit 0510c64",
+      "method": "node scripts/perf-size.mjs --build"
+    },
+    {
+      "metric": "size.linux_arm64_rpm_mib",
+      "os": "darwin",
+      "stat": "p95",
+      "max": 15.6,
+      "unit": "mib",
+      "machine": "Apple M1 Max",
+      "build": "release packages of commit 0510c64",
+      "method": "node scripts/perf-size.mjs --build"
+    },
+    {
+      "metric": "size.macos_app_binary_mib",
+      "os": "darwin",
+      "stat": "p95",
+      "max": 35.3,
+      "unit": "mib",
+      "machine": "Apple M1 Max",
+      "build": "release packages of commit 0510c64",
+      "method": "node scripts/perf-size.mjs --build"
+    },
+    {
+      "metric": "size.macos_app_mib",
+      "os": "darwin",
+      "stat": "p95",
+      "max": 38.1,
+      "unit": "mib",
+      "machine": "Apple M1 Max",
+      "build": "release packages of commit 0510c64",
+      "method": "node scripts/perf-size.mjs --build"
+    },
+    {
+      "metric": "size.macos_dmg_mib",
+      "os": "darwin",
+      "stat": "p95",
+      "max": 17.8,
+      "unit": "mib",
+      "machine": "Apple M1 Max",
+      "build": "release packages of commit 0510c64",
+      "method": "node scripts/perf-size.mjs --build"
+    },
+    {
+      "metric": "size.macos_wsh_mib",
+      "os": "darwin",
+      "stat": "p95",
+      "max": 0.7,
+      "unit": "mib",
+      "machine": "Apple M1 Max",
+      "build": "release packages of commit 0510c64",
+      "method": "node scripts/perf-size.mjs --build"
+    },
+    {
+      "metric": "size.server_image_mib",
+      "os": "darwin",
+      "stat": "p95",
+      "max": 266.5,
+      "unit": "mib",
+      "machine": "Apple M1 Max",
+      "build": "release packages of commit 0510c64",
+      "method": "node scripts/perf-size.mjs --build"
+    },
+    {
+      "metric": "size.windows_setup_mib",
+      "os": "darwin",
+      "stat": "p95",
+      "max": 14.7,
+      "unit": "mib",
+      "machine": "Apple M1 Max",
+      "build": "release packages of commit 0510c64",
+      "method": "node scripts/perf-size.mjs --build"
+    }
+  ]
+}
