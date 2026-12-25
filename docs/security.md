@@ -24,6 +24,19 @@ a problem is in the [security policy](../SECURITY.md).
 - **A server opens no channel of its own** except the one for the socket `wsh` asked for. Agent forwarding is never
   offered.
 
+## What a holzWave server cannot do to the app
+
+An app shows what a server sends like the output of any other program, and takes nothing else from it:
+
+- Nothing goes back to the server because of what it sends: no answer to a query, no clipboard text.
+- A picture that names a file or shared memory of this computer is refused, and nothing is opened.
+- The session's directory and environment are the server's: no local pane starts there, and a path printed in such a pane
+  is not shown in this computer's file manager.
+- A title loses characters that hide or reorder text, and errors and notices are the app's own sentences.
+- Unread output is bounded at 24 MiB per pane and 96 MiB over all panes of the server, a snapshot at 16 MiB, and a message
+  that never ends does not stop the app from leaving.
+- The device token goes only to the address it was issued for, over a certificate the operating system trusts.
+
 ## Fixed on main after 0.0.2
 
 These are fixed in the source and are not in a release yet. 0.0.2 and earlier do not have the fixes.
@@ -45,6 +58,13 @@ These are fixed in the source and are not in a release yet. 0.0.2 and earlier do
 - Server: a sign-in that gave up while a worker was starting could lock that person out until the server restarted.
 - Server: a program detached from a pane kept running after its account was disabled or deleted, if no worker ran.
 - Server: a program could escape the kill that ends a person's processes, by ending its main thread or by forking on and on.
+- A path printed in a pane of a server session, an SSH or another connection was shown in this computer's file manager
+  after a click, so the other side chose what appeared.
+- A holzWave server could stop the app from signing out or detaching by never finishing a message.
+- A holzWave server could fill 384 MiB of unread output over sixteen panes.
+- A sign-in kept while the server was being asked could have its token sent to the earlier server and then be forgotten.
+- A damaged record of which pane shows which session was replaced without a copy.
+- A server set to more than 64 sessions per person showed as unreachable in the app.
 - A flood of small pictures filled a pane's picture store for good.
 - The pictures of all panes together had no bound.
 - Titles and names kept characters that hide or reorder text.

@@ -589,7 +589,9 @@ log. A frame the server reports as a gap is sent again, once for each report. Wh
 any other case (another epoch, a pane that only watches, a right that ran out) it drops them and the pane says `Not sent`. A first attach has no
 earlier right to come back to, so the server's hub does not keep keys for it; the app's link keeps them itself, as described below. It is bounded: 4 KiB for a request, 64 KiB of bytes in a frame, 32 requests waiting
 for an answer and 16 sessions attached at once, with the rate, silence and violation limits of the `limits` section that the
-page's socket has. A person reaches only their own sessions: another person's session answers `not_found` exactly as one that
+page's socket has. The app keeps at most 24 MiB of output a pane has not drawn and 96 MiB over all panes of a server; past
+that a pane that is behind starts fresh from a new snapshot, and after five times in a row it ends. It reads a list of up to
+1024 sessions. A person reaches only their own sessions: another person's session answers `not_found` exactly as one that
 never existed. The close codes: 4401 the token was revoked or ran out or the account ended (at once when it is announced, and
 within `limits.session_recheck` otherwise), 1001 the feature was turned off, the server is stopping or the socket was silent for `limits.ws_silence`, 1013 too many sockets or
 a write that made no progress, 1012 the worker ended, 1008 a flood of requests or too many broken rules, 1009 a message over
