@@ -63,6 +63,9 @@ These are fixed in the source and are not in a release yet. 0.0.2 and earlier do
 - A history hit showed a command without marking the characters in it that hide or reorder text.
 - A search that stopped at the engine's bound showed the number of matches it held as the total.
 - A PDF of any length was taken into the memory of the window.
+- `wsh view` and `wsh edit` from a pane out of focus, also from a host, moved the keyboard into the preview they opened.
+- Panes that printed nothing kept their pictures when the store of all panes was full, so other panes could store none.
+- One read of compressed small pictures could take that store several MiB past its bound.
 - A path printed in a pane of a server session, an SSH or another connection was shown in this computer's file manager
   after a click, so the other side chose what appeared.
 - A holzWave server could stop the app from signing out or detaching by never finishing a message.
