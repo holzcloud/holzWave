@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -112,6 +112,10 @@ test("the command line exits 0, 1 and 2 and never passes a file that is not JSON
     assert.equal(run(join(dir, "nope.json"), r).status, 2);
     assert.equal(run(proposal).status, 2);
     assert.equal(run(proposal, r, "--approve").status, 2);
+    mkdirSync(join(dir, "quick"));
+    const quick = run(file("ok.json", approved(budget())), file("quick/r.json", record()));
+    assert.equal(quick.status, 2, "a quick run is never a record");
+    assert.match(quick.stdout, /^BUDGET CANNOT JUDGE$/m);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

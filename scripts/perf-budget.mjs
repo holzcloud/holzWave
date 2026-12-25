@@ -16,6 +16,7 @@
 // file). A gate that cannot judge never passes. Node built-ins only.
 
 import { readFileSync } from "node:fs";
+import { resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const FILE_KEYS = ["approved", "budgets"];
@@ -91,6 +92,11 @@ function main(argv) {
   const paths = argv.filter((a) => a !== "--proposed");
   if (paths.length < 2 || paths.some((p) => p.startsWith("--"))) {
     process.stderr.write("usage: node scripts/perf-budget.mjs <budgets.json> <record.json>... [--proposed]\n");
+    return 2;
+  }
+  if (paths.slice(1).some((p) => resolve(p).split(sep).includes("quick"))) {
+    process.stderr.write("perf-budget: a quick run is never a record\n");
+    process.stdout.write("BUDGET CANNOT JUDGE\n");
     return 2;
   }
   let documents;
