@@ -49,7 +49,9 @@ docker info >/dev/null 2>&1 || fail "the Docker daemon does not answer"
 docker image inspect holzwave-linux-bundle >/dev/null 2>&1 ||
     fail "the image holzwave-linux-bundle is missing: run sh scripts/linux-container-bundle.sh once"
 
-commit=$(git rev-parse --short HEAD)
+# Both containers get this commit, also when HEAD moves during the run.
+full=$(git rev-parse HEAD)
+commit=$(git rev-parse --short "$full")
 image=holzwave-perf-app
 out=target/perf-app
 [ -z "$quick" ] || out=$out/quick
@@ -107,7 +109,7 @@ fi
 
 engine_container_prepare native >>"$log" 2>&1 || fail "the engine archives are not there (log: $log)"
 echo "perf-app-linux: building the package of commit $commit (changes that are not committed are not in it)"
-git archive HEAD |
+git archive "$full" |
     engine_container_run --rm -i \
         -v holzwave-linux-cargo-registry:/root/.cargo/registry \
         -v holzwave-linux-cargo-git:/root/.cargo/git \
@@ -159,7 +161,7 @@ MEASURE
 
 echo "perf-app-linux: measuring without a network"
 status=0
-git archive HEAD |
+git archive "$full" |
     docker run --rm -i --init --network none \
         -v holzwave-perf-app-deb:/deb:ro \
         -v "$root/$out":/out \

@@ -3,7 +3,7 @@
 // The Linux adapter of the whole-app measurement over a made-up /proc tree.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { dataDir, parseStat, resetData, tree } from "../../../scripts/perf-app-linux.mjs";
@@ -78,3 +78,17 @@ test("only the data folder of the measurement build is deleted", () => inTemp((d
   assert.throws(() => resetData(other), /\.perf/);
   assert.equal(existsSync(other), true);
 }));
+
+test("both containers are given the one commit the run named", () => {
+  const script = readFileSync(new URL("../../../scripts/perf-app-linux.sh", import.meta.url), "utf8");
+  assert.equal(script.match(/git archive "\$full"/g)?.length, 2);
+  assert.doesNotMatch(script, /git archive HEAD \|/);
+});
+
+test("the measuring container has no network and is removed, and only there is the web sandbox off", () => {
+  const script = readFileSync(new URL("../../../scripts/perf-app-linux.sh", import.meta.url), "utf8");
+  assert.equal(script.match(/WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS/g)?.length, 1);
+  const measure = script.slice(script.indexOf("docker run --rm -i --init"));
+  assert.match(measure, /--network none/);
+  assert.match(measure, /WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1/);
+});
