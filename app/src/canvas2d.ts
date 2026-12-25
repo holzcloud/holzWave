@@ -40,6 +40,8 @@ export class Canvas2DRenderer implements Renderer {
   private cursorColor = CURSOR_COLOR;
   /** The colour of the dotted line of a link when it is not the cell's own (forced colours), or null. */
   private linkColor: number | null = null;
+  /** The canvas size the last `begin` painted; a canvas that was sized since holds nothing. Empty before the first. */
+  private painted = "";
 
   constructor(private canvas: HTMLCanvasElement) {
     this.ctx = canvas.getContext("2d", { alpha: false })!;
@@ -47,6 +49,7 @@ export class Canvas2DRenderer implements Renderer {
 
   configure(m: Metrics) {
     this.m = m;
+    this.painted = "";
   }
 
   setCursorColor(rgb: number) {
@@ -79,6 +82,14 @@ export class Canvas2DRenderer implements Renderer {
     ctx.setTransform(m.dpr, 0, 0, m.dpr, 0, 0);
     ctx.fillStyle = css(bg);
     ctx.fillRect(0, 0, m.width, m.height);
+    this.painted = `${this.canvas.width}x${this.canvas.height}`;
+  }
+
+  /** A 2D canvas keeps its picture by itself: nothing to do but to say whether there is one of this size. */
+  beginPartial(): boolean {
+    if (this.painted !== `${this.canvas.width}x${this.canvas.height}`) return false;
+    this.ctx.setTransform(this.m.dpr, 0, 0, this.m.dpr, 0, 0);
+    return true;
   }
 
   drawPane(f: Frame, r: PxRect, fx?: PaneFx) {

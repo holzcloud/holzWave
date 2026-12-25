@@ -4,6 +4,7 @@
 // The page is only a host: the renderer modules are imported into it and driven directly with hand-made frames,
 // so the pixels are the renderers' own and no core is involved.
 import assert from "node:assert/strict";
+import { emit } from "./lib.mjs";
 
 /** Install `window.__R` in the page: renderer construction, drawing, pixel reads and frame builders. */
 async function installHarness(page) {
@@ -138,6 +139,118 @@ async function bothRenderers(page, fn) {
   const out = {};
   for (const kind of ["webgl", "canvas"]) out[kind] = await page.evaluate(fn, kind);
   return out;
+}
+
+/**
+ * The page's own blink: one step draws the focused pane and nothing else, and every other cause draws all. Runs on the real
+ * clock; a WebGL picture can only be read in the task that drew it, so each frame is looked at from within its own
+ * animation-frame callback.
+ */
+async function blinkCase(page, url, query) {
+  const name = query === "" ? "webgl" : "canvas";
+  const W = 0xffffff, BGS = [0x6b2fa0, 0x2a6fdb, 0x00803a];
+  await page.addInitScript(() => {
+    const calls = [];
+    const gl = WebGL2RenderingContext.prototype;
+    const draw = gl.drawArraysInstanced;
+    gl.drawArraysInstanced = function (...args) {
+      if (this.canvas.id === "term") calls.push(this.getParameter(this.VIEWPORT)[0]);
+      return draw.apply(this, args);
+    };
+    const c2d = CanvasRenderingContext2D.prototype;
+    const fill = c2d.fillRect;
+    c2d.fillRect = function (x, y, w, h) {
+      if (this.canvas.id === "term") calls.push(this.getTransform().e + x * this.getTransform().a);
+      return fill.call(this, x, y, w, h);
+    };
+    /** The drawn frames since the last look: where each drew, and one pixel of every pane. */
+    window.__frames = [];
+    const sample = () => {
+      const c = document.getElementById("term");
+      const g = c.getContext("webgl2");
+      return [1 / 6, 1 / 2, 5 / 6].map((at) => {
+        const x = Math.floor(c.width * at), y = Math.floor(c.height / 2);
+        if (g) {
+          const out = new Uint8Array(4);
+          g.readPixels(x, g.drawingBufferHeight - 1 - y, 1, 1, g.RGBA, g.UNSIGNED_BYTE, out);
+          return (out[0] << 16) | (out[1] << 8) | out[2];
+        }
+        const [r, gg, b] = c.getContext("2d").getImageData(x, y, 1, 1).data;
+        return (r << 16) | (gg << 8) | b;
+      });
+    };
+    const raf = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (fn) =>
+      raf((t) => {
+        calls.length = 0;
+        fn(t);
+        if (calls.length > 0) window.__frames.push({ xs: calls.slice(), panes: sample(), width: document.getElementById("term").width });
+      });
+  });
+  await page.goto(`${url}index.html${query}`);
+  await page.waitForSelector(".divider");
+  await page.waitForFunction(() => window.__MOCK__.callsOf("start_pane").length >= 2);
+  await page.evaluate(() => {
+    window.__MOCK__.setView({
+      workspaces: [{ name: "main", active: true, panes: 3 }],
+      tabs: [{ title: "three", active: true, focus: 1, panes: 3 }],
+      focus: 1,
+      panes: [[1, { x: 0, y: 0, w: 1 / 3, h: 1 }], [2, { x: 1 / 3, y: 0, w: 1 / 3, h: 1 }], [3, { x: 2 / 3, y: 0, w: 1 / 3, h: 1 }]],
+      dividers: [],
+      pane_names: [],
+      windows: 1,
+    });
+    window.__MOCK__.emit("layout", window.__MOCK__.view());
+  });
+  const full = (pane, seq) => ({
+    pane, seq, full: true, cols: 200, rows: 200, fg: W, bg: BGS[pane - 1], cursor: { x: 0, y: 0, style: "block", blink: true },
+    scrollbar: [0, 200, 200], selection: [], matches: [], search: null, copy_cursor: null,
+    modes: { alt: false, bracketed_paste: false, mouse: false }, changed: [],
+  });
+  for (const pane of [1, 2, 3]) await emit(page, "frame", full(pane, 1));
+  const take = () => page.evaluate(() => window.__frames.splice(0));
+  const next = async (what) => {
+    await page.waitForFunction(() => window.__frames.length > 0, undefined, { timeout: 5000 });
+    const [first] = await take();
+    assert.ok(first, what);
+    return first;
+  };
+  const inAll = (frame) => [0, 1, 2].every((i) => frame.xs.some((x) => x >= (frame.width * i) / 3 - 1 && x < (frame.width * (i + 1)) / 3 - 1));
+
+  await page.waitForTimeout(100);
+  await take();
+  for (let step = 0; step < 3; step++) {
+    const frame = await next("a blink step draws");
+    assert.ok(frame.xs.every((x) => x < frame.width / 3), `${name}: a blink drew outside the focused pane, at ${frame.xs.join(" ")}`);
+    assert.deepEqual(frame.panes, BGS, `${name}: the panes show their own pictures after a blink`);
+  }
+
+  // Output of another pane, a resize: everything.
+  await take();
+  await emit(page, "frame", { ...full(2, 2) });
+  assert.ok(inAll(await next("output draws")), `${name}: a frame draws all`);
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: size.width - 160, height: size.height - 40 });
+  await page.waitForTimeout(150);
+  const drawn = await take();
+  assert.ok(drawn.length > 0 && inAll(drawn[0]), `${name}: the first draw after a resize is complete`);
+  assert.deepEqual(drawn.at(-1).panes, BGS, `${name}: and right`);
+
+  if (query === "") {
+    await page.evaluate(async () => {
+      const lose = document.getElementById("term").getContext("webgl2").getExtension("WEBGL_lose_context");
+      lose.loseContext();
+      await new Promise((r) => setTimeout(r, 200));
+      window.__frames.length = 0;
+      lose.restoreContext();
+    });
+    await page.waitForFunction(() => window.__frames.some((f) => f.xs.length > 0), undefined, { timeout: 5000 });
+    const [first] = await take();
+    assert.ok(inAll(first), "webgl: the first draw after a restored context is complete");
+    const after = await next("and it blinks on");
+    assert.deepEqual(after.panes, BGS, "webgl: a partial draw after it shows every pane");
+  }
+  await page.setViewportSize(size);
 }
 
 export default async function ({ page, url }) {
@@ -734,6 +847,9 @@ export default async function ({ page, url }) {
   assert.deepEqual(fx.webgl.underPixels, fx.canvas.underPixels, "the two renderers draw a slide with a frame under it alike");
 
   await linkCase(page);
+
+  await blinkCase(page, url, "?renderer=canvas");
+  await blinkCase(page, url, "");
 }
 
 /**

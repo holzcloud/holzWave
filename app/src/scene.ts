@@ -584,7 +584,8 @@ function blinkWanted(): boolean {
 /** Flip the phase and draw it. */
 function flipBlink(): void {
   state.blink.on = !state.blink.on;
-  schedule();
+  const focus = state.view?.focus;
+  if (focus !== undefined) schedulePane(focus);
 }
 
 /**
@@ -690,17 +691,26 @@ function linkFilter(pane: number): LinkFilter {
 /** Draw times since the last stats update. */
 let batch: number[] = [];
 let pending = false;
+/** A draw of everything is owed; without it only the panes of `only` are drawn over the picture that is kept. */
+let whole = false;
+const only = new Set<number>();
 
 function draw(): void {
   pending = false;
   const view = state.view;
   if (!view || !renderer) return;
   const t0 = performance.now();
-  const first = view.panes.map(([id]) => state.frames.get(id)).find(Boolean);
-  renderer.begin(first?.bg ?? 0x14091a);
+  const partial = !whole && renderer.beginPartial();
+  const wanted = partial ? new Set(only) : null;
+  whole = false;
+  only.clear();
+  if (!partial) {
+    const first = view.panes.map(([id]) => state.frames.get(id)).find(Boolean);
+    renderer.begin(first?.bg ?? 0x14091a);
+  }
   for (const [id, r] of view.panes) {
     const mirror = state.frames.get(id);
-    if (!mirror) continue;
+    if (!mirror || (wanted && !wanted.has(id))) continue;
     const focused = id === view.focus;
     const frame = toRenderFrame(mirror, focused, linkFilter(id));
     // The off phase of a blinking cursor: the focused pane is drawn without it.
@@ -712,7 +722,8 @@ function draw(): void {
     renderer.drawPane(frame, gridRect(state.metrics, r, state.headerPx), paneFx(id, mirror, focused, frame));
   }
   const now = performance.now();
-  batch.push(now - t0);
+  // The figure of the status line is the cost of a full draw.
+  if (!partial) batch.push(now - t0);
   if (batch.length >= 30) {
     state.stats = {
       avgMs: batch.reduce((a, b) => a + b, 0) / batch.length,
@@ -726,8 +737,19 @@ function draw(): void {
   if (motion.active()) schedule();
 }
 
-/** Ask for one draw on the next animation frame; any number of calls before it make one draw. */
+/** Ask for one draw of everything on the next animation frame; any number of calls before it make one draw. */
 export function schedule(): void {
+  whole = true;
+  request();
+}
+
+/** Ask for a draw of one pane, the others keeping their picture. A `schedule()` before the frame makes it a full one. */
+function schedulePane(id: number): void {
+  only.add(id);
+  request();
+}
+
+function request(): void {
   // Nothing of a hidden window can be seen; it is drawn when it is shown.
   if (!pending && !activity().hidden) {
     pending = true;

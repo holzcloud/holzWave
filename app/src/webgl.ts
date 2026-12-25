@@ -248,6 +248,11 @@ export class WebGLRenderer implements Renderer {
   private u32 = new Uint32Array(0);
   private capacity = 0;
   private cursorColor = CURSOR_COLOR;
+  // A context made without `preserveDrawingBuffer` does not keep its picture between frames, so the panes are drawn into a
+  // buffer of the canvas's size that does, and copied to the screen from there.
+  private target: { fbo: WebGLFramebuffer; color: WebGLRenderbuffer; w: number; h: number } | null = null;
+  /** Whether the buffer holds a complete picture of the canvas as it is now. */
+  private kept = false;
   /** The colour of the dotted line of a link when it is not the cell's own (forced colours), or null. */
   private linkColor: number | null = null;
   // The cursor's instances of a frame with pictures, kept out of the instance buffer so they can be drawn last.
@@ -331,6 +336,8 @@ export class WebGLRenderer implements Renderer {
   /** The context is back: every GPU object is new, so make them again, with the glyph atlas empty. */
   private restore() {
     this.dropPictures(false); // every object of the old context is gone with it
+    this.target = null;
+    this.kept = false;
     try {
       this.setup();
     } catch (e) {
@@ -347,6 +354,7 @@ export class WebGLRenderer implements Renderer {
 
   configure(m: Metrics) {
     this.m = m;
+    this.kept = false;
     this.cw = Math.max(1, Math.round(m.cellW * m.dpr));
     this.ch = Math.max(1, Math.round(m.cellH * m.dpr));
     this.atlasCols = Math.floor(this.atlasPx / this.cw);
@@ -452,7 +460,66 @@ export class WebGLRenderer implements Renderer {
     gl.disable(gl.SCISSOR_TEST);
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     gl.clearColor(((bg >> 16) & 255) / 255, ((bg >> 8) & 255) / 255, (bg & 255) / 255, 1);
+    this.makeTarget();
+    if (this.target) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.target.fbo);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      this.kept = true;
+    }
     gl.clear(gl.COLOR_BUFFER_BIT);
+  }
+
+  beginPartial(): boolean {
+    const t = this.target;
+    if (this.dead || !this.kept || !t || t.w !== this.canvas.width || t.h !== this.canvas.height) return false;
+    // A clear first: Chromium clears a fresh screen buffer lazily, and a copy alone does not count as its first use, so
+    // the clear came after the copy and took the other panes with it (seen in the pixel test).
+    this.gl.disable(this.gl.SCISSOR_TEST);
+    this.gl.clear(this.gl.COLOR_BUFFER_BIT);
+    this.show(0, 0, t.w, t.h);
+    return true;
+  }
+
+  /** The kept buffer in the canvas's size. Without one (it cannot be made) the panes are drawn to the screen as they are. */
+  private makeTarget() {
+    const gl = this.gl, w = this.canvas.width, h = this.canvas.height;
+    if (this.target && this.target.w === w && this.target.h === h) return;
+    this.dropTarget();
+    if (w < 1 || h < 1) return;
+    const fbo = gl.createFramebuffer(), color = gl.createRenderbuffer();
+    if (!fbo || !color) return;
+    gl.bindRenderbuffer(gl.RENDERBUFFER, color);
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGB8, w, h);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, color);
+    const complete = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    if (complete) this.target = { fbo, color, w, h };
+    else {
+      gl.deleteFramebuffer(fbo);
+      gl.deleteRenderbuffer(color);
+    }
+  }
+
+  private dropTarget() {
+    if (this.target && !this.dead) {
+      this.gl.deleteFramebuffer(this.target.fbo);
+      this.gl.deleteRenderbuffer(this.target.color);
+    }
+    this.target = null;
+    this.kept = false;
+  }
+
+  /** Copy a rectangle of the kept buffer to the screen. The scissor test would clip the copy, so it is off for it. */
+  private show(x: number, y: number, w: number, h: number) {
+    const gl = this.gl;
+    if (!this.target) return;
+    gl.disable(gl.SCISSOR_TEST);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.target.fbo);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+    gl.blitFramebuffer(x, y, x + w, y + h, x, y, x + w, y + h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 
   drawPane(f: Frame, r: PxRect, fx?: PaneFx) {
@@ -465,6 +532,15 @@ export class WebGLRenderer implements Renderer {
     const dpr = this.m.dpr;
     const vx = Math.round(r.x * dpr), vw = Math.round(r.w * dpr), vh = Math.round(r.h * dpr);
     const vy = this.canvas.height - Math.round(r.y * dpr) - vh;
+    if (this.target) gl.bindFramebuffer(gl.FRAMEBUFFER, this.target.fbo);
+    this.paintPane(f, vx, vy, vw, vh, fx);
+    this.show(vx, vy, vw, vh);
+    if (this.pictures.size > 0) this.purgePictures();
+  }
+
+  /** One pane into the rectangle given in device pixels, on whatever is bound. */
+  private paintPane(f: Frame, vx: number, vy: number, vw: number, vh: number, fx?: PaneFx) {
+    const gl = this.gl;
     gl.viewport(vx, vy, vw, vh);
     gl.enable(gl.SCISSOR_TEST);
     gl.scissor(vx, vy, vw, vh);
@@ -502,7 +578,6 @@ export class WebGLRenderer implements Renderer {
     this.drawGrid(f, cells, vw, vh, offset, pics);
     if (pics) gl.scissor(vx, vy, vw, vh);
     if (fx?.ghosts && fx.ghosts.length > 0) this.drawGhosts(fx.ghosts, f);
-    if (this.pictures.size > 0) this.purgePictures();
   }
 
   /** CSS pixels (or nothing) as whole device pixels; anything that is not a finite number is no offset. */
@@ -658,6 +733,7 @@ export class WebGLRenderer implements Renderer {
 
   /** Let go of everything the pictures hold on the GPU. The renderer stays usable: the next picture makes them again. */
   dispose() {
+    this.dropTarget();
     this.dropPictures(true);
   }
 

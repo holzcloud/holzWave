@@ -183,6 +183,11 @@ export interface Renderer {
   configure(m: Metrics): void;
   /** Start a frame: clear the whole canvas to `bg`. */
   begin(bg: number): void;
+  /**
+   * Start a frame that keeps the picture of the last one, for drawing single panes over it. False when there is none to
+   * keep (nothing was drawn yet, or the canvas or the context changed since): the caller then draws all after `begin`.
+   */
+  beginPartial(): boolean;
   /** Draw one pane's grid into `rect`; the grid starts at the rect's top-left corner. `fx` is the effects' share. */
   drawPane(frame: Frame, rect: PxRect, fx?: PaneFx): void;
   /** Draw the cursor in this colour (0xRRGGBB) from the next frame on; the caller schedules that frame. */
