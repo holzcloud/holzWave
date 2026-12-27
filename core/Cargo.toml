@@ -82,7 +82,7 @@ proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
 # The working directory of a pane's shell (pty.rs `process_cwd`) is asked of the kernel with `proc_pidinfo`, which std
 # does not reach. The version the lock already holds through portable-pty, pinned.
 [target.'cfg(target_os = "macos")'.dependencies]
-libc = "=0.2.191"
+libc = "=0.2.192"
 
 # A Windows pane sleeps on its shell's process (pty.rs `exit_waiter`, WaitForSingleObject), which std does not reach.
 # Microsoft's declarations, exact version, already in the lock through interprocess, two feature groups.
