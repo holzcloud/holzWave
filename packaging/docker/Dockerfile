@@ -24,7 +24,7 @@
 # (`cargo --locked`, `npm ci`), and the Debian packages come from the repository of the pinned base image's release.
 
 # ---- the page ---------------------------------------------------------------------------------------------------
-FROM node:26.15.0-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS page
+FROM node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS page
 WORKDIR /app
 COPY app/package.json app/package-lock.json ./
 RUN --mount=type=cache,id=holzwave-npm,target=/root/.npm \
