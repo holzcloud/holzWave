@@ -163,6 +163,7 @@ pub static SPEC: IntegrationSpec = IntegrationSpec {
     label: "Kubernetes",
     binaries: &["kubectl"],
     windows_binaries: &["kubectl.exe"],
+    batch_wrapper: None,
     fixed_dirs: &[
         // macOS: Homebrew, the installers of the project, a person's own bin directory, Docker Desktop's copy.
         "/opt/homebrew/bin",

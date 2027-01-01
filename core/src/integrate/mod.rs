@@ -221,6 +221,16 @@ pub struct VersionProbe {
     pub parse: fn(&str) -> Option<String>,
 }
 
+/// What a batch file of a tool starts, for a tool whose Windows program is such a file. `cmd.exe` reads a command line by
+/// rules of its own, so the program behind the file is started directly and the file itself never runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BatchWrapper {
+    /// The file name of the program, in the folder above the one that holds the batch file.
+    pub program: &'static str,
+    /// The arguments the batch file always puts first.
+    pub args: &'static [&'static str],
+}
+
 /// The compiled-in description of one tool.
 #[derive(Debug, Clone, Copy)]
 pub struct IntegrationSpec {
@@ -232,6 +242,8 @@ pub struct IntegrationSpec {
     pub binaries: &'static [&'static str],
     /// The file names searched on Windows.
     pub windows_binaries: &'static [&'static str],
+    /// What a batch file among `windows_binaries` starts, or `None` for a tool that is a program of its own.
+    pub batch_wrapper: Option<BatchWrapper>,
     /// Directories searched after the `PATH`, with `~` and variables spelled the way the detector reads them.
     pub fixed_dirs: &'static [&'static str],
     /// How the version is read.

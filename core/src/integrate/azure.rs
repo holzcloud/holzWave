@@ -49,8 +49,8 @@ use serde::Deserialize;
 use super::args::{flag_eq, ArgError, SubscriptionId};
 use super::view::{clean_cell, text_fallback, KvBuilder, RowBuilder, TableBuilder, Tone, ViewModel};
 use super::{
-    ArgKind, ArgSpec, CheckedSelection, DefaultRead, Integration, IntegrationSpec, Output, ParseError, SelectKind,
-    Selection, ToolId, Validated, Verb, VerbEffect, VersionProbe,
+    ArgKind, ArgSpec, BatchWrapper, CheckedSelection, DefaultRead, Integration, IntegrationSpec, Output, ParseError,
+    SelectKind, Selection, ToolId, Validated, Verb, VerbEffect, VersionProbe,
 };
 
 /// What a cell shows for a member that is missing or of the wrong type.
@@ -122,6 +122,9 @@ pub static SPEC: IntegrationSpec = IntegrationSpec {
     label: "Azure",
     binaries: &["az"],
     windows_binaries: &["az.cmd", "az.exe"],
+    // What `az.cmd` of the installer and of the ZIP runs: the Python one folder above it, isolated from `PYTHON*`
+    // variables and from the working folder (-I), writing no byte code (-B).
+    batch_wrapper: Some(BatchWrapper { program: "python.exe", args: &["-I", "-B", "-m", "azure.cli"] }),
     fixed_dirs: &[
         "/opt/homebrew/bin",
         "/usr/local/bin",

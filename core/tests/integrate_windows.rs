@@ -97,6 +97,7 @@ fn dotless() -> IntegrationSpec {
         label: "Toy",
         binaries: &["kubectl"],
         windows_binaries: &["kubectl"],
+        batch_wrapper: None,
         fixed_dirs: &[],
         version_probe: VersionProbe { argv: &["version"], parse: no_version },
         env_set: &[],

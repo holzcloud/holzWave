@@ -597,6 +597,7 @@ static FAKE_SPEC: IntegrationSpec = IntegrationSpec {
     label: "Fake",
     binaries: &["fake"],
     windows_binaries: &["fake.exe"],
+    batch_wrapper: None,
     fixed_dirs: &[],
     version_probe: VersionProbe { argv: &["--version"], parse: |_| None },
     env_set: &[],

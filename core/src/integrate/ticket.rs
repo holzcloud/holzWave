@@ -73,12 +73,15 @@ pub struct Resolution {
     pub argv: Vec<OsString>,
     /// The binary's file name only, for the card.
     pub program: String,
+    /// The absolute path of the program that runs, which is not on the card: `bound` has to cover it.
+    pub program_path: String,
     /// Labelled facts: the context, the namespace, the subscription, the section, the node and, for a local verb, what
     /// it changes.
     pub target: Vec<(String, String)>,
     /// The name of the production context, when the resolved context is one.
     pub production: Option<String>,
-    /// What runs with the request and is not on the card: a [`bound_hash`] over the program's path and the profile. A
+    /// What runs with the request and is not on the card: a [`bound_hash`] over the path of the program that runs, the
+    /// path the tool was found at and the profile. A
     /// confirm that finds another one is refused.
     pub bound: String,
 }
@@ -250,6 +253,11 @@ impl Approved {
     /// The verb.
     pub fn verb(&self) -> &'static Verb {
         self.resolution.verb
+    }
+
+    /// The absolute path of the program that runs.
+    pub fn program_path(&self) -> &str {
+        &self.resolution.program_path
     }
 
     /// What the runner passes after the program.

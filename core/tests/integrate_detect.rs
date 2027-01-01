@@ -15,7 +15,7 @@ use holzwave_core::integrate::detect::{
     child_path, detect, login_probe, parse_login_path, read_version, recheck, version_probe, Detection, Facts, Found,
     Place, UnusableReason, LOGIN_PROBE_BEGIN, LOGIN_PROBE_END, LOGIN_PROBE_SCRIPT, LOGIN_PROBE_TIMEOUT,
 };
-use holzwave_core::integrate::{IntegrationSpec, SelectKind, ToolId, VersionProbe};
+use holzwave_core::integrate::{azure, IntegrationSpec, SelectKind, ToolId, VersionProbe};
 use holzwave_core::platform::{Os, ProgramCheck};
 
 /// A version parser that never finds one.
@@ -31,6 +31,7 @@ fn spec_with(binaries: &'static [&'static str], windows: &'static [&'static str]
         label: "Toy",
         binaries,
         windows_binaries: windows,
+        batch_wrapper: None,
         fixed_dirs: &["/opt/homebrew/bin", "/usr/local/bin", "$HOME/bin", "$NOPE/bin", "%LOCALAPPDATA%\\Links", "C:\\Tools"],
         version_probe: VersionProbe { argv: &["version"], parse: no_version },
         env_set: &[],
@@ -150,6 +151,8 @@ fn the_first_place_that_has_the_tool_wins_in_the_documented_order() {
         answer,
         Found {
             path: "/opt/tools/bin/kubectl".into(),
+            program: "/opt/tools/bin/kubectl".into(),
+            lead: &[],
             dir: "/opt/tools/bin".into(),
             place: Place::Path,
             batch: false,
@@ -446,6 +449,77 @@ fn windows_tries_pathext_in_order_and_marks_batch_files() {
     assert_eq!(listed, [r"C:\Tools"], "the entries of another system and an unset variable are left out: {listed:?}");
 }
 
+/// The arguments that the batch file of the Azure CLI puts first.
+const AZ_LEAD: [&str; 4] = ["-I", "-B", "-m", "azure.cli"];
+
+#[test]
+fn the_azure_cli_of_windows_is_the_python_behind_its_batch_file() {
+    let base = || World::new(Os::Windows).var("PATH", r"C:\CLI2\wbin;D:\az\bin");
+    let world = base().exe(r"C:\CLI2\wbin\az.cmd").exe(r"C:\CLI2\python.exe");
+    let answer = found(world.detect(&azure::SPEC, None));
+    assert_eq!((answer.path.as_str(), answer.dir.as_str()), (r"C:\CLI2\wbin\az.cmd", r"C:\CLI2\wbin"), "what is shown");
+    assert_eq!((answer.program.as_str(), answer.lead), (r"C:\CLI2\python.exe", &AZ_LEAD[..]), "what runs");
+    assert!(!answer.batch, "what runs is no batch file");
+    let (program, args) = answer.command(["account".to_string(), "show".to_string()]);
+    assert_eq!(program, r"C:\CLI2\python.exe");
+    assert_eq!(args, ["-I", "-B", "-m", "azure.cli", "account", "show"]);
+    let probe = version_probe(&azure::SPEC, &answer);
+    assert_eq!(probe.program, r"C:\CLI2\python.exe");
+    assert_eq!(probe.args, ["-I", "-B", "-m", "azure.cli", "version", "-o", "json"]);
+
+    // Without its Python, or with a folder of that name, it is unusable: there is no way back to the batch file.
+    for world in [
+        base().exe(r"C:\CLI2\wbin\az.cmd"),
+        base().exe(r"C:\CLI2\wbin\az.cmd").exe(r"C:\CLI2\wbin\python.exe"),
+        base().exe(r"C:\CLI2\wbin\az.cmd").file(r"C:\CLI2\python.exe", ProgramCheck::NotAFile),
+    ] {
+        let (path, reason) = unusable(world.detect(&azure::SPEC, None));
+        assert_eq!((path.as_str(), reason), (r"C:\CLI2\wbin\az.cmd", UnusableReason::NoBundledProgram));
+        assert_eq!(reason.to_string(), "its own Python was not found beside it");
+        assert_eq!(unusable(world.detect(&azure::SPEC, Some(r"C:\CLI2\wbin\az.cmd"))).1, UnusableReason::NoBundledProgram);
+        // A complete install in a later folder is found.
+        let world = world.exe(r"D:\az\bin\az.cmd").exe(r"D:\az\python.exe");
+        let answer = found(world.detect(&azure::SPEC, None));
+        assert_eq!((answer.path.as_str(), answer.program.as_str()), (r"D:\az\bin\az.cmd", r"D:\az\python.exe"));
+    }
+
+    // The path the person set goes the same way, however its folders are spelled.
+    let world = base().exe(r"C:\CLI2\python.exe");
+    for set in [r"C:\CLI2\wbin\az.cmd", r"C:\CLI2\wbin\AZ.CMD", r"C:/CLI2/wbin/az.cmd", r"C:\CLI2\x\..\.\wbin\\az.cmd"] {
+        let world = World { files: world.files.clone(), ..base() }.exe(set);
+        let answer = found(world.detect(&azure::SPEC, Some(set)));
+        assert_eq!((answer.path.as_str(), answer.program.as_str()), (set, r"C:\CLI2\python.exe"), "{set}");
+        assert!(world.recheck(&answer));
+    }
+    // A batch file without a folder above its own has no program.
+    let world = base().exe(r"C:\az.cmd").exe(r"C:\python.exe");
+    assert_eq!(unusable(world.detect(&azure::SPEC, Some(r"C:\az.cmd"))).1, UnusableReason::NoBundledProgram);
+
+    // Right before a run the program is looked at again, and not only the batch file.
+    let answer = found(base().exe(r"C:\CLI2\wbin\az.cmd").exe(r"C:\CLI2\python.exe").detect(&azure::SPEC, None));
+    assert!(!base().exe(r"C:\CLI2\wbin\az.cmd").recheck(&answer), "its Python is gone");
+    assert!(!base().exe(r"C:\CLI2\python.exe").recheck(&answer), "the batch file is gone");
+}
+
+#[test]
+fn a_program_of_its_own_starts_as_it_is() {
+    let world = World::new(Os::Windows).var("PATH", r"C:\Tools").exe(r"C:\Tools\az.exe").exe(r"C:\python.exe");
+    let answer = found(world.detect(&azure::SPEC, None));
+    assert_eq!((answer.program.as_str(), answer.lead, answer.batch), (r"C:\Tools\az.exe", &[][..], false));
+
+    for os in [Os::Macos, Os::Linux] {
+        let world = World::new(os).var("PATH", "/opt/az/bin").exe("/opt/az/bin/az").exe("/opt/az/python.exe");
+        let answer = found(world.detect(&azure::SPEC, None));
+        assert_eq!((answer.program.as_str(), answer.lead), ("/opt/az/bin/az", &[][..]), "{os:?}");
+        assert_eq!(answer.command(["version".to_string()]), ("/opt/az/bin/az".to_string(), vec!["version".to_string()]));
+    }
+
+    // A batch file of a tool without a description of what it starts stays one, for the gate of the runner.
+    let world = World::new(Os::Windows).var("PATH", r"C:\Tools").exe(r"C:\Tools\kubectl.cmd").exe(r"C:\python.exe");
+    let answer = found(world.detect(&spec_with(&["kubectl"], &["kubectl.cmd"]), None));
+    assert_eq!((answer.program.as_str(), answer.lead, answer.batch), (r"C:\Tools\kubectl.cmd", &[][..], true));
+}
+
 #[test]
 fn windows_refuses_unc_device_and_relative_entries() {
     let az = spec_with(&["az"], &["az.cmd", "az.exe"]);
@@ -552,7 +626,15 @@ fn a_run_checks_the_file_again_before_it_starts() {
     assert!(!opened.recheck(&answer), "the directory became writable by everyone after the detection");
 
     // A Found that is not an absolute path never passes (a value that came from somewhere else).
-    let forged = Found { path: "kubectl".into(), dir: String::new(), place: Place::Path, batch: false, version: None };
+    let forged = Found {
+        path: "kubectl".into(),
+        program: "kubectl".into(),
+        lead: &[],
+        dir: String::new(),
+        place: Place::Path,
+        batch: false,
+        version: None,
+    };
     assert!(!World::new(Os::Linux).exe("kubectl").recheck(&forged));
 }
 
@@ -616,6 +698,8 @@ fn the_version_probe_is_a_description_and_its_result_is_cut_and_cleaned() {
     spec.version_probe = VersionProbe { argv: &["version", "--client"], parse: client_version };
     let answer = Found {
         path: "/opt/k/kubectl".into(),
+        program: "/opt/k/kubectl".into(),
+        lead: &[],
         dir: "/opt/k".into(),
         place: Place::Path,
         batch: false,

@@ -591,6 +591,7 @@ static TOY: IntegrationSpec = IntegrationSpec {
     label: "Toy",
     binaries: &["toy"],
     windows_binaries: &["toy.exe"],
+    batch_wrapper: None,
     fixed_dirs: &["/usr/local/bin"],
     version_probe: VersionProbe { argv: &["version"], parse: toy_version },
     env_set: &[("TOY_TELEMETRY", "false")],

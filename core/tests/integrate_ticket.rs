@@ -112,6 +112,7 @@ impl Resolve for Toy {
                         ])
                         .collect(),
                     program: "kubectl".to_owned(),
+                    program_path: "/usr/bin/kubectl".to_owned(),
                     target: vec![
                         ("context".to_owned(), world.context.clone()),
                         ("namespace".to_owned(), world.namespace.clone()),
@@ -124,6 +125,7 @@ impl Resolve for Toy {
                 verb: &PODS,
                 argv: vec![OsString::from("get"), OsString::from("pods")],
                 program: "kubectl".to_owned(),
+                program_path: "/usr/bin/kubectl".to_owned(),
                 target: Vec::new(),
                 production: None,
                 bound: String::new(),
@@ -273,6 +275,7 @@ fn base_resolution() -> Resolution {
         verb: &DELETE_POD,
         argv: ["delete", "pod", "--context=prod", "--", "api-0"].iter().map(OsString::from).collect(),
         program: "kubectl".to_owned(),
+        program_path: "/usr/bin/kubectl".to_owned(),
         target: vec![("context".to_owned(), "prod".to_owned()), ("namespace".to_owned(), "payments".to_owned())],
         production: Some("prod".to_owned()),
         bound: String::new(),
@@ -601,6 +604,7 @@ fn a_local_verb_names_the_file_it_changes() {
         verb: &USE_CONTEXT,
         argv: ["config", "use-context", "--", "dev"].iter().map(OsString::from).collect(),
         program: "kubectl".to_owned(),
+        program_path: "/usr/bin/kubectl".to_owned(),
         target,
         production: None,
         bound: String::new(),

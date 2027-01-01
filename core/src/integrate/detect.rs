@@ -88,16 +88,22 @@ pub enum Place {
     FixedDir,
 }
 
-/// A tool that was found.
+/// A tool that was found. What a start takes is [`Found::command`], never [`Found::path`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Found {
-    /// The absolute path of the file.
+    /// The absolute path of the file that was found, which the settings show.
     pub path: String,
+    /// The absolute path of the program that runs: `path`, or the program behind a batch file that the tool's
+    /// description knows (see [`super::BatchWrapper`]).
+    pub program: String,
+    /// The arguments that `program` gets before every other one; none when it is `path`.
+    pub lead: &'static [&'static str],
     /// The directory that holds it.
     pub dir: String,
     /// The place that won.
     pub place: Place,
-    /// Whether it is a Windows batch file (`.cmd`, `.bat`), which the runner starts with the strict argument charset.
+    /// Whether `program` is a Windows batch file (`.cmd`, `.bat`), which the runner starts with the strict argument
+    /// charset.
     pub batch: bool,
     /// The version, once a version probe has run.
     pub version: Option<String>,
@@ -109,6 +115,12 @@ impl Found {
     pub fn with_version(mut self, version: Option<String>) -> Self {
         self.version = version;
         self
+    }
+
+    /// The program to start for `args` and its complete argument list. Every start of a tool and every card takes both
+    /// from here, so that what a person approved is what runs.
+    pub fn command<A: From<&'static str>>(&self, args: impl IntoIterator<Item = A>) -> (String, Vec<A>) {
+        (self.program.clone(), self.lead.iter().copied().map(A::from).chain(args).collect())
     }
 }
 
@@ -129,6 +141,9 @@ pub enum UnusableReason {
     /// replace the program that will run with the person's credentials. Group-writable stays allowed, because the
     /// directories of Homebrew and of a shared workstation's tool account are.
     WritableByEveryone,
+    /// A batch file whose program (see [`super::BatchWrapper`]) is not where the installers put it. It is never run
+    /// through the command interpreter instead.
+    NoBundledProgram,
 }
 
 impl UnusableReason {
@@ -141,6 +156,7 @@ impl UnusableReason {
             Self::NotAFile => "not a file",
             Self::NotExecutable => "not executable",
             Self::WritableByEveryone => "writable by everyone",
+            Self::NoBundledProgram => "its own Python was not found beside it",
         }
     }
 }
@@ -264,8 +280,8 @@ impl Dirs {
 /// [`Detection::Unusable`], never silently replaced by another one.
 pub fn detect(spec: &IntegrationSpec, facts: &Facts<'_>, override_path: Option<&str>) -> Detection {
     if let Some(set) = override_path.filter(|set| !set.is_empty()) {
-        return match vet(facts, set) {
-            Ok(()) => Detection::Found(found_at(facts.os, set, Place::Override)),
+        return match usable(spec, facts, set, Place::Override) {
+            Ok(found) => Detection::Found(found),
             Err(reason) => Detection::Unusable { path: set.to_string(), reason },
         };
     }
@@ -275,7 +291,7 @@ pub fn detect(spec: &IntegrationSpec, facts: &Facts<'_>, override_path: Option<&
         .copied()
         .filter(|name| is_plain_name(name))
         .collect();
-    let mut search = Search { facts, names, seen: Dirs::new(os), searched: Vec::new(), blocked: None };
+    let mut search = Search { spec, facts, names, seen: Dirs::new(os), searched: Vec::new(), blocked: None };
 
     let path_dirs = platform::search_dirs(os, facts.env);
     if let Some(found) = search.scan(&path_dirs, Place::Path) {
@@ -299,6 +315,7 @@ pub fn detect(spec: &IntegrationSpec, facts: &Facts<'_>, override_path: Option<&
 
 /// The directories searched so far and the first file that was there but could not be used.
 struct Search<'a, 'b> {
+    spec: &'a IntegrationSpec,
     facts: &'a Facts<'b>,
     names: Vec<&'a str>,
     seen: Dirs,
@@ -320,8 +337,8 @@ impl Search<'_, '_> {
             for name in &self.names {
                 for candidate in platform::candidate_names(os, name, pathext.as_deref()) {
                     let path = platform::join_path(os, dir, &candidate);
-                    match vet(self.facts, &path) {
-                        Ok(()) => return Some(found_at(os, &path, place)),
+                    match usable(self.spec, self.facts, &path, place) {
+                        Ok(found) => return Some(found),
                         Err(UnusableReason::Missing) => {}
                         Err(reason) => {
                             if self.blocked.is_none() {
@@ -419,14 +436,58 @@ fn parent_dir(os: Os, path: &str) -> String {
     }
 }
 
-/// Whether the file is a batch file that only a Windows command interpreter runs.
+/// Whether the file is a batch file that only a Windows command interpreter runs. Windows drops trailing dots and spaces
+/// of a name.
 fn is_batch(os: Os, path: &str) -> bool {
-    let lower = path.to_ascii_lowercase();
+    let lower = path.trim_end_matches(['.', ' ']).to_ascii_lowercase();
     os == Os::Windows && (lower.ends_with(".cmd") || lower.ends_with(".bat"))
 }
 
-fn found_at(os: Os, path: &str, place: Place) -> Found {
-    Found { path: path.to_string(), dir: parent_dir(os, path), place, batch: is_batch(os, path), version: None }
+/// The tool at `path`, when it and what it starts can be used. A batch file that the spec describes stands for the
+/// program behind it; without that program it is unusable.
+fn usable(spec: &IntegrationSpec, facts: &Facts<'_>, path: &str, place: Place) -> Result<Found, UnusableReason> {
+    vet(facts, path)?;
+    let os = facts.os;
+    let wrapper = spec.batch_wrapper.filter(|_| is_batch(os, path));
+    let (program, lead) = match wrapper {
+        Some(wrapper) => (program_behind(path, wrapper.program).ok_or(UnusableReason::NoBundledProgram)?, wrapper.args),
+        None => (path.to_string(), &[][..]),
+    };
+    if wrapper.is_some() {
+        vet_program(facts, &program)?;
+    }
+    let batch = is_batch(os, &program);
+    Ok(Found { path: path.to_string(), program, lead, dir: parent_dir(os, path), place, batch, version: None })
+}
+
+/// [`vet`] for the program behind a batch file: when it is not there as a program, the batch file is incomplete.
+fn vet_program(facts: &Facts<'_>, program: &str) -> Result<(), UnusableReason> {
+    vet(facts, program).map_err(|reason| match reason {
+        UnusableReason::Missing | UnusableReason::NotAFile | UnusableReason::NotExecutable => {
+            UnusableReason::NoBundledProgram
+        }
+        other => other,
+    })
+}
+
+/// The file `name` in the folder above the folder of the Windows path `batch`, built from the folders of the path: a
+/// `.` and a doubled separator are dropped and a `..` takes the folder before it away, as Windows reads them. `None`
+/// when there is no such folder.
+fn program_behind(batch: &str, name: &str) -> Option<String> {
+    let (drive, rest) = batch.split_at_checked(2)?;
+    let mut folders: Vec<&str> = Vec::new();
+    for part in rest.split(['\\', '/']) {
+        match part {
+            "" | "." => {}
+            ".." => drop(folders.pop()),
+            part => folders.push(part),
+        }
+    }
+    // The file itself and its folder.
+    folders.pop()?;
+    folders.pop()?;
+    let above = folders.iter().fold(drive.to_string(), |path, folder| path + "\\" + folder);
+    Some(above + "\\" + name)
 }
 
 /// A fixed directory of a spec with its variables expanded: `$HOME/` or `~/` at the start from the injected home, and
@@ -464,13 +525,13 @@ fn expand_fixed(facts: &Facts<'_>, entry: &str) -> Option<String> {
     (platform::is_absolute_path(os, &out) && !out.chars().any(char::is_control)).then_some(out)
 }
 
-/// Looks at a found tool again, right before a run: true while the file is still a usable executable at the same
-/// absolute path that no one but the person's group can write to, false once it is gone, has become a directory, is no
-/// longer executable or its place was opened to everyone. It narrows the gap between the detection and the start; it does
-/// not close it (a file can still change between this look and the start), which is why a tool's directory must not be
-/// writable by others in the first place.
+/// Looks at a found tool again, right before a run: true while the file, and the program behind it when that is another
+/// one, is still a usable executable at the same absolute path that no one but the person's group can write to, false
+/// once it is gone, has become a directory, is no longer executable or its place was opened to others. It narrows the gap
+/// between the detection and the start; it does not close it (a file can still change between this look and the start),
+/// which is why a tool's directory must not be writable by others in the first place.
 pub fn recheck(found: &Found, facts: &Facts<'_>) -> bool {
-    vet(facts, &found.path).is_ok()
+    vet(facts, &found.path).is_ok() && (found.program == found.path || vet(facts, &found.program).is_ok())
 }
 
 /// The `PATH` of a child: the tool's directory first (so that a plugin or helper of the same family is found next to it),
@@ -490,10 +551,11 @@ pub fn child_path(os: Os, tool_dir: &str, process_path: &str, login_path: &[Stri
     dirs.into_vec().join(&separator(os).to_string())
 }
 
-/// The version probe of a found tool: its absolute path and the arguments of the spec. The caller runs it through the
+/// The version probe of a found tool: its program and the arguments of the spec. The caller runs it through the
 /// runner (with the time limit and the bounded output of any run) and hands standard output to [`read_version`].
 pub fn version_probe(spec: &IntegrationSpec, found: &Found) -> Probe {
-    Probe { program: found.path.clone(), args: spec.version_probe.argv.iter().map(|arg| (*arg).to_string()).collect() }
+    let (program, args) = found.command(spec.version_probe.argv.iter().map(|arg| (*arg).to_string()));
+    Probe { program, args }
 }
 
 /// The version in `stdout`, read by the spec's parser, without control or hidden characters and cut at 64 characters;

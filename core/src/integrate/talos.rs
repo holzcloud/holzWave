@@ -109,6 +109,7 @@ pub static SPEC: IntegrationSpec = IntegrationSpec {
     label: "Talos",
     binaries: &["talosctl"],
     windows_binaries: &["talosctl.exe"],
+    batch_wrapper: None,
     fixed_dirs: &[
         "/opt/homebrew/bin",
         "/usr/local/bin",

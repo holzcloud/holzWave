@@ -99,6 +99,7 @@ pub static SPEC: IntegrationSpec = IntegrationSpec {
     label: "GAM7",
     binaries: &["gam"],
     windows_binaries: &["gam.exe"],
+    batch_wrapper: None,
     fixed_dirs: &[
         "$HOME/bin/gam7",
         "$HOME/bin/gam",

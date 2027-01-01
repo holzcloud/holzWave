@@ -287,6 +287,10 @@ fn batch_char(c: char) -> bool {
 /// `[A-Za-z0-9._:/@=+,-]`, at least one character each, and its own path holds no `%`, which the interpreter expands
 /// even inside quotes; any other program or system gets any argument.
 ///
+/// It is the second layer. The one tool that is a batch file on Windows, the Azure CLI, is started through its own
+/// Python (see [`super::BatchWrapper`]) and never gets here as a batch file; what does is a path the person's own
+/// machine-local file names, or a tool that is added later without a description of what its batch file starts.
+///
 /// # Errors
 ///
 /// [`RunError::BatchPath`] for a batch file whose path holds a `%`, and [`RunError::BatchArgument`] for the first

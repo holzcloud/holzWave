@@ -102,6 +102,7 @@ type ClockFn = dyn Fn() -> Instant + Send + Sync;
 type CheckFn = dyn Fn(&str) -> ProgramCheck + Send + Sync;
 type ModeFn = dyn Fn(&str) -> Option<u32> + Send + Sync;
 type LoginFn = dyn Fn() -> Vec<String> + Send + Sync;
+type NativeFn = dyn Fn(&str) -> PathBuf + Send + Sync;
 
 /// What a change event announces.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -233,6 +234,9 @@ pub struct HostFacts {
     check: Arc<CheckFn>,
     mode_of: Arc<ModeFn>,
     login_path: Arc<LoginFn>,
+    /// The file that a path of the detector is on this computer: the path itself, except in a test of the rules of
+    /// Windows on another system.
+    native: Arc<NativeFn>,
 }
 
 impl fmt::Debug for HostFacts {
@@ -306,6 +310,7 @@ impl HostFacts {
             check: Arc::new(check_on_disk),
             mode_of: Arc::new(mode_on_disk),
             login_path,
+            native: Arc::new(|path| PathBuf::from(path)),
         }
     }
 
@@ -333,7 +338,29 @@ impl HostFacts {
             check: Arc::new(move |path| if below_check(path) { check_on_disk(path) } else { ProgramCheck::Missing }),
             mode_of: Arc::new(move |path| if below_mode(path) { mode_on_disk(path) } else { None }),
             login_path: Arc::new(Vec::new),
+            native: Arc::new(|path| PathBuf::from(path)),
         }
+    }
+
+    /// The same machine with the rules of Windows, for a test on any system: `path` is its `PATH`, and `files` says which
+    /// real file stands for a path of it; every other path is missing.
+    #[must_use]
+    pub fn as_windows_for_tests(
+        mut self,
+        path: &str,
+        files: impl Fn(&str) -> Option<PathBuf> + Send + Sync + 'static,
+    ) -> Self {
+        let files = Arc::new(files);
+        let looked_up = Arc::clone(&files);
+        self.os = Os::Windows;
+        self.inherited.retain(|(name, _)| name != "PATH");
+        self.inherited.push((OsString::from("PATH"), OsString::from(path)));
+        self.check = Arc::new(move |path| {
+            files(path).map_or(ProgramCheck::Missing, |file| check_on_disk(&file.to_string_lossy()))
+        });
+        self.mode_of = Arc::new(|_| None);
+        self.native = Arc::new(move |path| looked_up(path).unwrap_or_else(|| PathBuf::from(path)));
+        self
     }
 
     /// The same machine as a Flatpak build or not.
@@ -1013,7 +1040,8 @@ impl IntegrationService {
         let env = EnvPolicy::build(inherited, self.facts.os, self.child_path(found), extra).ok()?;
         let args: Vec<OsString> = probe.args.iter().map(OsString::from).collect();
         let limits = RunLimits { max_stdout: VERSION_STDOUT, timeout: VERSION_TIMEOUT };
-        let result = self.runner.run_argv(Path::new(&probe.program), &args, env, &limits, &RunCancel::default()).ok()?;
+        let program = (self.facts.native)(&probe.program);
+        let result = self.runner.run_argv(&program, &args, env, &limits, &RunCancel::default()).ok()?;
         if result.end != RunEnd::Finished || result.status != Some(0) {
             return None;
         }
@@ -1252,11 +1280,12 @@ impl IntegrationService {
         let found = self.found(request.tool)?;
         let (verb, validated, selection) = (request.verb, &request.validated, &request.resolved.selection);
         let argv = request.integration.argv(verb, validated, selection).map_err(arg_fault)?;
+        let (program, argv) = found.command(argv);
         let env = self.build_env(request.tool, &request.resolved, &found, pane, EnvMode::Run)?;
         let hidden = env.hidden();
         let mut result = self
             .runner
-            .run_argv(Path::new(&found.path), &argv, env, &self.limits, &RunCancel::default())
+            .run_argv(&(self.facts.native)(&program), &argv, env, &self.limits, &RunCancel::default())
             .map_err(|error| self.run_fault(error))?;
         hide(&mut result, &hidden);
         let stdout = self.finish(request.integration.spec().label, request.verb.exit_is_state, result)?;
@@ -1711,17 +1740,26 @@ impl IntegrationService {
         Ok(resolved)
     }
 
+    /// The tool as it is found now, when its program still is the one that was approved.
+    fn approved_program(&self, approved: &Approved) -> Result<Found, Fault> {
+        let found = self.found(approved.tool())?;
+        if found.program != approved.program_path() {
+            return Err(Fault::new(FaultCode::Ticket, "changed", "The request is not the one the card showed."));
+        }
+        Ok(found)
+    }
+
     /// Runs a confirmed Local or Write verb once and answers its one-line outcome.
     fn run_gated(&self, approved: &Approved) -> Result<String, Fault> {
         let (tool, verb) = (approved.tool(), approved.verb());
         let resolved = self.unchanged(approved)?;
-        let found = self.found(tool)?;
+        let found = self.approved_program(approved)?;
         let env = self.build_env(tool, &resolved, &found, approved.pane(), EnvMode::Run)?;
         let _hold = self.hold_pane(approved.pane())?;
         let hidden = env.hidden();
         let mut result = self
             .runner
-            .run_argv(Path::new(&found.path), approved.argv(), env, &GATED_LIMITS, &RunCancel::default())
+            .run_argv(&(self.facts.native)(approved.program_path()), approved.argv(), env, &GATED_LIMITS, &RunCancel::default())
             .map_err(|error| self.run_fault(error))?;
         // The tool may have changed something even when it then failed or was cut off, so what was read before is
         // no longer to be trusted either way.
@@ -1756,7 +1794,9 @@ impl IntegrationService {
         let shown = approved.resolution();
         let label = launch_label(verb, &shown.target, shown.production.as_deref());
         // An exec verb runs the tool and not the person's shell, so there is no overlay and no pane to name one for.
-        self.assemble_launch(tool, verb, None, &resolved, approved.argv().to_vec(), label)
+        let found = self.approved_program(approved)?;
+        let command = (approved.program_path().to_owned(), approved.argv().to_vec());
+        self.assemble_launch(tool, verb, None, &resolved, &found, command, label)
     }
 
     /// A terminal for a read verb that opens one (`logs`, `dmesg`, `shell`), without a card: it changes nothing and
@@ -1780,27 +1820,30 @@ impl IntegrationService {
         let (verb, validated, selection) = (request.verb, &request.validated, &request.resolved.selection);
         let argv = request.integration.argv(verb, validated, selection).map_err(arg_fault)?;
         let label = launch_label(request.verb, &self.target_pairs(&request), request.resolved.production.as_deref());
-        self.assemble_launch(tool, request.verb, Some(into), &request.resolved, argv, label)
+        let found = self.found(tool)?;
+        let command = found.command(argv);
+        self.assemble_launch(tool, request.verb, Some(into), &request.resolved, &found, command, label)
     }
 
     /// Describes the pane: the tool or the person's shell, the arguments, the rebuilt `PATH` and the variables of the
     /// selection, and the names the pane must remove from what it inherits. Nothing is started. `into` is the pane an
-    /// overlay is named for.
+    /// overlay is named for; `command` is the program of `found` with its complete argument list.
+    #[allow(clippy::too_many_arguments)]
     fn assemble_launch(
         &self,
         tool: ToolId,
         verb: &'static Verb,
         into: Option<PaneId>,
         resolved: &Resolved,
-        argv: Vec<OsString>,
+        found: &Found,
+        command: (String, Vec<OsString>),
         label: String,
     ) -> Result<Launch, Fault> {
-        let found = self.found(tool)?;
         let kind = self.integration(tool).launch_program(verb);
         let overlay = kind == LaunchProgram::UserShell;
-        let env = self.build_env(tool, resolved, &found, into, EnvMode::Launch { overlay })?;
+        let env = self.build_env(tool, resolved, found, into, EnvMode::Launch { overlay })?;
         let (program, args) = match kind {
-            LaunchProgram::Tool => (PathBuf::from(&found.path), argv),
+            LaunchProgram::Tool => (PathBuf::from(command.0), command.1),
             LaunchProgram::UserShell => {
                 let shell = &self.facts.shell;
                 if !platform::is_absolute_path(self.facts.os, &shell.program) {
@@ -2244,8 +2287,9 @@ impl Resolve for IntegrationService {
             .integration
             .argv(request.verb, &request.validated, &request.resolved.selection)
             .map_err(|_| TicketError::Refused)?;
-        let name = Path::new(&found.path).file_name();
-        let program = name.map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+        let (program_path, argv) = found.command(argv);
+        let separators: &[char] = if self.facts.os == Os::Windows { &['\\', '/'] } else { &['/'] };
+        let program = program_path.rsplit(separators).next().unwrap_or_default().to_owned();
         let mut target = self.target_pairs(&request);
         if request.verb.effect == VerbEffect::Local {
             if let Some(sentence) = request.integration.changes(request.verb) {
@@ -2254,13 +2298,13 @@ impl Resolve for IntegrationService {
         }
         let resolved = &request.resolved;
         let fact = |name: &str, value: &str| (name.to_owned(), value.to_owned());
-        let mut bound = vec![fact("path", &found.path)];
+        let mut bound = vec![fact("path", &found.path), fact("program", &program_path)];
         bound.extend(resolved.profile.as_ref().map(|id| fact("profile", id.as_str())));
         bound.extend(resolved.env_plain.iter().map(|(name, value)| fact(&format!("env {name}"), value)));
         bound.extend(resolved.secret_names.iter().map(|name| fact("secret", name)));
         bound.push(fact("isolated", if resolved.isolated { "yes" } else { "no" }));
         let (bound, production) = (bound_hash(&bound), resolved.production.clone());
-        Ok(Resolution { verb: request.verb, argv, program, target, production, bound })
+        Ok(Resolution { verb: request.verb, argv, program, program_path, target, production, bound })
     }
 }
 

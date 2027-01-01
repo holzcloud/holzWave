@@ -737,89 +737,195 @@ mod pane {
     }
 }
 
-// ---- the Windows batch-file rule ------------------------------------------------------------------------------------
+// ---- the start on Windows ------------------------------------------------------------------------------------------
+
+/// The arguments that the batch file of the Azure CLI puts first.
+const LEAD: [&str; 4] = ["-I", "-B", "-m", "azure.cli"];
+
+/// Lets a fake find the system's programs by name: a Windows machine has none of them on its `PATH`. Call it after the
+/// last builder method (a builder rewrites the file).
+fn with_system_path(fake: FakeCli) -> FakeCli {
+    use std::io::Write;
+    let path = format!("{}.conf", fake.path().display());
+    let mut conf = std::fs::OpenOptions::new().append(true).open(path).expect("the settings of the fake");
+    writeln!(conf, "PATH=/usr/bin:/bin").expect("one more line");
+    fake
+}
+
+/// A Windows machine with one or two installs of the Azure CLI, played by fakes: each batch file and each Python is a
+/// fake of its own, so that it shows which of them was started.
+struct WindowsRig {
+    rig: Rig,
+    batch: FakeCli,
+    python: FakeCli,
+    other_batch: FakeCli,
+    other_python: FakeCli,
+}
+
+impl WindowsRig {
+    fn new() -> Self {
+        let rig = Rig::new();
+        let fake = |name: &str| with_system_path(FakeCli::new(&rig.bin, name));
+        let (batch, python) = (fake("az_cmd"), fake("python_exe"));
+        let (other_batch, other_python) = (fake("other_az_cmd"), fake("other_python_exe"));
+        WindowsRig { rig, batch, python, other_batch, other_python }
+    }
+
+    fn service(&self) -> IntegrationService {
+        let files = [
+            (r"C:\CLI2\wbin\az.cmd", self.batch.path()),
+            (r"C:\CLI2\python.exe", self.python.path()),
+            (r"D:\az\wbin\az.cmd", self.other_batch.path()),
+            (r"D:\az\python.exe", self.other_python.path()),
+        ];
+        let at = move |path: &str| files.iter().find(|(own, _)| *own == path).map(|(_, file)| file.clone());
+        self.rig.service_over(self.rig.facts().as_windows_for_tests(r"C:\CLI2\wbin;D:\az\wbin", at))
+    }
+
+    /// What the Python of the first install was started with.
+    fn python_got(&self, what: &str) -> Vec<String> {
+        for (fake, name) in [(&self.batch, "the batch file"), (&self.other_batch, "the other batch file")] {
+            assert!(!fake.started(), "{what}: {name} was started");
+        }
+        argv_of(&self.python)
+    }
+}
+
+/// The arguments of the batch file's own, then `args`.
+fn led(args: &[&str]) -> Vec<String> {
+    LEAD.iter().chain(args).map(|arg| (*arg).to_owned()).collect()
+}
 
 #[test]
-fn windows_batch_arguments_stay_in_the_charset_end_to_end() {
+fn every_start_on_windows_is_the_bundled_python_and_what_the_card_shows() {
+    let windows = WindowsRig::new();
+    let service = windows.service();
+
+    // The version probe, which the settings start. What they show is still the file that was found.
+    let _python = with_system_path(windows.python.clone().prints("{\"azure-cli\": \"2.80.0\"}"));
+    let tools = service.tools();
+    let azure = tools.iter().find(|tool| tool.id == ToolId::Azure).expect("an Azure entry");
+    assert_eq!(azure.path.as_deref(), Some(r"C:\CLI2\wbin\az.cmd"));
+    assert_eq!(azure.version.as_deref(), Some("2.80.0"));
+    assert_eq!(windows.python_got("the version"), led(&["version", "-o", "json"]));
+
+    // A read.
+    let _python = with_system_path(windows.python.clone().prints(&fixture("group_list.json")));
+    service.select("azure", Some(3), &choosing(FIRST)).expect("a selection");
+    service.run_view("azure", "groups", Some(3), &args(&[])).expect("the groups");
+    let flag = format!("--subscription={FIRST}");
+    assert_eq!(windows.python_got("a read"), led(&["group", "list", "-o", "json", "--only-show-errors", &flag]));
+
+    // An action: the card names the program and every argument, and that is what ran.
+    let _python = with_system_path(windows.python.clone().prints(""));
+    let card = service.prepare("azure", "set_subscription", None, &args(&[("subscription", SECOND)])).expect("a card");
+    assert_eq!(card.program, "python.exe");
+    assert_eq!(card.argv[..LEAD.len()], LEAD, "the card shows the arguments of the batch file as well");
+    let field = |name: &str| card.fields.iter().find(|(own, _)| own == name).map(|(_, value)| value.as_str());
+    assert_eq!((field("program"), field("arg 1"), field("arg 4")), (Some("python.exe"), Some("-I"), Some("azure.cli")));
+    service.confirm(&card.ticket, &card.hash).expect("it ran");
+    assert_eq!(windows.python_got("an action"), card.argv);
+
+    // The sign-in, whose pane starts the launch.
+    let card = service.prepare("azure", "login", None, &args(&[])).expect("a card");
+    let Done::Launch(launch) = service.confirm(&card.ticket, &card.hash).expect("a launch") else { panic!("a launch") };
+    assert_eq!(launch.program, Path::new(r"C:\CLI2\python.exe"));
+    assert_eq!(card.program, "python.exe");
+    let launched: Vec<String> = launch.args.iter().map(|arg| arg.to_string_lossy().into_owned()).collect();
+    assert_eq!(launched, led(&["login"]));
+    assert_eq!(launched, card.argv);
+    let status = std::process::Command::new(windows.python.path()).args(&launch.args).status().expect("the fake runs");
+    assert!(status.success());
+    assert_eq!(windows.python_got("the sign-in"), card.argv);
+    assert!(!windows.other_python.started(), "the second install was never used");
+}
+
+#[test]
+fn another_python_between_the_card_and_the_press_is_refused() {
+    for verb in ["set_subscription", "login"] {
+        let windows = WindowsRig::new();
+        let service = windows.service();
+        let request = if verb == "login" { args(&[]) } else { args(&[("subscription", SECOND)]) };
+        let card = service.prepare("azure", verb, None, &request).expect("a card");
+        // The first install loses its Python: the second one is the tool now, with the same name and arguments.
+        std::fs::remove_file(windows.python.path()).expect("the Python is removed");
+        let fault = service.confirm(&card.ticket, &card.hash).expect_err("the press was for another program");
+        assert_eq!((fault.code, fault.reason), (FaultCode::Ticket, "changed"), "{verb}");
+        assert!(!windows.other_python.started() && !windows.other_batch.started(), "{verb}: nothing ran");
+
+        // A new card is for the program that is there now.
+        let again = service.prepare("azure", verb, None, &request).expect("a card");
+        assert_eq!((again.program.as_str(), &again.argv), ("python.exe", &card.argv));
+        service.confirm(&again.ticket, &again.hash).expect("the press is for this one");
+        assert_eq!(windows.other_python.started(), verb != "login", "{verb}");
+    }
+}
+
+#[test]
+fn an_install_without_its_python_is_said_and_never_started() {
+    let windows = WindowsRig::new();
+    for python in [&windows.python, &windows.other_python] {
+        std::fs::remove_file(python.path()).expect("the Python is removed");
+    }
+    let service = windows.service();
+    let sentence = "az.cmd cannot be used: its own Python was not found beside it.";
+    let tools = service.tools();
+    let azure = tools.iter().find(|tool| tool.id == ToolId::Azure).expect("an Azure entry");
+    assert_eq!(azure.reason.as_deref(), Some(sentence));
+    let fault = service.run_view("azure", "account", None, &args(&[])).expect_err("no program");
+    assert_eq!((fault.code, fault.text.as_str()), (FaultCode::Missing, sentence));
+    let fault = service.prepare("azure", "login", None, &args(&[])).expect_err("no card");
+    assert_eq!((fault.code, fault.text.as_str()), (FaultCode::Missing, sentence));
+    let fault = service.set_binary("azure", r"C:\CLI2\wbin\az.cmd").expect_err("nor as the path the person set");
+    assert_eq!((fault.code, fault.text.as_str()), (FaultCode::Refused, sentence));
+    assert!(!windows.batch.started() && !windows.other_batch.started());
+}
+
+#[test]
+fn an_argument_the_command_interpreter_would_read_arrives_unchanged() {
     use std::ffi::OsString;
 
     use holzwave_core::integrate::azure::SPEC;
-    use holzwave_core::integrate::detect::{detect, version_probe, Detection, Facts};
-    use holzwave_core::integrate::run::{check_batch_args, RunError};
+    use holzwave_core::integrate::detect::{detect, Detection, Facts};
+    use holzwave_core::integrate::run::{
+        check_batch_args, EnvExtra, EnvPolicy, RunCancel, RunError, RunLimits, Runner,
+    };
     use holzwave_core::platform::{Os, ProgramCheck};
 
-    // A Windows machine whose `az` is the batch file of the Azure CLI installer.
-    let env = |name: &str| match name {
-        "PATH" => Some(r"C:\Tools".to_owned()),
-        "PATHEXT" => Some(".COM;.EXE;.BAT;.CMD".to_owned()),
-        _ => None,
-    };
-    let check = |path: &str| {
-        if path.eq_ignore_ascii_case(r"C:\Tools\az.cmd") { ProgramCheck::Usable } else { ProgramCheck::Missing }
+    let env = |name: &str| (name == "PATH").then(|| r"C:\CLI2\wbin".to_owned());
+    let check = |path: &str| match path {
+        r"C:\CLI2\wbin\az.cmd" | r"C:\CLI2\python.exe" => ProgramCheck::Usable,
+        _ => ProgramCheck::Missing,
     };
     let login = Vec::<String>::new;
     let mode_of = |_: &str| None;
     let facts = Facts { os: Os::Windows, env: &env, check: &check, home: None, login_path: &login, mode_of: &mode_of };
     let Detection::Found(found) = detect(&SPEC, &facts, None) else { panic!("the detector finds az.cmd") };
-    assert_eq!(found.path, r"C:\Tools\az.cmd");
-    assert!(found.batch, "it is a batch file, so the runner applies the strict charset");
 
-    // Every argument list the service builds for every Azure verb, recorded from the fake on this computer.
+    let asked = ["%PATH%", "a&calc", "x^", "\"q\"", "a|b", "a<b>c", "two words", "caf\u{e9}", "line\nfeed", ""];
+    let (program, list) = found.command(asked.iter().map(OsString::from));
+    assert_eq!(check_batch_args(&program, &list, Os::Windows), Ok(()), "the program is no batch file");
+    for one in &list[LEAD.len()..] {
+        // The gate itself is as strict as it was, for a batch file that is ever started.
+        let refused = check_batch_args(&found.path, std::slice::from_ref(one), Os::Windows);
+        assert_eq!(refused, Err(RunError::BatchArgument), "{one:?}");
+    }
+
+    let rig = Rig::new();
+    let python = FakeCli::new(&rig.bin, "python_exe");
+    let path = "/usr/bin:/bin".to_owned();
+    let env = EnvPolicy::build(std::iter::empty::<(OsString, OsString)>(), Os::current(), path, EnvExtra::default());
+    Runner::new(true)
+        .run_argv(&python.path(), &list, env.expect("an environment"), &RunLimits::default(), &RunCancel::default())
+        .expect("it runs");
+    assert_eq!(argv_of(&python), led(&asked), "every argument is one argument and as it was");
+}
+
+#[test]
+fn a_forged_subscription_gets_no_card_no_selection_and_no_process() {
     let rig = Rig::new();
     let fake = counted(FakeCli::new(&rig.bin, "az"));
     let service = rig.service();
-    let mut lists: Vec<(String, Vec<String>)> = Vec::new();
-    let upper = SECOND.to_uppercase();
-    service.select("azure", Some(3), &choosing(FIRST)).expect("a selection");
-    service.select("azure", Some(4), &choosing(&upper)).expect("an upper-case guid is accepted");
-    let reads =
-        [("account", "account_show.json"), ("subscriptions", "account_list.json"), ("groups", "group_list.json")];
-    for (verb, text) in reads {
-        let fake = fake.clone().prints(&fixture(text));
-        for pane in [None, Some(3), Some(4)] {
-            service.run_view("azure", verb, pane, &args(&[])).unwrap_or_else(|e| panic!("{verb} {pane:?}: {e}"));
-            lists.push((format!("{verb} {pane:?}"), argv_of(&fake)));
-        }
-    }
-    for guid in [FIRST, upper.as_str()] {
-        let request = args(&[("subscription", guid)]);
-        let card = service.prepare("azure", "set_subscription", None, &request).expect("a card");
-        lists.push((format!("set_subscription {guid} (card)"), card.argv.clone()));
-        service.confirm(&card.ticket, &card.hash).expect("it ran");
-        lists.push((format!("set_subscription {guid} (run)"), argv_of(&fake)));
-    }
-    let card = service.prepare("azure", "login", None, &args(&[])).expect("a card");
-    lists.push(("login (card)".to_owned(), card.argv.clone()));
-    let Done::Launch(launch) = service.confirm(&card.ticket, &card.hash).expect("a launch") else { panic!("a launch") };
-    lists.push(("login (launch)".to_owned(), launch.args.iter().map(|a| a.to_string_lossy().into_owned()).collect()));
-    let probe: Vec<String> = version_probe(&SPEC, &found).args.iter().map(|arg| (*arg).to_owned()).collect();
-    lists.push(("version probe".to_owned(), probe));
-    assert!(lists.len() >= 15, "every verb, with and without a selection, was walked: {}", lists.len());
-    let flagged = |list: &Vec<String>| list.iter().any(|arg| arg.starts_with("--subscription="));
-    assert!(lists.iter().any(|(what, list)| what.starts_with("groups") && flagged(list)));
-
-    for (what, list) in &lists {
-        let os_list: Vec<OsString> = list.iter().map(OsString::from).collect();
-        assert!(!list.is_empty() && !list.iter().any(String::is_empty), "{what}: an empty list or argument");
-        assert_eq!(check_batch_args(&found.path, &os_list, Os::Windows), Ok(()), "{what}: {list:?}");
-    }
-    assert!(
-        lists.iter().all(|(_, list)| list.iter().all(|a| !a.contains(char::is_uppercase) || a.starts_with("-o"))),
-        "an upper-case guid is written in lower case before it reaches a batch file"
-    );
-
-    // An argument outside the charset is refused by the same check, whatever put it there.
-    let base = ["group", "list", "-o", "json", "--only-show-errors"];
-    for hostile in ["my sub", "a&calc", "%PATH%", "x^", "\"q\"", "a|b", "a<b", "line\nfeed", "caf\u{e9}"] {
-        let mut list: Vec<OsString> = base.iter().map(OsString::from).collect();
-        list.push(OsString::from(format!("--subscription={hostile}")));
-        assert_eq!(check_batch_args(&found.path, &list, Os::Windows), Err(RunError::BatchArgument), "{hostile:?}");
-    }
-    let empty = [OsString::from("account"), OsString::new()];
-    assert_eq!(check_batch_args(&found.path, &empty, Os::Windows), Err(RunError::BatchArgument), "an empty argument");
-
-    // And no such text gets as far as a list: the validators refuse it, and no process exists for it.
-    let before = runs(&fake);
     for hostile in ["my sub", "a&calc", "%PATH%", "--subscription=x", &format!("{FIRST}&calc")] {
         let fault = service
             .prepare("azure", "set_subscription", None, &args(&[("subscription", hostile)]))
@@ -828,5 +934,11 @@ fn windows_batch_arguments_stay_in_the_charset_end_to_end() {
         let fault = service.select("azure", Some(9), &choosing(hostile)).expect_err("nor a selection");
         assert_eq!(fault.code, FaultCode::Refused, "{hostile:?}");
     }
-    assert_eq!(runs(&fake), before, "no process was started for any of them");
+    assert_eq!(runs(&fake), 0, "no process was started for any of them");
+
+    // A guid in capitals is written in lower case before it reaches an argument list.
+    let card = service
+        .prepare("azure", "set_subscription", None, &args(&[("subscription", &SECOND.to_uppercase())]))
+        .expect("a card");
+    assert!(card.argv.iter().all(|arg| !arg.contains(char::is_uppercase)), "{:?}", card.argv);
 }
