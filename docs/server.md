@@ -73,7 +73,7 @@ chart refuses one.
 
 ```sh
 docker pull ghcr.io/holzcloud/holzwave-server:0.0.2
-gh attestation verify oci://ghcr.io/holzcloud/holzwave-server:0.0.2 --repo holzcloud/holzWave
+gh attestation verify oci://ghcr.io/holzcloud/holzwave-server:0.0.2 --repo holzcloud/holzWave --signer-workflow holzcloud/holzWave/.github/workflows/release.yml --source-ref refs/heads/main
 ```
 
 The attestation says which workflow run, on which commit, built the image. It does not say that the code is safe, and it does

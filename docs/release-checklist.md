@@ -109,6 +109,11 @@ gh run watch <run-id> --exit-status
 of the same run, which keeps the same commit; it cannot help a macOS job that failed because `main` had moved (step 2). If
 the tree has to change, that takes a new pull request and a new run.
 
+The run refuses a version whose image tags exist already: its first job, and the push job right before it pushes, ask the
+registry for `<version>`, `<version>-amd64` and `<version>-arm64` and go on only when each is "not found". So a run that failed
+after its first push leaves tags behind, and "Re-run failed jobs" of the push job stops at this check. Then delete that version
+of the container package by hand, when nobody can have used it, and re-run; otherwise take a new version.
+
 ## 5. Read the draft
 
 ```sh
@@ -129,8 +134,8 @@ Download the files into a new, empty folder and check them:
 gh release download v<version> --dir <empty folder>
 cd <empty folder>
 shasum -a 256 -c holzWave_<version>_SHA256SUMS.txt
-gh attestation verify <a package of each system> --repo holzcloud/holzWave
-gh attestation verify oci://ghcr.io/holzcloud/holzwave-server:<version> --repo holzcloud/holzWave
+gh attestation verify <a package of each system> --repo holzcloud/holzWave --signer-workflow holzcloud/holzWave/.github/workflows/release.yml --source-ref refs/heads/main
+gh attestation verify oci://ghcr.io/holzcloud/holzwave-server:<version> --repo holzcloud/holzWave --signer-workflow holzcloud/holzWave/.github/workflows/release.yml --source-ref refs/heads/main
 ```
 
 The workflow does not check the attestation of the image, so the last command is the only check of it. The checksum block
@@ -166,7 +171,8 @@ The package `ghcr.io/holzcloud/holzwave-server` is public already, so there is n
 package with a new name is pushed for the first time: it starts private, and GitHub has no command that changes that. The
 organisation has to allow public packages; then open the settings of the package, choose "Change visibility" and "Public",
 and give the repository `holzcloud/holzWave` the Write role under "Manage Actions access". Check an anonymous pull with
-`docker pull` and an empty Docker configuration.
+`docker pull` and an empty Docker configuration. The release run cannot make this first push: its check of the image tags
+gets no pull token for a package that does not exist or is private, and stops.
 
 ## 9. The cask pull request
 
@@ -176,7 +182,7 @@ The macOS job made the casks for the disk image it built, and the run keeps them
 gh run download <run-id> --name cask --dir <another empty folder>
 gh release download v<version> --pattern 'holzWave_*_aarch64.dmg*' --dir <that folder>
 shasum -a 256 <that folder>/holzWave_<version>_aarch64.dmg      # the sha256 of the cask
-gh attestation verify <that folder>/holzWave_<version>_aarch64.dmg --repo holzcloud/holzWave
+gh attestation verify <that folder>/holzWave_<version>_aarch64.dmg --repo holzcloud/holzWave --signer-workflow holzcloud/holzWave/.github/workflows/release.yml --source-ref refs/heads/main
 ```
 
 Copy `holzwave@preview.rb`, and `holzwave.rb` for a version without a hyphen, into `Casks/`. Run `ruby -c` on each and

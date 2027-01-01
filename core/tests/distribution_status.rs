@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The public texts about distribution agree with each other and say only what is true, and the README says plainly what
-//! of the server sync and the remote sessions was never run.
+//! of the server sync and the remote sessions was never run. The release run does not push an image tag twice, and every
+//! documented check of an attestation names the one workflow and the one branch that may have made it.
 //!
 //! `docs/distribution.md` is the one page that gives every channel a status, in a closed set of words. The README and the
 //! signing page must not say more than it does. These tests read the files as text (std only, no
@@ -18,6 +19,9 @@ const SIGNING: &str = include_str!("../../docs/signing.md");
 const BUILDING: &str = include_str!("../../docs/building.md");
 const RELEASE_WORKFLOW: &str = include_str!("../../.github/workflows/release.yml");
 const PRIVACY: &str = include_str!("../../PRIVACY.md");
+const INSTALL: &str = include_str!("../../docs/install.md");
+const SERVER: &str = include_str!("../../docs/server.md");
+const NOTES: &str = include_str!("../../packaging/release/notes.md");
 
 /// The only words a channel's status may be.
 const STATUS_WORDS: [&str; 6] = ["not built", "not submitted", "in review", "available", "on hold", "refused"];
@@ -673,4 +677,320 @@ fn every_release_text_has_its_four_sections_and_names_what_was_not_tested() {
         assert!(problems.is_empty(), "{problems:#?}");
     }
     assert!(seen > 0, "packaging/release/ holds no release text");
+}
+
+// ---- no image tag is pushed twice ---------------------------------------------------------------------------------
+
+/// The name of the step of the release workflow that asks the registry for the three tags of the version.
+const TAG_STEP: &str = "The image tags do not exist yet";
+
+/// The text of one job of a workflow: from its `  <name>:` line to the next job.
+fn workflow_job<'a>(workflow: &'a str, name: &str) -> &'a str {
+    let start = workflow.find(&format!("\n  {name}:\n")).unwrap_or_else(|| panic!("the workflow has no job {name}")) + 1;
+    let rest = &workflow[start..];
+    let mut end = 0;
+    for (index, line) in rest.split_inclusive('\n').enumerate() {
+        let next_job = line.starts_with("  ") && !line.starts_with("   ") && line.trim_end().ends_with(':') && !line.trim().starts_with('#');
+        if index > 0 && next_job {
+            break;
+        }
+        end += line.len();
+    }
+    &rest[..end]
+}
+
+/// The lines of the step `name` of a job, without its first line. `None` when the job has no such step.
+fn step_of<'a>(job: &'a str, name: &str) -> Option<Vec<&'a str>> {
+    let mut lines = job.lines().skip_while(|line| line.trim() != format!("- name: {name}"));
+    lines.next()?;
+    Some(lines.take_while(|line| line.is_empty() || line.starts_with("        ")).collect())
+}
+
+/// The shell block under `run: |` of a step, without the indentation of the workflow.
+fn run_block(step: &[&str]) -> Option<String> {
+    let at = step.iter().position(|line| line.trim() == "run: |")?;
+    let block: Vec<&str> =
+        step[at + 1..].iter().take_while(|l| l.is_empty() || l.starts_with("          ")).map(|l| l.get(10..).unwrap_or("")).collect();
+    Some(format!("{}\n", block.join("\n").trim_end()))
+}
+
+fn tag_check_of(job: &str) -> String {
+    let job_text = workflow_job(RELEASE_WORKFLOW, job);
+    let step = step_of(job_text, TAG_STEP).unwrap_or_else(|| panic!("the job {job} has no step {TAG_STEP:?}"));
+    run_block(&step).unwrap_or_else(|| panic!("the step {TAG_STEP:?} of the job {job} runs no block"))
+}
+
+#[test]
+fn both_jobs_check_the_image_tags_with_the_same_text_before_anything_is_built_or_pushed() {
+    // The reader of the steps first, on strings.
+    let sample = "on:\njobs:\n  a:\n    steps:\n      - name: One\n        run: |\n          echo 1\n\n          echo 2\n      - name: Two\n        if: x\n        run: echo\n  b:\n    steps: []\n";
+    let job = workflow_job(sample, "a");
+    assert!(!job.contains("  b:"), "{job}");
+    assert_eq!(run_block(&step_of(job, "One").expect("a step")).as_deref(), Some("echo 1\n\necho 2\n"));
+    assert_eq!(run_block(&step_of(job, "Two").expect("a step")), None);
+    assert!(step_of(job, "Three").is_none());
+
+    let (early, late) = (tag_check_of("preflight"), tag_check_of("image-push"));
+    assert_eq!(early, late, "the two checks differ");
+
+    // Early: beside the check of the git tag, and under the same condition, which is none.
+    let preflight = workflow_job(RELEASE_WORKFLOW, "preflight");
+    for name in ["The tag does not exist yet", TAG_STEP] {
+        let step = step_of(preflight, name).unwrap_or_else(|| panic!("no step {name:?}"));
+        assert!(!step.iter().any(|l| l.trim_start().starts_with("if:")), "the step {name:?} has a condition");
+    }
+    let at = |job: &str, needle: &str| job.find(needle).unwrap_or_else(|| panic!("no {needle:?} in the job"));
+    assert!(at(preflight, "The tag does not exist yet") < at(preflight, TAG_STEP));
+    assert!(at(preflight, TAG_STEP) < at(preflight, "Install the pinned Rust toolchain"), "the check runs before anything is built");
+
+    // Late: after the sign-in, right before the first push.
+    let push = workflow_job(RELEASE_WORKFLOW, "image-push");
+    assert!(at(push, "docker login") < at(push, TAG_STEP) && at(push, TAG_STEP) < at(push, "docker push"));
+    let between = &push[at(push, TAG_STEP)..at(push, "docker push")];
+    assert_eq!(between.matches("- name: ").count(), 1, "another step stands between the check and the push: {between}");
+}
+
+/// A `curl` that answers from the environment and writes down what it was asked: the arguments, and what came on standard
+/// input when the arguments ask it to read a config from there.
+#[cfg(unix)]
+const FAKE_CURL: &str = r#"#!/bin/sh
+printf '%s\n' "ARGS $*" >>"$FAKE_LOG"
+url=
+config=
+previous=
+for arg in "$@"; do
+    case "$arg" in https://*) url=$arg ;; esac
+    [ "$previous" = --config ] && [ "$arg" = - ] && config=1
+    previous=$arg
+done
+[ -z "$config" ] || sed 's/^/STDIN /' >>"$FAKE_LOG"
+case "$url" in
+    https://ghcr.io/token\?*)
+        [ "$FAKE_TOKEN_EXIT" = 0 ] || exit "$FAKE_TOKEN_EXIT"
+        printf '%s' "$FAKE_TOKEN_BODY"
+        ;;
+    https://ghcr.io/v2/*)
+        [ "$FAKE_CURL_EXIT" = 0 ] || { printf '000'; exit "$FAKE_CURL_EXIT"; }
+        if [ "${url##*/}" = "$FAKE_TAG" ]; then printf '%s' "$FAKE_TAG_CODE"; else printf '%s' "$FAKE_CODE"; fi
+        ;;
+    *) exit 99 ;;
+esac
+"#;
+
+/// What the fake registry answers in one run.
+#[cfg(unix)]
+struct Answer {
+    token_exit: &'static str,
+    token_body: &'static str,
+    curl_exit: &'static str,
+    code: &'static str,
+    /// One tag that gets another code than the rest.
+    tag: &'static str,
+    tag_code: &'static str,
+}
+
+#[cfg(unix)]
+const FREE: Answer = Answer {
+    token_exit: "0",
+    token_body: r#"{"token":"c2FtcGxlLXB1bGwtdG9rZW4="}"#,
+    curl_exit: "0",
+    code: "404",
+    tag: "",
+    tag_code: "",
+};
+
+/// Run the block of the workflow with the fake `curl` in front on `PATH`: did it pass, what did it print, and what was
+/// `curl` asked.
+#[cfg(unix)]
+fn run_tag_check(block: &str, answer: &Answer) -> (bool, String, String) {
+    use std::os::unix::fs::PermissionsExt;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static RUN: AtomicUsize = AtomicUsize::new(0);
+
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("the clock is after 1970").as_nanos();
+    let dir = std::env::temp_dir().join(format!("holzwave-tags-{}-{}-{nanos}", std::process::id(), RUN.fetch_add(1, Ordering::Relaxed)));
+    std::fs::create_dir_all(&dir).expect("the scratch folder is created");
+    let curl = dir.join("curl");
+    std::fs::write(&curl, FAKE_CURL).expect("the fake curl is written");
+    std::fs::set_permissions(&curl, std::fs::Permissions::from_mode(0o755)).expect("the fake curl is executable");
+    let log = dir.join("log");
+    let path = format!("{}:{}", dir.display(), std::env::var("PATH").expect("PATH is set"));
+    // GitHub runs a `run:` block with `bash -e`.
+    let out = std::process::Command::new("bash")
+        .args(["-e", "-c", block])
+        .env("PATH", path)
+        .env("VERSION", "1.2.3")
+        .env("FAKE_LOG", &log)
+        .env("FAKE_TOKEN_EXIT", answer.token_exit)
+        .env("FAKE_TOKEN_BODY", answer.token_body)
+        .env("FAKE_CURL_EXIT", answer.curl_exit)
+        .env("FAKE_CODE", answer.code)
+        .env("FAKE_TAG", answer.tag)
+        .env("FAKE_TAG_CODE", answer.tag_code)
+        .output()
+        .expect("bash runs");
+    let asked = std::fs::read_to_string(&log).unwrap_or_default();
+    std::fs::remove_dir_all(&dir).expect("the scratch folder is removed");
+    let said = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    (out.status.success(), said, asked)
+}
+
+#[cfg(unix)]
+#[test]
+fn the_tag_check_passes_only_when_the_registry_says_not_found_for_all_three_tags() {
+    let block = tag_check_of("preflight");
+    let (passed, said, asked) = run_tag_check(&block, &FREE);
+    assert!(passed, "three times 404 did not pass: {said}");
+    assert!(!said.contains("c2FtcGxlLXB1bGwtdG9rZW4"), "the token is printed: {said}");
+
+    // What was asked: the token for a pull only, then the three tags, each over https with time limits.
+    let calls: Vec<&str> = asked.lines().filter(|l| l.starts_with("ARGS ")).collect();
+    assert_eq!(calls.len(), 4, "{asked}");
+    assert!(calls[0].ends_with("https://ghcr.io/token?service=ghcr.io&scope=repository:holzcloud/holzwave-server:pull"), "{}", calls[0]);
+    for (call, tag) in calls[1..].iter().zip(["1.2.3", "1.2.3-amd64", "1.2.3-arm64"]) {
+        assert!(call.ends_with(&format!("https://ghcr.io/v2/holzcloud/holzwave-server/manifests/{tag}")), "{call}");
+        for accept in ["application/vnd.oci.image.index.v1+json", "application/vnd.oci.image.manifest.v1+json"] {
+            assert!(call.contains(accept), "{call}");
+        }
+    }
+    for call in &calls {
+        for option in ["--proto =https", "--connect-timeout", "--max-time"] {
+            assert!(call.contains(option), "no {option}: {call}");
+        }
+        // The token goes in through standard input, never on the command line.
+        assert!(!call.contains("c2FtcGxlLXB1bGwtdG9rZW4") && !call.contains("Bearer"), "{call}");
+    }
+    assert_eq!(asked.matches("STDIN header = \"Authorization: Bearer c2FtcGxlLXB1bGwtdG9rZW4=\"").count(), 3, "{asked}");
+
+    // A tag that exists, whichever of the three it is, is named and stops the run.
+    for tag in ["1.2.3", "1.2.3-amd64", "1.2.3-arm64"] {
+        let (passed, said, _) = run_tag_check(&block, &Answer { tag, tag_code: "200", ..FREE });
+        assert!(!passed, "the tag {tag} exists and the check passed: {said}");
+        assert!(said.contains(&format!("::error::the image tag {tag} exists already")), "{said}");
+    }
+    // Every other answer stops the run and is named: an unclear answer is not a free tag.
+    for code in ["401", "403", "429", "500", "302", "000", "", "404404"] {
+        for (tag, answer) in [("1.2.3", Answer { code, ..FREE }), ("1.2.3-arm64", Answer { tag: "1.2.3-arm64", tag_code: code, ..FREE })] {
+            let (passed, said, _) = run_tag_check(&block, &answer);
+            assert!(!passed, "the answer {code:?} for {tag} passed: {said}");
+            assert!(said.contains("::error::") && said.contains(&format!("'{code}' for the tag {tag}")), "{code:?}: {said}");
+        }
+    }
+    // A token request that fails, one that answers no usable token, and a curl that fails.
+    for answer in [
+        Answer { token_exit: "22", ..FREE },
+        Answer { token_exit: "28", ..FREE },
+        Answer { token_body: "", ..FREE },
+        Answer { token_body: "not json", ..FREE },
+        Answer { token_body: r#"{"errors":[{"code":"DENIED"}]}"#, ..FREE },
+        Answer { token_body: r#"{"token":""}"#, ..FREE },
+        Answer { token_body: r#"{"token":"a\"\noutput = \"x"}"#, ..FREE },
+        Answer { curl_exit: "7", ..FREE },
+        Answer { curl_exit: "28", code: "404", ..FREE },
+    ] {
+        let (passed, said, _) = run_tag_check(&block, &answer);
+        assert!(!passed, "token exit {} body {:?} curl exit {} passed: {said}", answer.token_exit, answer.token_body, answer.curl_exit);
+        assert!(said.contains("::error::"), "no error line: {said}");
+    }
+}
+
+// ---- every check of an attestation is strict ----------------------------------------------------------------------
+
+const VERIFY: &str = "gh attestation verify";
+
+/// The commands `gh attestation verify ...` of a text, each as one line. In a fenced block, and in a text that is all
+/// shell (`shell`), a command is the rest of its line, with the continuation lines joined. In prose it is a code span,
+/// which may wrap. A mention that names the command and gives it no argument is not a command.
+fn verify_commands(text: &str, shell: bool) -> Vec<String> {
+    let mut commands = Vec::new();
+    let mut prose = String::new();
+    let mut code = String::new();
+    let mut fenced = false;
+    for line in text.lines() {
+        if !shell && line.trim_start().starts_with("```") {
+            fenced = !fenced;
+        } else if shell || fenced {
+            if !line.trim_start().starts_with('#') {
+                match line.strip_suffix('\\') {
+                    Some(head) => code.push_str(head),
+                    None => {
+                        code.push_str(line);
+                        code.push('\n');
+                    }
+                }
+            }
+        } else {
+            prose.push_str(line);
+            prose.push('\n');
+        }
+    }
+    let spans = flat(&prose);
+    let in_spans = spans.split('`').skip(1).step_by(2);
+    let in_code = code.lines().map(flat).collect::<Vec<_>>();
+    for piece in in_spans.map(str::to_owned).chain(in_code) {
+        for (at, _) in piece.match_indices(VERIFY) {
+            let command = &piece[at..];
+            if !command[VERIFY.len()..].trim().is_empty() {
+                commands.push(command.to_owned());
+            }
+        }
+    }
+    commands
+}
+
+/// Whether `command` names the signer workflow (in one of the two spellings) and the branch.
+fn is_strict(command: &str, signer: &str) -> bool {
+    let words = format!("{command} ");
+    words.contains(&format!(" --signer-workflow {signer} ")) && words.contains(" --source-ref refs/heads/main ")
+}
+
+#[test]
+fn every_documented_check_of_an_attestation_names_the_release_workflow_and_main() {
+    let signer = "holzcloud/holzWave/.github/workflows/release.yml";
+    // The matcher first, on strings.
+    let good = format!("gh attestation verify f --repo holzcloud/holzWave --signer-workflow {signer} --source-ref refs/heads/main");
+    assert!(is_strict(&good, signer));
+    assert!(!is_strict(&good.replace("release.yml", "checks.yml"), signer));
+    assert!(!is_strict(&good.replace("release.yml", "release.yml@x"), signer));
+    assert!(!is_strict(&good.replace("heads/main", "heads/maintenance"), signer));
+    assert!(!is_strict(&good.replace(" --source-ref refs/heads/main", ""), signer));
+    assert_eq!(verify_commands(&format!("Run `{good}`."), false), [good.clone()]);
+    assert_eq!(verify_commands(&format!("Run `{}`.", good.replace(" --", "\n--")), false), [good.clone()], "a wrapped span");
+    assert_eq!(verify_commands(&format!("```sh\n{}\n```\n", good.replace(" --repo", " \\\n  --repo")), false), [good.clone()]);
+    assert_eq!(verify_commands("```sh\ngh attestation verify f -R o/r\n```", false), ["gh attestation verify f -R o/r"]);
+    assert_eq!(verify_commands("  run: |\n    gh attestation verify \"$f\" \\\n      --repo r\n", true), ["gh attestation verify \"$f\" --repo r"]);
+    assert_eq!(verify_commands("# gh attestation verify f\n", true), Vec::<String>::new());
+    let named = "Check it with `gh attestation verify` of a file; `gh\nattestation verify` was run by hand, as gh attestation verify says.";
+    assert_eq!(verify_commands(named, false), Vec::<String>::new(), "prose that only names the command");
+    // Two commands, one strict: only the other is reported, also after a fenced block.
+    let mixed = format!("```sh\n{good}\n```\nand `gh attestation verify x --repo r`.");
+    assert_eq!(verify_commands(&mixed, false).iter().filter(|c| !is_strict(c, signer)).count(), 1);
+
+    // Then the files, with the number of commands each one has at least, so that a matcher that finds nothing fails.
+    let docs = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("docs").join("release-checklist.md");
+    let checklist = std::fs::read_to_string(&docs).unwrap_or_else(|error| panic!("{}: {error}", docs.display()));
+    let pages: [(&str, &str, usize); 7] = [
+        ("docs/install.md", INSTALL, 2),
+        ("docs/signing.md", SIGNING, 2),
+        ("docs/server.md", SERVER, 1),
+        ("docs/release-checklist.md", &checklist, 3),
+        ("packaging/release/notes.md", NOTES, 2),
+        ("docs/building.md", BUILDING, 0),
+        ("docs/distribution.md", PAGE, 0),
+    ];
+    for (name, text, at_least) in pages {
+        let commands = verify_commands(text, false);
+        assert!(commands.len() >= at_least, "{name}: {} commands found, not {at_least}", commands.len());
+        for command in commands {
+            assert!(is_strict(&command, signer), "{name}: {command:?} does not name the release workflow and main");
+        }
+    }
+    let in_workflow = verify_commands(RELEASE_WORKFLOW, true);
+    assert_eq!(in_workflow.len(), 1, "{in_workflow:?}");
+    assert!(is_strict(&in_workflow[0], "\"$GH_REPO/.github/workflows/release.yml\""), "{}", in_workflow[0]);
+
+    // The signing page says what the two options add.
+    for needle in ["`--signer-workflow`", "`--source-ref`", "from any branch"] {
+        assert!(flat(SIGNING).contains(needle), "docs/signing.md does not say {needle:?}");
+    }
 }

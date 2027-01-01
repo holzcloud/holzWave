@@ -13,6 +13,10 @@
 # and creates a DRAFT pre-release for the tag v<version> that the owner reads and publishes by hand. The tag is checked
 # absent first, and the notes of the draft come from packaging/release/notes.md and packaging/release/<version>.md.
 #
+# An image tag is never pushed twice: preflight, and the push job again right before it pushes, ask ghcr.io for the tags
+# <version>, <version>-amd64 and <version>-arm64 and stop unless the registry says "not found" for each. A package with
+# a new name has no pull token yet, so this check fails for it until its first push was made by hand.
+#
 # The token of every job reads only, except in the three jobs that must write: the OIDC token and attestations for the job
 # that attests, packages for the job that pushes the image, contents for the job that drafts. Each of those rights sits in
 # exactly one job, and none of those jobs runs code of this repository. Every action is owned by GitHub and pinned to a
@@ -26,7 +30,8 @@
 # The terminal engine (libghostty-vt) comes from holzWave's own script, scripts/engine.sh, in every job that builds Rust:
 # the macOS and Windows scripts build it themselves, the Linux scripts fetch and check its archives on the runner and build
 # it in the container, and the image builds it in its Dockerfile. No job downloads a prebuilt engine. This part has not run on
-# GitHub yet; perf/engine-1.1.0.md lists the jobs that first run in the next release run.
+# GitHub yet; perf/engine-1.1.0.md lists the jobs that first run in the next release run. The check of the image tags has not
+# run on GitHub either.
 name: release
 
 on:
@@ -83,6 +88,30 @@ jobs:
         run: |
           found=$(git ls-remote --tags origin "refs/tags/v$VERSION")
           [ -z "$found" ] || { echo "::error::the tag v$VERSION exists already: $found"; exit 1; }
+      - name: The image tags do not exist yet
+        run: |
+          set -euo pipefail
+          # An anonymous pull token and one question for each tag. Only "not found" means free: any other answer, and no answer, stops
+          # the run, so a released tag is never pushed a second time. The same text stands in the jobs preflight and image-push.
+          repo=holzcloud/holzwave-server
+          ask() { curl --silent --show-error --proto =https --tlsv1.2 --connect-timeout 10 --max-time 30 "$@"; }
+          answer=$(ask --fail "https://ghcr.io/token?service=ghcr.io&scope=repository:$repo:pull") || { echo "::error::the registry gave no pull token"; exit 1; }
+          token=$(jq -er '.token | strings' <<<"$answer") || { echo "::error::the answer of the registry holds no pull token"; exit 1; }
+          case "$token" in
+            '' | *[!A-Za-z0-9._~+/=-]*) echo "::error::the answer of the registry holds no usable pull token"; exit 1 ;;
+          esac
+          accept='application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json'
+          for tag in "$VERSION" "$VERSION-amd64" "$VERSION-arm64"; do
+            # The token goes to curl through a config on standard input, so that it is on no command line.
+            code=$(printf 'header = "Authorization: Bearer %s"\n' "$token" |
+              ask --head --output /dev/null --write-out '%{http_code}' --header "Accept: $accept" --config - "https://ghcr.io/v2/$repo/manifests/$tag") ||
+              { echo "::error::no answer from the registry: '${code:-}' for the tag $tag"; exit 1; }
+            case "$code" in
+              404) echo "the image tag $tag is free" ;;
+              200) echo "::error::the image tag $tag exists already: a released tag is never pushed again"; exit 1 ;;
+              *) echo "::error::the registry answered '$code' for the tag $tag: only 404 means free"; exit 1 ;;
+            esac
+          done
       - name: The release notes render (a missing release text fails here, before any build)
         run: |
           sums=$(mktemp)
@@ -429,6 +458,30 @@ jobs:
           done
       - name: Sign in to ghcr.io with the token of this run
         run: printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$REGISTRY_USER" --password-stdin
+      - name: The image tags do not exist yet
+        run: |
+          set -euo pipefail
+          # An anonymous pull token and one question for each tag. Only "not found" means free: any other answer, and no answer, stops
+          # the run, so a released tag is never pushed a second time. The same text stands in the jobs preflight and image-push.
+          repo=holzcloud/holzwave-server
+          ask() { curl --silent --show-error --proto =https --tlsv1.2 --connect-timeout 10 --max-time 30 "$@"; }
+          answer=$(ask --fail "https://ghcr.io/token?service=ghcr.io&scope=repository:$repo:pull") || { echo "::error::the registry gave no pull token"; exit 1; }
+          token=$(jq -er '.token | strings' <<<"$answer") || { echo "::error::the answer of the registry holds no pull token"; exit 1; }
+          case "$token" in
+            '' | *[!A-Za-z0-9._~+/=-]*) echo "::error::the answer of the registry holds no usable pull token"; exit 1 ;;
+          esac
+          accept='application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json'
+          for tag in "$VERSION" "$VERSION-amd64" "$VERSION-arm64"; do
+            # The token goes to curl through a config on standard input, so that it is on no command line.
+            code=$(printf 'header = "Authorization: Bearer %s"\n' "$token" |
+              ask --head --output /dev/null --write-out '%{http_code}' --header "Accept: $accept" --config - "https://ghcr.io/v2/$repo/manifests/$tag") ||
+              { echo "::error::no answer from the registry: '${code:-}' for the tag $tag"; exit 1; }
+            case "$code" in
+              404) echo "the image tag $tag is free" ;;
+              200) echo "::error::the image tag $tag exists already: a released tag is never pushed again"; exit 1 ;;
+              *) echo "::error::the registry answered '$code' for the tag $tag: only 404 means free"; exit 1 ;;
+            esac
+          done
       - name: Push the image of each architecture by version tag
         run: |
           for arch in amd64 arm64; do
@@ -574,7 +627,7 @@ jobs:
           sha256sum -c "holzWave_${VERSION}_SHA256SUMS.txt"
           for name in "${names[@]}" "holzWave_${VERSION}_SHA256SUMS.txt"; do
             gh attestation verify "$name" --bundle "holzWave_${VERSION}_attestation.jsonl" --repo "$GH_REPO" \
-              --signer-workflow "$GH_REPO/.github/workflows/release.yml" --source-digest "$GITHUB_SHA" --deny-self-hosted-runners
+              --signer-workflow "$GH_REPO/.github/workflows/release.yml" --source-ref refs/heads/main --source-digest "$GITHUB_SHA" --deny-self-hosted-runners
           done
       - name: Neither a release nor a draft exists for this tag
         run: |

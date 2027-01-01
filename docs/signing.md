@@ -33,8 +33,16 @@ controls (see [Check a Linux package](#check-a-linux-package)).
 
 From `0.0.1-beta4` on, the release workflow (`.github/workflows/release.yml`) makes a build provenance attestation for each package,
 for the list of checksums and for the server image. It is a statement, signed through GitHub for that one workflow run, that names
-the repository, the workflow, the run and the commit that built the file. `gh attestation verify <file> --repo holzcloud/holzWave`
-checks it; for the image, `gh attestation verify oci://ghcr.io/holzcloud/holzwave-server:<version> --repo holzcloud/holzWave`.
+the repository, the workflow, the run and the commit that built the file. These two commands check it, the first a file and
+the second the image:
+
+```sh
+gh attestation verify <file> --repo holzcloud/holzWave --signer-workflow holzcloud/holzWave/.github/workflows/release.yml --source-ref refs/heads/main
+gh attestation verify oci://ghcr.io/holzcloud/holzwave-server:<version> --repo holzcloud/holzWave --signer-workflow holzcloud/holzWave/.github/workflows/release.yml --source-ref refs/heads/main
+```
+
+`--signer-workflow` accepts only an attestation that the release workflow made, and `--source-ref` only one of a run from `main`.
+Without the two, a file that any workflow of the repository attested, from any branch, would pass.
 
 It says that the file is the one that run produced. It does not say that the code is safe, and it does not say that everything the
 build downloaded was clean: the Ubuntu packages that the Linux build image installs, for example, have no hash pin (the

@@ -156,8 +156,8 @@ workflow run and the commit that built the file. It is made by that run, not by 
 author's key. Check it with the GitHub CLI:
 
 ```sh
-gh attestation verify holzWave_0.0.2_x64-setup.exe --repo holzcloud/holzWave
-gh attestation verify oci://ghcr.io/holzcloud/holzwave-server:0.0.2 --repo holzcloud/holzWave
+gh attestation verify holzWave_0.0.2_x64-setup.exe --repo holzcloud/holzWave --signer-workflow holzcloud/holzWave/.github/workflows/release.yml --source-ref refs/heads/main
+gh attestation verify oci://ghcr.io/holzcloud/holzwave-server:0.0.2 --repo holzcloud/holzWave --signer-workflow holzcloud/holzWave/.github/workflows/release.yml --source-ref refs/heads/main
 ```
 
 The release also carries `holzWave_0.0.2_attestation.jsonl`, the attestation of the files, so that a file can be checked
