@@ -109,7 +109,14 @@ pub struct Opened {
     /// For text and Markdown the editor can open: the SHA-256 of the bytes that were read, as lowercase hex. What a
     /// save is checked against exactly, because `modified` has a resolution of one second. `None` for everything else.
     pub digest: Option<String>,
+    /// Where the path points when it is itself a symbolic link, as the link writes it: at most
+    /// [`crate::files::MAX_PATH`] bytes. A name the other side chose: for showing only. `None` for a path that is no link and
+    /// for a target that cannot be shown.
+    pub link_target: Option<String>,
 }
+
+/// Why [`Blocks::save_file`] leaves a symbolic link alone. The page knows the sentence.
+const IS_A_LINK: &str = "the file is a link, so it was not saved";
 
 /// What a save answers: when the file was changed now and the digest of the bytes that were written, so the next save
 /// is checked against what this one wrote.
@@ -318,7 +325,9 @@ impl Blocks {
         let entry = src.stat(path)?;
         let head = src.read_range(path, 0, SNIFF as u64)?;
         let class = classify(&entry.name, &head);
-        let mut opened = Opened { name: entry.name.clone(), size: entry.size, class: class.clone(), html: None, text: None, modified: entry.modified, digest: None };
+        let mut opened = Opened { name: entry.name.clone(), size: entry.size, class: class.clone(), html: None, text: None, modified: entry.modified, digest: None, link_target: None };
+        // A source that cannot answer does not keep the file from being shown.
+        opened.link_target = src.link(path).ok().flatten().and_then(|link| link.target);
         use crate::preview::Content;
         match class.content {
             Content::Markdown if entry.size <= crate::preview::MAX_MARKDOWN as u64 => {
@@ -396,6 +405,10 @@ impl Blocks {
     /// again and refused when its bytes differ, whatever the modification time says, so two edits within one second are
     /// caught and a touch without a change is not a conflict. Without one, `expected` (the change time) is compared as
     /// before; `None` for both overwrites whatever is there. A file that does not exist yet has nothing to conflict with.
+    ///
+    /// A path that is itself a symbolic link is refused, whatever it points to: the new file would take the place of the
+    /// link. It is not written through the link either, because the person saw the name of the link and not of its target.
+    /// A source that cannot say whether it is one saves as for a plain file.
     pub fn save_file(
         &self,
         connections: &Connections,
@@ -414,6 +427,9 @@ impl Blocks {
             }
         }
         let src = self.source(connections, source)?;
+        if let Ok(Some(_)) = src.link(path) {
+            return Err(Error::Refused(IS_A_LINK.into()));
+        }
         let conflict = || Error::Unsupported("the file changed on disk since it was opened; save again to overwrite it".into());
         if let Some(digest) = expected_digest {
             if let Ok(now) = src.stat(path) {
@@ -945,6 +961,101 @@ mod tests {
         fs::write(&p, vec![b'x'; usize::try_from(EDIT_LIMIT).unwrap() + 1]).unwrap();
         let err = blocks.save_file(&conns, LOCAL, path, "mine", opened.modified, opened.digest.as_deref()).unwrap_err().to_string();
         assert!(err.contains(CONFLICT), "{err}");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_save_through_a_link_is_refused_and_changes_nothing() {
+        use std::os::unix::fs::symlink;
+        let (d, blocks, conns) = setup("save-link");
+        let files = d.join("files");
+        fs::create_dir_all(files.join("folder")).unwrap();
+        fs::write(files.join("real.txt"), "old").unwrap();
+        symlink("real.txt", files.join("link")).unwrap();
+        symlink("nowhere", files.join("dangling")).unwrap();
+        symlink("folder", files.join("dir-link")).unwrap();
+        let names = || fs::read_dir(&files).unwrap().count();
+        let before = names();
+        let save = |path: &str, digest: Option<&str>| blocks.save_file(&conns, LOCAL, files.join(path).to_str().unwrap(), "new", None, digest);
+
+        // With a digest that no longer fits too: what the person reads is that it is a link.
+        let stale = sha256_hex(b"something else");
+        for (name, target) in [("link", "real.txt"), ("dangling", "nowhere"), ("dir-link", "folder")] {
+            for digest in [None, Some(stale.as_str())] {
+                let refused = save(name, digest).unwrap_err().to_string();
+                assert_eq!(refused, "the file is a link, so it was not saved", "{name}");
+            }
+            assert_eq!(fs::read_link(files.join(name)).unwrap(), Path::new(target), "{name}");
+        }
+        assert_eq!(fs::read_to_string(files.join("real.txt")).unwrap(), "old");
+        assert_eq!(names(), before, "no temporary file");
+        assert!(save("real.txt", Some(&stale)).unwrap_err().to_string().contains(CONFLICT), "a plain file keeps its own check");
+
+        // A plain file in a folder that is a link, and a new file.
+        fs::write(files.join("folder/a.txt"), "a").unwrap();
+        save("dir-link/a.txt", None).unwrap();
+        save("dir-link/fresh.txt", None).unwrap();
+        assert_eq!(fs::read_to_string(files.join("folder/a.txt")).unwrap(), "new");
+        assert_eq!(fs::read_to_string(files.join("folder/fresh.txt")).unwrap(), "new");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_opened_link_says_where_it_points_as_it_is_written() {
+        use std::os::unix::fs::symlink;
+        let (d, blocks, conns) = setup("open-link");
+        fs::write(d.join("real.txt"), "text").unwrap();
+        symlink("./real.txt", d.join("link")).unwrap();
+        let open = |name: &str| blocks.open(&conns, LOCAL, d.join(name).to_str().unwrap()).unwrap();
+        let opened = open("link");
+        assert_eq!((opened.text.as_deref(), opened.link_target.as_deref()), (Some("text"), Some("./real.txt")));
+        assert_eq!(serde_json::to_value(open("real.txt")).unwrap()["link_target"], serde_json::Value::Null, "the member is always there");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// Says that every path is a link whose target cannot be shown.
+    struct LinkWithoutATarget(LocalSource);
+
+    impl FileSource for LinkWithoutATarget {
+        fn label(&self) -> String {
+            self.0.label()
+        }
+        fn home(&self) -> Result<String> {
+            self.0.home()
+        }
+        fn list(&self, path: &str) -> Result<Listing> {
+            self.0.list(path)
+        }
+        fn stat(&self, path: &str) -> Result<Entry> {
+            self.0.stat(path)
+        }
+        fn link(&self, _path: &str) -> Result<Option<crate::files::Link>> {
+            Ok(Some(crate::files::Link { target: None }))
+        }
+        fn read(&self, path: &str, limit: u64) -> Result<Vec<u8>> {
+            self.0.read(path, limit)
+        }
+        fn read_range(&self, path: &str, offset: u64, len: u64) -> Result<Vec<u8>> {
+            self.0.read_range(path, offset, len)
+        }
+        fn write(&self, path: &str, bytes: &[u8]) -> Result<()> {
+            self.0.write(path, bytes)
+        }
+    }
+
+    #[test]
+    fn a_link_whose_target_cannot_be_shown_is_refused_all_the_same() {
+        let (d, blocks, conns) = setup("link-no-target");
+        let p = d.join("f.txt");
+        fs::write(&p, "old").unwrap();
+        blocks.inject_local(Arc::new(LinkWithoutATarget(LocalSource::new(None))));
+        let path = p.to_str().unwrap();
+        assert_eq!(blocks.open(&conns, LOCAL, path).unwrap().link_target, None);
+        let refused = blocks.save_file(&conns, LOCAL, path, "new", None, None).unwrap_err().to_string();
+        assert_eq!(refused, "the file is a link, so it was not saved");
+        assert_eq!(fs::read_to_string(&p).unwrap(), "old");
         let _ = fs::remove_dir_all(&d);
     }
 

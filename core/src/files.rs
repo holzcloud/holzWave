@@ -67,6 +67,20 @@ pub struct Listing {
     pub truncated: bool,
 }
 
+/// A path that is itself a symbolic link.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Link {
+    /// Where it points, as the link writes it. `None` when that is not text, is longer than [`MAX_PATH`] or could not be read.
+    pub target: Option<String>,
+}
+
+impl Link {
+    /// The link that writes `target`; `None` is a target that could not be read.
+    fn to(target: Option<Vec<u8>>) -> Self {
+        Self { target: target.filter(|bytes| bytes.len() <= MAX_PATH).and_then(|bytes| String::from_utf8(bytes).ok()) }
+    }
+}
+
 pub trait FileSource: Send + Sync {
     /// A name for the source in the UI: `This computer`, or the connection's name.
     fn label(&self) -> String;
@@ -75,6 +89,11 @@ pub trait FileSource: Send + Sync {
     fn list(&self, path: &str) -> Result<Listing>;
     /// The entry at `path` (following links).
     fn stat(&self, path: &str) -> Result<Entry>;
+    /// The link that stands at `path`, `None` when what stands there is no link. Only the last part of the path is asked
+    /// about: a folder on the way may be a link. A source that does not say otherwise has no links.
+    fn link(&self, _path: &str) -> Result<Option<Link>> {
+        Ok(None)
+    }
     /// The first `limit` bytes of the file; an error when the file is larger and `limit` is the caller's cap.
     fn read(&self, path: &str, limit: u64) -> Result<Vec<u8>>;
     /// `len` bytes from `offset`, fewer at the end of the file. For video and large files read in pieces.
@@ -212,6 +231,14 @@ impl FileSource for LocalSource {
             std::io::ErrorKind::NotFound => Error::Unsupported(format!("no such file: {path}")),
             _ => Error::Io(e),
         })
+    }
+
+    fn link(&self, path: &str) -> Result<Option<Link>> {
+        let p = self.resolve(path)?;
+        if !fs::symlink_metadata(&p)?.file_type().is_symlink() {
+            return Ok(None);
+        }
+        Ok(Some(Link::to(fs::read_link(&p).ok().and_then(|target| target.into_os_string().into_string().ok()).map(String::into_bytes))))
     }
 
     fn read(&self, path: &str, limit: u64) -> Result<Vec<u8>> {
@@ -452,6 +479,21 @@ impl FileSource for SftpSource {
             size: meta.len(),
             modified: meta.modified().ok().and_then(secs),
             name: base,
+        })
+    }
+
+    fn link(&self, path: &str) -> Result<Option<Link>> {
+        bad(path)?;
+        let path = path.to_owned();
+        self.run(|c| {
+            let path = path.clone();
+            async move {
+                if c.symlink_metadata(path.clone()).await?.file_type() != FileType::Symlink {
+                    return Ok(None);
+                }
+                // It is a link, whatever the server says about where it points.
+                Ok(Some(Link::to(c.read_link(path).await.ok().map(|target| target.into_bytes()))))
+            }
         })
     }
 
@@ -797,6 +839,15 @@ mod tests {
     }
 
     #[test]
+    fn a_target_of_a_link_is_bounded_text() {
+        let target = |bytes: Vec<u8>| Link::to(Some(bytes)).target;
+        assert_eq!(target(vec![b'a'; MAX_PATH]), Some("a".repeat(MAX_PATH)));
+        assert_eq!(target(vec![b'a'; MAX_PATH + 1]), None);
+        assert_eq!(target(vec![b'a', 0xff]), None, "not text");
+        assert_eq!(Link::to(None).target, None);
+    }
+
+    #[test]
     fn the_parent_of_a_path() {
         assert_eq!(parent_of("/a/b"), Some("/a".into()));
         assert_eq!(parent_of("/a"), Some("/".into()));
@@ -836,6 +887,10 @@ mod sftp_tests {
         fail_into_place: AtomicBool,
         /// Moving a `.holzwave-old` file back fails.
         fail_restore: AtomicBool,
+        /// The server does not answer what a path itself is (`lstat`).
+        no_lstat: AtomicBool,
+        /// The server does not answer where a link points (`readlink`).
+        no_readlink: AtomicBool,
     }
 
     /// The faults of the server and the log of what it was asked, shared with the test.
@@ -972,7 +1027,18 @@ mod sftp_tests {
             Ok(Attrs { id, attrs: FileAttributes::from(&meta) })
         }
 
+        async fn readlink(&mut self, id: u32, path: String) -> std::result::Result<Name, Self::Error> {
+            if self.shared.faults.no_readlink.load(Ordering::SeqCst) {
+                return Err(StatusCode::OpUnsupported);
+            }
+            let target = std::fs::read_link(&path).map_err(|e| io_status(&e))?;
+            Ok(Name { id, files: vec![File::dummy(target.to_string_lossy().into_owned())] })
+        }
+
         async fn lstat(&mut self, id: u32, path: String) -> std::result::Result<Attrs, Self::Error> {
+            if self.shared.faults.no_lstat.load(Ordering::SeqCst) {
+                return Err(StatusCode::OpUnsupported);
+            }
             let meta = std::fs::symlink_metadata(&path).map_err(|e| io_status(&e))?;
             Ok(Attrs { id, attrs: FileAttributes::from(&meta) })
         }
@@ -1184,6 +1250,78 @@ mod sftp_tests {
         let mut names: Vec<_> = fs::read_dir(d).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
         names.sort();
         names
+    }
+
+    /// The editor on the files of `server`, as the app puts them together.
+    #[cfg(unix)]
+    fn editor(server: &Served, d: &Path) -> (crate::blocks::Blocks, crate::connections::Connections) {
+        let store = Arc::new(crate::secrets::MemoryStore::default());
+        let (conns, _) = crate::connections::Connections::load(&d.join("data"), store, None, &[]);
+        let blocks = crate::blocks::Blocks::load(&d.join("data"), None, &[]);
+        blocks.inject_source("web", conns.generation(), Arc::new(source(server)));
+        (blocks, conns)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_save_over_sftp_through_a_link_is_refused_and_changes_nothing() {
+        use std::os::unix::fs::symlink;
+        let d = scratch("save-link");
+        let files = d.join("files");
+        fs::create_dir_all(files.join("folder")).unwrap();
+        fs::write(files.join("real.txt"), "old").unwrap();
+        symlink("real.txt", files.join("link")).unwrap();
+        symlink("nowhere", files.join("dangling")).unwrap();
+        symlink("folder", files.join("dir-link")).unwrap();
+        let before = names(&files);
+        let (server, shared) = serve_shared();
+        let (blocks, conns) = editor(&server, &d);
+        let save = |path: &Path, text: &str| blocks.save_file(&conns, "web", path.to_str().unwrap(), text, None, None);
+
+        for (name, target) in [("link", "real.txt"), ("dangling", "nowhere"), ("dir-link", "folder")] {
+            let refused = save(&files.join(name), "new").unwrap_err().to_string();
+            assert_eq!(refused, "the file is a link, so it was not saved", "{name}");
+            assert_eq!(fs::read_link(files.join(name)).unwrap(), Path::new(target), "{name}");
+        }
+        assert_eq!(fs::read_to_string(files.join("real.txt")).unwrap(), "old");
+        assert_eq!(names(&files), before, "no temporary file");
+        assert!(moves(&shared).is_empty());
+
+        // The editor is told where the link points, as the link writes it.
+        let open = |name: &str| blocks.open(&conns, "web", files.join(name).to_str().unwrap()).unwrap();
+        let opened = open("link");
+        assert_eq!((opened.text.as_deref(), opened.link_target.as_deref()), (Some("old"), Some("real.txt")));
+        assert_eq!(open("real.txt").link_target, None);
+
+        // A server that says it is a link and not where to: refused all the same.
+        shared.on(&shared.faults.no_readlink);
+        assert_eq!(save(&files.join("link"), "new").unwrap_err().to_string(), "the file is a link, so it was not saved");
+        assert_eq!(open("link").link_target, None);
+
+        // A plain file in a folder that is a link, and a new file.
+        fs::write(files.join("folder/a.txt"), "a").unwrap();
+        save(&files.join("dir-link/a.txt"), "b").unwrap();
+        save(&files.join("dir-link/new.txt"), "n").unwrap();
+        assert_eq!(fs::read_to_string(files.join("folder/a.txt")).unwrap(), "b");
+        assert_eq!(fs::read_to_string(files.join("folder/new.txt")).unwrap(), "n");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_server_that_does_not_answer_lstat_still_opens_and_saves() {
+        let d = scratch("save-no-lstat");
+        let p = d.join("f.txt");
+        fs::write(&p, "old").unwrap();
+        let (server, shared) = serve_shared();
+        shared.on(&shared.faults.no_lstat);
+        let (blocks, conns) = editor(&server, &d);
+        let path = p.to_str().unwrap();
+        let opened = blocks.open(&conns, "web", path).unwrap();
+        assert_eq!(opened.link_target, None);
+        blocks.save_file(&conns, "web", path, "new", opened.modified, opened.digest.as_deref()).unwrap();
+        assert_eq!(fs::read_to_string(&p).unwrap(), "new");
+        let _ = fs::remove_dir_all(&d);
     }
 
     /// The operations of the log that move or remove a file, in order.
