@@ -450,6 +450,14 @@ async function choose(page, name, label) {
   await page.getByRole("menuitem", { name: label, exact: true }).click();
 }
 
+/** Press the button of the question `Disable NAME?`, with the box ticked when asked for. */
+async function answerDisable(page, name, tick = false) {
+  const asking = page.getByRole("dialog", { name: `Disable ${name}?`, exact: true });
+  await asking.waitFor();
+  if (tick) await asking.getByRole("checkbox", { name: "Also remove devices", exact: true }).check();
+  await asking.getByRole("button", { name: "Disable", exact: true }).click();
+}
+
 /** Every control of the layers on screen, as `role:name`: a button, a radio or a menu entry. */
 const controlsOf = (page) =>
   page.evaluate(() =>
@@ -567,6 +575,7 @@ export async function second({ page, url }) {
     await page.keyboard.press("Escape");
 
     await choose(page, "Ben Ito", "Disable");
+    await answerDisable(page, "Ben Ito");
     await confirmWith(page, STEP_PW);
     await page.waitForFunction(() => document.querySelector('.people tr[data-id="a2"] .ppl-word')?.textContent === "disabled");
     assert.equal(await wordOf("Ben Ito"), "disabled");
@@ -638,6 +647,67 @@ export async function second({ page, url }) {
     await clean(page, server, [STEP_PW], "the questions");
   }
 
+  // ---- Disable asks first, with the box `Also remove devices`: never ticked at first, and one member when ticked -------------------------
+  {
+    const device = (id, username, name) => ({ id, name, platform: "linux", created_at: iso(900), last_seen: iso(60), expires_at: iso(-9e6), username, display_name: name });
+    const state = people({ devices: [device(1, "ben", "Ben's phone"), device(2, "eli", "Eli's phone")] });
+    const server = await openPeople(page, url, state, [
+      {
+        method: "POST",
+        path: "/api/admin/accounts/a2/disable",
+        reply: (request, n) => {
+          if (n === 0) return STEP;
+          find(state, "a2").state = "disabled";
+          state.devices = state.devices.filter((d) => d.username !== "ben");
+          return { status: 204 };
+        },
+      },
+      { method: "POST", path: "/api/admin/accounts/a5/disable", ...{ reply: () => ((find(state, "a5").state = "disabled"), { status: 204 }) } },
+      stepUpRoute,
+    ]);
+    await page.waitForSelector('.people [data-group="devices"] .dev-row');
+    const asking = page.getByRole("dialog", { name: "Disable Ben Ito?", exact: true });
+    const tick = asking.getByRole("checkbox", { name: "Also remove devices", exact: true });
+    await choose(page, "Ben Ito", "Disable");
+    await asking.waitFor();
+    assert.equal(await asking.locator(".ppl-ask-text").textContent(), "They can no longer sign in and their terminals stop. Their files and saved passwords stay.");
+    assert.equal(await focusedName(page), "Cancel", "the safe button has the focus");
+    assert.equal(await tick.isChecked(), false, "not ticked at first");
+    assert.equal(await tick.evaluate((t) => document.getElementById(t.getAttribute("aria-describedby")).textContent), "Their devices work again after Enable unless you tick this.");
+    assert.equal(await asking.getByRole("button", { name: "Disable", exact: true }).getAttribute("data-armed"), "true");
+    // A press on the words ticks it; Enter on it neither changes it nor sends anything.
+    await asking.getByText("Also remove devices", { exact: true }).click();
+    await tick.focus();
+    await page.keyboard.press("Enter");
+    assert.equal(await tick.isChecked(), true);
+    assert.equal(await asking.count(), 1);
+    const height = await asking.locator(".ppl-chk").evaluate((n) => n.getBoundingClientRect().height);
+    assert.ok(height >= 28, `the label is the target: ${height}`);
+    await asking.getByRole("button", { name: "Cancel", exact: true }).click();
+    await asking.waitFor({ state: "detached" });
+    assert.equal(server.count("POST", "/api/admin/accounts/a2/disable"), 0, "Cancel sends nothing");
+    await choose(page, "Ben Ito", "Disable");
+    await asking.waitFor();
+    assert.equal(await tick.isChecked(), false, "the question that opens again has forgotten the tick");
+    await page.keyboard.press("Escape");
+    await asking.waitFor({ state: "detached" });
+    // With the tick: the member, also when the change is repeated after the confirmation, and the devices are read again.
+    await choose(page, "Ben Ito", "Disable");
+    await answerDisable(page, "Ben Ito", true);
+    await confirmWith(page, STEP_PW);
+    await page.waitForFunction(() => document.querySelectorAll('.people [data-group="devices"] .dev-row').length === 1);
+    assert.deepEqual(server.requests("POST", "/api/admin/accounts/a2/disable").map((r) => r.json), [{ devices: true }, { devices: true }]);
+    assert.equal(server.count("GET", "/api/admin/devices"), 2);
+    assert.equal(await focusedName(page), "Actions for Ben Ito");
+    // Without it: no member, and the list of the devices is left alone.
+    await choose(page, "Eli Sato", "Disable");
+    await answerDisable(page, "Eli Sato");
+    await page.waitForFunction(() => document.querySelector('.people tr[data-id="a5"] .ppl-word')?.textContent === "disabled");
+    assert.deepEqual(server.requests("POST", "/api/admin/accounts/a5/disable").map((r) => r.json), [{}]);
+    assert.equal(server.count("GET", "/api/admin/devices"), 2);
+    await clean(page, server, [STEP_PW], "the question of Disable");
+  }
+
   // ---- a hostile name is text in the menu and in the question --------------------------------------------------------------------------
   {
     const evil = `<img src=x onerror="window.__pwned=1">`;
@@ -672,12 +742,13 @@ export async function second({ page, url }) {
     assert.equal(await page.getByRole("menuitem", { name: "Reset secrets", exact: true }).getAttribute("aria-disabled"), null);
     // Playwright counts aria-disabled as not enabled, so the press is forced.
     for (const label of ["Delete", "Make member", "Disable"]) await page.getByRole("menuitem", { name: label, exact: true }).click({ force: true });
-    assert.equal(await page.getByRole("dialog", { name: /^Delete / }).count(), 0, "no question for an entry that is held back");
+    assert.equal(await page.getByRole("dialog", { name: /^(Delete|Disable) / }).count(), 0, "no question for an entry that is held back");
     assert.equal(server.log.filter((l) => l.method !== "GET").length, 0, "no request for an entry that is held back");
     assert.equal(await menuOpen(page).count(), 1, "the menu stays open");
     await page.keyboard.press("Escape");
     // A race: the server refuses because another administrator acted at the same moment. The sentence, and the list as it was.
     await choose(page, "Eli Sato", "Disable");
+    await answerDisable(page, "Eli Sato");
     await page.waitForFunction(() => document.querySelector(".people .set-status")?.textContent !== "");
     assert.equal(await statusLine(page), ONE_ADMIN);
     assert.equal(await page.locator(".people tbody tr").count(), 6, "the list is as it was");
@@ -700,6 +771,7 @@ export async function second({ page, url }) {
     ]);
     // 404: the person is gone: the list is read again and there is no sentence.
     await choose(page, "Ben Ito", "Disable");
+    await answerDisable(page, "Ben Ito");
     await page.waitForFunction(() => true);
     while (server.count("GET", "/api/admin/accounts") < 2) await page.waitForTimeout(25);
     assert.equal(await statusLine(page), "");
@@ -731,6 +803,7 @@ export async function second({ page, url }) {
     const state = people();
     const server = await openPeople(page, url, state, [{ method: "POST", path: "/api/admin/accounts/a2/disable", status: 403, body: { code: "forbidden" } }]);
     await choose(page, "Ben Ito", "Disable");
+    await answerDisable(page, "Ben Ito");
     await page.waitForFunction(() => document.querySelector(".people .set-status")?.textContent !== "");
     assert.equal(await statusLine(page), ADMIN_ONLY);
     assert.equal(await page.locator(".people tbody tr:visible").count(), 0, "the table is gone");
@@ -773,6 +846,10 @@ export async function second({ page, url }) {
     await page.getByRole("dialog", { name: "Delete Chris Roy?" }).waitFor();
     await take();
     await page.keyboard.press("Escape");
+    await choose(page, "Chris Roy", "Disable");
+    await page.getByRole("dialog", { name: "Disable Chris Roy?" }).waitFor();
+    await take();
+    await page.keyboard.press("Escape");
     await choose(page, "Chris Roy", "Reset secrets");
     await page.getByRole("dialog", { name: "Reset secrets of Chris Roy?" }).waitFor();
     await take();
@@ -795,7 +872,9 @@ export async function second({ page, url }) {
         "button:Copy link",
         "button:Create link",
         "button:Delete",
+        "button:Disable",
         "button:Done",
+        "checkbox:Also remove devices",
         "button:Invite",
         "button:Reset secrets",
         "menuitem:Delete",

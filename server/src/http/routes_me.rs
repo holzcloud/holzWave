@@ -311,7 +311,7 @@ fn text_member(value: Option<Value>, field: &'static str) -> Result<Zeroizing<St
 }
 
 /// The choice `devices` of a body: whether the devices go too. An absent member is no; anything but a boolean names itself.
-fn devices_member(value: Option<Value>) -> Result<bool, Refusal> {
+pub(super) fn devices_member(value: Option<Value>) -> Result<bool, Refusal> {
     match value {
         None => Ok(false),
         Some(Value::Bool(devices)) => Ok(devices),

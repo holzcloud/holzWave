@@ -47,6 +47,10 @@ await runTest("people", {}, async ({ harness, open }) => {
   // ---- disable and enable ------------------------------------------------------------------------------------------------------
   await openMenu(page, omar.username);
   await page.getByRole("menuitem", { name: "Disable" }).click();
+  const disabling = page.getByRole("dialog", { name: `Disable ${listed[omar.username].name}?` });
+  await disabling.waitFor();
+  equal(await disabling.getByRole("checkbox", { name: "Also remove devices" }).isChecked(), false, "the box is not ticked at first");
+  await disabling.getByRole("button", { name: "Disable", exact: true }).click();
   await poll(async () => ((await personFacts(page, omar.username)).state === "disabled" ? true : undefined), "the list shows omar as disabled");
   const disabledMenu = (await openMenu(page, omar.username)).out.map((e) => e.label);
   check(disabledMenu.includes("Enable") && !disabledMenu.includes("Disable"), `the menu of a disabled person offers Enable (${disabledMenu.join(", ")})`);

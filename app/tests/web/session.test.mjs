@@ -30,6 +30,7 @@ await runTest("session", {}, async ({ harness, open }) => {
   await openPeople(adminPage);
   await openMenu(adminPage, dana.username);
   await adminPage.getByRole("menuitem", { name: "Disable" }).click();
+  await adminPage.getByRole("dialog", { name: /^Disable / }).getByRole("button", { name: "Disable", exact: true }).click();
   const started = Date.now();
   await confirmItsYou(adminPage, admin);
   await marker.waitFor({ timeout: (LAYER_LIMIT_S + 5) * 1000 });

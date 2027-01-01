@@ -246,7 +246,7 @@ test("menuFor: only Reset secrets and Delete are drawn in the danger style, and 
   assert.deepEqual(entries.slice(-2).map((e) => e.id), ["reset", "delete"]);
 });
 
-test("confirmFor: Delete and Reset secrets name the person and say what is lost; every other entry gives null", () => {
+test("confirmFor: Disable, Delete and Reset secrets name the person and say what is lost; every other entry gives null", () => {
   const del = confirmFor("delete", "Ben Ito");
   assert.equal(del.title, "Delete Ben Ito?");
   assert.equal(del.button, "Delete");
@@ -255,7 +255,13 @@ test("confirmFor: Delete and Reset secrets name the person and say what is lost;
   assert.equal(reset.title, "Reset secrets of Ben Ito?");
   assert.equal(reset.button, "Reset secrets");
   assert.equal(reset.text, "Their saved passwords and keys are deleted. Their account, layout and history stay.");
-  for (const entry of ["role", "disable", "enable", "unlock", "", "constructor"]) assert.equal(confirmFor(entry, "Ben"), null, entry);
+  const disable = confirmFor("disable", "Ben Ito");
+  assert.equal(disable.title, "Disable Ben Ito?");
+  assert.equal(disable.button, "Disable");
+  assert.equal(disable.text, "They can no longer sign in and their terminals stop. Their files and saved passwords stay.");
+  assert.deepEqual(disable.choice, { label: "Also remove devices", line: "Their devices work again after Enable unless you tick this." });
+  for (const other of [del, reset]) assert.equal(other.choice, undefined, "only Disable has a box");
+  for (const entry of ["role", "enable", "unlock", "", "constructor"]) assert.equal(confirmFor(entry, "Ben"), null, entry);
   assert.equal(confirmFor("delete", "<img src=x>").title, "Delete <img src=x>?", "a name is text, whatever it holds");
 });
 
@@ -266,6 +272,9 @@ test("requestFor: the path and the body of each entry, with an id that is a path
   for (const [entry, word] of [["disable", "disable"], ["enable", "enable"], ["unlock", "unlock-signin"], ["reset", "reset-secrets"]]) {
     assert.deepEqual(requestFor(entry, rowOf()), { method: "POST", path: `/api/admin/accounts/a1/${word}`, body: {} }, entry);
   }
+  assert.deepEqual(requestFor("disable", rowOf(), true), { method: "POST", path: "/api/admin/accounts/a1/disable", body: { devices: true } });
+  assert.deepEqual(requestFor("disable", rowOf(), false).body, {});
+  assert.deepEqual(requestFor("enable", rowOf(), true).body, {}, "no other entry has the choice");
   assert.deepEqual(requestFor("delete", rowOf()), { method: "DELETE", path: "/api/admin/accounts/a1" });
 });
 

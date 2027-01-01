@@ -4,7 +4,7 @@
 // account: the role, disable and enable, lift a sign-in lock-out, reset the secrets and delete. It shows a name, a role, a state and
 // the last sign-in of each person, and nothing else of anyone: no secret, no terminal, no command, no layout, and no control that
 // suggests it. Every change goes through `withStepUp`, so a refusal that asks for a recent sign-in shows `Confirm it is you` once
-// and the change is repeated once. `Delete` and `Reset secrets` ask first, and the last active administrator cannot be demoted,
+// and the change is repeated once. `Disable`, `Delete` and `Reset secrets` ask first, and the last active administrator cannot be demoted,
 // disabled or deleted from the menu.
 //
 // The invitation link is a secret that is shown once. It stands in one element only, put there with `textContent`, and that element
@@ -440,12 +440,12 @@ export async function openPeople(): Promise<void> {
   }
 
   /** Send the change of an entry. While it is on its way the entries of the open menu are disabled. */
-  async function send(entry: Entry, row: Row, inMenu: boolean): Promise<Result<unknown>> {
+  async function send(entry: Entry, row: Row, inMenu: boolean, chosen = false): Promise<Result<unknown>> {
     busy = true;
     box.setAttribute("aria-busy", "true");
     say("");
     if (inMenu) for (const item of menu?.node.querySelectorAll("button") ?? []) item.disabled = true;
-    const request = requestFor(entry.id, row);
+    const request = requestFor(entry.id, row, chosen);
     const r = await change(() => http(request.method, request.path, request.body));
     busy = false;
     box.removeAttribute("aria-busy");
@@ -472,7 +472,7 @@ export async function openPeople(): Promise<void> {
     refocus(row.id);
   }
 
-  // ---- the question of `Delete` and `Reset secrets` -----------------------------------------------------------------------
+  // ---- the question of `Disable`, `Delete` and `Reset secrets` -----------------------------------------------------------------------
 
   async function openAsk(ask: Confirmation, entry: Entry, row: Row, button: HTMLButtonElement): Promise<void> {
     if (endAsk !== null) return;
@@ -497,6 +497,17 @@ export async function openPeople(): Promise<void> {
     heading.id = "ppl-ask-title";
     heading.textContent = ask.title;
     el("p", "ppl-ask-text", asking.box).textContent = ask.text;
+    let tick: HTMLInputElement | null = null;
+    if (ask.choice !== undefined) {
+      const label = el("label", "ppl-chk", asking.box);
+      tick = el("input", "", label);
+      tick.type = "checkbox";
+      el("span", "", label).textContent = ask.choice.label;
+      const line = el("p", "ppl-chk-line", asking.box);
+      line.id = "ppl-ask-line";
+      line.textContent = ask.choice.line;
+      tick.setAttribute("aria-describedby", line.id);
+    }
     const buttons = el("div", "dlg-actions", asking.box);
     const cancel = el("button", "web-btn", buttons);
     cancel.type = "button";
@@ -512,13 +523,17 @@ export async function openPeople(): Promise<void> {
       working = true;
       cancel.disabled = true;
       go.disabled = true;
+      const chosen = tick?.checked === true;
+      if (tick !== null) tick.disabled = true;
       void (async () => {
-        const r = await send(entry, row, false);
+        const r = await send(entry, row, false, chosen);
         working = false;
         closed = true;
         endAsk = null;
         asking.close();
         await after(r, row);
+        // The devices went with the change: their list is read again.
+        if (r.ok && chosen && dialogOpen) await devices.load();
       })();
     });
     cancel.focus();

@@ -410,7 +410,12 @@ impl Accounts {
                 event = event.detail(*key, *value);
             }
         }
-        if self.audit.record(&event).is_err() {
+        self.record(&event, action);
+    }
+
+    /// Writes one line; one that cannot be written is logged by the name of its action.
+    fn record(&self, event: &Event, action: Action) {
+        if self.audit.record(event).is_err() {
             log::event(Level::Error, "accounts.audit_failed", &[("action", action.as_str())]);
         }
     }
@@ -894,15 +899,30 @@ impl Accounts {
         result
     }
 
-    /// Disables an account and ends all its sessions. The observer is told after the commit. Disabling the last active
-    /// administrator is [`AccountError::LastAdmin`].
+    /// Disables an account and ends all its sessions. Its devices stay, and work again when the account is enabled. See
+    /// [`Accounts::disable_and_devices`].
     pub fn disable(&self, actor: AccountId, addr: Option<IpAddr>, target: AccountId) -> Result<(), AccountError> {
+        self.disable_and_devices(actor, addr, target, false)
+    }
+
+    /// Disables an account and ends all its sessions, and with `devices` also removes every device of it and the requests it
+    /// approved that no app has collected, in the same transaction. The observer is told after the commit, which ends the open
+    /// sockets, those of devices included. Each removed device has its audit line after the one of the account. Disabling the last
+    /// active administrator is [`AccountError::LastAdmin`], and removes no device.
+    pub fn disable_and_devices(
+        &self,
+        actor: AccountId,
+        addr: Option<IpAddr>,
+        target: AccountId,
+        devices: bool,
+    ) -> Result<(), AccountError> {
         let result = self.run(|tx| {
             require_admin(tx, actor)?;
             let account = tx.account_get(target)?.ok_or(AccountError::NotFound)?;
             tx.account_set_state(target, AccountState::Disabled)?;
             tx.session_delete_all(target)?;
-            Ok(account)
+            let gone = if devices { tx.devices_end_all(target)? } else { Vec::new() };
+            Ok((account, gone))
         });
         self.finish(
             Action::AccountDisable,
@@ -913,7 +933,10 @@ impl Accounts {
             &[(DetailKey::State, DetailValue::Text(AccountState::Disabled.as_str()))],
         );
         match result {
-            Ok(account) => {
+            Ok((account, gone)) => {
+                for device in gone {
+                    self.record(&Event::device_revoke(actor, target, device, addr), Action::DeviceRevoke);
+                }
                 self.notify(&account, Ending::Disabled);
                 Ok(())
             }

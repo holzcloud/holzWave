@@ -232,10 +232,20 @@ export interface Confirmation {
   title: string;
   text: string;
   button: string;
+  /** A box under the text, never ticked at first: its words and the dim line that says what happens without it. */
+  choice?: { label: string; line: string };
 }
 
-/** The question for `Delete` and `Reset secrets`, naming the person; null for every other entry. */
+/** The question for `Disable`, `Delete` and `Reset secrets`, naming the person; null for every other entry. */
 export function confirmFor(entry: string, name: string): Confirmation | null {
+  if (entry === "disable") {
+    return {
+      title: `Disable ${name}?`,
+      text: "They can no longer sign in and their terminals stop. Their files and saved passwords stay.",
+      button: "Disable",
+      choice: { label: "Also remove devices", line: "Their devices work again after Enable unless you tick this." },
+    };
+  }
   if (entry === "delete") {
     return {
       title: `Delete ${name}?`,
@@ -256,14 +266,14 @@ export interface Request {
   body?: Record<string, unknown>;
 }
 
-/** The request that an entry sends for a row; the id is encoded as a piece of the path. */
-export function requestFor(entry: EntryId, row: Row): Request {
+/** The request that an entry sends for a row; the id is encoded as a piece of the path. `chosen` is the box of the question, if it has one. */
+export function requestFor(entry: EntryId, row: Row, chosen = false): Request {
   const base = `/api/admin/accounts/${encodeURIComponent(row.id)}`;
   switch (entry) {
     case "role":
       return { method: "POST", path: `${base}/role`, body: { role: row.role === "admin" ? "member" : "admin" } };
     case "disable":
-      return { method: "POST", path: `${base}/disable`, body: {} };
+      return { method: "POST", path: `${base}/disable`, body: chosen ? { devices: true } : {} };
     case "enable":
       return { method: "POST", path: `${base}/enable`, body: {} };
     case "unlock":

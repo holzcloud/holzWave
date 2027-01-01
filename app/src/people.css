@@ -64,8 +64,12 @@
 .dlg.people-invite .ppl-link-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: all; }
 .dlg.people-invite button, .dlg.people-ask button { min-height: var(--hw-hit); }
 
-/* The question of Delete and Reset secrets: the words, then Cancel and the action in the danger style. Rose is not used. */
+/* The question of Disable, Delete and Reset secrets: the words, the box of Disable with its dim line, then Cancel and the action in the danger style. Rose is not used. */
 .dlg.people-ask .ppl-ask-text { margin: 0 0 .833rem; color: var(--hw-ink-2); overflow-wrap: anywhere; }
+.dlg.people-ask .ppl-chk { display: flex; align-items: center; gap: .667rem; min-height: var(--hw-hit); cursor: pointer; color: var(--hw-ink); }
+.dlg.people-ask .ppl-chk input { width: 1rem; height: 1rem; margin: 0; accent-color: var(--hw-rose); }
+.dlg.people-ask .ppl-chk input:focus-visible { outline: 2px solid var(--hw-rose); outline-offset: 2px; }
+.dlg.people-ask .ppl-chk-line { margin: 0 0 .833rem; color: var(--hw-dim); overflow-wrap: anywhere; }
 .dlg.people-ask .web-btn.ppl-go { color: var(--hw-danger); border-color: var(--hw-danger); }
 .dlg.people-ask .web-btn.ppl-go:hover { color: var(--hw-danger); background: none; }
 .dlg.people-ask .web-btn:disabled { color: var(--hw-dim); border-color: var(--hw-line); }

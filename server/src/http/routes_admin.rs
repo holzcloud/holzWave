@@ -34,7 +34,7 @@ use crate::http::router::{Access, Admin, ApiError, ApiJson, Part};
 use crate::store::{AccountId, AccountState, MAX_DISPLAY_NAME, Role, valid_username};
 
 use super::routes_auth::{Object, Refusal, answer, blocking};
-use super::routes_me::{SecretsAdmin, present, seam, seam_refusal};
+use super::routes_me::{SecretsAdmin, devices_member, present, seam, seam_refusal};
 
 /// The services the administration routes call.
 pub struct AdminServices {
@@ -283,6 +283,14 @@ fn target_of(path: Result<Path<String>, PathRejection>) -> Result<AccountId, Ref
 #[serde(deny_unknown_fields)]
 struct Empty {}
 
+/// The one member of a disable: whether the devices of the person go too. Without it they stay.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DisableBody {
+    #[serde(default, deserialize_with = "present")]
+    devices: Option<Value>,
+}
+
 /// The one member of a role change.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -318,18 +326,20 @@ async fn role_route(
     Ok(no_content())
 }
 
-/// `POST /api/admin/accounts/{id}/disable`: the account cannot sign in and every session of it ends.
+/// `POST /api/admin/accounts/{id}/disable`: the account cannot sign in and every session of it ends. With `devices` every device of
+/// it is removed as well; otherwise they work again when the account is enabled.
 async fn disable_route(
     State(services): State<Shared>,
     Admin(who): Admin,
     path: Result<Path<String>, PathRejection>,
-    ApiJson(Object(_)): ApiJson<Object<Empty>>,
+    ApiJson(Object(body)): ApiJson<Object<DisableBody>>,
 ) -> Result<Response, Refusal> {
+    let devices = devices_member(body.devices)?;
     let target = target_of(path)?;
     let (actor, addr) = (who.account.id, Some(who.client));
     require_target(&services, actor, target).await?;
     let worker = services.clone();
-    blocking(move || worker.accounts.disable(actor, addr, target)).await?.map_err(|e| refusal(&e))?;
+    blocking(move || worker.accounts.disable_and_devices(actor, addr, target, devices)).await?.map_err(|e| refusal(&e))?;
     Ok(no_content())
 }
 
