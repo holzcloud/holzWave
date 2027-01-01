@@ -18,6 +18,7 @@ use ureq::tls::{RootCerts, TlsConfig};
 use ureq::Agent;
 
 use super::crypto::MAX_BLOB;
+use super::server::tls_provider;
 use crate::{Error, Result};
 
 /// A condition on a write, so two devices cannot overwrite each other unseen.
@@ -147,7 +148,7 @@ impl WebDav {
             .allow_non_standard_methods(true)
             .https_only(!is_loopback(name))
             .timeout_global(Some(Duration::from_secs(60)))
-            .tls_config(TlsConfig::builder().root_certs(RootCerts::PlatformVerifier).build())
+            .tls_config(TlsConfig::builder().root_certs(RootCerts::PlatformVerifier).unversioned_rustls_crypto_provider(tls_provider()).build())
             .user_agent("holzWave-sync");
         // Plain `http` is for this computer only: a proxy of the environment would be handed the password in the clear.
         if is_loopback(name) {
@@ -428,6 +429,16 @@ mod tests {
         let at = |length: usize| format!("https://cloud.example/{}", "a".repeat(length - "https://cloud.example/".len()));
         assert!(WebDav::new(&at(MAX_ENDPOINT), "u", "p").is_ok());
         assert!(WebDav::new(&at(MAX_ENDPOINT + 1), "u", "p").is_err());
+    }
+
+    #[test]
+    fn an_https_server_with_an_unknown_certificate_is_an_error_and_sees_no_request() {
+        let (port, peer) = crate::server_link::test_tls::untrusted_peer();
+        let backend = WebDav::new(&format!("https://localhost:{port}/dav"), "u", "a-password").unwrap();
+        let text = backend.get("meta.json").expect_err("the certificate is trusted by nobody").to_string();
+        assert!(text.to_lowercase().contains("certificate"), "{text}");
+        // The client did start TLS, and it ended before a request (and so the password) was sent.
+        assert_eq!(peer.join().expect("the peer"), Err(()));
     }
 
     #[test]
