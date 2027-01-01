@@ -20,6 +20,10 @@ import {
   outcomeOf,
   readAccounts,
   readInvitation,
+  readInvitations,
+  endsText,
+  invitationLabel,
+  invitationMeta,
   requestFor,
   stateWord,
 } from "../../dist/peoplestate.js";
@@ -147,6 +151,42 @@ test("readInvitation takes a link of one piece and bounded length, and nothing e
   assert.equal(readInvitation({ link: "x/#invite=hwi_abc", expires_at: "2026-11-01T00:00:00Z" }), "x/#invite=hwi_abc");
   for (const bad of [{}, { link: "" }, { link: 5 }, { link: "a b" }, { link: "a\nb" }, { link: "x".repeat(2049) }, null, "link", []]) assert.equal(readInvitation(bad), null, JSON.stringify(bad));
   assert.equal(readInvitation({ link: "x".repeat(2048) }).length, 2048);
+});
+
+const invitation = (over = {}) => ({ id: 7, role: "member", made_by: "Anna Keller", for: null, expires_at: iso(-86_400), ...over });
+
+test("readInvitations reads the documented shape and keeps no other member", () => {
+  const read = readInvitations({ invitations: [invitation({ link: "https://x/#invite=hwi_1", token_hash: "ab" }), invitation({ id: 8, role: "admin", for: "Ben Ito" })] });
+  assert.deepEqual(read, [
+    { id: "7", role: "member", madeBy: "Anna Keller", person: null, endsMs: NOW + 86_400_000 },
+    { id: "8", role: "admin", madeBy: "Anna Keller", person: "Ben Ito", endsMs: NOW + 86_400_000 },
+  ]);
+  assert.deepEqual(readInvitations({ invitations: [] }), []);
+});
+
+test("readInvitations gives null for another shape, a member of the wrong kind and more than 200 rows", () => {
+  for (const raw of [null, [], {}, { invitations: {} }, { invitations: [null] }]) assert.equal(readInvitations(raw), null);
+  for (const over of [{ id: -1 }, { id: "" }, { role: "owner" }, { made_by: 1 }, { made_by: "x".repeat(129) }, { for: undefined }, { for: 3 }, { expires_at: 1 }, { expires_at: "soon" }]) {
+    assert.equal(readInvitations({ invitations: [invitation(over)] }), null, JSON.stringify(over));
+  }
+  const many = (n) => ({ invitations: Array.from({ length: n }, (_, i) => invitation({ id: i })) });
+  assert.equal(readInvitations(many(200)).length, 200);
+  assert.equal(readInvitations(many(201)), null);
+});
+
+test("the words of an open invitation: who it is for, who made it, and the end rounded down", () => {
+  const ends = (seconds) => endsText(NOW + seconds * 1000, NOW);
+  assert.equal(ends(7 * 86_400 - 1), "ends in 6 days");
+  assert.equal(ends(2 * 86_400), "ends in 2 days");
+  assert.equal(ends(2 * 86_400 - 1), "ends in 1 day");
+  assert.equal(ends(86_400), "ends in 1 day");
+  assert.equal(ends(86_399), "ends in 23 h");
+  assert.equal(ends(3600), "ends in 1 h");
+  for (const s of [3599, 0, -60]) assert.equal(ends(s), "ends in less than 1 h");
+  const [fresh, known] = readInvitations({ invitations: [invitation(), invitation({ for: "Ben Ito" })] });
+  assert.equal(invitationLabel(fresh), "member");
+  assert.equal(invitationLabel(known), "Ben Ito");
+  assert.equal(invitationMeta(fresh, NOW), "made by Anna Keller, ends in 1 day");
 });
 
 test("the sentence under the table says what the list never shows", () => {

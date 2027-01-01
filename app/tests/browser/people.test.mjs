@@ -36,6 +36,8 @@ export function people(over = {}) {
 
 /** The route for the list: it answers what `state` is at that moment, so a test changes the people between requests. */
 export const listRoute = (state) => ({ path: "/api/admin/accounts", body: () => structuredClone({ admins: state.admins, accounts: state.accounts }) });
+/** The route of the open invitations, which answers what `state` is at that moment. */
+export const invitationsRoute = (state) => ({ path: "/api/admin/invitations", body: () => ({ invitations: structuredClone(state.invitations ?? []) }) });
 export const dialog = (page) => page.getByRole("dialog", { name: "People", exact: true });
 export const inviteLayer = (page) => page.getByRole("dialog", { name: "Invite", exact: true });
 export const linkLayer = (page) => page.getByRole("dialog", { name: "Invitation link", exact: true });
@@ -54,6 +56,7 @@ export async function openPeople(page, url, state, table = [], sessionOver = {})
     meRoute({ me: fixture() }),
     listRoute(state),
     ...table,
+    invitationsRoute(state),
     { path: "/api/admin/devices", body: () => ({ devices: structuredClone(state.devices ?? []) }) },
     { path: "/api/admin/device-access", body: () => structuredClone(state.access ?? { sync: { on: false, allowed: true }, remote: { on: false, allowed: true } }) },
   ]);
@@ -63,6 +66,16 @@ export async function openPeople(page, url, state, table = [], sessionOver = {})
   await page.waitForSelector(".people tbody tr");
   return server;
 }
+
+/** An open invitation as the server lists it, which ends in `seconds`. */
+const open = (id, role, made_by, person, seconds) => ({ id, role, made_by, for: person, expires_at: iso(-seconds) });
+/** The rows of the group `Open invitations` as a person reads them. */
+const invitationRows = (page) =>
+  page.evaluate(() =>
+    Array.from(document.querySelectorAll('.people [data-group="invitations"] .dev-item')).map((li) =>
+      [li.querySelector(".dev-name").textContent, li.querySelector(".dev-meta").textContent, li.querySelector("button .arm-plain").textContent].join(" | "),
+    ),
+  );
 
 /** The table as a person reads it. */
 export const tableOf = (page) =>
@@ -155,6 +168,124 @@ export default async function ({ page, url, errors }) {
     await clean(page, server, [], "a hostile name");
   }
 
+  // ---- the open invitations: the words, `Withdraw` with two presses, the focus, one that is gone already, a role that was taken away ------
+  {
+    const evil = `<img src=x onerror="window.__pwned=1">`;
+    const state = people({
+      invitations: [
+        open(44, "member", "Holz", null, 6 * 86_400 + 7200),
+        open(43, "admin", "Dora Vos", null, 86_400 + 60),
+        open(42, "member", "Holz", "Eli Sato", 5 * 3600 + 60),
+        open(41, "member", evil, null, 1800),
+      ],
+    });
+    const drop = (id) => (state.invitations = state.invitations.filter((i) => i.id !== id));
+    const server = await openPeople(page, url, state, [
+      {
+        method: "DELETE",
+        path: "/api/admin/invitations/43",
+        reply: (request, n) => {
+          if (n === 0) return STEP;
+          drop(43);
+          return { status: 204 };
+        },
+      },
+      {
+        method: "DELETE",
+        path: "/api/admin/invitations/41",
+        reply: () => {
+          drop(41);
+          return { status: 404, body: { code: "not_found" } };
+        },
+      },
+      {
+        method: "DELETE",
+        path: "/api/admin/invitations/42",
+        reply: (request, n) => {
+          if (n === 0) return { status: 503, body: { code: "busy" } };
+          drop(42);
+          return { status: 204 };
+        },
+      },
+      { method: "DELETE", path: "/api/admin/invitations/44", status: 403, body: { code: "forbidden" } },
+      stepUpRoute,
+    ]);
+    await page.waitForSelector('.people [data-group="invitations"] .dev-item');
+    const group = page.locator('.people [data-group="invitations"]');
+    assert.equal(await group.locator("legend").textContent(), "Open invitations");
+    assert.deepEqual(await invitationRows(page), [
+      "member | made by Holz, ends in 6 days | Withdraw",
+      "admin | made by Dora Vos, ends in 1 day | Withdraw",
+      "Eli Sato | made by Holz, ends in 5 h | Withdraw",
+      `member | made by ${evil}, ends in less than 1 h | Withdraw`,
+    ]);
+    assert.equal(await page.locator(".people img").count(), 0, "a name is text");
+    const button = (id) => group.locator(`[data-id="${id}"] button`);
+    assert.equal(await button(43).getAttribute("aria-label"), "Withdraw admin, made by Dora Vos, ends in 1 day");
+    await button(43).click();
+    assert.equal(await button(43).locator(".arm-armed").textContent(), "Press again to withdraw");
+    assert.equal(await button(43).getAttribute("data-armed"), "true");
+    assert.equal(server.count("DELETE", "/api/admin/invitations/43"), 0, "the first press sends nothing");
+    await button(43).click();
+    await confirmWith(page, STEP_PW);
+    await page.waitForFunction(() => document.querySelectorAll('.people [data-group="invitations"] .dev-item').length === 3);
+    assert.equal(await statusLine(page), "The invitation was withdrawn. Its link no longer works.");
+    assert.equal(server.count("DELETE", "/api/admin/invitations/43"), 2, "repeated once after the confirmation");
+    await page.waitForFunction(() => document.activeElement?.closest("[data-id]")?.dataset.id === "42", null, { timeout: 5000 });
+    // One that is gone already: the list is read again and nothing is said. It was the last row, so the one before it has the focus.
+    await button(41).click();
+    await button(41).click();
+    await page.waitForFunction(() => document.querySelectorAll('.people [data-group="invitations"] .dev-item').length === 2);
+    assert.equal(await statusLine(page), "");
+    await page.waitForFunction(() => document.activeElement?.closest("[data-id]")?.dataset.id === "42");
+    // A server that is busy: the sentence, the row and the focus stay.
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => document.querySelector(".people .set-status").textContent !== "");
+    assert.equal((await invitationRows(page)).length, 2);
+    await page.waitForFunction(() => document.activeElement?.closest("[data-id]")?.dataset.id === "42" && !document.activeElement.disabled);
+    await button(42).click();
+    await button(42).click();
+    await page.waitForFunction(() => document.querySelectorAll('.people [data-group="invitations"] .dev-item').length === 1);
+    // The role was taken away: only Close is left.
+    await button(44).click();
+    await button(44).click();
+    await page.waitForFunction(() => document.querySelector(".people .set-status").textContent === "Only administrators can open this.");
+    assert.equal(await group.isVisible(), false);
+    await clean(page, server, [STEP_PW], "the open invitations");
+  }
+  // The last one withdrawn leaves the sentence of an empty list and the focus on Invite.
+  {
+    const state = people({ invitations: [open(5, "member", "Holz", null, 90_000)] });
+    const server = await openPeople(page, url, state, [
+      {
+        method: "DELETE",
+        path: "/api/admin/invitations/5",
+        reply: () => {
+          state.invitations = [];
+          return { status: 204 };
+        },
+      },
+    ]);
+    const button = page.locator('.people [data-group="invitations"] .dev-item button');
+    await button.click();
+    await button.click();
+    await page.waitForSelector('.people [data-group="invitations"] .dev-empty');
+    assert.equal(await page.locator('.people [data-group="invitations"] .dev-empty').textContent(), "No open invitations.");
+    await page.waitForFunction(() => document.activeElement?.classList.contains("ppl-invite"));
+    await clean(page, server, [], "the last invitation");
+  }
+  // A list that cannot be read says so and leaves the rest of the dialog usable.
+  {
+    const state = people({ invitations: [{ ...open(5, "owner", "Holz", null, 90_000) }], devices: [] });
+    const server = await openPeople(page, url, state);
+    await page.waitForSelector('.people [data-group="devices"] .dev-empty');
+    assert.equal(await statusLine(page), "Could not reach the server. Try again.");
+    assert.equal(await page.locator('.people [data-group="invitations"] .dev-item').count(), 0);
+    assert.equal(await dialog(page).getByRole("button", { name: "Invite", exact: true }).isVisible(), true);
+    await clean(page, server, [], "a bad list of invitations");
+  }
+
   // ---- the answer that is not of the shape: only Close is left -----------------------------------------------------------------
   {
     const state = people({ admins: "many" });
@@ -176,7 +307,15 @@ export default async function ({ page, url, errors }) {
   {
     const state = people();
     const server = await openPeople(page, url, state, [
-      { method: "POST", path: "/api/admin/invitations", answers: [STEP, { status: 200, body: { link: LINK, expires_at: iso(-3 * 86_400) } }] },
+      {
+        method: "POST",
+        path: "/api/admin/invitations",
+        reply: (request, n) => {
+          if (n === 0) return STEP;
+          state.invitations = [open(31, "admin", "Holz", null, 3 * 86_400 - 60)];
+          return { status: 200, body: { link: LINK, expires_at: iso(-3 * 86_400) } };
+        },
+      },
       stepUpRoute,
     ]);
     await dialog(page).getByRole("button", { name: "Invite", exact: true }).click();
@@ -198,6 +337,10 @@ export default async function ({ page, url, errors }) {
     assert.deepEqual(posts[0].json, { role: "admin", days: 3 });
     assert.deepEqual(posts[1].json, { role: "admin", days: 3 });
     assert.equal(posts[1].headers["x-csrf-token"], "csrf-token-1");
+    // The list of the open invitations is read again behind the layer, and has the new one without its link.
+    await page.waitForSelector('.people [data-group="invitations"] .dev-item', { state: "attached" });
+    assert.deepEqual(await invitationRows(page), ["admin | made by Holz, ends in 2 days | Withdraw"]);
+    assert.equal(server.count("GET", "/api/admin/invitations"), 2);
     assert.equal(server.count("POST", "/auth/step-up"), 1);
     // The link, in mono, selectable, with its words.
     const shown = linkLayer(page).locator(".ppl-link-text");

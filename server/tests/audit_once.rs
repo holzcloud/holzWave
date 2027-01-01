@@ -63,6 +63,7 @@ fn table() -> Vec<Case> {
         case("session.step_up", "POST /auth/step-up with the password", "ok", "account", "none", &[]),
         case("account.create", "POST /api/admin/invitations with a username", "ok", "account", "account", &[]),
         case("account.invite", "POST /api/admin/invitations without a username", "ok", "account", "none", &[]),
+        case("account.invite_revoke", "DELETE /api/admin/invitations/{id}", "ok", "account", "none", &[]),
         case("account.redeem", "the enrolment of an invited person (begin, then the authenticator code)", "ok", "account", "account", &[]),
         case("account.disable", "POST /api/admin/accounts/{id}/disable", "ok", "account", "account", &[]),
         case("account.enable", "POST /api/admin/accounts/{id}/enable", "ok", "account", "account", &[]),
@@ -392,6 +393,16 @@ async fn trigger(action: &str) -> (Vec<Row>, Vec<String>) {
             watch.new_rows();
             let r = env.api(&admin, "POST", "/api/admin/invitations", Some(&json!({"role": "member", "days": 1}))).await;
             assert_eq!(r.status, 200, "{}", r.text());
+        }
+        "account.invite_revoke" => {
+            let admin = fresh_admin(&w).await;
+            let made = env.api(&admin, "POST", "/api/admin/invitations", Some(&json!({"role": "member", "days": 1}))).await;
+            assert_eq!(made.status, 200, "{}", made.text());
+            let listed = env.api(&admin, "GET", "/api/admin/invitations", None).await.json();
+            let id = listed["invitations"][0]["id"].as_i64().expect("the id of the invitation");
+            watch.new_rows();
+            let r = env.act(&admin, "DELETE", &format!("/api/admin/invitations/{id}")).await;
+            assert_eq!(r.status, 204, "{}", r.text());
         }
         "account.redeem" => {
             // The invitation is issued first (its own line, `account.invite`); the enrolment through the routes follows.

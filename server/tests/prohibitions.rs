@@ -1081,6 +1081,14 @@ impl Rig {
                 let admin = self.admin_now().await;
                 plain(self.page(Some(&admin), "POST", row.path, Some(&json!({"role": "member", "days": 1}))), 200, Watch { admin: Some(admin), ..Watch::default() })
             }
+            ("DELETE", "/api/admin/invitations/{id}") => {
+                let admin = self.admin_now().await;
+                let made = self.send(&self.page(Some(&admin), "POST", "/api/admin/invitations", Some(&json!({"role": "member", "days": 1})))).await;
+                assert_eq!(made.status, 200, "{}", made.text());
+                let listed = self.send(&self.page(Some(&admin), "GET", "/api/admin/invitations", None)).await.json();
+                let target = route_walk::concrete(row.path, &listed["invitations"][0]["id"].to_string());
+                plain(self.page(Some(&admin), "DELETE", &target, None), 204, Watch { admin: Some(admin), ..Watch::default() })
+            }
             ("POST", "/api/admin/device-access") => {
                 let admin = self.admin_now().await;
                 plain(

@@ -68,7 +68,7 @@ fn plain(action: Action) -> Event {
 }
 
 /// The actions of the audit vocabulary, as a literal: a new action must change this list.
-const ACTIONS: [&str; 30] = [
+const ACTIONS: [&str; 31] = [
     "bootstrap.redeem",
     "signin.ok",
     "signin.fail",
@@ -78,6 +78,7 @@ const ACTIONS: [&str; 30] = [
     "session.step_up",
     "account.create",
     "account.invite",
+    "account.invite_revoke",
     "account.redeem",
     "account.disable",
     "account.enable",

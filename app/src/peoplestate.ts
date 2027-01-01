@@ -138,6 +138,59 @@ export function readInvitation(raw: unknown): string | null {
   return /^\S+$/u.test(link) ? link : null;
 }
 
+// ---- the open invitations -----------------------------------------------------------------------------------------------------
+
+/** The most open invitations the page takes from the server, which is the most the server keeps. */
+export const MAX_INVITATIONS = 200;
+export const OPEN_INVITATIONS = "Open invitations";
+export const NO_INVITATIONS = "No open invitations.";
+export const WITHDRAWN = "The invitation was withdrawn. Its link no longer works.";
+export const WITHDRAW = "Withdraw";
+
+/** One open invitation as a row. The server sends no link and no part of one, and nothing but these members is kept. */
+export interface OpenInvitation {
+  id: string;
+  role: Role;
+  /** Who made it. */
+  madeBy: string;
+  /** The person it is for when that account exists, or null for somebody new. */
+  person: string | null;
+  endsMs: number;
+}
+
+/** The answer of `GET /api/admin/invitations` as the page uses it, or null when it is not of the documented shape or has too many rows. */
+export function readInvitations(raw: unknown): OpenInvitation[] | null {
+  if (!isObject(raw) || !Array.isArray(raw.invitations) || raw.invitations.length > MAX_INVITATIONS) return null;
+  const rows: OpenInvitation[] = [];
+  for (const one of raw.invitations as unknown[]) {
+    if (!isObject(one)) return null;
+    const id = wholeId(one.id, MAX_ID);
+    const role = one.role === "admin" || one.role === "member" ? one.role : null;
+    const madeBy = shownStr(one.made_by, MAX_NAME);
+    const person = one.for === null ? null : shownStr(one.for, MAX_NAME);
+    if (id === null || id === "" || role === null || madeBy === null || (person === null && one.for !== null)) return null;
+    if (typeof one.expires_at !== "string" || one.expires_at.length > 64) return null;
+    const endsMs = Date.parse(one.expires_at);
+    if (!Number.isFinite(endsMs)) return null;
+    rows.push({ id, role, madeBy, person, endsMs });
+  }
+  return rows;
+}
+
+/** When an invitation ends, in words, always rounded down: days, in the last day hours, and in the last hour no number. */
+export function endsText(ms: number, now: number): string {
+  const hours = Math.floor((ms - now) / 3_600_000);
+  if (!(hours >= 1)) return "ends in less than 1 h";
+  if (hours < 24) return `ends in ${hours} h`;
+  const days = Math.floor(hours / 24);
+  return days === 1 ? "ends in 1 day" : `ends in ${days} days`;
+}
+
+/** What a row of an invitation is called: the person it is for, or else its role. */
+export const invitationLabel = (row: OpenInvitation): string => (row.person === null || row.person === "" ? row.role : row.person);
+/** The dim words after it. */
+export const invitationMeta = (row: OpenInvitation, now: number): string => `made by ${row.madeBy}, ${endsText(row.endsMs, now)}`;
+
 /** The sentence when the server says that this person may not open the dialog (the role was taken away). */
 export const ADMIN_ONLY = "Only administrators can open this.";
 /** The sentence when a change would leave no active administrator. */

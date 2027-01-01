@@ -4,7 +4,7 @@
 // lock-out shows and is lifted; Delete asks first and names the person; the last active administrator cannot be demoted,
 // disabled or deleted; every change goes through the step-up layer when the sign-in is old; and nothing in the page or in the
 // routes reaches another person's secrets.
-import { runTest, signIn, openPeople, personRow, personFacts, openMenu, confirmItsYou, provokeLockout, check, equal, poll } from "./lib.mjs";
+import { runTest, signIn, inviteLink, openPeople, personRow, personFacts, openMenu, confirmItsYou, provokeLockout, check, equal, poll } from "./lib.mjs";
 
 await runTest("people", {}, async ({ harness, open }) => {
   const admin = await harness.account({ role: "admin", name: "pa-admin" });
@@ -22,7 +22,7 @@ await runTest("people", {}, async ({ harness, open }) => {
 
   // ---- the list ----------------------------------------------------------------------------------------------------------------
   const listed = {};
-  for (const person of [admin, lena, omar, nina, gone]) listed[person.username] = await personFacts(page, person.username);
+  for (const person of [admin, lena, omar, nina, gone]) listed[person.username] = { ...(await personFacts(page, person.username)), name: await personRow(page, person.username).locator(".ppl-name").innerText() };
   equal(listed[admin.username].role, "admin", "the administrator's role");
   for (const person of [lena, omar, nina, gone]) equal(listed[person.username].role, "member", `the role of ${person.username}`);
   for (const person of [admin, lena, omar, nina, gone]) equal(listed[person.username].state, "active", `the state of ${person.username}`);
@@ -85,6 +85,35 @@ await runTest("people", {}, async ({ harness, open }) => {
   await ask.getByRole("button", { name: "Delete", exact: true }).click();
   await poll(async () => ((await personRow(page, gone.username).count()) === 0 ? true : undefined), "the person is gone from the list");
   equal(await page.locator(".people tbody tr").count(), 4, "four people are left");
+
+  // ---- an invitation is withdrawn: its link is refused in another browser ------------------------------------------------------
+  await dialog.getByRole("button", { name: "Close" }).click();
+  const { link } = await inviteLink(page, admin);
+  const showsForm = async (what) => {
+    const other = await open();
+    const otherPage = await other.context.newPage();
+    await otherPage.goto(link);
+    await otherPage.waitForSelector(".lg-box");
+    const words = await poll(async () => {
+      const text = (await otherPage.locator("body").innerText()).replace(/\s+/g, " ");
+      return text.includes("This link has expired or was used.") ? "refused" : (await otherPage.locator("form").count()) > 0 ? "form" : undefined;
+    }, what);
+    other.expectClean(what);
+    return words;
+  };
+  equal(await showsForm("the link before it is withdrawn"), "form", "the link works before it is withdrawn");
+  await openPeople(page);
+  const open1 = page.locator('.people [data-group="invitations"] .dev-item');
+  await open1.waitFor();
+  const line = (await open1.locator(".dev-name").innerText()) + ", " + (await open1.locator(".dev-meta").innerText());
+  // The link was made a moment ago for seven days, and the end is rounded down.
+  equal(line, `member, made by ${listed[admin.username].name}, ends in 6 days`, "the row of the open invitation");
+  const withdrawButton = open1.locator("button");
+  await withdrawButton.click();
+  await withdrawButton.click();
+  await page.locator('.people [data-group="invitations"] .dev-empty').waitFor();
+  equal(await page.locator(".people .set-status").textContent(), "The invitation was withdrawn. Its link no longer works.", "the sentence after the withdrawal");
+  equal(await showsForm("the link after it was withdrawn"), "refused", "the link is refused after the withdrawal");
 
   // ---- the last active administrator ---------------------------------------------------------------------------------------
   const own = await openMenu(page, admin.username);

@@ -307,6 +307,22 @@ pub struct Listing {
     pub accounts: Vec<Listed>,
 }
 
+/// One open invitation as an administrator sees it. It holds neither the token nor its hash, so nothing that is made of it can show
+/// a part of a link.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpenInvitation {
+    /// The row id.
+    pub id: i64,
+    /// The role it gives; for an account that exists, the role of that account when the invitation was made.
+    pub role: Role,
+    /// The shown name of the administrator who made it.
+    pub made_by: String,
+    /// The shown name of the account it is for, or `None` when it is for a new person.
+    pub for_person: Option<String>,
+    /// Unix seconds.
+    pub expires_at: i64,
+}
+
 /// The accounts of the server.
 pub struct Accounts {
     store: Arc<Store>,
@@ -536,6 +552,62 @@ impl Accounts {
         ];
         self.finish(Action::AccountInvite, Actor::Account(actor), addr, for_account, &result, &details);
         result.map(|(issued, _)| issued)
+    }
+
+    /// The open invitations (not redeemed, not expired), newest first, at most [`MAX_OPEN_INVITATIONS`]. Those of a maker who is no
+    /// active administrator now are in the list, because they work again when the role comes back.
+    pub fn invite_list_open(&self, actor: AccountId) -> Result<Vec<OpenInvitation>, AccountError> {
+        let now = self.clock.unix();
+        self.store.read(|tx| {
+            match require_admin(tx, actor) {
+                Ok(()) => {}
+                Err(AccountError::Store(e)) => return Err(e),
+                Err(e) => return Ok(Err(e)),
+            }
+            let name = |id: AccountId| {
+                Ok::<_, StoreError>(tx.account_get(id)?.map_or_else(String::new, |account| {
+                    if account.display_name.is_empty() { account.username } else { account.display_name }
+                }))
+            };
+            let mut open = Vec::new();
+            let listed = tx.invite_list()?.into_iter().filter(|i| i.redeemed_at.is_none() && i.expires_at > now);
+            for invite in listed.take(MAX_OPEN_INVITATIONS as usize) {
+                open.push(OpenInvitation {
+                    id: invite.id,
+                    role: invite.role,
+                    made_by: name(invite.created_by)?,
+                    for_person: invite.account_id.map(name).transpose()?,
+                    expires_at: invite.expires_at,
+                });
+            }
+            Ok(Ok(open))
+        })?
+    }
+
+    /// Withdraws an open invitation: its link no longer works, also for a person who has begun to enrol with it. One that is unknown,
+    /// redeemed, withdrawn or expired is [`AccountError::NotFound`] and writes no audit line, because nothing was there to change.
+    pub fn invite_revoke(&self, actor: AccountId, addr: Option<IpAddr>, id: i64) -> Result<(), AccountError> {
+        let now = self.clock.unix();
+        let result = self.run(|tx| {
+            require_admin(tx, actor)?;
+            let open = tx.invite_list()?.into_iter().find(|i| i.id == id && i.redeemed_at.is_none() && i.expires_at > now);
+            let invite = open.ok_or(AccountError::NotFound)?;
+            tx.invite_revoke(id)?;
+            Ok((invite.role, invite.account_id))
+        });
+        if result == Err(AccountError::NotFound) {
+            return Err(AccountError::NotFound);
+        }
+        let (role, target) = result.as_ref().map_or(("", None), |(role, target)| (role.as_str(), *target));
+        self.finish(
+            Action::AccountInviteRevoke,
+            Actor::Account(actor),
+            addr,
+            target,
+            &result,
+            &[(DetailKey::Role, DetailValue::Text(role))],
+        );
+        result.map(|_| ())
     }
 
     /// Redeems an invitation. For a new person the account is made with `new`'s username and display name and the

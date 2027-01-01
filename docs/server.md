@@ -659,7 +659,7 @@ one); a restart under a real workload over a real network was never run.
 
 The server writes one JSON line per security event to `/data/server/audit/audit-YYYY-MM-DD.jsonl` (UTC days, mode 0600,
 append-only): a sign-in and its failure and lock, a sign-out and an expired session, an account created, invited,
-redeemed, disabled, enabled, deleted or given another role, a credential added or changed, a recovery code used or replaced,
+redeemed, disabled, enabled, deleted or given another role, an open invitation withdrawn (`account.invite_revoke`), a credential added or changed, a recovery code used or replaced,
 the reset, unlock and lock of the secret store, a device approved (`device.approve`), denied (`device.deny`) or revoked
 (`device.revoke`, with the number of the device; also when a device ends its own sign-in, and with the reason `replaced` for a
 device that a newer sign-in of the same installation took the place of), and a change of a switch of the

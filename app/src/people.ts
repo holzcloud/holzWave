@@ -9,21 +9,28 @@
 //
 // The invitation link is a secret that is shown once. It stands in one element only, put there with `textContent`, and that element
 // is emptied and removed whenever the layer ends: `Done`, `Escape`, a closed dialog or a new invitation. It is never put in the
-// address, the title, the status line, an attribute or the storage of the browser. Every string the server sends, a name above all,
+// address, the title, the status line, an attribute or the storage of the browser. The group `Open invitations` lists what was made
+// and can still be used, without its link, and `Withdraw` ends one. Every string the server sends, a name above all,
 // is put in with `textContent` in an element of its own, so none of it is ever markup. The only request function is `http` of the
 // bridge.
 import { registerAction } from "./actions.js";
 import { http } from "./bridge.js";
 import { CHANGE_FAILED } from "./accountstate.js";
 import { buildAccessGroup, buildDevicesGroup } from "./devices.js";
-import { el } from "./dom.js";
+import { armed, armedWords, el } from "./dom.js";
 import { UNREACHABLE } from "./loginstate.js";
 import {
   ADMIN_ONLY,
   DEFAULT_DAYS,
   INVITE_DAYS,
   LIST_NOTE,
+  NO_INVITATIONS,
+  OPEN_INVITATIONS,
+  WITHDRAW,
+  WITHDRAWN,
   confirmFor,
+  invitationLabel,
+  invitationMeta,
   inviteBody,
   inviteNote,
   lastSigninText,
@@ -31,10 +38,11 @@ import {
   outcomeOf,
   readAccounts,
   readInvitation,
+  readInvitations,
   requestFor,
   stateWord,
 } from "./peoplestate.js";
-import type { Confirmation, Entry, People, Role, Row } from "./peoplestate.js";
+import type { Confirmation, Entry, OpenInvitation, People, Role, Row } from "./peoplestate.js";
 import { StepUpCancelled, withStepUp } from "./stepup.js";
 import { openLayer } from "./weblayer.js";
 import type { Layer } from "./weblayer.js";
@@ -138,6 +146,7 @@ export async function openPeople(): Promise<void> {
 
   function closeAll(): void {
     dialogOpen = false;
+    invitations.end();
     devices.end();
     endAsk?.();
     endInvite?.();
@@ -158,7 +167,9 @@ export async function openPeople(): Promise<void> {
   const tbody = el("tbody", "", table);
   el("p", "ppl-note", body).textContent = LIST_NOTE;
 
-  // Below the table (docs/design.md 6.35): the devices of everybody, and the two switches of the device features. They read their own
+  const invitations = buildInvitations();
+
+  // Below them (docs/design.md 6.35): the devices of everybody, and the two switches of the device features. They read their own
   // answers; a change of the accounts does not draw them again.
   const devices = buildDevicesGroup(body, "admin", {
     box,
@@ -260,6 +271,95 @@ export async function openPeople(): Promise<void> {
     }
     draw();
     return true;
+  }
+
+  // ---- the open invitations -----------------------------------------------------------------------------------------------
+
+  /** The group under the table: one row for each open invitation with `Withdraw`. The list is read again after every change. */
+  function buildInvitations(): { load(): Promise<boolean>; end(): void } {
+    const group = el("fieldset", "set-group dev-group", body);
+    group.setAttribute("role", "group");
+    group.dataset.group = "invitations";
+    el("legend", "label", group).textContent = OPEN_INVITATIONS;
+    const list = el("div", "ppl-invitations", group);
+    let listed = new AbortController();
+    /** The number of the last reading: the answer of an earlier one draws nothing. */
+    let reading = 0;
+
+    const draw = (rows: OpenInvitation[]): void => {
+      listed.abort();
+      listed = new AbortController();
+      list.textContent = "";
+      if (rows.length === 0) {
+        el("p", "dev-empty", list).textContent = NO_INVITATIONS;
+        return;
+      }
+      const now = Date.now();
+      const ul = el("ul", "dev-items", list);
+      for (const row of rows) {
+        const li = el("li", "dev-item", ul);
+        li.dataset.id = row.id;
+        el("span", "dev-name", li).textContent = invitationLabel(row);
+        el("span", "dev-meta", li).textContent = invitationMeta(row, now);
+        const button = el("button", "dev-revoke ppl-withdraw", li);
+        // Two rows can have the same words, so the name of the button carries all that is said of its invitation.
+        const which = `${invitationLabel(row)}, ${invitationMeta(row, now)}`;
+        armed(button, WITHDRAW, armedWords(WITHDRAW), box, listed.signal, () => withdraw(row, button), {
+          name: `${WITHDRAW} ${which}`,
+          armedName: `${armedWords(WITHDRAW)} ${which}`,
+          onError: () => say(CHANGE_FAILED),
+        });
+      }
+    };
+
+    const buttons = (): HTMLButtonElement[] => Array.from(list.querySelectorAll<HTMLButtonElement>(".ppl-withdraw"));
+
+    async function withdraw(row: OpenInvitation, button: HTMLButtonElement): Promise<void> {
+      if (busy) return;
+      busy = true;
+      box.setAttribute("aria-busy", "true");
+      say("");
+      const at = buttons().indexOf(button);
+      const r = await change(() => http("DELETE", `/api/admin/invitations/${encodeURIComponent(row.id)}`));
+      busy = false;
+      box.removeAttribute("aria-busy");
+      if (!dialogOpen) return;
+      if (!r.ok && r.cancelled) return button.focus();
+      const o = r.ok ? null : outcomeOf(r.status, r.body);
+      if (o?.kind === "locked") return lockOut(ADMIN_ONLY);
+      if (o?.kind === "say") {
+        say(o.text);
+        return button.focus();
+      }
+      // Withdrawn now, or gone already (used, withdrawn or ended), which is not said: the list shows what the server holds.
+      if (r.ok) say(WITHDRAWN);
+      if (!(await load()) || !dialogOpen) return;
+      const left = buttons();
+      (left[Math.min(at, left.length - 1)] ?? invite).focus();
+    }
+
+    async function load(): Promise<boolean> {
+      const mine = ++reading;
+      let rows: OpenInvitation[] | null = null;
+      try {
+        rows = readInvitations(await http("GET", "/api/admin/invitations"));
+      } catch (e) {
+        const f = failureOf(e);
+        if (dialogOpen && mine === reading && outcomeOf(f.status, f.body).kind === "locked") {
+          lockOut(ADMIN_ONLY);
+          return false;
+        }
+      }
+      if (!dialogOpen || mine !== reading) return false;
+      if (rows === null) {
+        say(UNREACHABLE);
+        return false;
+      }
+      draw(rows);
+      return true;
+    }
+
+    return { load, end: () => listed.abort() };
   }
 
   // ---- the menu of a row --------------------------------------------------------------------------------------------------
@@ -538,6 +638,8 @@ export async function openPeople(): Promise<void> {
           return;
         }
         showLink(link, chosen.days, chosen.role);
+        // The new one is in the list behind the layer, without its link.
+        void invitations.load();
       })();
     });
 
@@ -579,6 +681,7 @@ export async function openPeople(): Promise<void> {
   }
 
   if (await load()) {
+    await invitations.load();
     await devices.load();
     await access.load();
   }

@@ -219,23 +219,63 @@ async fn invitations_route(
     Ok(answer(StatusCode::OK, &json!({ "link": link, "expires_at": time_text(issued.expires_at) }), Vec::new()))
 }
 
+/// `GET /api/admin/invitations`: the open invitations, newest first. The link of one is shown once, when it is made; the service
+/// answers a type that has neither the token nor its hash, so no part of a link can be here.
+async fn invitation_list_route(State(services): State<Shared>, Admin(who): Admin) -> Result<Response, Refusal> {
+    let actor = who.account.id;
+    let worker = services.clone();
+    let open = blocking(move || worker.accounts.invite_list_open(actor)).await?.map_err(|e| refusal(&e))?;
+    let rows: Vec<Value> = open
+        .iter()
+        .map(|invitation| {
+            json!({
+                "id": invitation.id,
+                "role": invitation.role.as_str(),
+                "made_by": invitation.made_by,
+                "for": invitation.for_person,
+                "expires_at": time_text(invitation.expires_at),
+            })
+        })
+        .collect();
+    Ok(answer(StatusCode::OK, &json!({ "invitations": rows }), Vec::new()))
+}
+
+/// `DELETE /api/admin/invitations/{id}`: the link of the invitation no longer works. One that is redeemed, withdrawn, expired or was
+/// never there is 404.
+async fn invitation_revoke_route(
+    State(services): State<Shared>,
+    Admin(who): Admin,
+    path: Result<Path<String>, PathRejection>,
+) -> Result<Response, Refusal> {
+    let id = id_of(path)?;
+    let (actor, addr) = (who.account.id, Some(who.client));
+    let worker = services.clone();
+    blocking(move || worker.accounts.invite_revoke(actor, addr, id)).await?.map_err(|e| refusal(&e))?;
+    Ok(no_content())
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Changes to one account
 // ---------------------------------------------------------------------------------------------------------------------
 
-/// The most characters of an account id in a path. A number of that many digits that does not fit is no account either.
+/// The most characters of an id in a path. A number of that many digits that does not fit is no account either.
 const MAX_ID_CHARS: usize = 20;
 
-/// The account a path names: plain decimal digits, at most [`MAX_ID_CHARS`] of them, and a number that fits. Anything else
-/// (a sign, a point, an exponent, a space, an empty text, a long one) names no account, and the answer is the same as for an
-/// account that is not there.
-fn target_of(path: Result<Path<String>, PathRejection>) -> Result<AccountId, Refusal> {
+/// The number a path names: plain decimal digits, at most [`MAX_ID_CHARS`] of them, and a number that fits. Anything else
+/// (a sign, a point, an exponent, a space, an empty text, a long one) names nothing, and the answer is the same as for a row that is
+/// not there.
+fn id_of(path: Result<Path<String>, PathRejection>) -> Result<i64, Refusal> {
     let not_found = || Refusal(ApiError::NotFound);
     let Path(text) = path.map_err(|_| not_found())?;
     if text.is_empty() || text.len() > MAX_ID_CHARS || !text.bytes().all(|b| b.is_ascii_digit()) {
         return Err(not_found());
     }
-    text.parse::<i64>().map(AccountId::from_raw).map_err(|_| not_found())
+    text.parse::<i64>().map_err(|_| not_found())
+}
+
+/// The account a path names, read as [`id_of`] reads a number.
+fn target_of(path: Result<Path<String>, PathRejection>) -> Result<AccountId, Refusal> {
+    id_of(path).map(AccountId::from_raw)
 }
 
 /// A body with no member: `{}`.
@@ -370,7 +410,8 @@ async fn unlock_signin_route(
 pub fn parts(services: Arc<AdminServices>) -> Vec<Part> {
     let router = Router::new()
         .route("/api/admin/accounts", get(list_route))
-        .route("/api/admin/invitations", post(invitations_route))
+        .route("/api/admin/invitations", get(invitation_list_route).post(invitations_route))
+        .route("/api/admin/invitations/{id}", delete(invitation_revoke_route))
         .route("/api/admin/accounts/{id}", delete(delete_route))
         .route("/api/admin/accounts/{id}/role", post(role_route))
         .route("/api/admin/accounts/{id}/disable", post(disable_route))

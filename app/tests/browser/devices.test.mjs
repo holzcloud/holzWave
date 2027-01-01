@@ -231,10 +231,10 @@ export default async function ({ page, url, errors }) {
     assert.deepEqual(heads, ["Name", "Owner", "Platform", "Last seen", ""]);
     assert.deepEqual(await tableRows(page), ["Holz MacBook | holz | macOS | just now | Revoke", "Pixel 8 | ben | Android | 3 h ago | Revoke", "Studio PC | ben | Windows | 2 days ago | Revoke"]);
     assert.equal(await page.locator('.people [data-group="devices"] thead th').first().getAttribute("scope"), "col");
-    // The groups come below the table of people and its note, the devices first and the switches after them.
+    // The groups come below the table of people and its note, the open invitations first, then the devices and the switches after them.
     assert.deepEqual(
       await page.evaluate(() => Array.from(document.querySelectorAll(".people .ppl-body > *")).map((n) => n.className.split(" ")[0] + (n.dataset.group ? `:${n.dataset.group}` : ""))),
-      ["ppl-table", "ppl-note", "set-group:devices", "set-group:device-access"],
+      ["ppl-table", "ppl-note", "set-group:invitations", "set-group:devices", "set-group:device-access"],
     );
     assert.equal(server.count("GET", "/api/admin/devices"), 1);
     assert.equal(server.count("GET", "/api/admin/device-access"), 1, "the state of the switches is read each time the dialog opens");

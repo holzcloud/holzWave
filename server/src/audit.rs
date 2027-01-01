@@ -45,6 +45,7 @@ pub enum Action {
     SessionStepUp,
     AccountCreate,
     AccountInvite,
+    AccountInviteRevoke,
     AccountRedeem,
     AccountDisable,
     AccountEnable,
@@ -70,7 +71,7 @@ pub enum Action {
 
 impl Action {
     /// Every action, in the order of the vocabulary.
-    pub const ALL: [Action; 30] = [
+    pub const ALL: [Action; 31] = [
         Action::BootstrapRedeem,
         Action::SigninOk,
         Action::SigninFail,
@@ -80,6 +81,7 @@ impl Action {
         Action::SessionStepUp,
         Action::AccountCreate,
         Action::AccountInvite,
+        Action::AccountInviteRevoke,
         Action::AccountRedeem,
         Action::AccountDisable,
         Action::AccountEnable,
@@ -115,6 +117,7 @@ impl Action {
             Action::SessionStepUp => "session.step_up",
             Action::AccountCreate => "account.create",
             Action::AccountInvite => "account.invite",
+            Action::AccountInviteRevoke => "account.invite_revoke",
             Action::AccountRedeem => "account.redeem",
             Action::AccountDisable => "account.disable",
             Action::AccountEnable => "account.enable",

@@ -119,6 +119,8 @@ pub fn table() -> Vec<Row> {
         // The administrator.
         row!("GET", "/api/admin/accounts", Admin, false, INVALID, 200, None),
         row!("POST", "/api/admin/invitations", Admin, true, INVALID, 200, Some("account.invite")),
+        row!("GET", "/api/admin/invitations", Admin, false, INVALID, 200, None),
+        row!("DELETE", "/api/admin/invitations/{id}", Admin, true, INVALID, 204, Some("account.invite_revoke")),
         row!("DELETE", "/api/admin/accounts/{id}", Admin, true, INVALID, 204, Some("account.delete")),
         row!("POST", "/api/admin/accounts/{id}/role", Admin, true, INVALID, 204, Some("account.role")),
         row!("POST", "/api/admin/accounts/{id}/disable", Admin, true, INVALID, 204, Some("account.disable")),
