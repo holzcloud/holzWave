@@ -166,6 +166,14 @@ fn a_write_to_a_start_at_login_place_and_a_read_of_a_token_file_get_no_card() {
             ("read_file", "home/.cargo/credentials.toml"),
             ("read_file", "home/.password-store/mail.gpg"),
             ("read_file", "home/Library/Keychains/login.keychain-db"),
+            ("read_file", "home/.talos/config"),
+            ("write_file", "home/.talos/config"),
+            ("read_file", "home/.gam/oauth2.txt"),
+            ("write_file", "home/.gam/oauth2.txt"),
+            ("read_file", "home/.config/gam/oauth2service.json"),
+            ("write_file", "home/.config/gam/oauth2service.json"),
+            ("read_file", "home/.vault-token"),
+            ("write_file", "home/.vault-token"),
         ],
     );
 }

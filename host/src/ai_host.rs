@@ -2182,6 +2182,30 @@ mod tests {
         assert!(!wire.contains(FILE_SECRET) && !requests.contains(FILE_SECRET));
     }
 
+    /// macOS shows the data volume a second time below `/System/Volumes/Data`: a preview of a file of the data directory
+    /// under that name is refused as under its own.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_preview_of_the_data_directory_under_its_second_name_is_not_read() {
+        use std::os::unix::fs::MetadataExt;
+        let scratch = Scratch::new("ctx-volume");
+        let (core, _rec, _pane, _provider) = core_showing(&scratch.0, "sleep 30");
+        let inside = scratch.0.join("inside.txt");
+        std::fs::write(&inside, format!("data {FILE_SECRET}\n")).expect("a file in the data directory");
+        let canonical = std::fs::canonicalize(&inside).expect("canonical");
+        let second = PathBuf::from(format!("/System/Volumes/Data{}", canonical.to_str().expect("utf-8")));
+        let id = |path: &Path| std::fs::metadata(path).ok().map(|meta| (meta.dev(), meta.ino()));
+        if id(&second) != id(&inside) {
+            eprintln!("this system has no second name for {}: nothing to test", canonical.display());
+            return;
+        }
+        let pane = core
+            .block_open_in(MAIN_WINDOW, "right", BlockKind::Preview, "local", second.to_str().expect("utf-8"))
+            .expect("a preview pane")
+            .focus;
+        assert_eq!(core.ai().context.read(pane, ContextKind::File, READ_BYTES).err(), Some(ReadRefusal::Denied));
+    }
+
     #[test]
     fn a_closed_pane_or_chat_pane_ends_the_share_and_the_context_calls_refuse_a_pane_that_is_not_open() {
         let scratch = Scratch::new("ctx-close");

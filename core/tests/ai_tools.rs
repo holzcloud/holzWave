@@ -1608,6 +1608,112 @@ fn a_write_target_that_does_not_exist_yet_is_resolved_through_symlinks_first() {
     fs::remove_dir_all(&root).unwrap();
 }
 
+#[test]
+fn the_credentials_of_talos_gam_and_vault_are_refused_for_reading_and_writing() {
+    let policy = DenyPolicy::new(Vec::new());
+    let cases = [
+        ("/home/u/.talos/config", r"C:\Users\u\.talos\config", Some("secret_location")),
+        ("/home/u/.talos", r"C:\Users\u\.TALOS", Some("secret_location")),
+        ("/home/u/.gam/oauth2.txt", r"C:\Users\u\.gam\oauth2.txt", Some("secret_location")),
+        ("/home/u/.config/gam/x", r"C:\Users\u\.config\gam\x", Some("secret_location")),
+        ("/home/u/.vault-token", r"C:\Users\u\.vault-token", Some("secret_location")),
+        ("/home/u/talos/config", r"C:\Users\u\talos\config", None),
+        ("/home/u/gam/x", r"C:\Users\u\gam\x", None),
+        ("/home/u/vault-token.md", r"C:\Users\u\vault-token.md", None),
+        ("/home/u/.config/gamma/x", r"C:\Users\u\.config\gamma\x", None),
+    ];
+    for (posix, windows, expected) in cases {
+        for access in [Access::Read, Access::Write] {
+            assert_eq!(rule(&policy, Style::Posix, FsKind::Local, posix, access), expected, "{posix} for {access:?}");
+            assert_eq!(rule(&policy, Style::Windows, FsKind::Remote, windows, access), expected, "{windows} for {access:?}");
+        }
+    }
+}
+
+/// The rule that refuses a path on this computer, or `None` when it is allowed.
+#[cfg(unix)]
+fn local_rule(policy: &DenyPolicy, path: &std::path::Path, access: Access) -> Option<&'static str> {
+    policy.check_local(path, access).err().map(|denied| denied.rule())
+}
+
+/// A folder that is made after the policy is known by what it is, so a name the policy never heard of is refused too.
+#[cfg(unix)]
+#[test]
+fn a_protected_directory_made_after_the_policy_is_refused_under_a_second_name() {
+    use std::os::unix::fs::symlink;
+    let root = link_tree("deny-late");
+    symlink(root.join("home"), root.join("alias")).unwrap();
+    // The policy knows the folder by the name through the link only: there was nothing to resolve yet.
+    let policy = DenyPolicy::new(vec![root.join("alias/late")]);
+    let real = root.join("home/late");
+    assert_eq!(local_rule(&policy, &real.join("x"), Access::Write), None, "nothing is there to protect yet");
+    fs::create_dir_all(real.join("sub")).unwrap();
+    fs::write(real.join("settings.json"), "{}").unwrap();
+    for path in ["home/late", "home/late/settings.json", "home/late/new.json", "home/late/sub/deep/new.json", "alias/late/new.json"] {
+        for access in [Access::Read, Access::Write] {
+            assert_eq!(local_rule(&policy, &root.join(path), access), Some("protected_dir"), "{path} for {access:?}");
+        }
+    }
+    // A file beside the folder, a folder above it and a new file in an ordinary folder stay allowed.
+    for path in ["home/late.txt", "home/later/x", "home", "proj/new.txt", "data/settings.json"] {
+        for access in [Access::Read, Access::Write] {
+            assert_eq!(local_rule(&policy, &root.join(path), access), None, "{path} for {access:?}");
+        }
+    }
+    fs::remove_dir_all(&root).unwrap();
+}
+
+/// macOS shows the data volume a second time below `/System/Volumes/Data`.
+#[cfg(target_os = "macos")]
+#[test]
+fn the_data_volume_name_of_a_protected_directory_is_refused() {
+    use std::os::unix::fs::MetadataExt;
+    let root = link_tree("deny-volume");
+    let canonical = fs::canonicalize(&root).unwrap();
+    let second = PathBuf::from(format!("/System/Volumes/Data{}", canonical.to_str().unwrap()));
+    let id = |path: &std::path::Path| fs::metadata(path).ok().map(|meta| (meta.dev(), meta.ino()));
+    if id(&second) != id(&canonical) {
+        eprintln!("this system has no second name for {}: nothing to test", canonical.display());
+        fs::remove_dir_all(&root).unwrap();
+        return;
+    }
+    let policy = DenyPolicy::new(vec![root.join("data")]);
+    for path in ["data", "data/settings.json", "data/new.json", "data/ipc/deep/new.sock"] {
+        for access in [Access::Read, Access::Write] {
+            assert_eq!(local_rule(&policy, &second.join(path), access), Some("protected_dir"), "{path} for {access:?}");
+        }
+    }
+    for path in ["proj/new.txt", "proj/src", "data.txt", ""] {
+        assert_eq!(local_rule(&policy, &second.join(path), Access::Write), None, "{path}");
+    }
+    fs::remove_dir_all(&root).unwrap();
+}
+
+/// macOS opens `/.vol/<device>/<inode>`, and the resolver calls the same name missing: such a path has no name to judge.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_path_that_names_a_file_by_its_inode_is_unresolvable() {
+    use std::os::unix::fs::{MetadataExt, symlink};
+    let root = link_tree("deny-inode");
+    let by_inode = |relative: &str| {
+        let meta = fs::metadata(root.join(relative)).unwrap();
+        PathBuf::from(format!("/.vol/{}/{}", meta.dev(), meta.ino()))
+    };
+    let secret = by_inode("home/.ssh/config");
+    assert_eq!(fs::read(&secret).unwrap(), b"Host *", "this system opens a file by its inode");
+    symlink(&secret, root.join("proj/inode")).unwrap();
+    // With and without a protected directory: the other rules are passed by such a path just as well.
+    for policy in [DenyPolicy::new(vec![root.join("data")]), DenyPolicy::new(Vec::new())] {
+        for path in [secret.clone(), by_inode("home/.ssh").join("new_key"), by_inode("home").join(".local/x"), root.join("proj/inode")] {
+            for access in [Access::Read, Access::Write] {
+                assert_eq!(local_rule(&policy, &path, access), Some("unresolvable_path"), "{path:?} for {access:?}");
+            }
+        }
+    }
+    assert!(holzwave_core::ai::tools::canonical_local(&secret).is_err(), "every caller of the resolver gets the refusal");
+    fs::remove_dir_all(&root).unwrap();
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // The taint rule, the scope of an approval, cancel, limits.
 // ---------------------------------------------------------------------------------------------------------------------

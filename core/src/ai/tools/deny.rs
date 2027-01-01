@@ -5,7 +5,8 @@
 //!
 //! The check is lexical and pure ([`DenyPolicy::check`]) and, for this computer, followed by a check of the path after
 //! the file system resolved it ([`DenyPolicy::check_local`]). The lexical part cannot see symbolic links, so a local
-//! path is never judged by its spelling alone.
+//! path is never judged by its spelling alone. A directory can also have a second name without any link (the data volume
+//! of macOS, a bind mount on Linux), so on Unix the protected directories are recognised by what they are as well.
 //!
 //! The list protects three things: the user's secrets (keys, credentials, `.env` files), the places that hold the
 //! agent's own gate (shell start files, git hooks, editor configuration, and every directory the shell protects), and
@@ -147,6 +148,10 @@ const ROWS: &[Row] = &[
     row("secret_location", Matcher::Pair(".terraform.d", "credentials.tfrc.json"), Refuses::Both),
     row("secret_location", Matcher::Component(".password-store"), Refuses::Both),
     row("secret_location", Matcher::Pair("Library", "Keychains"), Refuses::Both),
+    row("secret_location", Matcher::Component(".talos"), Refuses::Both),
+    row("secret_location", Matcher::Component(".gam"), Refuses::Both),
+    row("secret_location", Matcher::Pair(".config", "gam"), Refuses::Both),
+    row("secret_location", Matcher::Name(".vault-token"), Refuses::Both),
     // Private keys keep their default names wherever they were copied to.
     row("secret_location", Matcher::Name("id_rsa"), Refuses::Both),
     row("secret_location", Matcher::Name("id_dsa"), Refuses::Both),
@@ -197,7 +202,11 @@ const ROWS: &[Row] = &[
 /// The deny list, with the directories the shell protects.
 #[derive(Clone, Debug)]
 pub struct DenyPolicy {
+    /// The protected directories by name, as the components of their paths.
     protected: Vec<Vec<String>>,
+    /// The same directories as they were given, to look up what they are at every check.
+    #[cfg(unix)]
+    directories: Vec<PathBuf>,
 }
 
 impl DenyPolicy {
@@ -217,7 +226,15 @@ impl DenyPolicy {
                 add(&canonical);
             }
         }
-        Self { protected: kept }
+        Self {
+            protected: kept,
+            // A path without a name (the root, an empty path) protects nothing, by name and by identity alike.
+            #[cfg(unix)]
+            directories: protected
+                .into_iter()
+                .filter(|dir| !components(Style::native(), &dir.to_string_lossy()).is_empty())
+                .collect(),
+        }
     }
 
     /// Judges a path by its spelling.
@@ -244,8 +261,10 @@ impl DenyPolicy {
     /// Judges a path on this computer: the spelling, then the path after the file system resolved it.
     ///
     /// Symbolic links are followed first, also when the last parts of the path do not exist yet (a file about to be
-    /// written) and when a link dangles. Returns the resolved path, which is what the host must open. A path that is
-    /// not absolute, not valid text or not resolvable is refused as `unresolvable_path`.
+    /// written) and when a link dangles. On Unix the resolved path is then compared with the protected directories by
+    /// device and inode, so another name of the same directory is refused too. Only metadata is read, no file is opened.
+    /// Returns the resolved path, which is what the host must open. A path that is not absolute, not valid text or not
+    /// resolvable is refused as `unresolvable_path`.
     pub fn check_local(&self, path: &Path, access: Access) -> Result<PathBuf, Denied> {
         let unresolvable = || Denied::new("unresolvable_path");
         let text = path.to_str().ok_or_else(unresolvable)?;
@@ -256,7 +275,50 @@ impl DenyPolicy {
         let resolved = canonical_local(path).map_err(|_| unresolvable())?;
         let resolved_text = resolved.to_str().ok_or_else(unresolvable)?;
         self.check(Style::native(), FsKind::Local, resolved_text, access)?;
+        if self.is_below_protected(&resolved).map_err(|_| unresolvable())? {
+            return Err(Denied::new("protected_dir"));
+        }
         Ok(resolved)
+    }
+
+    /// Whether `resolved` or a directory above it is one of the protected directories, whatever it is called.
+    ///
+    /// The protected directories are looked up at every check, because one may be made after the policy. What does not
+    /// exist is skipped; any other error is returned, because the question could not be answered.
+    #[cfg(unix)]
+    fn is_below_protected(&self, resolved: &Path) -> io::Result<bool> {
+        let mut protected = Vec::new();
+        for dir in &self.directories {
+            protected.extend(identity(dir)?);
+        }
+        if protected.is_empty() {
+            return Ok(false);
+        }
+        for path in resolved.ancestors() {
+            if identity(path)?.is_some_and(|id| protected.contains(&id)) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// The standard library gives no stable identity of a file on Windows, so there the protected directories are
+    /// compared by their canonical names only. A volume that is mounted a second time is not recognised.
+    #[cfg(not(unix))]
+    fn is_below_protected(&self, _resolved: &Path) -> io::Result<bool> {
+        Ok(false)
+    }
+}
+
+/// The device and the inode of what `path` names, or `None` when nothing is there. Two paths with the same pair are the
+/// same file; one of the two numbers alone says nothing.
+#[cfg(unix)]
+fn identity(path: &Path) -> io::Result<Option<(u64, u64)>> {
+    use std::os::unix::fs::MetadataExt;
+    match std::fs::metadata(path) {
+        Ok(meta) => Ok(Some((meta.dev(), meta.ino()))),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
     }
 }
 
@@ -359,6 +421,10 @@ fn invalid(message: &'static str) -> io::Error {
 /// The longest existing prefix is canonicalised. A missing name is checked once more: when it is a symbolic link, which
 /// dangles, its target is followed (at most 40 links), otherwise the name is kept as it is. A `..` after a missing name
 /// cannot be resolved and is an error, because the file system has not said what the name stands for.
+///
+/// For the same reason a missing name with something existing below it is an error. macOS opens a file by its inode as
+/// `/.vol/<device>/<inode>` while it calls `/.vol/<device>` missing: the file is there, but the path does not say which
+/// one it is, and no rule about names could judge it.
 pub fn canonical_local(path: &Path) -> io::Result<PathBuf> {
     if !path.is_absolute() {
         return Err(invalid("the path is not absolute"));
@@ -389,6 +455,11 @@ pub fn canonical_local(path: &Path) -> io::Result<PathBuf> {
             Part::Name(name) => {
                 let next = current.join(&name);
                 if missing {
+                    match std::fs::symlink_metadata(&next) {
+                        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                        Ok(_) => return Err(invalid("a missing name has something below it")),
+                        Err(e) => return Err(e),
+                    }
                     current = next;
                     continue;
                 }
