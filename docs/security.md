@@ -255,8 +255,9 @@ These are fixed in the source and are not in a release yet. 0.0.2 and earlier do
   into its field.
 - A link to a host name with letters that look like those of another opened without a question.
 - A link in an AI reply opened without a question when its text named another address.
-- A program that showed picture after picture could keep a pane busy for minutes. Such a pane now drops its pictures. A
-  program that mixes short text into the pictures is not stopped yet.
+- A program that showed picture after picture could keep a pane busy for minutes. Such a pane now drops its pictures, also
+  when it writes short text between them. A program that follows each slow picture with at least as much time of quick
+  output, or of silence in pauses of a second or more, is not stopped.
 - The lines a pane keeps for scrolling back had no bound in bytes, so rows packed with combining marks could use up memory.
 - A title made only of characters that show nothing left a tab or a pane without a name.
 - A save in the editor through a symbolic link put a plain file in the place of the link. Such a save is now refused.

@@ -781,6 +781,50 @@ fn hostile_a_flood_of_shown_pictures_is_dropped_when_it_keeps_the_engine_busy() 
 }
 
 #[test]
+fn hostile_a_flood_of_shown_pictures_with_text_between_is_dropped_too() {
+    // 1 000 letters after every 60 KiB of pictures: the quick slices of the text take only their own time off the sum of
+    // the slow ones, so they do not hide the flood.
+    let mut case = Case::new("mixed_flood");
+    let started = Instant::now();
+    let letters = [b'a'; 1_000];
+    let mut stream = Vec::new();
+    let mut sent = 0;
+    while sent < 30_000 && case.engine.image_memory().relieved == 0 {
+        sent += 1;
+        stream.extend_from_slice(&shown_picture(sent));
+        if stream.len() >= 60 * 1024 {
+            case.feed_slice(&std::mem::take(&mut stream));
+            case.feed_slice(&letters);
+        }
+    }
+    let memory = case.engine.image_memory();
+    println!("HOSTILE mixed_flood: dropped after {sent} in {:?}, {memory:?}", started.elapsed());
+    assert!(memory.relieved >= 1, "the pane dropped its pictures after {sent}: {memory:?}");
+    assert_eq!((memory.refused, memory.relief_failed), (0, 0), "no memory bound was reached: {memory:?}");
+    case.finish([sent].into_iter(), 32);
+}
+
+#[test]
+fn occasional_pictures_between_ordinary_output_are_kept() {
+    // Twenty pictures of 80 KB each, shown, with 256 KiB of text after each: the time budget is asked (the pictures are
+    // over its size) and never used up. The text rewrites one line, as a progress bar does, so that no picture leaves the
+    // scrollback.
+    let mut case = Case::new("occasional_pictures");
+    let pixels = seeded_pixels(4, 200 * 100, 4);
+    let line = b"an ordinary line of output, as a progress bar rewrites it, up to the margin\r";
+    let text = line.repeat(256 * 1024 / line.len());
+    for id in 1..=20 {
+        case.feed(&transmit_rgba(200, 100, &format!("i={id},q=2"), &pixels));
+        case.feed(&place(id, "c=2,r=1,q=2"));
+        case.feed(&text);
+    }
+    let memory = case.engine.image_memory();
+    assert_eq!((memory.relieved, memory.refused), (0, 0), "{memory:?}");
+    let out = case.finish(1..=20, 32);
+    assert_eq!(out.stored, 20, "every picture is still stored");
+}
+
+#[test]
 fn hostile_floods_on_the_alternate_screen_and_across_screens_stay_under_the_cap() {
     // On the alternate screen alone.
     let mut case = Case::new("alternate_flood");

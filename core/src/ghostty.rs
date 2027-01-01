@@ -1282,10 +1282,12 @@ pub struct GhosttyEngine {
     image_bytes: u64,
     /// How many refusals the allocator had counted at the last drop of the stored pictures (or at the start).
     refused_seen: usize,
-    /// How long the last slices of input took while pictures were stored.
+    /// How long the slow slices of input took while pictures were stored, less the quick time since.
     image_time: images::ImageTime,
     /// Whether `image_time` is asked at all; only tests turn it off.
     image_time_on: bool,
+    /// When the last call of `feed` ended, for the quiet time that `image_time` is told about.
+    fed_at: Option<Instant>,
     /// A drop of the stored pictures could not put the limit back (or could not lower it): the pane keeps pictures off
     /// by holding the limit at 0, and never leaves it at the default.
     images_off: bool,
@@ -1422,6 +1424,7 @@ impl GhosttyEngine {
             refused_seen: 0,
             image_time: images::ImageTime::default(),
             image_time_on: true,
+            fed_at: None,
             images_off: false,
             animation: true,
             process_refused_seen: images::process_image_memory().refused,
@@ -2206,6 +2209,9 @@ impl TerminalEngine for GhosttyEngine {
             // A drop of the pictures failed earlier: hold the limit at 0 until it can be set (never the default).
             let _ = self.terminal.set_kitty_image_storage_limit(Some(0));
         }
+        if let Some(end) = self.fed_at {
+            self.image_time.pause(end.elapsed());
+        }
         let mut rest = bytes;
         while !rest.is_empty() {
             let size = if images::process_is_nearly_full() { FULL_FEED_SLICE_BYTES } else { FEED_SLICE_BYTES };
@@ -2218,7 +2224,7 @@ impl TerminalEngine for GhosttyEngine {
             // (the allocator refuses what would pass it) or, if they are small allocations, pass the budget for those;
             // either way the pane drops its pictures, between slices and never inside one. A pane that holds more than
             // its share does the same when the panes of the process together have filled the process cap. And a pane whose
-            // pictures make one slice after the other slow does it long before any of these bounds: the placements that
+            // pictures keep making slices slow does it long before any of these bounds: the placements that
             // are stored are what makes the next one expensive.
             if !self.images_off {
                 let own = self.image_alloc.memory();
@@ -2235,6 +2241,7 @@ impl TerminalEngine for GhosttyEngine {
             }
         }
         self.reply_cap.set(None);
+        self.fed_at = Some(Instant::now());
         // What other panes hold may be what filled the process: the idle ones among them are told.
         images::announce_pressure();
         if let Some(anchor) = self.search.as_mut().and_then(|active| active.anchor.as_mut()) {

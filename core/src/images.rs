@@ -93,19 +93,25 @@ pub fn needs_relief(memory: &ImageMemory, small_budget: usize, refused_seen: usi
 /// millisecond there.
 pub const SLOW_SLICE: Duration = Duration::from_millis(50);
 
-/// What the slow slices in a row may take together before the pane drops its stored pictures.
+/// What the slow slices may add up to before the pane drops its stored pictures.
 pub const SLOW_SLICES_BUDGET: Duration = Duration::from_millis(400);
 
-/// How long a program may keep the engine busy while it stores pictures: the slow slices in a row are added up, and the
-/// pane drops its pictures when two or more of them reach [`SLOW_SLICES_BUDGET`]. A fast slice starts the sum again, and a
-/// single slow one never counts alone: that is one large picture being decoded.
+/// A time without input this long comes off the sum of [`ImageTime`] as a fast slice does: a program that is quiet does
+/// not keep the engine busy. Shorter gaps are those between two reads of a flood.
+pub const QUIET_PAUSE: Duration = Duration::from_secs(1);
+
+/// How long a program may keep the engine busy while it stores pictures: the slow slices are added up, a fast slice takes
+/// its own time off the sum, and the pane drops its pictures when two or more slow slices reach [`SLOW_SLICES_BUDGET`].
+/// So a little text between the pictures of a flood does not hide it. A single slow slice never counts alone (that is one
+/// large picture being decoded). A time without input of [`QUIET_PAUSE`] or more comes off the sum too, so pictures that a
+/// person looks at now and then never add up.
 ///
 /// It belongs to the engine and not to one call of `feed`, because a reader often hands over less than one slice.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ImageTime {
-    /// What the slow slices in a row took.
+    /// What the slow slices took, less the fast ones and the quiet times since.
     busy: Duration,
-    /// How many there were.
+    /// How many slow slices the sum holds.
     slices: u32,
 }
 
@@ -113,8 +119,12 @@ impl ImageTime {
     /// Note a slice that took `took`. `stored` says whether the pane holds pictures worth dropping. Returns whether it has
     /// to drop them now; the sum then starts again.
     pub fn slice(&mut self, took: Duration, stored: bool) -> bool {
-        if !stored || took <= SLOW_SLICE {
+        if !stored {
             *self = Self::default();
+            return false;
+        }
+        if took <= SLOW_SLICE {
+            self.take_off(took);
             return false;
         }
         self.busy = self.busy.saturating_add(took);
@@ -124,6 +134,21 @@ impl ImageTime {
             *self = Self::default();
         }
         over
+    }
+
+    /// Note that no input arrived for `idle` before the next slice.
+    pub fn pause(&mut self, idle: Duration) {
+        if idle >= QUIET_PAUSE {
+            self.take_off(idle);
+        }
+    }
+
+    /// Take time in which the engine was not slow off the sum. Nothing left means no slow slice is held.
+    fn take_off(&mut self, time: Duration) {
+        self.busy = self.busy.saturating_sub(time);
+        if self.busy.is_zero() {
+            self.slices = 0;
+        }
     }
 }
 
@@ -564,12 +589,53 @@ mod tests {
     fn one_slow_slice_alone_never_drops_anything() {
         let mut time = ImageTime::default();
         assert!(!time.slice(ms(10_000), true));
-        // A fast slice between two slow ones starts the sum again.
-        assert!(!time.slice(ms(1), true));
-        assert!(!time.slice(ms(10_000), true));
         assert!(!ImageTime::default().slice(Duration::MAX, true));
         let mut time = ImageTime::default();
         assert!(!time.slice(Duration::MAX, true) && time.slice(Duration::MAX, true), "the sum cannot overflow");
+    }
+
+    #[test]
+    fn a_fast_slice_takes_only_its_own_time_off_the_sum() {
+        // A flood with a little text between its slices: 300 ms stay, less 1 ms, and 100 ms more reach the budget.
+        let mut time = ImageTime::default();
+        assert!(!time.slice(ms(300), true));
+        assert!(!time.slice(ms(1), true));
+        assert!(time.slice(ms(101), true));
+        // As much fast time as was slow clears the sum, and the count of slow slices with it.
+        let mut time = ImageTime::default();
+        assert!(!time.slice(ms(300), true));
+        assert!((0..300).all(|_| !time.slice(ms(1), true)));
+        assert!(!time.slice(ms(399), true), "one slow slice again, not two");
+    }
+
+    #[test]
+    fn pictures_now_and_then_between_ordinary_output_never_add_up() {
+        // Each picture takes one slow slice to decode; the output after it takes longer than that.
+        let mut time = ImageTime::default();
+        for _ in 0..100 {
+            assert!(!time.slice(ms(200), true));
+            assert!((0..250).all(|_| !time.slice(ms(1), true)));
+        }
+    }
+
+    #[test]
+    fn a_quiet_time_of_a_second_takes_its_own_time_off_too() {
+        // A person looks at one large picture after the other, with hardly any output between them.
+        let mut time = ImageTime::default();
+        for _ in 0..100 {
+            assert!(!time.slice(ms(300), true));
+            time.pause(QUIET_PAUSE);
+        }
+        // A shorter gap is the one between two reads of a flood and changes nothing.
+        let mut time = ImageTime::default();
+        assert!(!time.slice(ms(200), true));
+        time.pause(QUIET_PAUSE - ms(1));
+        assert!(time.slice(ms(200), true));
+        // A pause shorter than the slow time leaves the rest of it: a flood that waits between its slices is stopped.
+        let mut time = ImageTime::default();
+        assert!(!time.slice(ms(3_000), true));
+        time.pause(QUIET_PAUSE);
+        assert!(time.slice(ms(51), true));
     }
 
     #[test]
