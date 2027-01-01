@@ -372,8 +372,6 @@ fn restore_window(window: &WebviewWindow, core: &AppCore, label: &str) {
     }
 }
 
-/// A window moved or changed size: hand its frame to the core, which only touches a debounced saver, so this is
-/// cheap on the thread of the window events. The geometry it had while normal is kept per window.
 /// What the page of a window is told about it (`window-state`): timers, the blink and drawing follow it (activity.ts).
 #[derive(Clone, Copy, PartialEq, Eq, serde::Serialize)]
 struct WindowActivity {
@@ -384,7 +382,7 @@ struct WindowActivity {
 
 /// What each window was told last, so that only a change is sent: a resize arrives many times a second.
 #[derive(Default)]
-struct WindowActivities(std::sync::Mutex<std::collections::HashMap<String, WindowActivity>>);
+pub(crate) struct WindowActivities(std::sync::Mutex<std::collections::HashMap<String, WindowActivity>>);
 
 impl WindowActivities {
     /// The payload to send to the window `label`, when `now` differs from what it was told last.
@@ -394,6 +392,23 @@ impl WindowActivities {
             return None;
         }
         serde_json::to_string(&now).ok()
+    }
+
+    /// The payload for a page that has just said it listens: what was sent before that reached nobody.
+    fn again(&self, label: &str, now: WindowActivity) -> Option<String> {
+        self.forget(label);
+        self.changed(label, now)
+    }
+
+    /// The page of a window that is on screen has loaded (the first one, or after a reload): tell it how the window stands.
+    pub(crate) fn page_ready(&self, window: &WebviewWindow) {
+        let now = WindowActivity {
+            focused: window.is_focused().unwrap_or(true),
+            hidden: window.is_minimized().unwrap_or(false),
+        };
+        if let Some(json) = self.again(window.label(), now) {
+            let _ = window.app_handle().emit_str_to(window.label(), "window-state", json);
+        }
     }
 
     /// Look at `window` and tell its page, if something changed. `focused` is the event's own word where there is one.
@@ -407,11 +422,13 @@ impl WindowActivities {
         }
     }
 
-    fn forget(&self, label: &str) {
+    pub(crate) fn forget(&self, label: &str) {
         self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(label);
     }
 }
 
+/// A window moved or changed size: hand its frame to the core, which only touches a debounced saver, so this is
+/// cheap on the thread of the window events. The geometry it had while normal is kept per window.
 fn note_window(window: &Window) {
     let app = window.app_handle();
     let (Some(core), Some(tracker)) = (app.try_state::<Arc<AppCore>>(), app.try_state::<Arc<WindowTracker>>()) else {
@@ -468,8 +485,10 @@ pub fn run() {
     // What a measurement asked of this process; an unusable ask ends it before anything is built.
     #[cfg(all(feature = "perf-harness", not(target_os = "android")))]
     let measured = perf_harness::from_env();
-    let activities = WindowActivities::default();
-    let builder = tauri::Builder::default().runtime(tauri_runtime_wry::Wry::default()).plugin(navigation_rule());
+    let builder = tauri::Builder::default()
+        .runtime(tauri_runtime_wry::Wry::default())
+        .plugin(navigation_rule())
+        .manage(WindowActivities::default());
     // macOS: no default menu (it owns Cmd+W, Close Window) but the explicit one of `menu.rs`. The other platforms
     // draw their own chrome and have no native menu at all.
     #[cfg(target_os = "macos")]
@@ -580,21 +599,21 @@ pub fn run() {
             });
             Ok(())
         })
-        .on_window_event(move |window, event| match event {
+        .on_window_event(|window, event| match event {
             // Minimising and restoring arrive as a resize.
             WindowEvent::Resized(_) => {
                 note_window(window);
-                activities.tell(window, None);
+                window.state::<WindowActivities>().tell(window, None);
             }
             WindowEvent::Moved(_) => note_window(window),
             WindowEvent::Focused(focused) => {
-                activities.tell(window, Some(*focused));
+                window.state::<WindowActivities>().tell(window, Some(*focused));
                 if *focused && let Some(tracker) = window.app_handle().try_state::<Arc<WindowTracker>>() {
                     tracker.focused(window.label());
                 }
             }
             WindowEvent::Destroyed => {
-                activities.forget(window.label());
+                window.state::<WindowActivities>().forget(window.label());
                 if let Some(tracker) = window.app_handle().try_state::<Arc<WindowTracker>>() {
                     tracker.forget(window.label());
                 }
@@ -690,6 +709,15 @@ mod tests {
         assert_eq!(told.changed("main", behind).as_deref(), Some(r#"{"focused":false,"hidden":false}"#));
         told.forget("main");
         assert!(told.changed("main", behind).is_some(), "a new window of that name is told");
+    }
+
+    #[test]
+    fn a_page_that_has_just_started_to_listen_is_told_even_what_was_sent_before() {
+        let told = WindowActivities::default();
+        let front = WindowActivity { focused: true, hidden: false };
+        assert!(told.changed("main", front).is_some(), "sent while the page did not listen yet");
+        assert_eq!(told.again("main", front).as_deref(), Some(r#"{"focused":true,"hidden":false}"#));
+        assert_eq!(told.changed("main", front), None, "and it counts as told");
     }
 
     const SCREEN: MonitorRect = MonitorRect { x: 0, y: 0, width: 2560, height: 1440 };

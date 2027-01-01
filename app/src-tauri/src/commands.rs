@@ -29,6 +29,7 @@ use std::sync::Arc;
 use holzwave_core::layout::PaneId;
 use tauri::{State, WebviewWindow};
 
+use crate::WindowActivities;
 use crate::clipboard;
 use holzwave_host::state::AppCore;
 
@@ -70,9 +71,14 @@ pub fn clipboard_text() -> Result<String, String> {
 /// panes, and a window that was created hidden is shown and focused. The first half is the table's function; showing
 /// the window is the shell's.
 #[tauri::command(async, rename_all = "snake_case")]
-pub fn window_ready(core: State<Arc<AppCore>>, window: WebviewWindow) -> Result<(), String> {
+pub fn window_ready(core: State<Arc<AppCore>>, activities: State<WindowActivities>, window: WebviewWindow) -> Result<(), String> {
     holzwave_host::commands::layout::window_ready(&core, window.label())?;
-    if !window.is_visible().map_err(|e| e.to_string())? {
+    // `window-state` is sent on a change only, so a page that has just started to listen has to be told.
+    if window.is_visible().map_err(|e| e.to_string())? {
+        activities.page_ready(&window);
+    } else {
+        // The events of showing and focusing it say how it stands.
+        activities.forget(window.label());
         window.show().map_err(|e| e.to_string())?;
         window.set_focus().map_err(|e| e.to_string())?;
     }
