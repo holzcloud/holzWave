@@ -1274,12 +1274,18 @@ applies to the whole file before anything is used:
   `KUBE_EDITOR`, `KUBECTL_EXTERNAL_DIFF`, `AZURE_EXTENSION_DIR`, `SSLKEYLOGFILE`, `COMSPEC`, `SYSTEMROOT`, `WINDIR`,
   `PATHEXT`, `AZ_PYTHON`, `CLOUDSDK_PYTHON`, `AZURE_EXTENSION_INDEX_URL`, `AZURE_EXTENSION_USE_DYNAMIC_INSTALL`,
   `AWS_CONFIG_FILE`, `AWS_SHARED_CREDENTIALS_FILE`, `KUBERC`, `TALOS_EDITOR`, `PERL5OPT`, `PERL5LIB`, `RUBYOPT`,
-  `RUBYLIB`, `JAVA_TOOL_OPTIONS`, `JDK_JAVA_OPTIONS`, `_JAVA_OPTIONS`) and not one that switches the check of a TLS
-  certificate off (`AZURE_CLI_DISABLE_CONNECTION_VERIFICATION`, `ADAL_PYTHON_SSL_NO_VERIFY`); names are compared without
-  regard to case, because Windows does, so the file is valid on every platform or on none. Set in your own environment,
-  these variables still reach a tool;
+  `RUBYLIB`, `JAVA_TOOL_OPTIONS`, `JDK_JAVA_OPTIONS`, `_JAVA_OPTIONS`), not one that a shell expands or runs by itself
+  (`PS0`, `PS1`, `PS2`, `PS3`, `PS4`, `PROMPT`, `PROMPT2`, `PROMPT3`, `PROMPT4`, `RPROMPT`, `RPS1`, `RPROMPT2`, `RPS2`,
+  `SPROMPT`, `PROMPT_EOL_MARK`, `MAIL`, `MAILPATH`, `FCEDIT`, `NULLCMD`, `READNULLCMD`, `INPUTRC`,
+  `BASH_LOADABLES_PATH`, `FPATH`: a prompt or a mail text can hold a command, also in an octal spelling that a check of
+  the value would miss), not `PSMODULEPATH`, from whose folders PowerShell loads modules, and not one that switches the
+  check of a TLS certificate off (`AZURE_CLI_DISABLE_CONNECTION_VERIFICATION`, `ADAL_PYTHON_SSL_NO_VERIFY`); names are
+  compared without regard to case, because Windows does, so the file is valid on every platform or on none. Set in your
+  own environment, these variables still reach a tool;
 - a plain value is not a path: it does not start with `/`, `~/`, two backslashes or a drive letter and a separator. Paths of
   one computer belong in `integration_local.json`;
+- a plain value holds no shell substitution: no `$(`, no backtick and no `${`. A `$` on its own, as in `100$`, is
+  accepted. The values of secret variables are not looked at;
 - a value holds no control, direction, zero-width or other invisible character;
 - a secret name is listed once and is not also a plain variable. The value of a secret variable is typed in the dialog, kept in
   the operating system keychain under `int:<profile id>:<NAME>`, at most 1 KiB, read for one run and wiped, and never written
@@ -1288,7 +1294,9 @@ applies to the whole file before anything is used:
 
 A file that breaks any rule is not half applied. It is kept whole as `integrations.json.bad` (the next one replaces it), holzWave
 starts without profiles, and the dialog shows one note that names the profile and the field and never a value. The same holds
-for a file that arrives by sync (it is read at the next start, like the other files the running app owns).
+for a file that arrives by sync (it is read at the next start, like the other files the running app owns). It also holds
+for an existing file that an earlier version accepted and that sets a variable or a value that is refused now: the whole
+file is kept as `integrations.json.bad`.
 
 <!-- example: integrations/profile.json -->
 ```json

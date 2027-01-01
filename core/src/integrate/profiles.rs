@@ -680,7 +680,9 @@ fn looks_like_a_path(value: &str) -> bool {
         || (bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && matches!(bytes[2], b'/' | b'\\'))
 }
 
-/// What is wrong with a plain value, as the end of a note.
+/// What is wrong with a plain value, as the end of a note. Only the plain variables of a profile come here: a secret
+/// value is typed by the person, may hold any character as a password does, and is kept in the keychain (it travels only
+/// inside the encrypted sync payload); its name is covered by the name rule.
 fn value_problem(value: &str) -> Option<&'static str> {
     if value.len() > MAX_VALUE {
         Some("a value that is too long")
@@ -688,6 +690,8 @@ fn value_problem(value: &str) -> Option<&'static str> {
         Some("a value with a control or invisible character")
     } else if looks_like_a_path(value) {
         Some("a value that looks like a path")
+    } else if value.contains("$(") || value.contains("${") || value.contains('`') {
+        Some("a value with a shell substitution")
     } else {
         None
     }

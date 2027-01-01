@@ -629,6 +629,31 @@ fn environment_values_are_bounded_and_not_paths() {
 }
 
 #[test]
+fn a_shell_substitution_in_a_plain_value_is_refused_without_the_value() {
+    for part in ["$(touch x)", "`touch x`", "${HOME}", "$(", "`", "${", "$((1))", "$$(x)"] {
+        for value in [part.to_owned(), format!("{CANARY}{part}"), format!("a {part} {CANARY}")] {
+            let note = refused(&one(&[("env", json!({ "A": value }))]));
+            assert_eq!(note, "profile p: env A has a value with a shell substitution", "{value}");
+        }
+    }
+    for fine in ["$", "$HOME", "100$", "{x}", "a(b)", "$ (x)", "$ {x}", "(a)$", "a$b{c}"] {
+        accepted(&one(&[("env", json!({ "A": fine }))]));
+    }
+}
+
+/// The paragraph of the documentation on refused variables names each of them.
+#[test]
+fn the_documentation_names_every_refused_variable() {
+    let text = fs::read_to_string(root().join("docs/config.md")).expect("docs/config.md");
+    let from = text.find("- a variable name is not one the runner strips").expect("the rule on names");
+    let length = text[from..].find("- a plain value is not a path").expect("the rule after it");
+    let rule = &text[from..from + length];
+    for name in PROGRAM_NAMES {
+        assert!(rule.contains(&format!("`{name}`")), "docs/config.md does not name {name}");
+    }
+}
+
+#[test]
 fn secret_names_follow_the_same_rules() {
     for name in DENIED {
         let note = refused(&one(&[("secret_env", json!([name]))]));
@@ -2066,6 +2091,7 @@ static GAPS: LazyLock<Vec<Gap>> = LazyLock::new(|| {
     let path = "a plain value that looks like a path is refused";
     let secret = "a secret name is listed once and is not also a plain variable";
     let word = "a section is not a word that GAM reads as a keyword";
+    let substitution = "a plain value that holds a shell substitution is refused";
     vec![
         gap("two profiles with one id", "profile ids are unique", file_of(vec![kube_doc(&[]), kube_doc(&[])]), "the id is used twice", "uniqueItems cannot compare one member of an object, and the checker does not evaluate it"),
         gap("a name the runner denies", denied, env_of("LD_PRELOAD", "x"), "env LD_PRELOAD is not allowed", no_negation),
@@ -2079,6 +2105,9 @@ static GAPS: LazyLock<Vec<Gap>> = LazyLock::new(|| {
         gap("a home path as a value", path, value_of("~/bin"), "env A has a value that looks like a path", only_pattern),
         gap("a drive path as a value", path, value_of("C:\\Users"), "env A has a value that looks like a path", only_pattern),
         gap("a UNC path as a value", path, value_of("\\\\server\\share"), "env A has a value that looks like a path", only_pattern),
+        gap("a command substitution as a value", substitution, value_of("$(id)"), "env A has a value with a shell substitution", only_pattern),
+        gap("a backtick substitution as a value", substitution, value_of("`id`"), "env A has a value with a shell substitution", only_pattern),
+        gap("a parameter expansion as a value", substitution, value_of("${HOME}"), "env A has a value with a shell substitution", only_pattern),
         gap("a secret name listed twice", secret, one(&[("secret_env", json!(["TOKEN", "TOKEN"]))]), "secret_env TOKEN is listed twice", "uniqueItems is not evaluated by the checker"),
         gap("a secret name that is also a plain variable", secret, one(&[("env", json!({ "TOKEN": "x" })), ("secret_env", json!(["TOKEN"]))]), "secret_env TOKEN is also a plain variable", "no keyword compares a key of one member with an item of another"),
         gap("a name with a direction mark", hidden, one(&[("name", json!(format!("a{}b", ch(0x202e))))]), "name is not valid", only_pattern),
@@ -2117,7 +2146,7 @@ fn each_gap_is_real_and_no_other_document_is_one() {
     let names: std::collections::HashSet<&str> = GAPS.iter().map(|gap| gap.name).collect();
     assert_eq!(names.len(), GAPS.len(), "two gaps share a name");
     let phrases: std::collections::HashSet<&str> = GAPS.iter().map(|gap| gap.doc_phrase.as_str()).collect();
-    assert_eq!(phrases.len(), 10, "a new kind of gap needs its own sentence in the schema description");
+    assert_eq!(phrases.len(), 11, "a new kind of gap needs its own sentence in the schema description");
     // The documents at the bound itself in the loader's bytes are accepted: the gap is only the multi-byte excess.
     for document in [
         one(&[("context", json!(chars(253, 'c')))]),
