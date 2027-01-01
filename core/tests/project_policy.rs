@@ -684,6 +684,12 @@ const PERMITTED_HITS: &[(&str, &str, &str)] = &[
          webtransport.ts, `wss` for an https page), the socket is opened at the first command or listener of a browser page \
          and the desktop build never opens it",
     ),
+    (
+        "app/src/links.ts",
+        "http://",
+        "the scheme put before a written authority so that `new URL` reads its host and gives the punycode form for the \
+         question before a link opens; nothing is requested",
+    ),
 ];
 
 /// Remote origins the CSP may list: `(directive, source, reason)`. Everything else that names an origin fails
