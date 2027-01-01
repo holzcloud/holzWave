@@ -1833,6 +1833,16 @@ impl Tx<'_> {
         Ok(changed == 1)
     }
 
+    /// Records that the sign-in behind a session was at `at`, for a provider that says when the person last proved who they
+    /// are. It moves `last_auth` back only and never below zero. Answers whether the session exists.
+    pub fn session_lower_last_auth(&self, id_hash: &TokenHash, at: i64) -> Result<bool> {
+        let changed = self
+            .conn
+            .prepare_cached("UPDATE sessions SET last_auth = min(last_auth, max(?1, 0)) WHERE id_hash = ?2")?
+            .execute(params![at, &id_hash[..]])?;
+        Ok(changed == 1)
+    }
+
     /// Ends one session; answers whether it existed.
     pub fn session_delete(&self, id_hash: &TokenHash) -> Result<bool> {
         let changed =
@@ -2170,6 +2180,17 @@ impl Tx<'_> {
             .prepare_cached("DELETE FROM devices WHERE id = ?1 AND account_id = ?2")?
             .execute(params![id, account.0])?;
         Ok(changed > 0)
+    }
+
+    /// Ends every device of an account, the expired ones too, for a change of the account that also removes its devices.
+    /// The device requests the account approved and no app has collected go with them, because each would become a device at
+    /// the next poll. Answers the ids of the devices that went, in order; another account's rows never match.
+    pub fn devices_end_all(&self, account: AccountId) -> Result<Vec<i64>> {
+        self.conn.prepare_cached("DELETE FROM device_grants WHERE approved_account_id = ?1")?.execute(params![account.0])?;
+        let mut stmt = self.conn.prepare_cached("DELETE FROM devices WHERE account_id = ?1 RETURNING id")?;
+        let mut ids = stmt.query_map(params![account.0], |r| r.get::<_, i64>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        ids.sort_unstable();
+        Ok(ids)
     }
 }
 

@@ -584,6 +584,33 @@ fn deleting_an_account_leaves_none_of_its_devices() {
     assert_eq!(store.read(|tx| tx.device_lookup(&carol_token.hash(), NOW)).expect("lookup"), Some(carol_device));
 }
 
+#[test]
+fn ending_all_devices_takes_the_expired_ones_and_the_approved_requests_of_one_account() {
+    let (scratch, store) = open("device-end-all");
+    make(&store, "root", Role::Admin);
+    let bob = make(&store, "bob", Role::Member);
+    let carol = make(&store, "carol", Role::Member);
+    let (_, expired) = enrol(&store, &bob, "bob old", NOW - IDLE - DAY);
+    let (carol_token, carol_device) = enrol(&store, &carol, "carol 1", NOW);
+    let (live_token, live) = enrol(&store, &bob, "bob new", NOW);
+    let (bob_code, _, bob_grant) = grant(&store, "bob's phone", "192.0.2.7", NOW);
+    let (carol_code, _, carol_grant) = grant(&store, "carol's phone", "192.0.2.8", NOW);
+    let (_, _, open_grant) = grant(&store, "nobody's phone", "192.0.2.9", NOW);
+    assert!(store.write(|tx| tx.grant_approve(bob_grant.id, bob.id, NOW)).expect("approve"));
+    assert!(store.write(|tx| tx.grant_approve(carol_grant.id, carol.id, NOW)).expect("approve"));
+
+    assert_eq!(store.write(|tx| tx.devices_end_all(bob.id)).expect("end all"), vec![expired.id, live.id], "in the order of the ids");
+    assert_eq!(store.read(|tx| tx.device_lookup(&live_token.hash(), NOW)).expect("lookup"), None);
+    assert_eq!(store.write(|tx| tx.grant_take(&bob_code.hash(), NOW)).expect("take"), None, "no app can collect the approved request");
+
+    // Everything of the others stays: a device, an approved request and one nobody decided.
+    assert_eq!(store.read(|tx| tx.device_lookup(&carol_token.hash(), NOW)).expect("lookup"), Some(carol_device));
+    assert_eq!((count(&scratch, "devices"), count(&scratch, "device_grants")), (1, 2));
+    assert!(store.write(|tx| tx.grant_approve(open_grant.id, carol.id, NOW)).expect("approve"), "the open request can still be decided");
+    assert!(store.write(|tx| tx.grant_take(&carol_code.hash(), NOW)).expect("take").is_some());
+    assert_eq!(store.write(|tx| tx.devices_end_all(bob.id)).expect("again"), Vec::<i64>::new());
+}
+
 // ---- the user code ----
 
 #[test]

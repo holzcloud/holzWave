@@ -223,7 +223,8 @@ impl SessionManager {
     /// edge parsed it. An account that already has [`MAX_SESSIONS_PER_ACCOUNT`] sessions loses the one it used least recently.
     /// An account that is not active gets no session.
     ///
-    /// This is the only way to make a session, and it takes no cookie value: a value a browser presents is never adopted.
+    /// This and [`SessionManager::create_signed_in_at`] are the only ways to make a session, and neither takes a cookie value:
+    /// a value a browser presents is never adopted.
     pub fn create(
         &self,
         account: AccountId,
@@ -232,6 +233,22 @@ impl SessionManager {
         device: &str,
         addr: Option<IpAddr>,
     ) -> Result<Created, SessionError> {
+        self.create_signed_in_at(account, method, now, now, device, addr)
+    }
+
+    /// [`SessionManager::create`] for a sign-in that happened at `signed_in`, which a single sign-on provider tells when it did
+    /// not ask the person again. The session starts at `now` in every other way; only `last_auth` is the earlier of the two
+    /// times, and never below zero, so that an old sign-in at the provider does not count as a recent one here.
+    pub fn create_signed_in_at(
+        &self,
+        account: AccountId,
+        method: Method,
+        signed_in: i64,
+        now: i64,
+        device: &str,
+        addr: Option<IpAddr>,
+    ) -> Result<Created, SessionError> {
+        let last_auth = signed_in.min(now).max(0);
         let (value, bytes) = generate_token()?;
         let made = self.store.write(|tx| {
             match tx.account_get(account)? {
@@ -245,7 +262,7 @@ impl SessionManager {
                 let gone = sessions.remove(oldest);
                 tx.session_delete(&gone.id_hash)?;
             }
-            let session = tx.session_create(&NewSession {
+            let mut session = tx.session_create(&NewSession {
                 id_hash: hash_token(&bytes[..]),
                 account_id: account,
                 method,
@@ -254,6 +271,10 @@ impl SessionManager {
                 device,
                 addr: addr.unwrap_or(IpAddr::from([0u8; 4])),
             })?;
+            if last_auth < session.last_auth {
+                tx.session_lower_last_auth(&session.id_hash, last_auth)?;
+                session.last_auth = last_auth;
+            }
             Ok(Ok(session))
         })??;
         Ok(Created { value, session: made })

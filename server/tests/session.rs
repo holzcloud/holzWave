@@ -270,6 +270,26 @@ fn step_up() {
 }
 
 #[test]
+fn a_session_can_start_with_a_sign_in_of_the_past_and_never_of_the_future() {
+    let (f, alice) = fixture("session-signed-in-at");
+    for (signed_in, expected) in [(NOW - 3_600, NOW - 3_600), (NOW, NOW), (NOW + 60, NOW), (-5, 0), (i64::MIN, 0)] {
+        let made = f.manager.create_signed_in_at(alice, Method::Oidc, signed_in, NOW, "Chrome", Some(ADDR)).expect("create");
+        let session = made.session.clone();
+        assert_eq!(session.last_auth, expected, "the sign-in at {signed_in}");
+        assert_eq!((session.created_at, session.last_seen, session.absolute_expires), (NOW, NOW, NOW + ABSOLUTE));
+        let stored = f.store.read(|tx| tx.session_get(&session.id_hash)).expect("get").expect("row");
+        assert_eq!(stored, session, "the row says the same");
+        assert_eq!(f.manager.step_up_fresh(&session, NOW), expected == NOW);
+        f.manager.lookup(made.value.expose(), NOW).expect("the session is alive");
+    }
+    assert_eq!(last_signin(&f, alice), Some(NOW), "the person signed in here now");
+    // A confirmation moves it forward as it does for every session.
+    let mut old = f.manager.create_signed_in_at(alice, Method::Oidc, NOW - 3_600, NOW, "Chrome", Some(ADDR)).expect("create").session.clone();
+    f.manager.reauth(&mut old, NOW + 1).expect("reauth");
+    assert!(f.manager.step_up_fresh(&old, NOW + 1));
+}
+
+#[test]
 fn account_state() {
     let (f, alice) = fixture("session-state");
     let bob = account(&f.store, "bob");

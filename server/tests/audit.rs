@@ -184,6 +184,20 @@ fn addresses_actors_and_targets_are_written_by_type() {
 }
 
 #[test]
+fn the_line_of_a_removed_device_names_who_whose_and_which() {
+    let scratch = Scratch::new("audit-device");
+    let (_clock, audit) = audit_in(&scratch, NOW);
+    let addr: IpAddr = "192.0.2.44".parse().expect("v4");
+    audit.record(&Event::device_revoke(AccountId::from_raw(7), AccountId::from_raw(9), 31, Some(addr))).expect("record");
+    let lines = lines_of(&scratch.join("server/audit/audit-2026-03-01.jsonl"));
+    assert_eq!(lines.len(), 1);
+    let line = &lines[0];
+    assert_eq!((line["action"].as_str(), line["result"].as_str()), (Some("device.revoke"), Some("ok")));
+    assert_eq!((line["actor"].as_str(), line["target"].as_str(), line["addr"].as_str()), (Some("7"), Some("9"), Some("192.0.2.44")));
+    assert_eq!(line["detail"], serde_json::json!({"device": 31}));
+}
+
+#[test]
 fn a_day_change_opens_the_next_file() {
     let scratch = Scratch::new("audit-rotate");
     // 2026-03-01T23:59:59Z

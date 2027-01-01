@@ -692,10 +692,7 @@ fn revoke(app: &App, which: &Revoke, actor: AccountId, client: IpAddr) -> Result
         Revoke::Any { id } => (id, app.store.write(|tx| tx.device_revoke_any(id)).map_err(|_| ApiError::Busy)?),
     };
     let Some(owner) = owner else { return Ok(false) };
-    let event = Event::new(Action::DeviceRevoke, Outcome::Ok, Actor::Account(actor), Some(client))
-        .target(owner)
-        .detail(DetailKey::Device, DetailValue::Number(id));
-    record(app, &event, "device_revoke.audit_failed");
+    record(app, &Event::device_revoke(actor, owner, id, Some(client)), "device_revoke.audit_failed");
     app.session_manager.announce_device(id);
     Ok(true)
 }
@@ -755,9 +752,7 @@ fn replace_older(app: &App, account: AccountId, id: i64, client: IpAddr) -> Resu
         })
         .map_err(|_| ApiError::Busy)?;
     for gone in replaced {
-        let event = Event::new(Action::DeviceRevoke, Outcome::Ok, Actor::Account(account), Some(client))
-            .target(account)
-            .detail(DetailKey::Device, DetailValue::Number(gone))
+        let event = Event::device_revoke(account, account, gone, Some(client))
             .detail(DetailKey::Reason, DetailValue::Text("replaced"));
         record(app, &event, "device_revoke.audit_failed");
         app.session_manager.announce_device(gone);

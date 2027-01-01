@@ -261,6 +261,13 @@ impl Event {
         Event { action, result, actor, addr, target: None, detail: Vec::new() }
     }
 
+    /// The line of a removed device: who removed it, whose it was and its row. Every way a device ends writes this line.
+    pub fn device_revoke(actor: AccountId, owner: AccountId, device: i64, addr: Option<IpAddr>) -> Event {
+        Event::new(Action::DeviceRevoke, Outcome::Ok, Actor::Account(actor), addr)
+            .target(owner)
+            .detail(DetailKey::Device, DetailValue::Number(device))
+    }
+
     /// The account the action was about.
     pub fn target(mut self, target: AccountId) -> Event {
         self.target = Some(target);
