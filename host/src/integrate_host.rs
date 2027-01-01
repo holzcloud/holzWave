@@ -1039,8 +1039,9 @@ mod tests {
         let own = std::mem::take(&mut facts.inherited);
         facts.inherited = std::env::vars_os().filter(|(name, _)| name != "PATH" && name != "HOME").chain(own).collect();
         let (core, rec) = machine.core_over(facts);
-        // A plain pane would get the socket and the token of the app; a launch must not.
-        core.set_ipc(machine.root.clone(), "the-token-of-this-run".to_owned(), None);
+        // A plain pane would get the socket and a token of its own; a launch must not.
+        let tokens = Arc::new(holzwave_ipc::PaneTokens::new());
+        core.set_ipc(machine.root.clone(), tokens.clone(), None);
         core.integration_select("kube", Some(3), &with_context("dev")).expect("a selection of the pane the person is in");
 
         let card = core.integration_prepare("kube", "exec", Some(3), &args(&[("pod", "api-0")])).expect("a card");
@@ -1069,7 +1070,7 @@ mod tests {
         let env = fake.env();
         assert!(env.keys().all(|name| !name.starts_with("HOLZWAVE_")), "no variable of the app: {:?}", env.keys());
         assert!(!String::from_utf8_lossy(&fake.env_bytes()).contains("app-secret"));
-        assert!(!String::from_utf8_lossy(&fake.env_bytes()).contains("the-token-of-this-run"));
+        assert!(format!("{tokens:?}").contains("panes: 0"), "no token was issued for the tool: {tokens:?}");
         // The pane is recorded as held before the windows are told, so the event is what is waited for, not the record.
         let told = || rec.integration_events().iter().any(|(_, e)| e.kind == IntegrationChange::Held && e.pane == Some(pane));
         assert!(wait_until(std::time::Duration::from_secs(20), told), "the windows are told that the tool's pane is held");

@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use holzwave_ipc::{Cmd, Endpoint, Gone, Handler, Server, Sink, serve};
+use holzwave_ipc::{Cmd, Endpoint, Gone, Handler, PaneTokens, Server, Sink, serve};
 
 const TOKEN: &str = "corpus-token";
 
@@ -78,7 +78,7 @@ struct Rig {
 fn rig(tag: &str, script: Script) -> Rig {
     let dir = folder(tag);
     let script = Arc::new(script);
-    let server = serve(&dir, TOKEN.into(), script.clone()).expect("the server starts");
+    let server = serve(&dir, Arc::new(PaneTokens::fixed_for_tests([(7, TOKEN)])), script.clone()).expect("the server starts");
     Rig { at: server.client_endpoint(), script, _server: server }
 }
 

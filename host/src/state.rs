@@ -44,6 +44,7 @@ use holzwave_core::ssh::{ExecCancel, ExecLimits, ExecResult, PromptLine, SshExec
 use holzwave_core::wshinstall::Bundled;
 use holzwave_core::theme::{DEFAULT_THEME, THEMES_DIR, Theme, ThemeInfo, ThemeRegistry};
 use holzwave_core::wire::{FrameMsg, IMAGE_CHUNK_BYTES, image_data_bytes};
+use holzwave_ipc::PaneTokens;
 use serde::{Serialize, Serializer};
 use serde_json::Value;
 
@@ -1079,9 +1080,9 @@ pub struct AppCore {
     /// The panes that hold their tool's last words on the screen until the person presses Enter, with the status of the
     /// tool when there was one ([`PaneEvent::Held`]). Cleared by `pane_gone`.
     held: Mutex<BTreeMap<PaneId, Option<u32>>>,
-    /// Where `wsh` finds the app, set once the socket listens: the folder, the secret of this run and, on Windows, the name
-    /// of the pipe.
-    ipc: Mutex<Option<(PathBuf, String, Option<String>)>>,
+    /// Where `wsh` finds the app, set once the socket listens: the folder, the secrets of the panes (the server of the socket
+    /// reads the same ones) and, on Windows, the name of the pipe.
+    ipc: Mutex<Option<(PathBuf, Arc<PaneTokens>, Option<String>)>>,
     /// Where the saved SSH connection of each running pane pointed when the pane started, so that a connection edited
     /// afterwards to another host is never answered for as the old one (see [`crate::wsh_tunnel::Target`]).
     pane_targets: Mutex<HashMap<PaneId, crate::wsh_tunnel::Target>>,
@@ -1893,10 +1894,18 @@ impl AppCore {
 
     // ---- connections ------------------------------------------------------------------------------------------
 
-    /// Tell new panes where `wsh` finds the app: the folder of the socket, the token and, on Windows, the name of the pipe
-    /// ([`holzwave_ipc::Server::endpoint`]).
-    pub fn set_ipc(&self, dir: PathBuf, token: String, pipe: Option<String>) {
-        *lock(&self.ipc) = Some((dir, token, pipe));
+    /// Tell new panes where `wsh` finds the app: the folder of the socket and, on Windows, the name of the pipe
+    /// ([`holzwave_ipc::Server::endpoint`]). `tokens` is what the server of the socket knows the panes by: each local pane gets
+    /// a token of its own when it starts, and loses it when it ends.
+    pub fn set_ipc(&self, dir: PathBuf, tokens: Arc<PaneTokens>, pipe: Option<String>) {
+        *lock(&self.ipc) = Some((dir, tokens, pipe));
+    }
+
+    /// The token of `pane` is refused from here on.
+    fn revoke_token(&self, pane: PaneId) {
+        if let Some((_, tokens, _)) = &*lock(&self.ipc) {
+            tokens.revoke(pane);
+        }
     }
 
     /// The socket for `wsh` did not open: [`AppCore::app_info`] says so from now on, so that every window can tell the
@@ -3354,6 +3363,7 @@ impl AppCore {
     /// A pane left the layout: what is remembered of its directory and title goes, and the session is written
     /// without it.
     fn forget_pane(&self, pane: PaneId) {
+        self.revoke_token(pane);
         // The launch of a pane that never started is dropped with its secrets; the marker of one that ran goes too.
         lock(&self.launches).remove(&pane);
         let had_marker = lock(&self.launch_marks).remove(&pane).is_some();
@@ -4124,7 +4134,9 @@ impl AppCore {
             launch.apply_to(&mut spec);
             drop(launch);
         } else {
-            if let Some((dir, token, pipe)) = lock(&self.ipc).clone() {
+            // The token is the pane's own and new with every start. Without random bytes for one the pane runs without `wsh`.
+            let found = lock(&self.ipc).clone();
+            if let Some((dir, token, pipe)) = found.and_then(|(dir, tokens, pipe)| Some((dir, tokens.issue(pane).ok()?, pipe))) {
                 spec.env = vec![
                     ("HOLZWAVE_IPC".into(), dir.to_string_lossy().into_owned()),
                     ("HOLZWAVE_TOKEN".into(), token),
@@ -4334,6 +4346,8 @@ impl AppCore {
             return;
         }
         let mut panes = lock(&self.panes);
+        // Under the lock: a start that comes after this one gets its own token only once the reservation is given up.
+        self.revoke_token(pane);
         if matches!(panes.get(&pane), Some(Slot::Starting(_))) {
             panes.remove(&pane);
         }
@@ -4390,6 +4404,8 @@ impl AppCore {
     /// now, so this cannot end the app a second time; only the last pane of the last window ends
     /// it. The last pane of any other window closes that window, and nobody is left to hear the exit of that pane.
     fn pane_gone(&self, pane: PaneId, code: Option<u32>) {
+        // Before the pane leaves the table: from then on it can be started again, with a new token that must stay.
+        self.revoke_token(pane);
         lock(&self.held).remove(&pane);
         self.integrations.pane_ended(pane);
         let mut layout_event: Option<(Arc<str>, View)> = None;
@@ -13666,15 +13682,18 @@ mod tests {
     /// The environment of the shell of a plain pane, in an app whose socket is in `dir` (and, on Windows, behind `pipe`).
     #[cfg(unix)]
     fn plain_pane_env(pipe: Option<&str>) -> (std::collections::BTreeMap<String, String>, PathBuf, PaneId) {
+        let tokens = Arc::new(PaneTokens::new());
         let write = r#"env > "$HOLZWAVE_IPC/env.part" && mv "$HOLZWAVE_IPC/env.part" "$HOLZWAVE_IPC/env"; sleep 5"#;
         let (core, _rec, dir) = sh(write);
-        core.set_ipc(dir.0.clone(), "app-token".into(), pipe.map(str::to_owned));
+        core.set_ipc(dir.0.clone(), tokens.clone(), pipe.map(str::to_owned));
         let pane = only_pane(&core);
         core.start_pane(pane, 80, 24, 0, 0).expect("the pane starts");
         let file = dir.0.join("env");
         assert!(wait_until(WAIT, || file.exists()), "the shell wrote no environment");
         let env = std::fs::read_to_string(file).expect("the environment");
-        let env = env.lines().filter_map(|line| line.split_once('=')).map(|(n, v)| (n.to_owned(), v.to_owned())).collect();
+        let env: std::collections::BTreeMap<String, String> =
+            env.lines().filter_map(|line| line.split_once('=')).map(|(n, v)| (n.to_owned(), v.to_owned())).collect();
+        assert_eq!(tokens.pane_of(&env["HOLZWAVE_TOKEN"]), Some(pane), "the token is the one of this pane");
         (env, dir.0.clone(), pane)
     }
 
@@ -13685,7 +13704,6 @@ mod tests {
         let (env, dir, pane) = plain_pane_env(Some(&name));
         assert_eq!(env.get("HOLZWAVE_SOCKET"), Some(&name));
         assert_eq!(env.get("HOLZWAVE_IPC").map(String::as_str), dir.to_str(), "the shell hooks test this one");
-        assert_eq!(env.get("HOLZWAVE_TOKEN").map(String::as_str), Some("app-token"));
         assert_eq!(env.get("HOLZWAVE_PANE"), Some(&pane.to_string()));
     }
 
@@ -13696,16 +13714,119 @@ mod tests {
         // A name the app did not set is not there, whatever this process was started with.
         assert_eq!(env.get("HOLZWAVE_SOCKET"), None);
         assert_eq!(env.get("HOLZWAVE_IPC").map(String::as_str), dir.to_str());
-        assert_eq!(env.get("HOLZWAVE_TOKEN").map(String::as_str), Some("app-token"));
         assert_eq!(env.get("HOLZWAVE_PANE"), Some(&pane.to_string()));
+    }
+
+    /// A shell that writes its environment to `env-<pane>` in the folder of the socket, and ends when a line is typed.
+    #[cfg(unix)]
+    const ENV_BY_PANE: &str =
+        r#"f="$HOLZWAVE_IPC/env-$HOLZWAVE_PANE"; env > "$f.part" && mv "$f.part" "$f"; read -r line"#;
+
+    /// The token in the environment that the shell of `pane` wrote ([`ENV_BY_PANE`]). The file is removed, so that the next
+    /// shell of the pane writes a new one.
+    #[cfg(unix)]
+    fn token_in_env(dir: &Scratch, pane: PaneId) -> String {
+        let file = dir.0.join(format!("env-{pane}"));
+        assert!(wait_until(WAIT, || file.exists()), "the shell of pane {pane} wrote no environment");
+        let env = std::fs::read_to_string(&file).expect("the environment");
+        std::fs::remove_file(&file).expect("the record is removed");
+        let token = env.lines().find_map(|line| line.strip_prefix("HOLZWAVE_TOKEN=")).expect("a token");
+        token.to_owned()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_pane_has_a_token_of_its_own_until_it_ends_closes_or_starts_again() {
+        let (core, _rec, dir) = sh(ENV_BY_PANE);
+        let tokens = Arc::new(PaneTokens::new());
+        core.set_ipc(dir.0.clone(), tokens.clone(), None);
+        let first = only_pane(&core);
+        let (second, third) = (core.split(true).focus, core.split(false).focus);
+        let start = |pane| {
+            core.start_pane(pane, 80, 24, 0, 0).expect("the pane starts");
+            token_in_env(&dir, pane)
+        };
+        let (one, two, three) = (start(first), start(second), start(third));
+        assert!(one != two && two != three && one != three, "no two panes share a token");
+        assert_eq!([&one, &two, &three].map(|token| tokens.pane_of(token)), [Some(first), Some(second), Some(third)]);
+
+        // A second call for a pane that runs starts nothing, and the shell keeps its token.
+        core.start_pane(first, 80, 24, 0, 0).expect("only the size");
+        assert_eq!(tokens.pane_of(&one), Some(first));
+
+        // Closed by the person.
+        core.close_pane(second);
+        assert_eq!(tokens.pane_of(&two), None, "the token of a closed pane is refused");
+
+        // Ended by itself.
+        core.text(third, "x\r".into()).expect("typed");
+        assert!(wait_until(WAIT, || tokens.pane_of(&three).is_none()), "the token of an ended pane is refused");
+
+        // Stopped, still in the layout, and started again.
+        core.stop_all();
+        assert_eq!(tokens.pane_of(&one), None, "nothing runs in the pane, so its token is refused");
+        let again = start(first);
+        assert_ne!(again, one);
+        assert_eq!((tokens.pane_of(&one), tokens.pane_of(&again)), (None, Some(first)));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_start_that_the_system_refused_leaves_no_token() {
+        let (core, _rec, dir) = core("/bin/cat", &[]);
+        let tokens = Arc::new(PaneTokens::new());
+        core.set_ipc(dir.0.clone(), tokens.clone(), None);
+        let pane = only_pane(&core);
+        assert!(matches!(core.reserve(pane), Ok(Reserved::Now)));
+        let token = tokens.issue(pane).expect("a token");
+
+        core.give_up_start(pane, &holzwave_core::Error::Io(std::io::ErrorKind::WouldBlock.into()));
+
+        assert_eq!(tokens.pane_of(&token), None);
+    }
+
+    /// The whole way: a real server, real shells and the request that `wsh` sends from the environment of one of them.
+    #[cfg(unix)]
+    #[test]
+    fn a_request_with_the_token_of_one_pane_names_that_pane_and_no_other() {
+        use holzwave_ipc::{Cmd, Request, request_at};
+        let (core, _rec, dir) = sh(ENV_BY_PANE);
+        // A socket path has little room, and the scratch folder is long on a Mac.
+        let socket = PathBuf::from(format!("/tmp/hw-pane-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&socket);
+        let tokens = Arc::new(PaneTokens::new());
+        let server = holzwave_ipc::serve(&socket, tokens.clone(), Arc::new(crate::IpcHandler(core.clone()))).expect("a server");
+        core.set_ipc(dir.0.clone(), tokens, None);
+        let own = only_pane(&core);
+        let other = core.split(true).focus;
+        for pane in [own, other] {
+            core.start_pane(pane, 80, 24, 0, 0).expect("the pane starts");
+        }
+        let token = token_in_env(&dir, own);
+        let name = |title: &str| {
+            let cmd = Cmd::Setmeta { key: "title".into(), value: title.into() };
+            request_at(&server.client_endpoint(), &Request { token: token.clone(), pane: Some(other), cmd }).expect("an answer")
+        };
+
+        let answer = name("mine");
+        assert!(answer.ok, "{answer:?}");
+        assert_eq!(core.view().pane_names, [(own, "mine".to_owned())], "the pane that was named in the request keeps its name");
+
+        core.close_pane(own);
+        let late = name("late");
+        assert!(!late.ok && late.message.starts_with("refused"), "{late:?}");
+        assert!(core.view().pane_names.iter().all(|(_, name)| name != "late"));
+        drop(server);
+        let _ = std::fs::remove_dir_all(&socket);
     }
 
     #[cfg(unix)]
     #[test]
     fn started_launch_has_no_socket_token_and_no_wsh_path() {
         let (core, rec, dir) = sh("sleep 5");
-        // The core has a socket and a token, which is what every ordinary pane gets in its environment.
-        core.set_ipc(dir.0.clone(), "app-token".into(), Some("a-pipe".into()));
+        // The core has a socket, which every ordinary pane gets in its environment with a token of its own.
+        let tokens = Arc::new(PaneTokens::new());
+        core.set_ipc(dir.0.clone(), tokens.clone(), Some("a-pipe".into()));
         let pane = only_pane(&core);
         let tool = fake_tool(&dir, "kubectl", 1);
         core.register_launch(pane, tool_launch(tool, "Exec in pod api-0")).expect("the launch is registered");
@@ -13720,6 +13841,7 @@ mod tests {
         assert!(!names.iter().any(|name| name.starts_with("HOLZWAVE_")), "{names:?}");
         assert_eq!(seen.get("PATH").map(String::as_str), Some("/usr/bin:/bin"), "the launch's PATH, with no wsh folder");
         assert!(!seen.contains_key("HOME"), "the launch removed HOME");
+        assert!(format!("{tokens:?}").contains("panes: 0"), "no token was issued for the tool: {tokens:?}");
         // A lingering pane: the failing tool stays on the screen with its words and is recorded as held.
         assert!(wait_until(WAIT, || core.held_panes() == [(pane, Some(1))]), "not held: {:?}", core.held_panes());
         assert!(wait_until(WAIT, || rec.has_text(pane, "tool says no")), "no output: {:?}", rec.all());

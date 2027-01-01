@@ -219,7 +219,8 @@ fn the_environment_of_an_android_shell_carries_no_secret_and_no_wsh_folder() {
     host.secrets().set("ssh:canary", canary).expect("a secret in the store");
     let core = AppCore::new_with_host(scratch.data(), Arc::new(Quiet), scratch.reporter(), None, None, host);
     let socket_dir = scratch.root.join("ipc");
-    core.set_ipc(socket_dir.clone(), "token-1234".to_owned(), None);
+    let tokens = Arc::new(holzwave_ipc::PaneTokens::new());
+    core.set_ipc(socket_dir.clone(), tokens.clone(), None);
     core.start_pane(focus(&core), 80, 24, 0, 0).expect("the shell starts");
 
     let env = scratch.env_of_child();
@@ -227,6 +228,8 @@ fn the_environment_of_an_android_shell_carries_no_secret_and_no_wsh_folder() {
     let mut named: Vec<&str> = env.keys().filter(|k| k.starts_with("HOLZWAVE_")).map(String::as_str).collect();
     named.sort_unstable();
     assert_eq!(named, ["HOLZWAVE_IPC", "HOLZWAVE_PANE", "HOLZWAVE_TOKEN"]);
+    let token = &env["HOLZWAVE_TOKEN"];
+    assert_eq!(tokens.pane_of(token), Some(focus(&core)), "the shell has the token of its own pane");
     for (name, value) in &env {
         assert!(!value.contains(canary), "{name} carries a secret");
         if name != "HOLZWAVE_IPC" {
@@ -238,7 +241,7 @@ fn the_environment_of_an_android_shell_carries_no_secret_and_no_wsh_folder() {
     // And nothing on the command line of the child but what the script names: the secret is in no argument.
     let list = std::process::Command::new("ps").args(["-ww", "-eo", "args"]).output().expect("ps");
     let list = String::from_utf8_lossy(&list.stdout);
-    assert!(!list.contains(canary) && !list.contains("token-1234"), "a secret is on a command line");
+    assert!(!list.contains(canary) && !list.contains(token.as_str()), "a secret is on a command line");
     core.shutdown();
 }
 

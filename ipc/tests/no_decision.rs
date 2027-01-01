@@ -16,7 +16,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use holzwave_ipc::{
-    Cmd, Endpoint, Gone, Handler, Limits, MAX_LINE, Request, Server, Sink, connect_endpoint, new_token, serve_with, stream_request_at,
+    Cmd, Endpoint, Gone, Handler, Limits, MAX_LINE, PaneTokens, Request, Server, Sink, connect_endpoint, serve_with, stream_request_at,
 };
 use interprocess::local_socket::traits::Stream as _;
 use interprocess::local_socket::{RecvHalf, SendHalf};
@@ -61,7 +61,7 @@ impl Handler for Rec {
     }
 }
 
-/// A running server, its token and its handler.
+/// A running server, the token of its one pane (number 1) and its handler.
 struct Rig {
     at: Endpoint,
     token: String,
@@ -71,10 +71,11 @@ struct Rig {
 
 fn rig(tag: &str) -> Rig {
     let dir = folder(tag);
-    let token = new_token().expect("a token");
+    let tokens = Arc::new(PaneTokens::new());
+    let token = tokens.issue(1).expect("a token");
     let rec = Arc::new(Rec::default());
     let limits = Limits { clients: 8, streams: 2, read_timeout: Duration::from_secs(2) };
-    let server = serve_with(&dir, token.clone(), rec.clone(), limits).expect("the server starts");
+    let server = serve_with(&dir, tokens, rec.clone(), limits).expect("the server starts");
     Rig { at: server.client_endpoint(), token, rec, _server: server }
 }
 
@@ -221,7 +222,7 @@ fn stray_members_of_other_commands_carry_nothing_to_the_handler() {
     }
     let calls = rig.rec.calls();
     assert!(calls.iter().any(|(_, cmd)| *cmd == Cmd::HistOpen), "hist_open did not reach the handler");
-    assert!(calls.iter().all(|(pane, _)| *pane == Some(3)));
+    assert!(calls.iter().all(|(pane, _)| *pane == Some(1)), "a request acted for the pane it named and not for its own");
 }
 
 #[test]

@@ -11,7 +11,7 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use holzwave_ipc::{Cmd, Handler, Server, serve};
+use holzwave_ipc::{Cmd, Handler, PaneTokens, Server, serve};
 
 const TOKEN: &str = "test-token";
 
@@ -60,7 +60,7 @@ struct Rig {
 fn rig(tag: &str, answer: Result<String, String>) -> Rig {
     let dir = folder(tag);
     let rec = Rec::new(answer);
-    let server = serve(&dir, TOKEN.into(), rec.clone()).unwrap();
+    let server = serve(&dir, Arc::new(PaneTokens::fixed_for_tests([(7, TOKEN)])), rec.clone()).unwrap();
     Rig { dir, rec, _server: server }
 }
 

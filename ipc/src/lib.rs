@@ -10,7 +10,7 @@
 //! |---|---|---|---|
 //! | `HOLZWAVE_IPC` | the directory of the socket | a directory of the app; the shell hooks test that it is set | not set |
 //! | `HOLZWAVE_SOCKET` | not set | the name of the pipe ([`random_pipe_name`]) | the path of the forwarded socket |
-//! | `HOLZWAVE_TOKEN` | a random secret of this run | the same | a random secret of the pane |
+//! | `HOLZWAVE_TOKEN` | a random secret of the pane | the same | the same |
 //! | `HOLZWAVE_PANE` | the pane | the same | the same |
 //!
 //! The pipes of Windows share one namespace for the whole machine, so the name of the pipe is new with every run and
@@ -19,9 +19,14 @@
 //! denies network logons (remote clients are refused as well), and a client goes on only when the process that serves the
 //! pipe runs as its own user ([`FOREIGN_SERVER`]). The Windows side has been compiled, not run.
 //!
-//! A request is one line of JSON and so is the answer. A request without the token is refused before anything is read from
+//! A request is one line of JSON and so is the answer. A request without a token is refused before anything is read from
 //! it, so only a process that was started inside a pane (or that can read its environment, which is the same user) can
 //! control the app. Every size is bounded and every field is checked here, before the app's handler sees it.
+//!
+//! Every local pane has a token of its own ([`PaneTokens`]): it is new with every start of the pane and refused once the
+//! pane has ended. The token alone says which pane a request counts for, so a program acts for the pane it runs in, whatever
+//! it writes: the `pane` member of a request is read, because `wsh` sends it, and ignored. Between processes of one user the
+//! systems draw no line, so one that reads the environment of another pane's process has that pane's token.
 //!
 //! # Streaming commands
 //!
@@ -43,7 +48,7 @@
 //!    the handler is told through [`Gone`] and its next write fails.
 //!
 //! This crate has no command that confirms, approves or decides anything on the user's behalf: those exist only as commands
-//! of the webview, because every process in a pane holds the token and the token cannot prove what a person agreed to.
+//! of the webview, because every process in a pane holds its token and the token cannot prove what a person agreed to.
 //!
 //! # The remote scope
 //!
@@ -67,10 +72,12 @@ use interprocess::local_socket::{GenericFilePath, GenericNamespaced, ListenerOpt
 use serde::{Deserialize, Serialize};
 
 mod stream;
+mod tokens;
 #[cfg(any(windows, test))]
 mod winpipe;
 pub use stream::{Event, Gone, Outcome, Sink, stream_request, stream_request_at};
 pub use stream::{MAX_CHUNK, MAX_NOTE, MAX_OUTPUT, MAX_REPLY};
+pub use tokens::PaneTokens;
 
 /// The longest request line, in bytes.
 pub const MAX_LINE: usize = 64 * 1024;
@@ -134,7 +141,8 @@ pub enum Cmd {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Request {
     pub token: String,
-    /// The pane the command was typed in (`HOLZWAVE_PANE`).
+    /// The pane the command was typed in, as `wsh` read it from `HOLZWAVE_PANE`. A server takes the pane from the token and
+    /// ignores what is written here.
     pub pane: Option<u64>,
     #[serde(flatten)]
     pub cmd: Cmd,
@@ -408,7 +416,7 @@ fn answer(stream: &mut impl Write, ok: bool, message: impl Into<String>) {
     let _ = stream.write_all(line.as_bytes());
 }
 
-fn serve_one(stream: Stream, token: &str, handler: &dyn Handler, limits: &Limits, streams: &Arc<AtomicUsize>) {
+fn serve_one(stream: Stream, tokens: &PaneTokens, handler: &dyn Handler, limits: &Limits, streams: &Arc<AtomicUsize>) {
     let (recv, mut send) = stream.split();
     let mut reader = BufReader::new(recv);
     // A connection whose request is not there in time is dropped.
@@ -419,21 +427,22 @@ fn serve_one(stream: Stream, token: &str, handler: &dyn Handler, limits: &Limits
         }
         Err(e) => return answer(&mut send, false, e.to_string()),
     };
-    // The token first: a request that does not carry it is not looked at any further.
+    // The token first: a request that does not carry one of a running pane is not looked at any further.
     let value: serde_json::Value = match serde_json::from_str(&line) {
         Ok(v) => v,
         Err(_) => return answer(&mut send, false, "not a valid request"),
     };
-    if !value.get("token").and_then(|t| t.as_str()).is_some_and(|t| same(t, token)) {
+    let Some(pane) = value.get("token").and_then(|t| t.as_str()).and_then(|t| tokens.pane_of(t)) else {
         return answer(&mut send, false, "refused: wsh must run in a holzWave terminal (the token is missing or wrong)");
-    }
+    };
     // The structure of the request type ignores members it does not know; an `ai` request is held to its five names, so a
     // request that carries `consent: true` or the like fails before any handler.
     if let Some(key) = stream::stray_member(&value) {
         return answer(&mut send, false, format!("unknown field `{key}` in an ai request"));
     }
-    let request: Request = match serde_json::from_value(value) {
-        Ok(r) => r,
+    let request = match serde_json::from_value::<Request>(value) {
+        // The pane is the one of the token from here on, whatever the request says.
+        Ok(r) => Request { pane: Some(pane), ..r },
         Err(e) => return answer(&mut send, false, format!("unknown command: {e}")),
     };
     if let Err(why) = request.cmd.check() {
@@ -524,6 +533,7 @@ pub fn serve_remote(
 }
 
 /// A running server. Dropping it stops accepting.
+#[derive(Debug)]
 pub struct Server {
     stop: Arc<AtomicBool>,
     dir: PathBuf,
@@ -599,13 +609,13 @@ impl Drop for Slot {
 /// Make the directory (only its user may enter it) and listen in it, with the default [`Limits`]. When a server that runs
 /// listens there already (a second app of the same user), this one listens in a folder of its own inside it
 /// ([`Server::dir`] says which). On Windows the server listens on a new pipe name ([`Server::endpoint`]) and not in the
-/// directory.
-pub fn serve(dir: &Path, token: String, handler: Arc<dyn Handler>) -> io::Result<Server> {
-    serve_with(dir, token, handler, Limits::default())
+/// directory. A request counts for the pane that `tokens` has its token for.
+pub fn serve(dir: &Path, tokens: Arc<PaneTokens>, handler: Arc<dyn Handler>) -> io::Result<Server> {
+    serve_with(dir, tokens, handler, Limits::default())
 }
 
 /// [`serve`] with other [`Limits`].
-pub fn serve_with(dir: &Path, token: String, handler: Arc<dyn Handler>, limits: Limits) -> io::Result<Server> {
+pub fn serve_with(dir: &Path, tokens: Arc<PaneTokens>, handler: Arc<dyn Handler>, limits: Limits) -> io::Result<Server> {
     make_private_dir(dir)?;
     let mut dir = dir.to_path_buf();
     // Removing the socket of an app that runs would cut its terminals off from it.
@@ -643,12 +653,12 @@ pub fn serve_with(dir: &Path, token: String, handler: Arc<dyn Handler>, limits: 
                 answer(&mut stream, false, "busy");
                 continue;
             };
-            let (token, handler, streams) = (token.clone(), handler.clone(), streams.clone());
+            let (tokens, handler, streams) = (tokens.clone(), handler.clone(), streams.clone());
             // The slot moves into the thread: it is given back when the thread ends, however it ends, and when the thread
             // cannot start the closure (and the slot with it) is dropped.
             let _ = thread::Builder::new().name("holzwave-ipc-client".into()).spawn(move || {
                 let _slot = slot;
-                serve_one(stream, &token, &*handler, &limits, &streams);
+                serve_one(stream, &tokens, &*handler, &limits, &streams);
             });
         }
     })?;
@@ -732,6 +742,11 @@ mod tests {
         d
     }
 
+    /// One pane, number 3, with this token.
+    fn only(token: &str) -> Arc<PaneTokens> {
+        Arc::new(PaneTokens::fixed_for_tests([(3, token)]))
+    }
+
     fn req(token: &str, pane: Option<u64>, cmd: Cmd) -> Request {
         Request { token: token.into(), pane, cmd }
     }
@@ -740,7 +755,7 @@ mod tests {
     fn a_command_with_the_token_reaches_the_handler_and_its_answer_comes_back() {
         let d = dir("a");
         let echo = Arc::new(Echo(Mutex::default()));
-        let server = serve(&d, "secret".into(), echo.clone()).unwrap();
+        let server = serve(&d, only("secret"), echo.clone()).unwrap();
         let at = server.client_endpoint();
         let ok = request_at(&at, &req("secret", Some(3), Cmd::View { path: "/a/b".into() })).unwrap();
         assert_eq!(ok, Response { ok: true, message: "done".into() });
@@ -754,7 +769,7 @@ mod tests {
     fn a_wrong_or_missing_token_is_refused_and_the_handler_never_runs() {
         let d = dir("b");
         let echo = Arc::new(Echo(Mutex::default()));
-        let server = serve(&d, "secret".into(), echo.clone()).unwrap();
+        let server = serve(&d, only("secret"), echo.clone()).unwrap();
         let at = server.client_endpoint();
         let r = request_at(&at, &req("guess", None, Cmd::Ping)).unwrap();
         assert!(!r.ok && r.message.contains("refused"));
@@ -765,11 +780,78 @@ mod tests {
         assert!(echo.0.lock().unwrap().is_empty());
     }
 
+    /// Sends `cmd` with `token`, naming `pane`, whichever way the command is answered.
+    fn send(at: &Endpoint, token: &str, pane: Option<u64>, cmd: Cmd) -> (bool, String) {
+        let request = req(token, pane, cmd);
+        if request.cmd.is_stream() {
+            let outcome = stream_request_at(at, &request, b"", &mut |_| Ok(())).unwrap();
+            return (outcome.ok, outcome.message);
+        }
+        let answer = request_at(at, &request).unwrap();
+        (answer.ok, answer.message)
+    }
+
+    #[test]
+    fn a_request_counts_for_the_pane_of_its_token_whatever_pane_it_names() {
+        let d = dir("pane");
+        let echo = Arc::new(Echo(Mutex::default()));
+        let tokens = Arc::new(PaneTokens::new());
+        let (one, two) = (tokens.issue(1).unwrap(), tokens.issue(2).unwrap());
+        let server = serve(&d, tokens, echo.clone()).unwrap();
+        let at = server.client_endpoint();
+        let mut wrong = Vec::new();
+        for cmd in every_command() {
+            for (token, pane, other) in [(&one, 1, 2), (&two, 2, 1)] {
+                for named in [Some(other), None, Some(pane), Some(u64::MAX)] {
+                    let (ok, message) = send(&at, token, named, cmd.clone());
+                    assert!(ok, "{cmd:?}: {message}");
+                    let seen = std::mem::take(&mut *echo.0.lock().unwrap());
+                    if seen != [(Some(pane), cmd.clone())] {
+                        wrong.push(format!("pane {pane} named {named:?}: {seen:?}"));
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    #[test]
+    fn a_token_that_is_unknown_empty_replaced_or_revoked_is_refused_for_every_command() {
+        let d = dir("old");
+        let echo = Arc::new(Echo(Mutex::default()));
+        let tokens = Arc::new(PaneTokens::new());
+        let (replaced, revoked) = (tokens.issue(1).unwrap(), tokens.issue(2).unwrap());
+        let server = serve(&d, tokens.clone(), echo.clone()).unwrap();
+        let at = server.client_endpoint();
+        assert!(send(&at, &replaced, None, Cmd::Ping).0 && send(&at, &revoked, None, Cmd::Ping).0, "both work at first");
+        echo.0.lock().unwrap().clear();
+        let current = tokens.issue(1).unwrap();
+        tokens.revoke(2);
+
+        let refused = "refused: wsh must run in a holzWave terminal (the token is missing or wrong)";
+        for token in ["", "guess", &current[1..], &replaced, &revoked] {
+            for cmd in every_command() {
+                assert_eq!(send(&at, token, Some(1), cmd.clone()), (false, refused.to_owned()), "{cmd:?}");
+            }
+        }
+        assert!(echo.0.lock().unwrap().is_empty(), "no handler ran");
+        assert!(send(&at, &current, None, Cmd::Ping).0);
+    }
+
+    #[test]
+    fn the_debug_output_of_a_server_holds_no_token() {
+        let d = dir("dbg");
+        let server = serve(&d, only("s3cr3t-token-value"), Arc::new(Echo(Mutex::default()))).unwrap();
+        for shown in [format!("{server:?}"), format!("{server:#?}")] {
+            assert!(!shown.contains("s3cr3t"), "{shown}");
+        }
+    }
+
     #[test]
     fn malformed_oversized_and_unknown_requests_are_answered_not_crashed_on() {
         let d = dir("c");
         let echo = Arc::new(Echo(Mutex::default()));
-        let server = serve(&d, "secret".into(), echo.clone()).unwrap();
+        let server = serve(&d, only("secret"), echo.clone()).unwrap();
         let at = server.client_endpoint();
         for (line, expect) in [
             ("not json\n".to_owned(), "not a valid request"),
@@ -864,7 +946,7 @@ mod tests {
     #[test]
     fn a_server_names_a_pipe_on_windows_only_and_is_reached_either_way() {
         let d = dir("ep");
-        let server = serve(&d, "secret".into(), Arc::new(Echo(Mutex::default()))).unwrap();
+        let server = serve(&d, only("secret"), Arc::new(Echo(Mutex::default()))).unwrap();
         assert_eq!(server.endpoint().is_some(), cfg!(windows));
         assert!(server.endpoint().is_none_or(is_pipe_name));
         assert!(request_at(&server.client_endpoint(), &req("secret", None, Cmd::Ping)).unwrap().ok);
@@ -883,7 +965,7 @@ mod tests {
         let d = dir("d");
         std::fs::create_dir_all(&d).unwrap();
         std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let _server = serve(&d, "t".into(), Arc::new(Echo(Mutex::default()))).unwrap();
+        let _server = serve(&d, only("t"), Arc::new(Echo(Mutex::default()))).unwrap();
         assert_eq!(std::fs::metadata(&d).unwrap().permissions().mode() & 0o777, 0o700);
     }
 
@@ -891,8 +973,8 @@ mod tests {
     #[test]
     fn a_second_server_does_not_take_the_socket_of_one_that_runs() {
         let d = dir("2nd");
-        let first = serve(&d, "first".into(), Arc::new(Echo(Mutex::default()))).unwrap();
-        let second = serve(&d, "second".into(), Arc::new(Echo(Mutex::default()))).unwrap();
+        let first = serve(&d, only("first"), Arc::new(Echo(Mutex::default()))).unwrap();
+        let second = serve(&d, only("second"), Arc::new(Echo(Mutex::default()))).unwrap();
         assert_eq!(first.dir(), d);
         assert_eq!(second.dir(), d.join(std::process::id().to_string()), "a folder of its own inside the folder");
         for (server, token) in [(&first, "first"), (&second, "second")] {
@@ -908,7 +990,7 @@ mod tests {
         std::fs::create_dir_all(&d).unwrap();
         drop(std::os::unix::net::UnixListener::bind(d.join("ipc.sock")).unwrap());
         assert!(d.join("ipc.sock").exists(), "the file of the run before is still there");
-        let server = serve(&d, "t".into(), Arc::new(Echo(Mutex::default()))).unwrap();
+        let server = serve(&d, only("t"), Arc::new(Echo(Mutex::default()))).unwrap();
         assert_eq!(server.dir(), d);
         assert!(request_at(&server.client_endpoint(), &req("t", None, Cmd::Ping)).unwrap().ok);
     }
@@ -922,7 +1004,7 @@ mod tests {
         std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o755)).unwrap();
         let _ = std::fs::remove_file(&link);
         std::os::unix::fs::symlink(&target, &link).unwrap();
-        let refused = serve(&link, "t".into(), Arc::new(Echo(Mutex::default())));
+        let refused = serve(&link, only("t"), Arc::new(Echo(Mutex::default())));
         assert_eq!(refused.err().map(|e| e.to_string()).as_deref(), Some("the folder of the socket is a link"));
         assert!(!target.join("ipc.sock").exists(), "nothing was made where it points");
         assert_eq!(std::fs::metadata(&target).unwrap().permissions().mode() & 0o777, 0o755, "nor changed");
@@ -933,7 +1015,7 @@ mod tests {
     fn a_path_that_is_too_long_for_a_socket_is_said() {
         let long = PathBuf::from("/tmp").join("x".repeat(120));
         if !cfg!(windows) {
-            assert!(serve(&long, "t".into(), Arc::new(Echo(Mutex::default()))).is_err());
+            assert!(serve(&long, only("t"), Arc::new(Echo(Mutex::default()))).is_err());
         }
     }
 
@@ -985,7 +1067,7 @@ mod tests {
     fn history_open_reaches_the_handler_with_the_pane() {
         let d = dir("ho");
         let echo = Arc::new(Echo(Mutex::default()));
-        let server = serve(&d, "secret".into(), echo.clone()).unwrap();
+        let server = serve(&d, only("secret"), echo.clone()).unwrap();
         let at = server.client_endpoint();
         let answer = request_at(&at, &req("secret", Some(3), Cmd::HistOpen)).unwrap();
         assert!(answer.ok, "{answer:?}");
@@ -996,7 +1078,7 @@ mod tests {
     fn a_stream_command_needs_the_stream_client() {
         let d = dir("s");
         let echo = Arc::new(Echo(Mutex::default()));
-        let server = serve(&d, "secret".into(), echo.clone()).unwrap();
+        let server = serve(&d, only("secret"), echo.clone()).unwrap();
         let at = server.client_endpoint();
         let err = request_at(&at, &req("secret", None, Cmd::Ai { prompt: "hi".into(), stdin_bytes: 0 })).unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::InvalidInput);

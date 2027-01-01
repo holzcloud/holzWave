@@ -15,13 +15,18 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use holzwave_ipc::{
-    Cmd, Endpoint, Event, Gone, Handler, Limits, MAX_CHUNK, MAX_OUTPUT, MAX_STDIN, Outcome, Request, Server, Sink, connect_endpoint,
+    Cmd, Endpoint, Event, Gone, Handler, Limits, MAX_CHUNK, MAX_OUTPUT, MAX_STDIN, Outcome, PaneTokens, Request, Server, Sink, connect_endpoint,
     request_at, serve_with, stream_request_at,
 };
 use interprocess::local_socket::traits::Stream as _;
 use interprocess::local_socket::{RecvHalf, SendHalf};
 
 const TOKEN: &str = "stream-token";
+
+/// Pane 1, which has [`TOKEN`].
+fn tokens() -> Arc<PaneTokens> {
+    Arc::new(PaneTokens::fixed_for_tests([(1, TOKEN)]))
+}
 
 /// A new socket folder with a short name for each call (a dropped server removes its socket file from a thread of its own,
 /// which must not meet the next server on the same path).
@@ -78,7 +83,7 @@ struct Rig {
 fn rig(tag: &str, limits: Limits, probe: Probe) -> Rig {
     let dir = folder(tag);
     let probe = Arc::new(probe);
-    let server = serve_with(&dir, TOKEN.into(), probe.clone(), limits).unwrap();
+    let server = serve_with(&dir, tokens(), probe.clone(), limits).unwrap();
     Rig { at: server.client_endpoint(), probe, _server: server }
 }
 
@@ -566,7 +571,7 @@ impl Handler for Plain {
 #[test]
 fn a_handler_that_does_not_stream_still_answers_through_the_default() {
     let dir = folder("plain");
-    let server = serve_with(&dir, TOKEN.into(), Arc::new(Plain), Limits::default()).unwrap();
+    let server = serve_with(&dir, tokens(), Arc::new(Plain), Limits::default()).unwrap();
     let at = server.client_endpoint();
     let (events, outcome) = collect(&at, &ai("hello", 0), b"");
     assert_eq!(events, [Event::Text { text: "hello".into() }]);

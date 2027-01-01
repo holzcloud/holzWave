@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use holzwave_ipc::{Cmd, Gone, Handler, Server, Sink, serve};
+use holzwave_ipc::{Cmd, Gone, Handler, PaneTokens, Server, Sink, serve};
 
 const TOKEN: &str = "test-token";
 
@@ -57,7 +57,7 @@ impl Rig {
     fn new(tag: &str) -> Rig {
         let dir = folder(tag);
         let script = Arc::new(Script::default());
-        let server = serve(&dir, TOKEN.into(), script.clone()).unwrap();
+        let server = serve(&dir, Arc::new(PaneTokens::fixed_for_tests([(7, TOKEN)])), script.clone()).unwrap();
         Rig { dir, script, _server: server }
     }
 

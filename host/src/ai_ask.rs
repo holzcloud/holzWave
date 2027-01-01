@@ -278,9 +278,10 @@ mod tests {
     impl Stream {
         fn open(core: &Arc<AppCore>, pane: u64, prompt: &str, piped: &str) -> Stream {
             let socket = SocketDir::new();
-            let token = holzwave_ipc::new_token().expect("a token");
+            let tokens = Arc::new(holzwave_ipc::PaneTokens::new());
+            let token = tokens.issue(pane).expect("a token");
             let handler = Arc::new(crate::IpcHandler(core.clone()));
-            let server = holzwave_ipc::serve_with(&socket.0, token.clone(), handler, holzwave_ipc::Limits::default())
+            let server = holzwave_ipc::serve_with(&socket.0, tokens, handler, holzwave_ipc::Limits::default())
                 .expect("the socket is served");
             let heard = Arc::new(Heard::default());
             let request = Request {

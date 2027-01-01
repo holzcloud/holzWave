@@ -672,16 +672,17 @@ fn ipc_dir(app: &tauri::AppHandle) -> Option<std::path::PathBuf> {
 }
 
 fn start_ipc(app: &tauri::AppHandle, core: &std::sync::Arc<AppCore>) {
-    let dir = ipc_dir(app);
-    let (Some(dir), Ok(token)) = (dir, holzwave_ipc::new_token()) else {
-        eprintln!("holzwave: wsh cannot connect to this app: no folder or no secret for its socket");
+    let Some(dir) = ipc_dir(app) else {
+        eprintln!("holzwave: wsh cannot connect to this app: no folder for its socket");
         core.ipc_failed();
         return;
     };
-    match holzwave_ipc::serve(&dir, token.clone(), std::sync::Arc::new(holzwave_host::IpcHandler(core.clone()))) {
+    // The core gives every local pane a token of its own, and the server finds the pane of a request by it.
+    let tokens = std::sync::Arc::new(holzwave_ipc::PaneTokens::new());
+    match holzwave_ipc::serve(&dir, tokens.clone(), std::sync::Arc::new(holzwave_host::IpcHandler(core.clone()))) {
         Ok(server) => {
             // The server's folder, which is another one when a second app of this user runs.
-            core.set_ipc(server.dir().to_path_buf(), token, server.endpoint().map(str::to_owned));
+            core.set_ipc(server.dir().to_path_buf(), tokens, server.endpoint().map(str::to_owned));
             // Lives as long as the app.
             std::mem::forget(server);
         }
