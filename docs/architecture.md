@@ -444,10 +444,12 @@ parses a result. The server adds one event of its own, `hw-session`, with the st
 session ended or the account was disabled), `4403` (the Origin or Host is not the public one), `1001` (the server is
 stopping, or 50 seconds of silence), `1002` (a protocol error), `1008` (too many violations), `1009` (a message over the cap),
 `1012` (the worker ended) and `1013` (too many sockets, or a peer that does not read). The page treats `4401` and `4403` as
-final and every other close as a reason to reconnect. The socket sits behind a `Transport` trait in one file, so the framing
-library can change without touching the route; compression is not adopted (section 16). The proof is in
-`server/tests/ws.rs`, `server/tests/wire.rs` and `server/tests/parity.rs`; the last sends the whole command table over a real
-socket and compares it with the desktop's golden.
+final and every other close as a reason to reconnect. A socket on which nothing arrived for 90 seconds is dead to the page
+and is replaced; after 80 quiet seconds the page first asks for a sign of life with `app_info`, which does not count as the
+person's activity, so a server with a long `limits.session_recheck` keeps its pages. The socket sits behind a `Transport`
+trait in one file, so the framing library can change without touching the route; compression is not adopted (section 16).
+The proof is in `server/tests/ws.rs`, `server/tests/wire.rs` and `server/tests/parity.rs`; the last sends the whole command
+table over a real socket and compares it with the desktop's golden.
 
 ## 7. Data and persistence
 

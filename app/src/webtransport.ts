@@ -78,8 +78,15 @@ export const MAX_REQUEST_BYTES = 8 * 1024 * 1024 + 4 * 1024;
 export const MAX_EVENT_NAME_BYTES = 64;
 /** How long the calls of the page's start wait for the first connection (15 s). */
 export const FIRST_CONNECT_MS = 15_000;
-/** Silence after which the connection counts as dead (90 s); the server sends a session event at least every 30 s. */
+/** Silence after which the connection counts as dead (90 s). By default the server sends a session event every 30 s. */
 export const SILENCE_MS = 90_000;
+/**
+ * Silence after which the page asks the server for a sign of life (80 s), so that a link is only given up when that goes
+ * unanswered too. A server whose `limits.session_recheck` is long says nothing by itself for minutes.
+ */
+export const PROBE_MS = 80_000;
+/** What is asked: a read of no account data that does not count as the person's activity, so no session lives longer by it. */
+const PROBE_COMMAND = "app_info";
 /** The delay before the first re-connection attempt (0.5 s); it doubles with every attempt. */
 export const BACKOFF_FIRST_MS = 500;
 /** The longest delay between two attempts (30 s). */
@@ -228,14 +235,27 @@ export function createTransport(deps: TransportDeps): Transport {
     lost(code);
   };
 
+  /** Nobody waits for the answer: any message is the sign of life. */
+  const probe = (s: SocketLike) => {
+    try {
+      s.send(JSON.stringify({ id: nextId++, cmd: PROBE_COMMAND, args: {} }));
+    } catch {
+      // a socket that cannot send stays silent and is given up
+    }
+  };
+
   const armSilence = (ms: number) => {
     silenceTimer = deps.setTimer(() => {
       silenceTimer = undefined;
       const quiet = deps.now() - lastMessageAt;
       const s = socket;
       if (!s) return;
-      if (quiet >= SILENCE_MS) abandon(s, 1006);
-      else armSilence(SILENCE_MS - quiet);
+      if (quiet >= SILENCE_MS) {
+        abandon(s, 1006);
+        return;
+      }
+      if (quiet >= PROBE_MS) probe(s);
+      armSilence((quiet >= PROBE_MS ? SILENCE_MS : PROBE_MS) - quiet);
     }, ms);
   };
 
@@ -255,7 +275,7 @@ export function createTransport(deps: TransportDeps): Transport {
     cancel(firstTimer);
     firstTimer = undefined;
     lastMessageAt = deps.now();
-    armSilence(SILENCE_MS);
+    armSilence(PROBE_MS);
     for (const w of startWaiters.splice(0)) transmit(s, w);
     announce({ state: "open", attempt: 0, resumed, code: 0 });
   };

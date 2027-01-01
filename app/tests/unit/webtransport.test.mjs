@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   BACKOFF_FIRST_MS, BACKOFF_MAX_MS, CLOSE_REFUSED, CLOSE_SESSION_ENDED, FIRST_CONNECT_MS, JITTER, MAX_MESSAGE_BYTES,
-  MAX_REQUEST_BYTES, SILENCE_MS, createTransport, socketUrl,
+  MAX_REQUEST_BYTES, PROBE_MS, SILENCE_MS, createTransport, socketUrl,
 } from "../../dist/webtransport.js";
 
 /** A manual clock: timers run in order of their due time when `advance` passes them. */
@@ -402,7 +402,7 @@ test("a stale key press is not on any later socket", async () => {
   w.c.advance(BACKOFF_FIRST_MS);
   w.sockets[1].open();
   w.c.advance(5 * 60_000);
-  assert.deepEqual(w.sockets[1].sent, []);
+  assert.deepEqual(w.sockets[1].frames().map((f) => f.cmd), ["app_info"], "only the question whether the server is there");
   assert.deepEqual(s.sent, []);
 });
 
@@ -448,6 +448,33 @@ test("ninety seconds without a message close the socket and reconnect; any messa
   // the late close event of the dead socket changes nothing
   s.onclose?.({ code: 1006 });
   assert.equal(w.states.at(-1).state, "open");
+});
+
+test("a quiet server is asked for a sign of life before the link is given up; an answer keeps it", () => {
+  const w = world();
+  const s = connected(w);
+  w.c.advance(PROBE_MS - 1);
+  assert.deepEqual(s.sent, [], "nothing is asked of a link that spoke a moment ago");
+  w.c.advance(1);
+  assert.deepEqual(s.frames(), [{ id: 1, cmd: "app_info", args: {} }]);
+  s.message('{"id":1,"ok":{}}');
+  w.c.advance(SILENCE_MS - PROBE_MS);
+  assert.deepEqual(s.closed, [], "the answer is a sign of life");
+  w.c.advance(PROBE_MS - (SILENCE_MS - PROBE_MS));
+  assert.deepEqual(s.frames().map((f) => f.id), [1, 2], "quiet again, asked again");
+  w.c.advance(SILENCE_MS - PROBE_MS);
+  assert.equal(s.closed.length, 1, "no answer: the link is dead");
+});
+
+test("a server that speaks every 30 s is never asked", () => {
+  const w = world();
+  const s = connected(w);
+  for (let i = 0; i < 20; i++) {
+    w.c.advance(30_000);
+    s.message('{"event":"hw-session","payload":{"state":"ok"}}');
+  }
+  assert.deepEqual(s.sent, []);
+  assert.deepEqual(s.closed, []);
 });
 
 test("a request over 8 MiB plus 4 KiB is refused before it is sent, one of exactly that size is sent", async () => {
