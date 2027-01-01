@@ -400,13 +400,6 @@ license = "MIT"
 path = "LICENSE"
 checksum = "132c29abfda6983b0e0754478b00b29b2653d8fc39e5a0092cfc67075f692f44"
 
-# The package has LICENSE.txt: the MIT text, the Apache-2.0 text and the musl copyrights.
-[libm.clarify]
-license = "MIT"
-[[libm.clarify.files]]
-path = "LICENSE.txt"
-checksum = "3823dda7cf046602f4b4e77ec8e227863dc4736037cc85bb33d9f19febe16bb7"
-
 # The package has LICENSE.md: the MIT text with a copyright line; its Apache-2.0 part is only a notice. holzWave takes the MIT option of Apache-2.0 OR MIT.
 [md5.clarify]
 license = "MIT"
