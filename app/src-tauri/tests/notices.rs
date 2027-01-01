@@ -458,6 +458,22 @@ fn the_notices_name_the_components_cargo_does_not_see_at_the_versions_that_are_p
         text("Cargo.lock").contains(&format!("libghostty-rs?rev={rev}#{rev}")),
         "packaging/engine/pin.txt and Cargo.lock name different libghostty-rs revisions"
     );
+    // The Rust standard library: its entry is written by hand from the files of the toolchain, so it names the pinned one.
+    let rust = text("scripts/linux-container-test.sh")
+        .lines()
+        .find_map(|l| l.strip_prefix("RUST_VERSION="))
+        .expect("scripts/linux-container-test.sh has no RUST_VERSION")
+        .trim()
+        .to_string();
+    has(&format!("Version: {rust} (rustc {rust}, the toolchain that builds holzWave)"), "the Rust of scripts/linux-container-test.sh, as the standard library entry names it");
+    let entry = &notices[notices.find("\nRust standard library (std, core, alloc)").expect("the notices have no standard library entry")..];
+    let entry = &entry[..entry.find("\nCodeMirror and the other packages").expect("the entry after the standard library")];
+    // The crates of the toolchain's std library folder that end up in a program; getopts, proc_macro's escaper and the in-tree
+    // crates are not among them.
+    for name in ["addr2line", "adler2", "cfg-if", "compiler_builtins", "gimli", "hashbrown", "libc", "memchr", "miniz_oxide", "object", "rustc-demangle", "windows-link"] {
+        assert!(entry.contains(name), "the standard library entry of THIRD-PARTY-NOTICES.txt does not name `{name}`: update packaging/notices/about.hbs and run `{REGENERATE}`");
+    }
+
     // The five libraries the source release lists as linked (its deps/libghostty-vt-third-party.json) each have an entry.
     for library in ["Highway (", "Wuffs (", "simdutf (", "uucode (", "translate_c ("] {
         has(library, "a library the libghostty-vt source release links");

@@ -980,13 +980,13 @@ authorization of the copyright holder.
 --------------------------------------------------------------------------------
 Rust standard library (std, core, alloc) and the crates built into it
 
-Version: 1.100.1 (rustc 1.100.1, the toolchain that builds holzWave)
+Version: 1.101.0 (rustc 1.101.0, the toolchain that builds holzWave)
 Upstream: https://github.com/rust-lang/rust
 In holzWave: linked into every Rust binary
 Licence: Apache-2.0 OR MIT
-The standard library also builds in addr2line, adler2, compiler_builtins, miniz_oxide and object (the
-members of the toolchain's std library folder). The toolchain's COPYRIGHT-library.html does not list them;
-their licences are those of their upstream crates (see https://crates.io).
+The standard library also builds in addr2line and compiler_builtins (members of the toolchain's std library
+folder). The toolchain's COPYRIGHT-library.html does not list them as crates; their licences are those of their
+upstream crates (see https://crates.io).
 
 [From COPYRIGHT-library.html of the toolchain (share/doc/rust), In-tree files]
 
@@ -1003,6 +1003,10 @@ Exceptions:
 File/Directory: mod.rs
 License: Apache-2.0 OR MIT
 Copyright: The Rust Project Developers (see https://thanks.rust-lang.org)
+File/Directory:
+License: Apache-2.0 WITH LLVM-exception AND (Apache-2.0 OR MIT)
+Copyright: 2003-2019 University of Illinois at Urbana-Champaign
+Copyright: The Rust Project Developers (see https://thanks.rust-lang.org)
 File/Directory: library/backtrace
 License: Apache-2.0 OR MIT
 Copyright: 2014 Alex Crichton
@@ -1018,19 +1022,51 @@ Copyright: The Rust Project Developers (see https://thanks.rust-lang.org)
 
 [The same file, the out-of-tree crates of the standard library that this build links (their dual licences; the MIT option is given)]
 
+    adler2-2.0.1: 0BSD OR MIT OR Apache-2.0
     cfg-if-1.0.4: MIT OR Apache-2.0
+    cfg-if-1.0.5: MIT OR Apache-2.0
     gimli-0.34.0: MIT OR Apache-2.0
     hashbrown-0.12.3: MIT OR Apache-2.0
     hashbrown-0.15.5: MIT OR Apache-2.0
     hashbrown-0.16.1: MIT OR Apache-2.0
     hashbrown-0.17.1: MIT OR Apache-2.0
     libc-0.2.184: MIT OR Apache-2.0
-    libc-0.2.189: MIT OR Apache-2.0
+    libc-0.2.190: MIT OR Apache-2.0
+    libc-0.2.191: MIT OR Apache-2.0
     memchr-2.8.0: Unlicense OR MIT
+    memchr-2.8.3: Unlicense OR MIT
+    miniz_oxide-0.9.1: MIT OR Zlib OR Apache-2.0
+    object-0.40.0: Apache-2.0 OR MIT
     rustc-demangle-0.1.28: MIT/Apache-2.0
     windows-link-0.2.1: MIT OR Apache-2.0
 
-[MIT licence text of cfg-if-1.0.4, rustc-demangle-0.1.28, from COPYRIGHT-library.html]
+[MIT licence text of adler2-2.0.1, from COPYRIGHT-library.html]
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+[MIT licence text of cfg-if-1.0.4, cfg-if-1.0.5, rustc-demangle-0.1.28, from COPYRIGHT-library.html]
 
 Copyright (c) 2014 Alex Crichton
 
@@ -1114,7 +1150,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-[MIT licence text of libc-0.2.184, libc-0.2.189, from COPYRIGHT-library.html]
+[MIT licence text of libc-0.2.184, libc-0.2.190, libc-0.2.191, from COPYRIGHT-library.html]
 
 Copyright (c) The Rust Project Developers
 
@@ -1142,7 +1178,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-[MIT licence text of memchr-2.8.0, from COPYRIGHT-library.html]
+[MIT licence text of memchr-2.8.0, memchr-2.8.3, from COPYRIGHT-library.html]
 
 The MIT License (MIT)
 
@@ -1165,6 +1201,61 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+
+[MIT licence text of miniz_oxide-0.9.1, from COPYRIGHT-library.html]
+
+MIT License
+
+Copyright 2013-2014 RAD Game Tools and Valve Software
+Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC
+Copyright (c) 2017 Frommi
+Copyright (c) 2017-2024 oyvindln
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+[MIT licence text of object-0.40.0, from COPYRIGHT-library.html]
+
+Copyright (c) 2015 The Gimli Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 
 [MIT licence text of windows-link-0.2.1, from COPYRIGHT-library.html]
 
@@ -1243,6 +1334,24 @@ Redistribution and use in source and binary forms, with or without modification,
 2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
 
 THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+[licenses/LLVM-exception.txt of the toolchain (the in-tree files above that are Apache-2.0 WITH LLVM-exception; the Apache-2.0 text is part of this file)]
+
+---- LLVM Exceptions to the Apache 2.0 License ----
+
+   As an exception, if, as a result of your compiling your source code, portions
+   of this Software are embedded into an Object form of such source code, you
+   may redistribute such embedded portions in such Object form without complying
+   with the conditions of Sections 4(a), 4(b) and 4(d) of the License.
+
+   In addition, if you combine or link compiled forms of this Software with
+   software that is licensed under the GPLv2 ("Combined Software") and if a
+   court of competent jurisdiction determines that the patent provision (Section
+   3), the indemnity provision (Section 9) or other Section of the License
+   conflicts with the conditions of the GPLv2, you may retroactively and
+   prospectively choose to deem waived or otherwise exclude such Section(s) of
+   the License, but only in their entirety and only with respect to the Combined
+   Software.
 
 --------------------------------------------------------------------------------
 CodeMirror and the other packages of the code editor
