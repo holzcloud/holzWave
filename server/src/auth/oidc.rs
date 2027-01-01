@@ -13,15 +13,20 @@
 //! of method S256, a state and a nonce) and a random transaction value for the cookie that the routes set. The provider sends
 //! the browser back with a code, and [`OidcService::finish`] exchanges it, verifies the ID token and signs the person in.
 //!
-//! Every failure of any kind is the one value [`OidcError::Failed`]. The audit line of a failure names only a class from a
-//! closed list (`state`, `token`, `claims`, `denied`, `provider`), so nothing the provider or the browser sent can reach the
-//! person, the log or the audit file. A transaction is removed from the map before anything is checked, so it works once.
+//! A person who is signed in already starts at [`OidcService::start_recent`] instead, to confirm who they are. That start asks
+//! the provider for a sign-in no older than a given age, and its return is refused unless the verified ID token says so in
+//! `auth_time`: a click through a session at the provider that is hours old confirms nothing.
+//!
+//! A failure of any kind is [`OidcError::Failed`], or [`OidcError::Unconfirmed`] when the return belongs to a start that demanded
+//! a recent sign-in; neither says more. The audit line of a failure names only a class from a closed list (`state`, `token`,
+//! `claims`, `reauth`, `denied`, `provider`), so nothing the provider or the browser sent can reach the person, the log or the
+//! audit file. A transaction is removed from the map before anything is checked, so it works once.
 
 use std::collections::HashMap;
 use std::fmt;
 use std::net::IpAddr;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use openidconnect::core::{
     CoreAuthDisplay, CoreAuthPrompt, CoreAuthenticationFlow, CoreErrorResponseType, CoreGenderClaim, CoreJsonWebKey,
@@ -88,6 +93,14 @@ pub const CALLBACK_PATH: &str = "/auth/oidc/callback";
 /// The scopes that are asked for besides `openid`, which the library adds.
 const SCOPES: [&str; 2] = ["email", "profile"];
 
+/// The `claims` parameter of every start: it asks for the time of the person's sign-in at the provider in the ID token. A
+/// provider that does not know the parameter ignores it.
+const AUTH_TIME_WANTED: &str = r#"{"id_token":{"auth_time":{"essential":true}}}"#;
+
+/// The issuer that is sent no `prompt`: the documentation of Google names `none`, `consent` and `select_account` as the values
+/// it knows, not `login`. `max_age` and the check of `auth_time` hold for it like for every other.
+const ISSUER_WITHOUT_LOGIN_PROMPT: &str = "https://accounts.google.com";
+
 /// The claim that holds the groups when the provider's configuration names none.
 const DEFAULT_GROUPS_CLAIM: &str = "groups";
 
@@ -118,12 +131,15 @@ const CALLBACK_DEBUG: &str = "OidcCallback(..)";
 const SERVICE_DEBUG: &str = "OidcService(..)";
 const EXTRA_DEBUG: &str = "IdTokenExtra(..)";
 
-/// The one error of the single sign-on. It says nothing about the cause: an unknown transaction, a wrong state, a provider
-/// that failed or was unreachable, a bad token and a refused account all look the same to the person and to the log.
+/// The error of the single sign-on. It says nothing about the cause: a wrong state, a provider that failed or was unreachable, a
+/// bad token and a refused account all look the same to the person and to the log. The two values tell only which kind of start
+/// the browser came back from, which the server knows by itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OidcError {
-    /// The sign-in did not happen.
+    /// The sign-in did not happen. An unknown, used or expired transaction is always this.
     Failed,
+    /// The return of a start that demanded a recent sign-in ([`OidcService::start_recent`]) was refused, whatever the reason.
+    Unconfirmed,
 }
 
 impl fmt::Display for OidcError {
@@ -143,6 +159,8 @@ enum Reason {
     Token,
     /// The verified token holds no usable identity.
     Claims,
+    /// A recent sign-in at the provider was demanded, and the token does not show one.
+    Reauth,
     /// The account rules, the account state or the session refused the person.
     Denied,
     /// The provider answered with an error, answered wrongly or was not reachable.
@@ -155,6 +173,7 @@ impl Reason {
             Reason::State => "state",
             Reason::Token => "token",
             Reason::Claims => "claims",
+            Reason::Reauth => "reauth",
             Reason::Denied => "denied",
             Reason::Provider => "provider",
         }
@@ -332,6 +351,8 @@ struct Transaction {
     created: i64,
     /// The key of the client address that started it.
     address: String,
+    /// The oldest sign-in at the provider that is accepted, in seconds, for a start that demanded a recent one.
+    max_age: Option<i64>,
     /// Counts the starts, so that "oldest" is exact when several start in one second.
     sequence: u64,
 }
@@ -566,8 +587,18 @@ impl<H: Http> OidcService<H> {
     /// value of the transaction cookie. An unknown provider and a provider that cannot be reached are both
     /// [`OidcError::Failed`]; the second writes one `signin.fail` line of class `provider`.
     pub async fn start(&self, provider_id: &str, addr: IpAddr) -> Result<OidcStart, OidcError> {
+        self.start_with(provider_id, addr, None).await
+    }
+
+    /// [`OidcService::start`] for a person who is signed in and confirms who they are: the provider is asked for a sign-in no
+    /// older than `max_age`, and the return is refused with [`OidcError::Unconfirmed`] unless the ID token shows one.
+    pub async fn start_recent(&self, provider_id: &str, addr: IpAddr, max_age: Duration) -> Result<OidcStart, OidcError> {
+        self.start_with(provider_id, addr, Some(max_age)).await
+    }
+
+    async fn start_with(&self, provider_id: &str, addr: IpAddr, max_age: Option<Duration>) -> Result<OidcStart, OidcError> {
         let Some((index, provider)) = self.provider(provider_id) else { return Err(OidcError::Failed) };
-        match self.start_inner(index, provider, addr).await {
+        match self.start_inner(index, provider, addr, max_age).await {
             Ok(started) => Ok(started),
             Err(reason) => {
                 self.record_failure(reason, addr);
@@ -576,7 +607,13 @@ impl<H: Http> OidcService<H> {
         }
     }
 
-    async fn start_inner(&self, index: usize, provider: &Provider, addr: IpAddr) -> Result<OidcStart, Reason> {
+    async fn start_inner(
+        &self,
+        index: usize,
+        provider: &Provider,
+        addr: IpAddr,
+        max_age: Option<Duration>,
+    ) -> Result<OidcStart, Reason> {
         let metadata = self.snapshot(provider).await?;
         if metadata.authorization_endpoint().url().scheme() != "https" {
             return Err(Reason::Provider);
@@ -585,16 +622,32 @@ impl<H: Http> OidcService<H> {
         let (challenge, verifier) = PkceCodeChallenge::new_random_sha256();
         let mut request = client
             .authorize_url(CoreAuthenticationFlow::AuthorizationCode, CsrfToken::new_random, Nonce::new_random)
-            .set_pkce_challenge(challenge);
+            .set_pkce_challenge(challenge)
+            .add_extra_param("claims", AUTH_TIME_WANTED);
         for scope in SCOPES {
             request = request.add_scope(Scope::new(scope.to_owned()));
+        }
+        if let Some(max_age) = max_age {
+            request = request.set_max_age(max_age);
+            if provider.issuer != ISSUER_WITHOUT_LOGIN_PROMPT {
+                request = request.add_prompt(CoreAuthPrompt::Login);
+            }
         }
         let (url, state, nonce) = request.url();
         let (value, bytes) = generate_token().map_err(|_| Reason::Provider)?;
         let now = self.clock.unix();
         self.lock().insert(
             hash_token(&bytes[..]),
-            Transaction { provider: index, state, nonce, verifier, created: now, address: address_key(addr), sequence: 0 },
+            Transaction {
+                provider: index,
+                state,
+                nonce,
+                verifier,
+                created: now,
+                address: address_key(addr),
+                max_age: max_age.map(|age| i64::try_from(age.as_secs()).unwrap_or(i64::MAX)),
+                sequence: 0,
+            },
         );
         Ok(OidcStart { url: url.to_string(), transaction: TransactionValue(Zeroizing::new(value.expose().to_owned())) })
     }
@@ -603,7 +656,8 @@ impl<H: Http> OidcService<H> {
 
     /// Finishes a sign-in: the transaction of the cookie value is removed first, then the callback is checked, the code is
     /// exchanged, the ID token is verified and the account is decided. A success is one `signin.ok` line and a session; every
-    /// failure is [`OidcError::Failed`] with one `signin.fail` line.
+    /// failure is an [`OidcError`] with one `signin.fail` line. `last_auth` of the session is the time of the sign-in at the
+    /// provider when the ID token holds one, so an old sign-in there is not a recent one here.
     pub async fn finish(
         &self,
         transaction: &str,
@@ -611,7 +665,12 @@ impl<H: Http> OidcService<H> {
         addr: IpAddr,
         device: &str,
     ) -> Result<OidcGrant, OidcError> {
-        match self.finish_inner(transaction, callback, addr, device).await {
+        let Some(taken) = self.take(transaction) else {
+            self.record_failure(Reason::State, addr);
+            return Err(OidcError::Failed);
+        };
+        let refused = if taken.max_age.is_some() { OidcError::Unconfirmed } else { OidcError::Failed };
+        match self.finish_inner(taken, callback, addr, device).await {
             Ok(grant) => {
                 self.record(
                     &Event::new(Action::SigninOk, Outcome::Ok, Actor::Account(grant.account), Some(addr))
@@ -621,21 +680,24 @@ impl<H: Http> OidcService<H> {
             }
             Err(reason) => {
                 self.record_failure(reason, addr);
-                Err(OidcError::Failed)
+                Err(refused)
             }
         }
     }
 
+    /// The transaction of a cookie value, taken out of the map.
+    fn take(&self, transaction: &str) -> Option<Transaction> {
+        let hash = parse_token(transaction).ok()?;
+        self.lock().take(&hash, self.clock.unix())
+    }
+
     async fn finish_inner(
         &self,
-        transaction: &str,
+        taken: Transaction,
         callback: OidcCallback,
         addr: IpAddr,
         device: &str,
     ) -> Result<OidcGrant, Reason> {
-        let now = self.clock.unix();
-        let hash = parse_token(transaction).map_err(|_| Reason::State)?;
-        let taken = self.lock().take(&hash, now).ok_or(Reason::State)?;
         let provider = self.providers.get(taken.provider).ok_or(Reason::State)?;
 
         // The sizes are bounded before anything is compared or sent: nothing a browser carries reaches the provider unchecked.
@@ -700,6 +762,14 @@ impl<H: Http> OidcService<H> {
             }
         }
 
+        let signed_in = claims.auth_time().map(|at| crate::clock::unix_seconds(SystemTime::from(at)));
+        if let Some(max_age) = taken.max_age {
+            let age = self.clock.unix().saturating_sub(signed_in.ok_or(Reason::Reauth)?);
+            if !(-ISSUE_SKEW_SECS..=max_age).contains(&age) {
+                return Err(Reason::Reauth);
+            }
+        }
+
         let subject = claims.subject().as_str();
         if subject.is_empty() {
             return Err(Reason::Claims);
@@ -719,9 +789,10 @@ impl<H: Http> OidcService<H> {
             }
             Reason::Denied
         })?;
+        let now = self.clock.unix();
         let session = self
             .sessions
-            .create(account.id, Method::Oidc, self.clock.unix(), device, Some(addr))
+            .create_signed_in_at(account.id, Method::Oidc, signed_in.unwrap_or(now), now, device, Some(addr))
             .map_err(|_| Reason::Denied)?;
         Ok(OidcGrant { session, account: account.id })
     }

@@ -18,7 +18,10 @@ import { openLayer } from "./weblayer.js";
 
 /** The sentence of the layer for a session that ended (the sign-in page says it too). */
 export const ENDED_SENTENCE = "Your session ended. Sign in again.";
-/** Where the button of that layer goes: the sign-in page, which says the sentence above. */
+/** The sentence of the layer for a confirmation through single sign-on that the provider did not back. */
+export const UNCONFIRMED_SENTENCE =
+  "Your provider did not confirm a recent sign-in, so nothing was changed. Sign in at the provider again, then try once more.";
+/** Where the button of the ended layer goes: the sign-in page, which says the sentence above. */
 export const SIGN_IN_ADDRESS = "/?ended=1";
 
 let model: Model = newModel();
@@ -171,6 +174,37 @@ async function showEnded(): Promise<void> {
   go.focus();
 }
 
+/** The flag of a confirmation that the provider refused, taken out of the address at once so that a reload says nothing. */
+function takeUnconfirmed(): boolean {
+  const params = new URLSearchParams(location.search);
+  if (params.get("error") !== "reauth") return false;
+  params.delete("error");
+  const rest = params.toString();
+  history.replaceState(null, "", location.pathname + (rest === "" ? "" : `?${rest}`) + location.hash);
+  return true;
+}
+
+/** The layer that says that nothing was changed (docs/design.md 6.28, rule 8): one button, and the keyboard goes back to the terminal. */
+async function showUnconfirmed(): Promise<void> {
+  const layer = await openLayer({
+    cls: "web-unconfirmed",
+    labelledBy: "web-unconfirmed-text",
+    alert: true,
+    onEscape: () => layer.close(),
+    returnTo: null,
+    sheets: ["./websession.css"],
+  });
+  const text = el("p", "web-lead", layer.box);
+  text.id = "web-unconfirmed-text";
+  text.textContent = UNCONFIRMED_SENTENCE;
+  const actions = el("div", "dlg-actions", layer.box);
+  const close = el("button", "web-btn", actions);
+  close.type = "button";
+  close.textContent = "Close";
+  close.addEventListener("click", () => layer.close());
+  close.focus();
+}
+
 /** Fill the `web` segment of the status line from the marks; nothing is drawn when there are none, and nothing is touched when they did not change. */
 export function renderWeb(segment: HTMLElement): void {
   if (!started) return;
@@ -220,6 +254,7 @@ export function initWebSession(onChange: () => void): Promise<void> {
   changed = onChange;
   // An app asked to sign in and its address carries the code: take it out of the address now, whatever it holds.
   takeDeviceFragment();
+  const unconfirmed = takeUnconfirmed();
   // A link opened in a tab that already shows the page changes the fragment only, so no document is loaded: it is taken the same way,
   // and decided at once when the session is known to be live, or when the first lookup has ended.
   window.addEventListener("hashchange", () => {
@@ -258,6 +293,7 @@ export function initWebSession(onChange: () => void): Promise<void> {
       // the approval and the refusal from a locked session as well.
       live = info.state !== "anonymous";
       if (live && deviceCode !== null) void openDeviceCode();
+      if (live && unconfirmed) void showUnconfirmed();
     },
     () => {
       // A failed lookup leaves the page as it is.

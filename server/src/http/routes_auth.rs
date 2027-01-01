@@ -57,9 +57,13 @@ pub(super) const GATE_TIMEOUT: Duration = Duration::from_secs(10);
 /// The longest `User-Agent` text that is looked at, in bytes. A real header is far shorter.
 const MAX_AGENT_BYTES: usize = 512;
 
-/// Where every failure of a single sign-on sends the browser. It is the only redirect target of this module besides the
-/// address the single sign-on service builds, and nothing of the request is put into it.
+/// Where a failure of a single sign-on sends the browser. This and [`REAUTH_LOCATION`] are the only redirect targets of this
+/// module besides the address the single sign-on service builds, and nothing of the request is put into them.
 const ERROR_LOCATION: &str = "/?error=oidc";
+
+/// Where every refused return of a start that demanded a recent sign-in sends the browser: the person is still signed in, and
+/// the page tells them that nothing was changed.
+const REAUTH_LOCATION: &str = "/?error=reauth";
 
 /// The most characters of a single sign-on provider id.
 const MAX_PROVIDER_ID: usize = 32;
@@ -79,6 +83,14 @@ pub trait OidcFlow: Send + Sync {
         addr: IpAddr,
     ) -> GateFuture<'a, Result<OidcStart, OidcError>>;
 
+    /// Starts a sign-in at the provider `id` that must be no older than `max_age` when the browser comes back.
+    fn start_recent<'a>(
+        &'a self,
+        id: &'a str,
+        addr: IpAddr,
+        max_age: Duration,
+    ) -> GateFuture<'a, Result<OidcStart, OidcError>>;
+
     /// Finishes a sign-in from the callback of the provider.
     fn finish<'a>(
         &'a self,
@@ -96,6 +108,15 @@ impl<H: Http> OidcFlow for OidcService<H> {
         addr: IpAddr,
     ) -> GateFuture<'a, Result<OidcStart, OidcError>> {
         Box::pin(OidcService::start(self, id, addr))
+    }
+
+    fn start_recent<'a>(
+        &'a self,
+        id: &'a str,
+        addr: IpAddr,
+        max_age: Duration,
+    ) -> GateFuture<'a, Result<OidcStart, OidcError>> {
+        Box::pin(OidcService::start_recent(self, id, addr, max_age))
     }
 
     fn finish<'a>(
@@ -519,20 +540,27 @@ fn provider_known(services: &AuthServices, id: &str) -> bool {
             .any(|provider| provider.id == id)
 }
 
-/// The fixed redirect of a failed single sign-on: no reason, no input, the transaction cookie deleted.
-fn oidc_failure() -> Response {
+/// The fixed redirect of a failed single sign-on to one of the two fixed addresses: no reason, no input, the transaction cookie
+/// deleted.
+fn oidc_failure(error: OidcError) -> Response {
+    let location = match error {
+        OidcError::Failed => ERROR_LOCATION,
+        OidcError::Unconfirmed => REAUTH_LOCATION,
+    };
     let mut response = StatusCode::FOUND.into_response();
     let headers = response.headers_mut();
-    headers.insert(header::LOCATION, HeaderValue::from_static(ERROR_LOCATION));
+    headers.insert(header::LOCATION, HeaderValue::from_static(location));
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     headers.append(header::SET_COOKIE, cookies::delete_oidc());
     response
 }
 
 /// `GET /auth/oidc/{id}/start`: sends the browser to the provider and binds the transaction to it with the `Lax` cookie.
+/// A browser that holds a live session is a person who confirms who they are, so the provider must show a recent sign-in.
 async fn oidc_start_route(
     State(services): State<Shared>,
     Extension(client): Extension<ClientAddr>,
+    MaybeAuthed(held): MaybeAuthed,
     id: Result<Path<String>, PathRejection>,
 ) -> Result<Response, Refusal> {
     let Ok(Path(id)) = id else {
@@ -545,14 +573,19 @@ async fn oidc_start_route(
     else {
         return Err(ApiError::NotFound.into());
     };
-    let Ok(start) = flow.start(&id, client.0).await else {
-        return Ok(oidc_failure());
+    let started = match held {
+        Some(_) => flow.start_recent(&id, client.0, services.app.sessions.step_up).await,
+        None => flow.start(&id, client.0).await,
+    };
+    let start = match started {
+        Ok(start) => start,
+        Err(error) => return Ok(oidc_failure(error)),
     };
     let (Ok(location), Some(cookie)) = (
         HeaderValue::from_str(&start.url),
         cookies::oidc(start.transaction.expose()),
     ) else {
-        return Ok(oidc_failure());
+        return Ok(oidc_failure(OidcError::Failed));
     };
     let mut response = StatusCode::FOUND.into_response();
     let headers = response.headers_mut();
@@ -572,7 +605,7 @@ struct CallbackQuery {
 }
 
 /// `GET /auth/oidc/callback`: the one GET that changes state. A success answers the login page itself, so that the page's own
-/// script moves to `/` from a same-site context and the `Strict` session cookie is sent; every failure is the fixed redirect.
+/// script moves to `/` from a same-site context and the `Strict` session cookie is sent; every failure is a fixed redirect.
 async fn oidc_callback_route(
     State(services): State<Shared>,
     Extension(client): Extension<ClientAddr>,
@@ -593,11 +626,12 @@ async fn oidc_callback_route(
     };
     let transaction = read_cookie(&headers, OIDC_COOKIE).unwrap_or_default();
     let device = device_of_request(&headers);
-    let Ok(grant) = flow.finish(&transaction, callback, client.0, &device).await else {
-        return oidc_failure();
+    let grant = match flow.finish(&transaction, callback, client.0, &device).await {
+        Ok(grant) => grant,
+        Err(error) => return oidc_failure(error),
     };
     let Some(cookie) = cookies::session(grant.session.value.expose()) else {
-        return oidc_failure();
+        return oidc_failure(OidcError::Failed);
     };
     after_sign_in(&services, held, grant.account, Material::None).await;
     let mut response = (StatusCode::OK, services.page.login_page()).into_response();

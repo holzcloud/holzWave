@@ -15,7 +15,7 @@ mod edge;
 use auth_env::{
     AuthEnv, FIREFOX, PASSWORD, WRONG, WithCookies, fingerprint, set_cookie_line, set_cookie_value,
 };
-use edge::Resp;
+use edge::{Req, Resp};
 use holzwave_server::auth::session::Method as SignInMethod;
 use holzwave_server::clock::Clock as _;
 use holzwave_server::http::routes_auth::device_of;
@@ -787,6 +787,139 @@ async fn a_failed_oidc_callback_does_not_end_the_session_the_browser_holds() {
         .await;
     assert_oidc_failure(&response, "wrong state with a held session");
     assert!(env.sessions.lookup(&old.cookie, env.clock.unix()).is_ok(), "a failed attempt leaves the session alone");
+}
+
+/// The start request of a browser that holds the session value `cookie`.
+fn start_holding(env: &AuthEnv, cookie: &str) -> Req {
+    env.get("/auth/oidc/corp/start").set_cookies(&[(SESSION, cookie)])
+}
+
+/// From now on the ID token says that the person signed in at the provider `ago` seconds ago, or nothing with `None`.
+fn signed_in_at_the_provider(env: &AuthEnv, ago: Option<i64>) {
+    let at = ago.map(|ago| ("auth_time".to_owned(), json!(env.clock.unix() - ago)));
+    env.provider.as_ref().expect("a provider").set(|b| b.extra_claims = at.into_iter().collect());
+}
+
+/// The address of a start: the `claims`, `max_age` and `prompt` parameters.
+fn asked(start: &Resp) -> (Option<String>, Option<String>, Option<String>) {
+    let location = start.header("location").expect("location");
+    let value = |name: &str| TestProvider::query_value(&location, name);
+    (value("claims"), value("max_age"), value("prompt"))
+}
+
+const AUTH_TIME_WANTED: &str = r#"{"id_token":{"auth_time":{"essential":true}}}"#;
+
+#[tokio::test]
+async fn an_oidc_start_demands_a_recent_sign_in_only_from_a_browser_that_holds_a_live_session() {
+    let env = AuthEnv::all();
+    env.person("bob").await;
+    let held = env.password_sign_in("bob").await;
+    let claims = Some(AUTH_TIME_WANTED.to_owned());
+
+    let live = env.send(start_holding(&env, &held.cookie)).await;
+    assert_eq!(asked(&live), (claims.clone(), Some("300".to_owned()), Some("login".to_owned())));
+    let nobody = env.send(env.get("/auth/oidc/corp/start")).await;
+    assert_eq!(asked(&nobody), (claims.clone(), None, None));
+    let unknown = env.send(start_holding(&env, &"A".repeat(43))).await;
+    assert_eq!(asked(&unknown), (claims.clone(), None, None), "a cookie that is no session");
+    env.clock.advance(1801);
+    let expired = env.send(start_holding(&env, &held.cookie)).await;
+    assert_eq!(asked(&expired), (claims, None, None), "a session that has expired");
+}
+
+#[tokio::test]
+async fn an_oidc_return_without_a_recent_sign_in_leaves_the_session_as_it_was_and_confirms_nothing() {
+    for (what, ago) in [("no time", None), ("a second too old", Some(301)), ("hours old", Some(7200)), ("far in the future", Some(-301))] {
+        let env = AuthEnv::all();
+        env.person("bob").await;
+        let held = env.password_sign_in("bob").await;
+        env.clock.advance(600);
+        signed_in_at_the_provider(&env, ago);
+        let before = env.session_rows(held.account);
+        let lines = env.audit_lines().len();
+
+        let (_, callback, transaction) = env.oidc_begin_with(start_holding(&env, &held.cookie)).await;
+        // The strict session cookie is not sent with the return from another site.
+        let response = env.send(env.oidc_callback_request(&callback.code, &callback.state, Some(&transaction))).await;
+        assert_eq!(response.status, 302, "{what}: {}", response.text());
+        assert_eq!(response.header("location").as_deref(), Some("/?error=reauth"), "{what}");
+        assert_eq!(response.all("set-cookie"), vec![OIDC_GONE.to_owned()], "{what}");
+
+        let session = env.sessions.lookup(&held.cookie, env.clock.unix()).expect("the old session works");
+        assert_eq!(session.last_auth, held.session.last_auth, "{what}: with its old time of the last sign-in");
+        assert_eq!(env.session_rows(held.account), before, "{what}");
+        let written = env.audit_lines().split_off(lines);
+        assert_eq!(written.len(), 1, "{what}: {written:?}");
+        assert_eq!(written[0]["action"], "signin.fail", "{what}");
+        assert_eq!(written[0]["detail"], json!({"method": "oidc", "reason": "reauth"}), "{what}");
+    }
+}
+
+#[tokio::test]
+async fn an_oidc_return_with_a_recent_sign_in_is_a_new_session_that_may_change_things() {
+    for ago in [0, 300, -300] {
+        let env = AuthEnv::all();
+        env.person("bob").await;
+        let held = env.password_sign_in("bob").await;
+        signed_in_at_the_provider(&env, Some(ago));
+        let (_, callback, transaction) = env.oidc_begin_with(start_holding(&env, &held.cookie)).await;
+        let response = env.send(env.oidc_callback_request(&callback.code, &callback.state, Some(&transaction))).await;
+        assert_eq!(response.status, 200, "{ago}: {}", response.text());
+        let cookie = set_cookie_value(&response, SESSION).expect("a session");
+        let now = env.clock.unix();
+        let session = env.sessions.lookup(&cookie, now).expect("the new session works");
+        assert_eq!(session.last_auth, now - ago.max(0), "the time of the sign-in at the provider");
+        assert!(env.sessions.step_up_fresh(&session, now));
+    }
+}
+
+#[tokio::test]
+async fn every_refused_return_of_a_confirmation_says_so_and_an_unknown_transaction_does_not() {
+    let env = AuthEnv::all();
+    env.person("bob").await;
+    let held = env.password_sign_in("bob").await;
+    signed_in_at_the_provider(&env, Some(0));
+    let begin = || env.oidc_begin_with(start_holding(&env, &held.cookie));
+
+    let (_, callback, transaction) = begin().await;
+    let wrong_state = env.send(env.oidc_callback_request(&callback.code, "wrong-state", Some(&transaction))).await;
+    let (_, callback, transaction) = begin().await;
+    let request = env.get(&format!("/auth/oidc/callback?error=login_required&state={}", callback.state));
+    let refused = env.send(request.set_cookies(&[(OIDC, &transaction)])).await;
+    let (_, callback, transaction) = begin().await;
+    env.provider.as_ref().expect("a provider").set(|b| b.email = Some("bob@evil.test".to_owned()));
+    let not_allowed = env.send(env.oidc_callback_request(&callback.code, &callback.state, Some(&transaction))).await;
+    for (what, response) in [("a wrong state", &wrong_state), ("an error of the provider", &refused), ("an identity that is not allowed", &not_allowed)] {
+        assert_eq!(response.status, 302, "{what}");
+        assert_eq!(response.header("location").as_deref(), Some("/?error=reauth"), "{what}");
+        assert_eq!(fingerprint(response), fingerprint(&wrong_state), "{what} differs byte for byte");
+    }
+
+    // The transaction is spent, so nobody can say what kind of start it was.
+    let replayed = env.send(env.oidc_callback_request(&callback.code, &callback.state, Some(&transaction))).await;
+    assert_oidc_failure(&replayed, "a replay");
+    // What the browser says at the return changes nothing: the kind of the start is known to the server alone.
+    let (_, callback, transaction) = begin().await;
+    let request = env.get(&format!("/auth/oidc/callback?code=x&state={}&max_age=&prompt=none&error=oidc", callback.state));
+    let told = env.send(request.set_cookies(&[(OIDC, &transaction)])).await;
+    assert_eq!(told.header("location").as_deref(), Some("/?error=reauth"));
+    assert!(env.sessions.lookup(&held.cookie, env.clock.unix()).is_ok());
+}
+
+#[tokio::test]
+async fn an_ordinary_oidc_sign_in_is_as_recent_as_the_provider_says_when_it_says_so() {
+    for (what, ago, age) in [("no time", None, 0), ("now", Some(0), 0), ("two hours ago", Some(7200), 7200), ("in the future", Some(-900), 0)] {
+        let env = AuthEnv::all();
+        signed_in_at_the_provider(&env, ago);
+        let response = env.oidc_sign_in().await;
+        assert_eq!(response.status, 200, "{what}: {}", response.text());
+        let cookie = set_cookie_value(&response, SESSION).expect("a session");
+        let now = env.clock.unix();
+        let session = env.sessions.lookup(&cookie, now).expect("the session works");
+        assert_eq!(now - session.last_auth, age, "{what}");
+        assert_eq!(env.sessions.step_up_fresh(&session, now), age <= 300, "{what}: whether a change goes without a confirmation");
+        assert_eq!((session.created_at, session.last_seen), (now, now), "{what}: the other times are those of this server");
+    }
 }
 
 #[tokio::test]

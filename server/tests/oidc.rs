@@ -25,7 +25,7 @@ use holzwave_server::auth::oidc_http::{
     CONNECT_TIMEOUT, HttpError, HttpsClient, Limits, MAX_RESPONSE_BYTES, MAX_SECRET_FILE_BYTES, TOTAL_TIMEOUT, read_client_secret,
 };
 use holzwave_server::auth::session::{Method, SessionManager};
-use holzwave_server::clock::ManualClock;
+use holzwave_server::clock::{Clock as _, ManualClock};
 use holzwave_server::config::{self, Sessions};
 use holzwave_server::store::{AccountId, AccountState, Role, Store};
 use oidc_provider::{AtHash, Behaviour, Callback, Signer, CLIENT_ID, ISSUER, MemoryHttp, SECRET, TestProvider};
@@ -183,6 +183,82 @@ impl Fixture {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
+// A start that demands a recent sign-in
+// ---------------------------------------------------------------------------------------------------------------------
+
+/// A start that demands a sign-in of the last `secs` seconds, and the provider's answer with this `auth_time`.
+async fn recent(f: &Fixture, secs: u64, auth_time: Option<Value>) -> Result<OidcGrant, OidcError> {
+    f.provider.set(|b| b.extra_claims = auth_time.into_iter().map(|at| ("auth_time".to_owned(), at)).collect());
+    let start = f.service.start_recent("corp", ADDR, Duration::from_secs(secs)).await.expect("the start works");
+    assert_eq!(TestProvider::query_value(&start.url, "max_age"), Some(secs.to_string()));
+    assert_eq!(TestProvider::query_value(&start.url, "prompt").as_deref(), Some("login"));
+    f.finish(&start, &f.provider.authorize(&start.url)).await
+}
+
+#[tokio::test]
+async fn recent_the_age_at_the_edge_is_accepted_and_a_second_more_is_not() {
+    for (secs, at, accepted) in [
+        (300, NOW, true),
+        (300, NOW - 300, true),
+        (300, NOW - 301, false),
+        (300, NOW + 300, true),
+        (300, NOW + 301, false),
+        (60, NOW - 60, true),
+        (60, NOW - 61, false),
+        (300, i64::from(i32::MIN), false),
+    ] {
+        let f = fixture("recent-edge");
+        let result = recent(&f, secs, Some(json!(at))).await;
+        match accepted {
+            true => {
+                let now = f.clock.unix();
+                let grant = result.unwrap_or_else(|e| panic!("{secs} {at}: {e}"));
+                assert_eq!(grant.session.session.last_auth, at.min(now), "{secs} {at}");
+            }
+            false => {
+                assert_eq!(result.err(), Some(OidcError::Unconfirmed), "{secs} {at}");
+                assert_eq!((f.accounts(), f.session_rows()), (0, 0), "{secs} {at}: decided before the account");
+                assert_eq!(f.failures().last().expect("a line")["detail"]["reason"], "reauth");
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn recent_a_time_that_is_missing_or_is_no_time_confirms_nothing() {
+    for (what, at) in [("missing", None), ("null", Some(json!(null))), ("a text", Some(json!("now"))), ("a list", Some(json!([NOW])))] {
+        let f = fixture("recent-shape");
+        assert_eq!(recent(&f, 300, at).await.err(), Some(OidcError::Unconfirmed), "{what}");
+        assert_eq!((f.accounts(), f.session_rows()), (0, 0), "{what}");
+        assert_eq!(f.failures().len(), 1, "{what}: one line");
+    }
+}
+
+#[tokio::test]
+async fn recent_google_is_asked_for_the_age_and_sent_no_prompt_it_would_refuse() {
+    let scratch = Scratch::new("recent-google");
+    let clock = Arc::new(ManualClock::new(NOW));
+    let google = TestProvider::new("accounts.google.com", clock.clone(), Some(SECRET));
+    let secret = scratch.write_file("secret", SECRET.as_bytes(), 0o600);
+    let store = Arc::new(Store::open(scratch.path()).expect("open the store"));
+    let audit = Arc::new(Audit::open(scratch.path(), clock.clone()).expect("open the audit log"));
+    let service = OidcService::new(
+        &[entry("corp", "https://accounts.google.com", secret)],
+        PUBLIC_URL,
+        Arc::new(Accounts::new(store.clone(), clock.clone(), audit.clone(), RANGE)),
+        Arc::new(SessionManager::new(store, clock.clone(), Sessions::default())),
+        audit,
+        clock,
+        MemoryHttp::new(std::slice::from_ref(&google)),
+    )
+    .expect("the service is built");
+    let start = service.start_recent("corp", ADDR, Duration::from_secs(300)).await.expect("the start works");
+    assert_eq!(TestProvider::query_value(&start.url, "max_age").as_deref(), Some("300"));
+    assert_eq!(TestProvider::query_value(&start.url, "prompt"), None);
+    assert!(TestProvider::query_value(&start.url, "claims").is_some());
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
 // Task 1: the tracer
 // ---------------------------------------------------------------------------------------------------------------------
 
@@ -203,6 +279,8 @@ async fn tracer_a_person_signs_in_and_gets_a_member_account() {
     let scope = value("scope").expect("a scope");
     assert!(scope.split(' ').any(|s| s == "openid"), "scope: {scope}");
     assert_eq!(scope, "openid email profile");
+    assert_eq!(value("claims").as_deref(), Some(r#"{"id_token":{"auth_time":{"essential":true}}}"#));
+    assert_eq!((value("max_age"), value("prompt")), (None, None), "an ordinary sign-in demands nothing");
     assert!(value("state").is_some_and(|s| !s.is_empty()));
     assert!(value("nonce").is_some_and(|s| !s.is_empty()));
     assert!(value("code_challenge").is_some_and(|s| s.len() == 43));

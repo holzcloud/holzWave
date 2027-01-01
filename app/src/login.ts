@@ -70,8 +70,9 @@ const failure = (r: Reply & { ok: false }): string => messageFor(r.status, r.bod
 /** The device code the address carried, until the page leaves: it is a request for approval, not a credential, and it is kept nowhere else. */
 let pendingDevice: string | null = null;
 
-const goHome = (): void => {
-  if (pendingDevice === null) return location.replace("/");
+/** Leave for the application. `unconfirmed` takes the flag of a refused confirmation along; a device code goes before it. */
+const goHome = (unconfirmed = false): void => {
+  if (pendingDevice === null) return location.replace(unconfirmed ? "/?error=reauth" : "/");
   // The sign-in page is at `/` too, so an address that differs in its fragment only is not a navigation: the document is loaded again.
   location.replace(`/#device=${pendingDevice}`);
   location.reload();
@@ -609,11 +610,20 @@ function recoveryScreen(session: SessionView, code: string): void {
 
 // ---- start -----------------------------------------------------------------------------------------------------------
 
-/** Take the fragment and the two flags out of the address at once; what they carried stays in memory. */
-function readAddress(): { fragment: ReturnType<typeof parseFragment>; oidcFailed: boolean; ended: boolean } {
+/** What the address said. `unconfirmed` is the return of a person who was signed in and whom the provider did not confirm. */
+interface Address {
+  fragment: ReturnType<typeof parseFragment>;
+  oidcFailed: boolean;
+  unconfirmed: boolean;
+  ended: boolean;
+}
+
+/** Take the fragment and the flags out of the address at once; what they carried stays in memory. */
+function readAddress(): Address {
   const params = new URLSearchParams(location.search);
   const fragment = parseFragment(location.hash);
-  const oidcFailed = params.get("error") === "oidc";
+  const unconfirmed = params.get("error") === "reauth";
+  const oidcFailed = params.get("error") === "oidc" || unconfirmed;
   const ended = params.get("ended") === "1";
   if (location.hash !== "" || oidcFailed || ended) {
     if (oidcFailed) params.delete("error");
@@ -621,12 +631,12 @@ function readAddress(): { fragment: ReturnType<typeof parseFragment>; oidcFailed
     const rest = params.toString();
     history.replaceState(null, "", location.pathname + (rest === "" ? "" : `?${rest}`));
   }
-  return { fragment, oidcFailed, ended };
+  return { fragment, oidcFailed, unconfirmed, ended };
 }
 
 async function start(): Promise<void> {
   if (mount === null) return;
-  const { fragment, oidcFailed, ended } = readAddress();
+  const { fragment, oidcFailed, unconfirmed, ended } = readAddress();
   if (fragment?.kind === "device") pendingDevice = fragment.token;
 
   let session: SessionView = { state: "anonymous", host: location.host, bootstrap: false, passkey: false, password: true, providers: [] };
@@ -639,7 +649,7 @@ async function start(): Promise<void> {
     unreachable = e instanceof HttpError ? messageFor(e.status, e.body) : messageFor(0);
   }
 
-  if (unreachable === undefined && session.state !== "anonymous") return goHome();
+  if (unreachable === undefined && session.state !== "anonymous") return goHome(unconfirmed);
 
   if (unreachable === undefined && session.bootstrap) {
     return detailsScreen(session, SETUP, fragment?.kind === "setup" ? fragment.token : "");

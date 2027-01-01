@@ -30,9 +30,9 @@
 #status button.web-act:hover { color: var(--hw-ink); background: var(--hw-rose-wash); }
 #status button.web-act:focus-visible { outline: 2px solid var(--hw-rose); outline-offset: -2px; }
 
-/* ---- the layers: unlock, the ended layer and `Confirm it is you` ---- */
+/* ---- the layers: unlock, the ended layer, the refused confirmation and `Confirm it is you` ---- */
 .dlg.settings.web-unlock, .dlg.settings.web-step { width: min(24rem, calc(100vw - 4rem)); }
-.dlg.settings.web-ended { width: min(24rem, calc(100vw - 4rem)); }
+.dlg.settings.web-ended, .dlg.settings.web-unconfirmed { width: min(24rem, calc(100vw - 4rem)); }
 .dlg.settings .web-lead { margin: 0 0 .833rem; color: var(--hw-ink-2); overflow-wrap: anywhere; }
 .dlg.settings .web-lead .web-name { color: var(--hw-ink); font-weight: 700; }
 .dlg.settings .web-field { display: flex; flex-direction: column; gap: .333rem; margin: 0 0 .5rem; min-width: 0; }

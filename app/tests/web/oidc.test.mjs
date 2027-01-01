@@ -7,6 +7,7 @@
 import { runTest, openPage, signIn, openPeople, check, equal, poll, answered, nativeClient, setSwitches } from "./lib.mjs";
 
 const FAILED = "Sign-in failed. Check your details or ask an admin.";
+const UNCONFIRMED = "Your provider did not confirm a recent sign-in, so nothing was changed. Sign in at the provider again, then try once more.";
 
 await runTest("oidc", { oidc: true }, async ({ harness, open }) => {
   const idpOrigin = harness.idpOrigin;
@@ -164,6 +165,38 @@ await runTest("oidc", { oidc: true }, async ({ harness, open }) => {
     await ownerPage.goto(caught);
     await ownerPage.waitForSelector("canvas#term", { timeout: 30_000 });
     owner.expectClean("the context of the owner");
+  }
+
+  // ---- a signed-in person confirms who they are, and the provider does not say when they signed in there ------------------------------
+  {
+    await harness.idp(allowed);
+    const context = await open({ allow: [idpOrigin] });
+    const page = await context.context.newPage();
+    const session = async () => (await context.context.cookies(harness.origin)).find((c) => c.name === "__Host-hw_session")?.value;
+    let asked = "";
+    page.on("request", (request) => {
+      if (request.url().startsWith(`${idpOrigin}/authorize`)) asked = request.url();
+    });
+    await page.goto(`${harness.origin}/`);
+    await page.waitForSelector(".lg-box");
+    await page.getByRole("link", { name: "Continue with Company" }).click();
+    await page.waitForSelector("canvas#term", { timeout: 30_000 });
+    equal(new URL(asked).searchParams.get("max_age"), null, "an ordinary sign-in asks for no age");
+    const held = await session();
+    // The link of `Confirm it is you` is this address.
+    await page.evaluate(() => location.assign("/auth/oidc/corp/start"));
+    const layer = page.getByRole("alertdialog", { name: UNCONFIRMED });
+    await layer.waitFor({ timeout: 30_000 });
+    equal(new URL(asked).searchParams.get("max_age"), "300", "the confirmation asks for a recent sign-in");
+    equal(new URL(asked).searchParams.get("prompt"), "login", "and for the credentials");
+    equal(await page.evaluate(() => location.search), "", "the flag is not in the address");
+    equal(await session(), held, "the old session goes on");
+    await layer.getByRole("button", { name: "Close" }).click();
+    await page.reload();
+    await page.waitForSelector("canvas#term", { timeout: 30_000 });
+    await page.waitForTimeout(400);
+    equal(await layer.count(), 0, "a reload says nothing");
+    context.expectClean("the context of a confirmation without a time");
   }
 
   // ---- identities the provider entry does not allow ----------------------------------------------------------------------------

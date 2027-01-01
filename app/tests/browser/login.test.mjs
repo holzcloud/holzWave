@@ -393,6 +393,14 @@ export default async function ({ engine, page, url, errors }) {
     clean(server, "oidc error");
   }
   {
+    // The provider did not confirm a recent sign-in, and the session ended in the meantime: the sentence of any failed sign-in.
+    const server = await open([{ path: "/api/session", body: anonymous({ methods: { oidc: [{ id: "corp", name: "Company SSO" }] } }) }], "?error=reauth");
+    await ready();
+    assert.equal(await errorText(page), FAILED);
+    assert.equal(await page.evaluate(() => location.search), "", "the flag leaves the address at once");
+    clean(server, "reauth, signed out");
+  }
+  {
     const server = await open(
       [
         { path: "/api/session", body: anonymous() },
@@ -426,6 +434,26 @@ export default async function ({ engine, page, url, errors }) {
       assert.equal(server.count("GET", "/"), 1, `${state}: the location is replaced with /`);
       clean(server, state);
     }
+  }
+  {
+    // The same return while the session lives: the application gets the flag and says what happened. A device code goes before it.
+    const signedIn = { state: "signed_in", host: "holz.example.net", csrf: "tok", account: { id: "a1", username: "holz", display_name: "Holz", role: "admin" }, seconds: 900, step_up: 0 };
+    for (const [query, home] of [["?error=reauth", "/?error=reauth"], ["?error=oidc", "/"], ["?error=reauth&next=https://evil.example", "/?error=reauth"]]) {
+      const server = await open([{ path: "/api/session", body: signedIn }, homeStub], query);
+      await page.waitForURL(`${origin}${home}`);
+      assert.equal(server.count("GET", "/"), 1, query);
+      clean(server, `signed in with ${query}`);
+    }
+    // The server answers `/` with the sign-in page here, as it does for a request that comes from another site.
+    const server = await open([{ path: "/api/session", body: signedIn }, homeStub]);
+    await page.waitForURL(`${origin}/`);
+    const signInPage = `${origin}/?error=reauth`;
+    await page.route(signInPage, async (route) => route.fulfill({ response: await route.fetch({ url: `${url}login.html` }) }));
+    await page.goto(`${signInPage}#device=BCDF-GHJK`);
+    await page.waitForFunction(() => document.title === "home");
+    assert.equal(page.url(), `${origin}/#device=BCDF-GHJK`, "a pending device code goes before the flag");
+    await page.unroute(signInPage);
+    clean(server, "a device code and the flag");
   }
   {
     // The server cannot be reached at all: the box still draws, with the sentence.

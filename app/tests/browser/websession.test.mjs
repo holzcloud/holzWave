@@ -27,6 +27,7 @@ const RECOVERY = "ABCD-EFGH-IJKL-MNOP-QRST-UVWX";
 const FAILED_UNLOCK = "That did not unlock your secrets.";
 const UNREACHABLE = "Could not reach the server. Try again.";
 const ENDED = "Your session ended. Sign in again.";
+const UNCONFIRMED = "Your provider did not confirm a recent sign-in, so nothing was changed. Sign in at the provider again, then try once more.";
 
 export default async function ({ page, url, errors }) {
   const sessionLocked = sessionRoute({ state: "locked" });
@@ -233,6 +234,36 @@ export default async function ({ page, url, errors }) {
       await page.waitForURL((u) => u.pathname === "/" && u.search === "?ended=1");
       noOtherTraffic(server, `ended by ${how}`);
     }
+  }
+
+  // ---- a confirmation the provider did not back: a layer with one button, once -------------------------------------------
+  {
+    const layer = () => page.getByRole("alertdialog", { name: UNCONFIRMED });
+    for (const [how, state] of [["Enter", "signed_in"], ["Escape", "locked"]]) {
+      const server = await openMain(page, url, [sessionRoute({ state })], "?renderer=canvas&error=reauth");
+      await layer().waitFor();
+      assert.equal(await page.evaluate(() => location.search), "?renderer=canvas", "the flag leaves the address, and nothing else does");
+      assert.equal(await page.locator(".web-unconfirmed .web-lead").textContent(), UNCONFIRMED);
+      assert.deepEqual(await page.locator(".web-unconfirmed button").allTextContents(), ["Close"]);
+      assert.equal(await focusedName(page), "Close", "the button has the focus");
+      await page.keyboard.press("Tab");
+      assert.equal(await focusedName(page), "Close", "the focus stays inside");
+      const box = await page.locator(".web-unconfirmed").evaluate((el) => el.getBoundingClientRect().width / parseFloat(getComputedStyle(document.documentElement).fontSize));
+      assert.ok(Math.abs(box - 24) < 0.1, `24 rem wide, not ${box}`);
+      await page.keyboard.press(how);
+      await layer().waitFor({ state: "detached" });
+      await page.waitForFunction(() => document.activeElement?.id === "ime");
+      noOtherTraffic(server, `not confirmed, closed with ${how}`);
+      // A reload says nothing: the flag is gone.
+      await page.reload();
+      await page.waitForFunction(() => window.__MOCK__ && window.__MOCK__.callsOf("start_pane").length >= 1);
+      await page.waitForTimeout(300);
+      assert.equal(await page.getByRole("alertdialog").count(), 0, "once only");
+    }
+    // Any other value of the parameter is not this flag.
+    await openMain(page, url, [sessionRoute()], "?renderer=canvas&error=other");
+    await page.waitForTimeout(300);
+    assert.equal(await page.getByRole("alertdialog").count(), 0);
   }
 
   // ---- the code 4403: offline, no layer, and nothing reconnects ---------------------------------------------------------

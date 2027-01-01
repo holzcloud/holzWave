@@ -553,7 +553,12 @@ impl AuthEnv {
     /// The start of a single sign-on, the provider's step and the callback request. Answers the start response, the callback
     /// parameters and the transaction cookie value.
     pub async fn oidc_begin(&self) -> (Resp, Callback, String) {
-        let start = self.send(self.get("/auth/oidc/corp/start")).await;
+        self.oidc_begin_with(self.get("/auth/oidc/corp/start")).await
+    }
+
+    /// The same with a start request of the caller's own: with the cookie of a session, for a person who confirms who they are.
+    pub async fn oidc_begin_with(&self, start: Req) -> (Resp, Callback, String) {
+        let start = self.send(start).await;
         assert_eq!(start.status, 302, "{}", start.text());
         let location = start.header("location").expect("a location");
         let callback = self.provider.as_ref().expect("a provider").authorize(&location);
