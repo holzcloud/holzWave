@@ -59,7 +59,7 @@ pub mod prelude {
     pub use holzwave_core::ai::service::{AskView, ContextState, OfferView};
     pub use holzwave_core::ai::types::ContextKind;
     pub use holzwave_core::blocks::{BlockKind, BlockView, Opened, Saved};
-    pub use holzwave_core::connections::{ConnView, ProfileView, SecretChange};
+    pub use holzwave_core::connections::{ConnView, DeletedConnection, ProfileView, SavedConnection, SecretChange};
     pub use holzwave_core::files::{Entry, Listing};
     pub use holzwave_core::integrate::service::{ProfilesView, RunAnswer, SelectionView, ToolView};
     pub use holzwave_core::integrate::ticket::Card;

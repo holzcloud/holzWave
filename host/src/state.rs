@@ -19,7 +19,9 @@ use std::time::{Duration, Instant, SystemTime};
 use holzwave_core::ai::service::AskEvent;
 use holzwave_core::blocks::{Block, BlockKind, BlockView, Blocks, Grant, LOCAL, Opened, Saved};
 use holzwave_core::conn::ConnState;
-use holzwave_core::connections::{ConnView, Connections, ProfileView, RemoteConn, SecretChange, home_dir as user_home};
+use holzwave_core::connections::{
+    ConnView, Connections, DeletedConnection, ProfileView, RemoteConn, SavedConnection, SecretChange, home_dir as user_home,
+};
 use holzwave_core::files::{FileSource, Listing};
 use holzwave_core::integrate::run::Launch as PaneLaunch;
 use holzwave_core::engine::{
@@ -2457,18 +2459,19 @@ impl AppCore {
         self.connections.list()
     }
 
-    /// Add or change a connection and its secret; the answer is the connection as saved, or why it was refused.
-    pub fn connection_save(&self, profile: Profile, secret: SecretChange) -> Result<ProfileView, String> {
+    /// Add or change a connection and its secret; the answer is the connection as saved and whether the secret of an earlier
+    /// login stayed in the store, or why it was refused.
+    pub fn connection_save(&self, profile: Profile, secret: SecretChange) -> Result<SavedConnection, String> {
         let saved = self.connections.save(profile, secret).map_err(|e| e.to_string())?;
         self.connections_changed();
         Ok(saved)
     }
 
-    /// Remove a connection and its secret.
-    pub fn connection_delete(&self, id: &str) -> Result<(), String> {
-        self.connections.delete(id).map_err(|e| e.to_string())?;
+    /// Remove a connection and its secret; the answer says whether the secret stayed in the store.
+    pub fn connection_delete(&self, id: &str) -> Result<DeletedConnection, String> {
+        let deleted = self.connections.delete(id).map_err(|e| e.to_string())?;
         self.connections_changed();
-        Ok(())
+        Ok(deleted)
     }
 
     /// Whether `pane` is in the answer of `pane_connections` while it runs: it has a saved connection or a session.

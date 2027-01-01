@@ -1848,6 +1848,7 @@ fn a_saved_connection_is_listed_without_any_secret_and_a_deleted_one_is_gone() {
 
     let saved = answer(saved);
     assert_eq!((saved["id"].as_str(), saved["has_secret"].as_bool()), (Some("web"), Some(true)));
+    assert_eq!(saved["secret_left"].as_bool(), Some(false));
     let listed = world.call("connections_list", "{}");
     let Outcome::Ok(text) = &listed else { panic!("{listed:?}") };
     assert!(!text.contains("hunter2"), "the list holds a secret: {text}");
@@ -1855,9 +1856,33 @@ fn a_saved_connection_is_listed_without_any_secret_and_a_deleted_one_is_gone() {
     assert_eq!(answer(listed)[0]["id"], "web");
     assert_nothing_below_holds(&world.dir, "hunter2-connection-secret");
 
-    assert_eq!(world.call("connection_delete", r#"{"id":"web"}"#), Outcome::Ok("null".into()));
+    assert_eq!(world.call("connection_delete", r#"{"id":"web"}"#), Outcome::Ok(r#"{"secret_left":false}"#.into()));
     assert_eq!(answer(world.call("connections_list", "{}")), serde_json::json!([]));
     assert_eq!(world.call("connection_delete", r#"{"id":"web"}"#), same_as(world.core.connection_delete("web")));
+}
+
+#[test]
+fn a_secret_that_a_locked_store_keeps_is_said_in_the_answer_of_the_change() {
+    let (world, vault) = vaulted("secret-left");
+    let args = |id: &str, auth: &str, secret: &str| {
+        format!(r#"{{"profile":{{"id":"{id}","name":"Web","host":"example.test","user":"u","auth":"{auth}"}},"secret":{secret}}}"#)
+    };
+    for id in ["one", "two"] {
+        answer(world.call("connection_save", &args(id, "password", r#"{"kind":"set","value":"hunter2-connection-secret"}"#)));
+    }
+    vault.lock();
+
+    let changed = world.call("connection_save", &args("one", "agent", r#"{"kind":"keep"}"#));
+    let deleted = world.call("connection_delete", r#"{"id":"two"}"#);
+
+    assert_eq!(deleted, Outcome::Ok(r#"{"secret_left":true}"#.into()));
+    assert!(!format!("{changed:?}").contains("hunter2"));
+    let changed = answer(changed);
+    assert_eq!((changed["auth"].as_str(), changed["has_secret"].as_bool()), (Some("agent"), Some(false)));
+    assert_eq!(changed["secret_left"].as_bool(), Some(true));
+    let listed = answer(world.call("connections_list", "{}"));
+    assert_eq!((listed.as_array().map(Vec::len), listed[0]["id"].as_str()), (Some(1), Some("one")), "both changes stand");
+    assert_eq!(listed[0].get("secret_left"), None, "the list does not have the member");
 }
 
 #[test]

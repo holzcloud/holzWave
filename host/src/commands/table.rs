@@ -444,13 +444,13 @@ macro_rules! host_commands {
             {
                 name: connection_save, shell: generated, group: connections, scope: none, mode: async, cap: CAP_DEFAULT,
                 args: [profile: Profile, secret: SecretChange],
-                answers: ProfileView, fails: String,
+                answers: SavedConnection, fails: String,
                 run: connections::connection_save, web: same
             }
             {
                 name: connection_delete, shell: generated, group: connections, scope: none, mode: async, cap: CAP_DEFAULT,
                 args: [id: String],
-                answers: (), fails: String,
+                answers: DeletedConnection, fails: String,
                 run: connections::connection_delete, web: same
             }
             {

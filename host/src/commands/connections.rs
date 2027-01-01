@@ -5,7 +5,7 @@
 //! Secrets go to the store the host gives the core and nowhere else: no answer holds one, and a locked store answers with
 //! the store's own error.
 
-use holzwave_core::connections::{ConnView, ProfileView, SecretChange};
+use holzwave_core::connections::{ConnView, DeletedConnection, ProfileView, SavedConnection, SecretChange};
 use holzwave_core::layout::PaneId;
 use holzwave_core::profiles::Profile;
 
@@ -18,12 +18,13 @@ pub fn connections_list(core: &AppCore) -> Vec<ProfileView> {
 
 /// Add or change a connection. `secret` says what to do with its password or key passphrase: `{kind: "keep"}`,
 /// `{kind: "set", value}` or `{kind: "clear"}`. The answer is the connection as saved, or why it was refused.
-pub fn connection_save(core: &AppCore, profile: Profile, secret: SecretChange) -> Result<ProfileView, String> {
+/// `secret_left` is true when the new login has no saved secret and the one before could not be removed from the store.
+pub fn connection_save(core: &AppCore, profile: Profile, secret: SecretChange) -> Result<SavedConnection, String> {
     core.connection_save(profile, secret)
 }
 
-/// Remove a connection and its secret.
-pub fn connection_delete(core: &AppCore, id: String) -> Result<(), String> {
+/// Remove a connection and its secret. `secret_left` in the answer is true when the store did not remove the secret.
+pub fn connection_delete(core: &AppCore, id: String) -> Result<DeletedConnection, String> {
     core.connection_delete(&id)
 }
 

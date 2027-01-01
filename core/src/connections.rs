@@ -65,6 +65,29 @@ pub struct ProfileView {
     pub has_secret: bool,
 }
 
+/// The answer of a save: the connection as the page sees it in the list ([`ProfileView`]), and what the list does not say.
+#[derive(Clone, Debug, Serialize)]
+pub struct SavedConnection {
+    #[serde(flatten)]
+    pub profile: Profile,
+    pub has_secret: bool,
+    /// The connection has a login without a saved secret now, and the secret of the one before could not be removed from the
+    /// secret store. What the store said is not passed on.
+    pub secret_left: bool,
+}
+
+/// The answer of a delete.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct DeletedConnection {
+    /// The connection is gone, and its secret could not be removed from the secret store.
+    pub secret_left: bool,
+}
+
+/// Whether the login of `profile` may have a secret in the store.
+fn may_have_a_secret(profile: &Profile) -> bool {
+    profile.kind == Kind::Ssh && matches!(profile.auth, Auth::Password | Auth::Key)
+}
+
 /// The state of one pane's connection, for the pane header, the sidebar and the status line.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ConnView {
@@ -370,7 +393,8 @@ impl Connections {
     ///
     /// An agent login has no secret: a password or passphrase for it is refused before anything is written, and the
     /// keychain entry an earlier login of the connection left is removed once the file is saved (the keychain is not read).
-    pub fn save(&self, mut profile: Profile, secret: SecretChange) -> Result<ProfileView> {
+    /// The change stands when that entry cannot be removed, and the answer says so.
+    pub fn save(&self, mut profile: Profile, secret: SecretChange) -> Result<SavedConnection> {
         // Before the id is made from the name and before the view goes back to the page.
         profile.clean_name();
         let mut profiles = self.profiles();
@@ -389,13 +413,15 @@ impl Connections {
         next.upsert(profile.clone())?;
         if agent {
             next.save(&self.dir).map_err(Error::Io)?;
-            // Not an error when it cannot be removed: the entry is unused and the person can clear it from the keychain.
-            let _ = self.secrets.delete(&account);
+            // Not an error when it cannot be removed: the person is told and can clear it from the keychain. The record of its
+            // target goes in both cases, so a secret that stays is never used again.
+            let removed = self.secrets.delete(&account);
+            let secret_left = removed.is_err() && profiles.get(&profile.id).is_some_and(may_have_a_secret);
             let _ = self.records.remove(&[&profile.id]);
             *profiles = next;
             drop(profiles);
             self.generation.fetch_add(1, Ordering::SeqCst);
-            return Ok(ProfileView { profile, has_secret: false });
+            return Ok(SavedConnection { profile, has_secret: false, secret_left });
         }
         // With `Keep` the keychain is not touched, so there is nothing to read and nothing to put back.
         let changes = !matches!(secret, SecretChange::Keep);
@@ -427,12 +453,13 @@ impl Connections {
         drop(profiles);
         self.generation.fetch_add(1, Ordering::SeqCst);
         recorded.map_err(Error::Io)?;
-        Ok(self.view(&list, &profile))
+        let ProfileView { profile, has_secret } = self.view(&list, &profile);
+        Ok(SavedConnection { profile, has_secret, secret_left: false })
     }
 
     /// Remove a connection, its secret and the assignment of its panes (those panes keep running; they are local
-    /// shells again after a restart).
-    pub fn delete(&self, id: &str) -> Result<()> {
+    /// shells again after a restart). The connection is gone also when its secret could not be removed; the answer says so.
+    pub fn delete(&self, id: &str) -> Result<DeletedConnection> {
         let mut profiles = self.profiles();
         // Before the connections that used this one as a jump host lose it: their secrets were saved for the old route.
         self.record_earlier(&profiles);
@@ -442,14 +469,16 @@ impl Connections {
         }
         next.save(&self.dir)?;
         let account = format!("ssh:{id}");
-        let _ = self.secrets.delete(&account);
+        let removed = self.secrets.delete(&account);
+        let secret_left = removed.is_err() && profiles.get(id).is_some_and(may_have_a_secret);
+        // In both cases: without a record of its target a secret that stays is never used again.
         let _ = self.records.remove(&[id]);
         *profiles = next;
         drop(profiles);
         self.generation.fetch_add(1, Ordering::SeqCst);
         self.panes().retain(|_, v| v != id);
         self.save_panes();
-        Ok(())
+        Ok(DeletedConnection { secret_left })
     }
 
     /// Delete the keychain entries `ssh:<id>` of the connections that went (another computer deleted them). Only an id
@@ -960,6 +989,97 @@ mod tests {
         }
     }
 
+    /// A store that removes nothing, as a locked keychain does.
+    #[derive(Default)]
+    struct KeepsEverything {
+        unlocked: std::sync::atomic::AtomicBool,
+        inner: MemoryStore,
+    }
+
+    impl SecretStore for KeepsEverything {
+        fn get(&self, account: &str) -> Result<Option<String>> {
+            self.inner.get(account)
+        }
+
+        fn set(&self, account: &str, secret: &str) -> Result<()> {
+            self.inner.set(account, secret)
+        }
+
+        fn delete(&self, account: &str) -> Result<()> {
+            if self.unlocked.load(Ordering::SeqCst) {
+                return self.inner.delete(account);
+            }
+            Err(Error::Unsupported("the words of the store about hunter2".into()))
+        }
+    }
+
+    fn with_login(id: &str, auth: Auth) -> Profile {
+        let key_path = if auth == Auth::Key { "/home/holz/.ssh/id" } else { "" };
+        Profile { id: id.into(), auth, key_path: key_path.into(), ..profile(id) }
+    }
+
+    #[test]
+    fn a_secret_that_cannot_be_removed_is_said_and_the_change_stands() {
+        let d = dir("secret-left");
+        let secrets = Arc::new(KeepsEverything::default());
+        let (c, _) = Connections::load(&d, secrets.clone(), None, &[]);
+        let pw = || SecretChange::Set { value: "hunter2".into() };
+        for auth in [Auth::Password, Auth::Key] {
+            for next in [Auth::Agent, Auth::Interactive] {
+                c.save(with_login("web", auth), pw()).unwrap();
+                let saved = c.save(with_login("web", next), SecretChange::Keep).unwrap();
+                assert_eq!((saved.secret_left, saved.has_secret, saved.profile.auth), (true, false, next), "{auth:?}");
+                let said = format!("{saved:?}{}", serde_json::to_string(&saved).unwrap());
+                assert!(!said.contains("hunter2") && !said.contains("the words of the store"), "{said}");
+                // What stayed is not the secret of a login that comes back.
+                assert!(!c.save(with_login("web", auth), SecretChange::Keep).unwrap().has_secret);
+            }
+            c.save(with_login("web", auth), pw()).unwrap();
+            assert_eq!(c.delete("web").unwrap(), DeletedConnection { secret_left: true }, "{auth:?}");
+            assert!(!c.contains("web"));
+            assert_eq!(secrets.inner.get("ssh:web").unwrap().as_deref(), Some("hunter2"));
+            assert!(!c.save(with_login("web", auth), SecretChange::Keep).unwrap().has_secret, "{auth:?}: a new connection of that name");
+            c.delete("web").unwrap();
+        }
+
+        // `Clear` and `Set` report the store's refusal, as they always did, and change nothing.
+        c.save(with_login("web", Auth::Password), pw()).unwrap();
+        assert!(c.save(with_login("web", Auth::Password), SecretChange::Clear).is_err());
+        assert!(c.list()[0].has_secret);
+        // The list does not have the member.
+        assert!(serde_json::to_value(c.list()).unwrap()[0].get("secret_left").is_none());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn no_secret_is_said_to_be_left_when_there_was_none_or_it_was_removed() {
+        let d = dir("secret-not-left");
+        let secrets = Arc::new(KeepsEverything::default());
+        let (c, _) = Connections::load(&d, secrets.clone(), None, &[]);
+        // The store refuses, and the connection had no login with a secret.
+        for auth in [Auth::Agent, Auth::Interactive] {
+            assert!(!c.save(with_login("new", auth), SecretChange::Keep).unwrap().secret_left, "a new connection");
+            assert!(!c.save(with_login("new", auth), SecretChange::Keep).unwrap().secret_left, "{auth:?} before");
+            assert!(!c.delete("new").unwrap().secret_left);
+        }
+        for kind in [Kind::Wsl, Kind::Docker] {
+            let other = Profile { kind, ..Profile::new("box", "Box", "web-1") };
+            assert!(!c.save(other, SecretChange::Keep).unwrap().secret_left, "{kind:?}");
+            assert!(!c.delete("box").unwrap().secret_left, "{kind:?}");
+        }
+
+        // The store removes what it is asked to, or has nothing to remove.
+        secrets.unlocked.store(true, Ordering::SeqCst);
+        for secret in [SecretChange::Set { value: "pw".into() }, SecretChange::Keep] {
+            assert!(!c.save(with_login("web", Auth::Password), secret.clone()).unwrap().secret_left);
+            assert!(!c.save(with_login("web", Auth::Agent), SecretChange::Keep).unwrap().secret_left);
+            assert_eq!(secrets.inner.get("ssh:web").unwrap(), None);
+            c.save(with_login("web", Auth::Password), secret).unwrap();
+            assert!(!c.delete("web").unwrap().secret_left);
+        }
+        let _ = fs::remove_dir_all(&d);
+    }
+
     #[cfg(unix)]
     #[test]
     fn the_connection_files_are_readable_by_their_owner_only() {
@@ -1184,7 +1304,7 @@ mod tests {
         type Removal = fn(&Connections, Profile);
         let removals: [(&str, Removal); 5] = [
             ("clear", |c, p| drop(c.save(p, SecretChange::Clear).unwrap())),
-            ("delete", |c, p| c.delete(&p.id).unwrap()),
+            ("delete", |c, p| drop(c.delete(&p.id).unwrap())),
             ("forget", |c, p| c.forget_secrets(&[p.id])),
             ("agent", |c, mut p| {
                 p.auth = Auth::Agent;

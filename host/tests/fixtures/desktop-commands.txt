@@ -58,8 +58,8 @@ whats_new_mark_seen|none|sync||()|-
 mouse|none|sync|pane,action,button,x,y,mods|()|-
 wheel|none|sync|pane,rows,x,y,mods|()|-
 connections_list|none|async||Vec<ProfileView>|-
-connection_save|none|async|profile,secret|ProfileView|String
-connection_delete|none|async|id|()|String
+connection_save|none|async|profile,secret|SavedConnection|String
+connection_delete|none|async|id|DeletedConnection|String
 connect|window|async|id|View|String
 pane_connections|none|sync||Vec<ConnView>|-
 block_open|window|async|kind,source,path,placement|View|String
