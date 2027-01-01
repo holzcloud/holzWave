@@ -5647,14 +5647,14 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
-        "url": "https://static.crates.io/crates/russh/russh-0.66.2.crate",
-        "sha256": "25af06e8bdcf60aef54e1aae1f26aa586eabdd7692c5167e15f7d5906c9963ec",
-        "dest": "cargo/vendor/russh-0.66.2"
+        "url": "https://static.crates.io/crates/russh/russh-0.67.1.crate",
+        "sha256": "40833aaf5f9a97e05238fc541e7439389c61588b5b9249bc74bf93e13821b50f",
+        "dest": "cargo/vendor/russh-0.67.1"
     },
     {
         "type": "inline",
-        "contents": "{\"package\": \"25af06e8bdcf60aef54e1aae1f26aa586eabdd7692c5167e15f7d5906c9963ec\", \"files\": {}}",
-        "dest": "cargo/vendor/russh-0.66.2",
+        "contents": "{\"package\": \"40833aaf5f9a97e05238fc541e7439389c61588b5b9249bc74bf93e13821b50f\", \"files\": {}}",
+        "dest": "cargo/vendor/russh-0.67.1",
         "dest-filename": ".cargo-checksum.json"
     },
     {

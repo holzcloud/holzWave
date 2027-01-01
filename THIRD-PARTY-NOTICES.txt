@@ -4077,7 +4077,7 @@ Used by:
     crate: pageant 0.2.5 https://github.com/warp-tech/russh
     crate: russh-cryptovec 0.66.2 https://github.com/warp-tech/russh
     crate: russh-util 0.66.0 https://github.com/warp-tech/russh
-    crate: russh 0.66.2 https://github.com/warp-tech/russh
+    crate: russh 0.67.1 https://github.com/warp-tech/russh
 
 
                                  Apache License
