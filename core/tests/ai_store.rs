@@ -732,7 +732,9 @@ fn scrubbing_rewrites_only_chats_that_hold_private_text() {
 
     let scrub = store.scrub_private_text().unwrap();
     assert_eq!(scrub.rewritten, 2);
-    assert_eq!(scrub.notes.len(), 2, "{:?}", scrub.notes);
+    assert_eq!(scrub.removed, 2, "the copy from before and the one this scrub set aside");
+    assert_eq!(scrub.notes.len(), 1, "{:?}", scrub.notes);
+    assert!(scrub.notes[0].starts_with("future: "), "a damaged chat whose copy is gone is no note: {:?}", scrub.notes);
     for name in ["with-note", "with-output", "clean"] {
         assert!(!contains(&bytes_of(&dir, name), CANARY), "{name}");
     }
@@ -750,11 +752,78 @@ fn scrubbing_rewrites_only_chats_that_hold_private_text() {
     assert_eq!(output.content, NOT_STORED);
 
     assert_eq!(std::fs::read(chats.join("future.json")).unwrap(), br#"{"version":3}"#, "a newer file is left alone");
-    assert_eq!(std::fs::read(chats.join("damaged.json.bad")).unwrap(), b"{ not json");
-    assert_eq!(std::fs::read(chats.join("old.json.bad")).unwrap(), b"kept aside", "a kept-aside copy is not touched");
+    assert_eq!(names(&chats), ["clean.json", "future.json", "with-note.json", "with-output.json"], "no kept-aside copy is left");
 
-    assert_eq!(store.scrub_private_text().unwrap().rewritten, 0, "the second call has nothing to do");
+    let again = store.scrub_private_text().unwrap();
+    assert_eq!((again.rewritten, again.removed), (0, 0), "the second call has nothing to do");
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// A kept-aside copy cannot be read, so nobody can say that it holds no private text: the scrub removes it, and only it.
+#[test]
+fn scrubbing_removes_kept_aside_copies_and_nothing_that_only_looks_like_one() {
+    let dir = scratch_dir("store-scrub-bad");
+    let chats = chats_dir(&dir);
+    let store = store(&dir);
+    store.save(&chat("kept", "nothing private"), ContextStorage::Marker).unwrap();
+    plant(&dir, "kept.json.bad", CANARY.as_bytes());
+    plant(&dir, "orphan.json.bad", CANARY.as_bytes());
+    for foreign in ["notes.bad", "bad id.json.bad", ".json.bad", "x.json.bad.txt"] {
+        plant(&dir, foreign, b"not ours");
+    }
+
+    // Reading and listing remove nothing: a copy goes only when the text was asked to go.
+    store.list().unwrap();
+    store.load(&id("kept")).unwrap().unwrap();
+    assert!(chats.join("kept.json.bad").exists() && chats.join("orphan.json.bad").exists());
+
+    let scrub = store.scrub_private_text().unwrap();
+    assert_eq!((scrub.rewritten, scrub.removed), (0, 2));
+    assert!(scrub.notes.is_empty(), "{:?}", scrub.notes);
+    assert_eq!(names(&chats), [".json.bad", "bad id.json.bad", "kept.json", "notes.bad", "x.json.bad.txt"]);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_kept_aside_copy_that_cannot_be_removed_is_reported() {
+    let dir = scratch_dir("store-scrub-stuck");
+    let chats = chats_dir(&dir);
+    let store = store(&dir);
+    plant(&dir, "gone.json.bad", CANARY.as_bytes());
+    std::fs::create_dir(chats.join("folder.json.bad")).unwrap();
+    std::fs::write(chats.join("folder.json.bad").join("inside"), b"kept").unwrap();
+
+    let scrub = store.scrub_private_text().unwrap();
+    assert_eq!(scrub.removed, 1, "the other copy is removed all the same");
+    assert_eq!(scrub.notes.len(), 1, "{:?}", scrub.notes);
+    assert!(scrub.notes[0].starts_with("folder: "), "{:?}", scrub.notes);
+    assert!(!scrub.notes[0].contains(CANARY));
+    assert_eq!(std::fs::read(chats.join("folder.json.bad").join("inside")).unwrap(), b"kept");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_named_like_a_kept_aside_copy_is_removed_as_a_link() {
+    let dir = scratch_dir("store-scrub-link");
+    let chats = chats_dir(&dir);
+    let store = store(&dir);
+    let target = dir.join("target.txt");
+    std::fs::write(&target, b"somebody else's").unwrap();
+    std::fs::create_dir_all(&chats).unwrap();
+    std::os::unix::fs::symlink(&target, chats.join("link.json.bad")).unwrap();
+    std::os::unix::fs::symlink(dir.join("nowhere"), chats.join("dangling.json.bad")).unwrap();
+    // A link named like a chat is neither followed nor moved, so it stays a note.
+    std::os::unix::fs::symlink(&target, chats.join("chat.json")).unwrap();
+
+    let scrub = store.scrub_private_text().unwrap();
+    assert_eq!(scrub.removed, 2);
+    assert_eq!(scrub.notes.len(), 1, "{:?}", scrub.notes);
+    assert!(scrub.notes[0].starts_with("chat: "), "{:?}", scrub.notes);
+    assert!(std::fs::symlink_metadata(chats.join("link.json.bad")).is_err(), "the link is gone");
+    assert!(std::fs::symlink_metadata(chats.join("dangling.json.bad")).is_err(), "the dangling link is gone");
+    assert_eq!(std::fs::read(&target).unwrap(), b"somebody else's");
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 // ---- concurrency --------------------------------------------------------------------------------------------------

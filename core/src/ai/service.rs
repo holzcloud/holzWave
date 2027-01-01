@@ -434,7 +434,8 @@ pub struct SettingsEffect {
 pub struct ScrubReport {
     /// How many chats held stored context or tool output and were written again without it.
     pub rewritten: usize,
-    /// Whether the store failed or a chat could not be looked at, so text may remain on disk.
+    /// Whether the store failed, a chat could not be looked at or a kept-aside copy could not be removed, so text may
+    /// remain on disk.
     pub failed: bool,
 }
 
@@ -1541,8 +1542,8 @@ impl AiService {
     /// this at launch and on every change of the settings.
     ///
     /// Switching "local only" on stops the running turns whose destination leaves the device. Switching "keep terminal
-    /// context in saved chats" off rewrites the chat files without it, on a thread of its own; the result is read with
-    /// [`AiService::scrub_report`]. A rewrite that did not end well, because the app was closed or a file could not be
+    /// context in saved chats" off rewrites the chat files without it and removes the kept-aside copies of damaged chats,
+    /// on a thread of its own; the result is read with [`AiService::scrub_report`]. A rewrite that did not end well, because the app was closed or a file could not be
     /// rewritten, is taken up again by the first call of a later run while the setting is off. Without that, the first
     /// call rewrites nothing: the setting may be off only because the settings file could not be read, and what a
     /// rewrite takes out is gone for good.

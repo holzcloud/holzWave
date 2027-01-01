@@ -321,7 +321,10 @@ pub struct Listing {
 pub struct Scrub {
     /// How many chats held stored context or tool output and were written again in the marker form.
     pub rewritten: usize,
-    /// One line `"<id>: <reason>"` for each chat that could not be looked at. A note never quotes file content.
+    /// How many kept-aside copies (`<id>.json.bad`) were removed, also those of chats this call found damaged.
+    pub removed: usize,
+    /// One line `"<id>: <reason>"` for each chat that could not be looked at and each copy that could not be removed. A
+    /// note never quotes file content.
     pub notes: Vec<String>,
 }
 
@@ -353,8 +356,12 @@ pub trait ConversationStore: Send + Sync {
     /// Writes every chat that still holds stored context or tool output again in the marker form, so that switching
     /// the setting that keeps them off makes the files on disk match it. A chat without such text is not rewritten.
     ///
-    /// A chat that cannot be used is reported in [`Scrub::notes`] and the scan goes on. The service calls this when the
-    /// setting is switched off.
+    /// A kept-aside copy of a damaged chat is removed: it cannot be read, so it cannot be rewritten and may hold the same
+    /// text. That includes the copy of a chat that this call finds damaged. Nothing else removes a copy but
+    /// [`delete`](ConversationStore::delete).
+    ///
+    /// A chat of a newer format and a copy that cannot be removed are reported in [`Scrub::notes`] and the scan goes on.
+    /// The service calls this when the setting is switched off.
     fn scrub_private_text(&self) -> Result<Scrub, StoreError>;
 }
 
@@ -657,6 +664,24 @@ fn chat_id(name: &OsStr) -> Option<ConversationId> {
     name.to_str().and_then(|name| name.strip_suffix(".json")).and_then(|stem| ConversationId::parse(stem).ok())
 }
 
+/// Whether nothing is at `path`, not even a link.
+fn is_gone(path: &Path) -> bool {
+    matches!(fs::symlink_metadata(path), Err(e) if e.kind() == io::ErrorKind::NotFound)
+}
+
+/// Removes a kept-aside copy: a file, or a link without touching its target, but never a folder. `false` when there is
+/// none.
+fn remove_copy(path: &Path) -> io::Result<bool> {
+    let result = fs::symlink_metadata(path).and_then(|meta| {
+        if meta.is_dir() { Err(io::Error::other("it is a folder")) } else { fs::remove_file(path) }
+    });
+    match result {
+        Ok(()) => Ok(true),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
 /// Newest `updated` first, ties by id.
 fn sort_newest_first(chats: &mut [ConversationSummary]) {
     chats.sort_by(|a, b| b.updated.cmp(&a.updated).then_with(|| a.id.cmp(&b.id)));
@@ -769,6 +794,22 @@ impl JsonDirStore {
         Ok(owners)
     }
 
+    /// The chats that have a kept-aside copy in the directory, whether or not the chat itself is still there. The names
+    /// are collected before anything is removed.
+    fn copy_owners(&self) -> Result<BTreeSet<ConversationId>, StoreError> {
+        let entries = match fs::read_dir(&self.dir) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(BTreeSet::new()),
+            Err(e) => return Err(e.into()),
+        };
+        let mut owners = BTreeSet::new();
+        for entry in entries {
+            let name = entry?.file_name();
+            owners.extend(name.to_str().and_then(|name| name.strip_suffix(".bad")).and_then(|name| chat_id(OsStr::new(name))));
+        }
+        Ok(owners)
+    }
+
     /// Writes finished bytes. The caller holds the write lock, which the parameter proves. A chat that does not exist
     /// yet is refused when the directory already holds as many as it may; one that exists can always be saved.
     fn write_bytes(&self, _held: &MutexGuard<'_, ()>, id: &ConversationId, bytes: &[u8]) -> Result<(), StoreError> {
@@ -833,8 +874,8 @@ impl ConversationStore for JsonDirStore {
         Ok(removed)
     }
 
-    /// Chats that hold no private text are not touched. A `.bad` copy is not rewritten: it cannot be parsed, and
-    /// [`delete`](ConversationStore::delete) removes it.
+    /// Chats that hold no private text are not touched. Every `<valid id>.json.bad` is removed, as a link when it is one;
+    /// a folder with such a name stays and is reported.
     fn scrub_private_text(&self) -> Result<Scrub, StoreError> {
         let held = lock(&self.write);
         // What an interrupted write left behind holds the chat's text too, also when the chat was never finished.
@@ -851,7 +892,16 @@ impl ConversationStore for JsonDirStore {
                     scrub.rewritten += 1;
                 }
                 Ok(_) => {}
+                // It was set aside, and its copy is removed below. What could not be moved (a link, a folder) is a note.
+                Err(StoreError::Damaged { .. }) if is_gone(&self.path_of(&id)) => {}
                 Err(e) => scrub.notes.push(note_for(e)?),
+            }
+        }
+        for id in self.copy_owners()? {
+            match remove_copy(&self.sibling_of(&id, ".bad")) {
+                Ok(true) => scrub.removed += 1,
+                Ok(false) => {}
+                Err(e) => scrub.notes.push(format!("{id}: the copy {id}.json.bad could not be removed: {e}")),
             }
         }
         if truncated {

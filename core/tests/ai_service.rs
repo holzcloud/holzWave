@@ -2319,20 +2319,62 @@ fn the_first_settings_of_a_run_keep_saved_text_when_no_rewrite_is_owed() {
     // The setting may be off only because the settings file could not be read: nothing a person did asks for a rewrite.
     let rig = Rig::on_disk("svc-scrub-none");
     let chat = stored_result(&rig, "kept", KEPT);
+    let copy = rig.dir.join("chats").join("damaged.json.bad");
+    fs::write(&copy, KEPT).expect("a kept-aside copy");
     let service = rig.service();
     assert!(!service.apply_settings(&setting(false, false)).scrub_started);
     assert!(chat_file(&rig, &chat).contains(KEPT));
+    assert_eq!(fs::read_to_string(&copy).expect("the copy"), KEPT, "a start alone removes no copy");
+}
+
+#[test]
+fn switching_the_persist_setting_off_removes_kept_aside_copies_and_a_stuck_one_keeps_the_rewrite_owed() {
+    const COPY: &str = "zq-copy-canary-71b0fe";
+    let rig = Rig::on_disk("svc-scrub-copies");
+    stored_result(&rig, "first", "x");
+    let chats = rig.dir.join("chats");
+    let switch_off = |service: &AiService| {
+        service.apply_settings(&setting(false, true));
+        assert!(service.apply_settings(&setting(false, false)).scrub_started);
+        assert!(common::wait_until(Duration::from_secs(5), || service.scrub_report().is_some()));
+        service.scrub_report().expect("a report").failed
+    };
+
+    // A damaged chat and an older copy: both are gone, which is no failure, and nothing is owed at the next start.
+    fs::write(chats.join("broken.json"), format!("{{ {COPY}")).expect("a damaged file");
+    fs::write(chats.join("old.json.bad"), COPY).expect("a kept-aside copy");
+    let service = rig.service();
+    assert!(!switch_off(&service), "a damaged chat whose copy was removed is no failure");
+    for name in ["broken.json", "broken.json.bad", "old.json.bad"] {
+        assert!(!chats.join(name).exists(), "{name} is left");
+    }
+    drop(service);
+    let service = rig.service();
+    assert!(!service.apply_settings(&setting(false, false)).scrub_started, "nothing is owed");
+
+    // A copy that cannot be removed is a failure, and the next start takes it up again.
+    let stuck = chats.join("stuck.json.bad");
+    fs::create_dir(&stuck).expect("a folder named like a copy");
+    assert!(switch_off(&service));
+    drop(service);
+    fs::remove_dir(&stuck).expect("removed");
+    fs::write(&stuck, COPY).expect("a kept-aside copy");
+    let service = rig.service();
+    assert!(service.apply_settings(&setting(false, false)).scrub_started, "the rewrite is still owed");
+    assert!(common::wait_until(Duration::from_secs(5), || service.scrub_report().is_some()));
+    assert!(!service.scrub_report().expect("a report").failed);
+    assert!(!stuck.exists());
 }
 
 #[test]
 fn the_first_settings_of_a_run_finish_a_rewrite_of_the_chats_that_did_not_end() {
     const LEFT: &str = "zq-left-canary-2e6d91";
     let rig = Rig::on_disk("svc-scrub-start");
-    let broken = rig.dir.join("chats").join("broken.json");
+    let newer = rig.dir.join("chats").join("newer.json");
 
     // The setting is switched off while one file cannot be looked at: the rewrite ends as failed and is still owed.
     stored_result(&rig, "first", "x");
-    fs::write(&broken, b"{ not a chat").expect("a damaged file");
+    fs::write(&newer, br#"{"version":99}"#).expect("a file of a newer format");
     let service = rig.service();
     service.apply_settings(&setting(false, true));
     assert!(service.apply_settings(&setting(false, false)).scrub_started);
@@ -2342,8 +2384,7 @@ fn the_first_settings_of_a_run_finish_a_rewrite_of_the_chats_that_did_not_end() 
 
     // A chat that the rewrite did not reach, and the next start of the app.
     let chat = stored_result(&rig, "left", LEFT);
-    let _ = fs::remove_file(&broken);
-    let _ = fs::remove_file(broken.with_extension("json.bad"));
+    fs::remove_file(&newer).expect("the newer file was left alone");
     let service = rig.service();
     assert!(service.apply_settings(&setting(false, false)).scrub_started);
     assert!(common::wait_until(Duration::from_secs(5), || service.scrub_report().is_some()));

@@ -59,7 +59,7 @@ against scratch directories and never touch the real one.
 | `pane_blocks.json` | which pane shows a file browser, a preview, the system monitor or a chat, of which source and path (for a chat the path is the id of its conversation and the messages are not in this file) | when it changes | yes (the blocks of a saved connection and the monitor travel inside the layout, see [sync.md](sync.md)) |
 | `ai.json` | the AI provider profiles, without keys | when a profile is saved or deleted | yes |
 | `chats/<id>.json` | one AI chat per file, readable by you only; terminal context is a marker unless `ai_persist_context` is on | when a message is stored | yes |
-| `ai-scrub.pending` | empty; says that taking kept terminal context out of the saved chats has not ended well, so the next start takes it up again | while `ai_persist_context` is switched off and until the chats are rewritten | yes |
+| `ai-scrub.pending` | empty; says that taking kept terminal context out of the saved chats and deleting the `.bad` copies of damaged chats has not ended well, so the next start takes it up again | while `ai_persist_context` is switched off and until the chats are rewritten and the copies are gone | yes |
 | `history.db` | the command history, with the host each command ran on | when a command is reported | yes |
 | `integrations.json` | the integration profiles: names and flags for Kubernetes, Talos, Azure and GAM7, never a credential or a path | when a profile is saved or deleted in the dialog, and by you | no (synced, see [sync.md](sync.md)) |
 | `integration_local.json` | where each tool's program is on this computer, and the configuration files you list for it | when you set a path in a block, and by you | yes |
@@ -118,7 +118,7 @@ setting is changed from the dialog, the palette or a shortcut, and then in full.
 | `link_schemes` | list of strings | at most 16 entries; each 2 to 32 characters (a letter, then letters, digits, plus, dot or hyphen; a single letter is not a scheme name), kept in lower case; `javascript`, `data`, `vbscript`, `blob` and `about` are never accepted; an empty list turns links off | `["http", "https", "mailto", "file"]` | at once, at the next click; set in `settings.json` only: the settings dialog has no row for it (below); stays on this computer: the sync never sets it |
 | `ai_local_only` | boolean | | `false` | at once; refuses every AI request whose destination leaves this computer (below); stays on this computer: the sync never sets it |
 | `ai_local_context` | string | `"ask"`, `"auto"` | `"ask"` | at once; whether a model on this computer asks before shared terminal content goes to it (below); stays on this computer: the sync never sets it |
-| `ai_persist_context` | boolean | | `false` | for chats saved afterwards; keeps the terminal text and tool output of a chat in its file (below); stays on this computer: the sync never sets it |
+| `ai_persist_context` | boolean | | `false` | for chats saved afterwards; keeps the terminal text and tool output of a chat in its file (below); switching it off takes them out of the saved chats and deletes the set-aside copies of damaged chats (`chats/<id>.json.bad`), which cannot be read and could still hold them; stays on this computer: the sync never sets it |
 | `keybindings` | object | action id to chord text, at most 512 entries, each text at most 128 bytes | `{}` | at once |
 
 `image_memory_mib` is the most memory that one pane keeps for pictures, counted per screen: the normal screen and the
@@ -960,7 +960,8 @@ every destination that leaves the computer. Provider keys are in the operating s
 again, are bound to the address they were saved for and are never synced. `ai.json` holds the providers without keys.
 `chats/` holds one file per chat, readable by you only, with terminal context stored as a marker unless
 `ai_persist_context` is on (then the cleaned text is stored; turning it off while the app runs removes it from existing
-chats). Neither
+chats and deletes the set-aside copies, `<id>.json.bad`, of damaged chats, which cannot be read and could still hold
+it; nothing else deletes such a copy except deleting its chat). Neither
 is synced. The answer of a model is untrusted text and never runs, and every tool action needs your approval on its
 own card. holzWave asks OpenAI not to store a request (`store: false`) and OpenRouter not to collect it
 (`data_collection: deny`) and cannot promise more: what a provider keeps is that provider's own policy.
