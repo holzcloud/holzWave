@@ -28,7 +28,7 @@ import { layoutNow, renderPhone } from "./phone.js";
 import { phoneView } from "./phoneview.js";
 import { Motion } from "./scroll.js";
 import { initSettings } from "./settings.js";
-import { cleanText } from "./safetext.js";
+import { cleanText, shownTitle } from "./safetext.js";
 import { forgetSelection, onSelectionSpans } from "./selection.js";
 import { state } from "./state.js";
 import { renderStatus } from "./status.js";
@@ -502,7 +502,7 @@ function renderLabels(): void {
 function onTitle(p: { pane: number; title: string }): void {
   if (typeof p !== "object" || p === null || !isPane(p.pane) || typeof p.title !== "string") return;
   if (state.exited.has(p.pane) || state.away.has(p.pane)) return;
-  state.titles.set(p.pane, cleanText(p.title));
+  state.titles.set(p.pane, shownTitle(p.title)); // `untitled` for one that shows nothing
   renderLabels();
 }
 

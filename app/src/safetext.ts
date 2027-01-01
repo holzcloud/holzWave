@@ -262,3 +262,23 @@ export function cleanBlock(text: unknown): string {
   for (let i = 0; i < parts.length; i += 2) parts[i] = cleanWhole(parts[i]);
   return parts.join("");
 }
+
+/**
+ * Every character that draws nothing or a blank and that the cleaning keeps, because some script or font needs it: white space, the
+ * combining grapheme joiner, the Hangul fillers, the inherent vowels of Khmer and the empty Braille cell.
+ */
+const BLANK = /^[\s\p{Zs}\u034f\u115f\u1160\u17b4\u17b5\u2800\u3164\uffa0]+$/u;
+
+/** What stands for a title that shows nothing. */
+export const UNTITLED = "untitled";
+
+/** Whether `text` has characters and none of them shows. The empty text has none, so it is not. */
+export function drawsNothing(text: string): boolean {
+  return BLANK.test(text);
+}
+
+/** The title of a program as the chrome shows it: cleaned, and `untitled` when nothing of it would show. */
+export function shownTitle(title: unknown): string {
+  const clean = cleanText(title);
+  return drawsNothing(clean) ? UNTITLED : clean;
+}

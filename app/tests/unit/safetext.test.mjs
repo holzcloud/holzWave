@@ -25,7 +25,7 @@ import { readSync } from "../../dist/syncstate.js";
 import { readSessionInfo } from "../../dist/websessionstate.js";
 import { shownFolder, uploadingText } from "../../dist/webstate.js";
 
-const { cleanLine, cleanText, isInvisible } = safetext;
+const { cleanLine, cleanText, drawsNothing, isInvisible, shownTitle } = safetext;
 const FIXTURE = JSON.parse(readFileSync(new URL("../fixtures/safetext.json", import.meta.url), "utf8"));
 
 /** The characters of `text` as code points, so that a failure names what cannot be seen. */
@@ -203,4 +203,17 @@ test("a block of text is cleaned line by line: feeds and tabs stay, joiners stay
   const plain = "plain\n\ttext\n";
   assert.equal(safetext.cleanBlock(plain), plain);
   assert.equal(safetext.cleanBlock(undefined), "");
+});
+
+test("a title that shows nothing reads untitled, one with a visible character is shown as it is, an empty one stays empty", () => {
+  const fillers = [0x034f, 0x115f, 0x1160, 0x17b4, 0x17b5, 0x2800, 0x3164, 0xffa0, 0x20, 0xa0, 0x1680, 0x2003, 0x202f, 0x205f, 0x3000];
+  for (const n of fillers) {
+    const c = String.fromCodePoint(n);
+    assert.equal(drawsNothing(c), true, points(c));
+    assert.equal(shownTitle(c), "untitled", points(c));
+    assert.equal(shownTitle(`a${c}b`), `a${c}b`, `${points(c)} inside a title stays`);
+  }
+  for (const title of ["\u2800 \u2800", "\u115f\u1160", "\u3164\u200b\u3164", "   "]) assert.equal(shownTitle(title), "untitled", points(title));
+  for (const title of ["", "\u200b", "\u202e", null, 5]) assert.equal(shownTitle(title), "", "what is empty after the cleaning is no title");
+  for (const title of ["vim", "\uac00", "\u2801", "\u{1F600}", "-", "\u1100\u1161"]) assert.equal(shownTitle(title), title);
 });

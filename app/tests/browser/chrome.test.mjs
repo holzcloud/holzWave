@@ -196,6 +196,14 @@ async function titleCase(page, url) {
   assert.deepEqual(await texts(page, "#bar .tab"), ["1 vim README.md", "2 htop", "3 three"]);
   await emit(page, "title", { pane: 3, title: "top" });
   assert.deepEqual(await texts(page, "#bar .tab"), ["1 vim README.md", "2 htop", "3 three"], "a named tab keeps its name");
+  // A title that draws nothing has a name, so the tab is never blank; an empty one gives the tab its own name back.
+  for (const blank of ["\u3164", "\u2800  \u2800", "\u115f\u1160"]) {
+    await emit(page, "title", { pane: 2, title: blank });
+    assert.deepEqual(await texts(page, "#bar .tab"), ["1 vim README.md", "2 untitled", "3 three"]);
+  }
+  await emit(page, "title", { pane: 2, title: "" });
+  assert.deepEqual(await texts(page, "#bar .tab"), ["1 vim README.md", "2 shell", "3 three"]);
+  await emit(page, "title", { pane: 2, title: "htop" });
   // A pane that exited forgets its title.
   await emit(page, "pane-exit", { pane: 1, code: 0 });
   assert.deepEqual(await texts(page, "#bar .tab"), ["1 shell", "2 htop", "3 three"]);
