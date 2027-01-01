@@ -366,7 +366,7 @@ Studio build the same thing. What it pins (read from the files, not from memory)
 | Application id | `ch.holzcloud.holzwave` (the debug build adds `.debug`) |
 | Gradle | 9.6.1 (wrapper) |
 | Android Gradle plugin | 9.3.1 |
-| Kotlin Gradle plugin | 2.2.10 |
+| Kotlin Gradle plugin | 2.5.0 |
 | Compile SDK and target SDK | 37 |
 | Minimum SDK | 31 (Android 12), also set in `tauri.android.conf.json` |
 | ABI | arm64-v8a only, fixed in `app/build.gradle.kts` (`defaultConfig.ndk.abiFilters`) and in the Rust plugin under `buildSrc` (one ABI, one flavour, one target) |

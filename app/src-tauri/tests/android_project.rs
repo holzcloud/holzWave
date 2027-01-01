@@ -19,6 +19,7 @@ const ANDROID_CONF: &str = include_str!("../tauri.android.conf.json");
 const APP_GRADLE: &str = include_str!("../gen/android/app/build.gradle.kts");
 const ROOT_GRADLE: &str = include_str!("../gen/android/build.gradle.kts");
 const BUILD_SRC_GRADLE: &str = include_str!("../gen/android/buildSrc/build.gradle.kts");
+const BUILD_PAGE: &str = include_str!("../../../docs/build-android.md");
 const MANIFEST: &str = include_str!("../gen/android/app/src/main/AndroidManifest.xml");
 const RUST_PLUGIN: &str = include_str!("../gen/android/buildSrc/src/main/java/ch/holzcloud/holzwave/kotlin/RustPlugin.kt");
 const MAIN_ACTIVITY: &str = include_str!("../gen/android/app/src/main/java/ch/holzcloud/holzwave/MainActivity.kt");
@@ -382,9 +383,10 @@ fn plain_version(version: &str) -> Option<[u32; 3]> {
     parts.next().is_none().then_some(numbers)
 }
 
-/// The root Gradle file names a Kotlin Gradle plugin that is a plain number of `LOWEST_KOTLIN_PLUGIN` or newer, and buildSrc
-/// names the same one: the class path of buildSrc is the parent of every build script, so what it resolves is what compiles.
-fn kotlin_plugin_problems(root: &str, build_src: &str) -> Vec<String> {
+/// The root Gradle file names a Kotlin Gradle plugin that is a plain number of `LOWEST_KOTLIN_PLUGIN` or newer, buildSrc
+/// names the same one (the class path of buildSrc is the parent of every build script, so what it resolves is what compiles),
+/// and the table of the build page names it too.
+fn kotlin_plugin_problems(root: &str, build_src: &str, build_page: &str) -> Vec<String> {
     let mut problems = Vec::new();
     let named = kotlin_plugin_version(root);
     match named.map(|version| (version, plain_version(version))) {
@@ -404,6 +406,12 @@ fn kotlin_plugin_problems(root: &str, build_src: &str) -> Vec<String> {
             problems.push(format!("buildSrc names the Kotlin Gradle plugin {other}, the root Gradle file another one"));
         }
         Some(_) => {}
+    }
+    let row = build_page.lines().find_map(|line| line.strip_prefix("| Kotlin Gradle plugin |")?.split('|').next());
+    if let Some(version) = named
+        && row.map(str::trim) != Some(version)
+    {
+        problems.push(format!("the build page does not name the Kotlin Gradle plugin {version} in its table"));
     }
     problems
 }
@@ -565,25 +573,29 @@ fn build_type_check_fails_on_bad_input() {
 }
 
 #[test]
-fn the_kotlin_gradle_plugin_is_a_fixed_one_and_the_same_in_both_gradle_files() {
-    assert_none("Kotlin Gradle plugin", kotlin_plugin_problems(ROOT_GRADLE, BUILD_SRC_GRADLE));
+fn the_kotlin_gradle_plugin_is_a_fixed_one_and_both_gradle_files_and_the_build_page_name_it() {
+    assert_none("Kotlin Gradle plugin", kotlin_plugin_problems(ROOT_GRADLE, BUILD_SRC_GRADLE, BUILD_PAGE));
 }
 
 #[test]
 fn kotlin_plugin_check_fails_on_bad_input() {
     let file = |version: &str| format!("    classpath(\"org.jetbrains.kotlin:kotlin-gradle-plugin:{version}\")");
+    let page = |version: &str| format!("| Gradle | 9.6.1 |\n| Kotlin Gradle plugin | {version} |\n");
     let good = file("2.5.0");
-    assert!(kotlin_plugin_problems(&good, &good).is_empty());
-    assert!(kotlin_plugin_problems(&file("2.4.20"), &file("2.4.20")).is_empty());
+    assert!(kotlin_plugin_problems(&good, &good, &page("2.5.0")).is_empty());
+    assert!(kotlin_plugin_problems(&file("2.4.20"), &file("2.4.20"), &page("2.4.20")).is_empty());
     for bad in ["2.4.19", "2.2.10", "1.9.24", "2.5", "2.5.0-RC1", "2.5.+", "$kotlinVersion"] {
-        let problems = kotlin_plugin_problems(&file(bad), &file(bad));
+        let problems = kotlin_plugin_problems(&file(bad), &file(bad), &page(bad));
         assert_eq!(problems.len(), 1, "{bad}: {problems:?}");
     }
-    assert_eq!(kotlin_plugin_problems(&good, &file("2.4.20")).len(), 1, "two different versions");
-    assert_eq!(kotlin_plugin_problems(&good, "dependencies {}").len(), 1, "not named in buildSrc");
-    assert_eq!(kotlin_plugin_problems("dependencies {}", &good).len(), 1, "not named in the root file");
+    let found = |root: &str, build_src: &str, build_page: &str| kotlin_plugin_problems(root, build_src, build_page).len();
+    assert_eq!(found(&good, &file("2.4.20"), &page("2.5.0")), 1, "two different versions");
+    assert_eq!(found(&good, "dependencies {}", &page("2.5.0")), 1, "not named in buildSrc");
+    assert_eq!(found("dependencies {}", &good, &page("2.5.0")), 1, "not named in the root file");
+    assert_eq!(found(&good, &good, &page("2.2.10")), 1, "another version in the build page");
+    assert_eq!(found(&good, &good, "no table"), 1, "no row in the build page");
     // A version in a comment is not the version of the build.
-    assert_eq!(kotlin_plugin_problems(&format!("// {good}\n{}", file("2.2.10")), &good).len(), 2);
+    assert_eq!(found(&format!("// {good}\n{}", file("2.2.10")), &good, &page("2.2.10")), 2);
 }
 
 #[test]
