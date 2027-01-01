@@ -80,6 +80,15 @@ macOS did not ask; signed again under the fixed identifier, the same copy had ac
 An ad hoc identifier is not proof of origin: anyone can sign a program ad hoc under the same identifier, and the designated
 requirement of the signature is the hash of the code (`cdhash`), not the identifier.
 
+From the release after `0.0.2` on, the app and `wsh` are signed with Apple's **hardened runtime**, still ad hoc. With it, macOS
+loads no library into them that is not part of the system, ignores the `DYLD_` variables that ask for one, and does not let
+another program of the same user attach to them like a debugger. It does not make the signature name anybody: an ad hoc signature
+has no developer, the app is not notarised, and Gatekeeper warns as before. It also protects no copy that somebody changed and
+signed again. The app has one entitlement, `com.apple.security.automation.apple-events`
+(`app/src-tauri/Entitlements.plist`): a program you run in a pane counts as holzWave, and `osascript` needs it to control another
+app; macOS still asks you for each app. `wsh` has none, and no entitlement that weakens the runtime is set. Camera, microphone,
+contacts and the like have no entitlement.
+
 ## Check a Linux package
 
 This works only for a release that carries signature files. At the time of writing there is none: if the release page has no
@@ -171,8 +180,6 @@ can no longer be trusted by its signature alone; say so in the notes of that rel
 - **Windows signing** is not done: see the reason above.
 - **The Flatpak bundle and its signature** are not done; no bundle is built.
 - **macOS Developer ID and notarisation** are not done: see the reason above.
-- **The hardened runtime** is not switched on for the macOS app (`hardenedRuntime` is false in `tauri.conf.json`). With an ad hoc
-  signature, WebKit, the Swift bridges and the programs in the panes it has not been tried.
 - **A signed apt or rpm repository** is not done; there is no repository.
 - **Signing in the release workflow** is not done: it builds on GitHub and holds no key. The files of `0.0.1-beta4` and of
   `0.0.2` carry no signature of the author's key, only the attestation above; a signature would be made by the owner on the owner's machine.
@@ -182,6 +189,14 @@ can no longer be trusted by its signature alone; say so in the notes of that rel
 This is what has not been tried. It is listed here so that no reader assumes it was.
 
 - No release has been signed with the real key, because the key has not been created. The first real signing has not been done.
+- The hardened runtime was tried on one local build of the macOS app on an Apple silicon Mac with macOS 27.3.1 (2027-01-01):
+  `codesign` showed the flags `adhoc,runtime` on the app and on `wsh` and the one entitlement on the app only; a test library that
+  `DYLD_INSERT_LIBRARIES` had loaded into `wsh` of the build before was not loaded any more; `wsh help` ran; and `otool -L`
+  listed only libraries of the system. The app itself was **not started**, and the injection was not tried on it. Open until the
+  owner has done it on a real desktop: the window; the shell, `git`, `ssh` and a program from Homebrew in a pane; `wsh` in a
+  pane; reading a saved secret from the keychain; a local network address; a preview and the built-in browser; the on-device
+  model; `osascript` controlling another app; and a program in a pane that wants the camera, the microphone or the contacts. No
+  release run has built the app this way, and no macOS older than the one above was tried.
 - No user has checked a signature on a real distribution; the commands above were run only in a container of the author's, with a
   throwaway key.
 - The signing scripts were tested with stand-ins for the secret store and for minisign. The real round trip (a key pair with a

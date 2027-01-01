@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-FileCopyrightText: 2026 holzcloud.ch
 # SPDX-License-Identifier: GPL-3.0-only
-# Run scripts/bundle-check-macos.sh on a built app in both directions of its sidecar comparison:
+# Run scripts/bundle-check-macos.sh on a built app in both directions of its sidecar comparison and of its signature:
 #
 #   sh scripts/test-bundle-check-macos.sh [<path to holzWave.app> [<the wsh sidecar that was built>]]
 #
@@ -9,7 +9,9 @@
 # scripts/wsh-sidecar.sh wrote, app/src-tauri/binaries/wsh-aarch64-apple-darwin (with wsh-linux-x86_64 and
 # wsh-linux-aarch64 beside it). The app is only read: the check runs on it as it is, with a copy of the built sidecar,
 # and must pass; then it runs with a copy of the sidecar whose code (one byte of its `__text` section) was changed, and
-# must fail with the words of the code comparison. Nothing is built and nothing in the bundle is written.
+# must fail with the words of the code comparison. Then copies of the app are signed again in ways the check must refuse:
+# the app without the hardened runtime, `wsh` without it, the app with a further entitlement, and `wsh` with one. Nothing
+# is built and nothing in the bundle is written.
 #
 # Exit status: 0 and the last line `test-bundle-check-macos: ok`, 1 when a direction did not hold, 2 for a bad argument
 # or a missing tool or file.
@@ -32,7 +34,7 @@ built=${2:-$repo/app/src-tauri/binaries/wsh-aarch64-apple-darwin}
 for arch in x86_64 aarch64; do
     [ -f "$(dirname "$built")/wsh-linux-$arch" ] || need "no wsh-linux-$arch beside $built"
 done
-for tool in otool od dd mktemp; do
+for tool in otool od dd mktemp codesign; do
     command -v "$tool" >/dev/null 2>&1 || need "$tool is missing"
 done
 
@@ -72,4 +74,52 @@ case "$out" in
     *) fail "the check with a changed sidecar failed for another reason: $out" ;;
 esac
 echo "test-bundle-check-macos: a sidecar with one changed byte of code fails"
+
+entitlements="$repo/app/src-tauri/Entitlements.plist"
+[ -f "$entitlements" ] || need "not a file: $entitlements"
+more="$tmp/more.plist"
+cp "$entitlements" "$more" && plutil -insert 'com\.apple\.security\.cs\.allow-jit' -bool true "$more" ||
+    need "could not write the further entitlement"
+
+# sign <file or app> <identifier> [further arguments of codesign]: ad hoc, over the signature of a copy.
+sign() {
+    target=$1
+    identifier=$2
+    shift 2
+    codesign --force --sign - --identifier "$identifier" "$@" "$target" >/dev/null 2>&1 || need "could not sign $target"
+}
+
+# refused <name> <words of the failure>: the check of the copy $tmp/<name> must fail with these words.
+refused() {
+    out=$(sh "$repo/scripts/bundle-check-macos.sh" "$tmp/$1/holzWave.app" 2>&1)
+    status=$?
+    [ "$status" = 1 ] || fail "the check of the copy '$1' exited $status, not 1: $out"
+    case "$out" in
+        *"FAILED: $2"*) ;;
+        *) fail "the check of the copy '$1' failed for another reason: $out" ;;
+    esac
+    echo "test-bundle-check-macos: $3 fails"
+}
+
+for name in app-plain wsh-plain app-more wsh-more; do
+    mkdir "$tmp/$name" && cp -R "$app" "$tmp/$name/holzWave.app" || need "could not copy $app"
+done
+
+copy="$tmp/app-plain/holzWave.app"
+sign "$copy" ch.holzcloud.holzwave --entitlements "$entitlements"
+refused app-plain "the app has the signature flags '0x2(adhoc)'" "an app without the hardened runtime"
+
+copy="$tmp/wsh-plain/holzWave.app"
+sign "$copy/Contents/MacOS/wsh" ch.holzcloud.holzwave.wsh
+sign "$copy" ch.holzcloud.holzwave --options runtime --entitlements "$entitlements"
+refused wsh-plain "wsh has the signature flags '0x2(adhoc)'" "a wsh without the hardened runtime"
+
+copy="$tmp/app-more/holzWave.app"
+sign "$copy" ch.holzcloud.holzwave --options runtime --entitlements "$more"
+refused app-more "the entitlements of the app are " "an app with a further entitlement"
+
+copy="$tmp/wsh-more/holzWave.app"
+sign "$copy/Contents/MacOS/wsh" ch.holzcloud.holzwave.wsh --options runtime --entitlements "$entitlements"
+sign "$copy" ch.holzcloud.holzwave --options runtime --entitlements "$entitlements"
+refused wsh-more "wsh has entitlements" "a wsh with an entitlement"
 echo "test-bundle-check-macos: ok"

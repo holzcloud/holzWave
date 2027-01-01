@@ -14,6 +14,9 @@
 #     `Identifier=`; an ad hoc signature is fine, there is no notarisation); the app is signed as
 #     `ch.holzcloud.holzwave`, equal to `CFBundleIdentifier`, and `codesign --verify --strict --deep` passes on the
 #     whole app (`sh scripts/sign-macos.sh <app>` sets the identifiers);
+#   - the signatures of `wsh` and of the app are ad hoc with the hardened runtime, their flags exactly
+#     `0x10002(adhoc,runtime)`; `wsh` has no entitlement and the app has exactly one,
+#     `com.apple.security.automation.apple-events`, with its sentence `NSAppleEventsUsageDescription` in Info.plist;
 #   - `wsh help` prints a line that starts `usage: wsh` and exits 2 (it runs, it is not a stale or foreign file);
 #   - `Contents/Resources/wsh/linux-x86_64` and `linux-aarch64` exist and are static 64-bit ELF files of the right
 #     machine (the builds that the app installs on a remote Linux host);
@@ -39,6 +42,14 @@ fail() {
 need() {
     echo "bundle-check-macos: $*" >&2
     exit 2
+}
+
+# The flags of the signature of $1, compared exactly: ad hoc with the hardened runtime and nothing else.
+runtime_flags() {
+    flags=$(codesign -d -vvv "$1" 2>&1 | sed -n 's/^CodeDirectory .* flags=\([^ ]*\) .*/\1/p' | head -n 1)
+    [ "$flags" = "0x10002(adhoc,runtime)" ] ||
+        fail "$2 has the signature flags '$flags', not 0x10002(adhoc,runtime): sh scripts/sign-macos.sh <app> sets them"
+    echo "bundle-check-macos: $2 has the signature flags $flags"
 }
 
 [ $# -ge 1 ] && [ $# -le 2 ] || need "usage: sh scripts/bundle-check-macos.sh <path to holzWave.app> [<built wsh sidecar>]"
@@ -75,6 +86,10 @@ wsh_id=$(codesign -dv "$wsh" 2>&1 | sed -n 's/^Identifier=//p' | head -n 1)
 [ "$wsh_id" = "ch.holzcloud.holzwave.wsh" ] ||
     fail "wsh is signed as '$wsh_id', not ch.holzcloud.holzwave.wsh: sh scripts/sign-macos.sh <app> sets it"
 echo "bundle-check-macos: wsh is signed as ch.holzcloud.holzwave.wsh"
+runtime_flags "$wsh" "wsh"
+granted=$(codesign -d --entitlements - --xml "$wsh" 2>/dev/null) || fail "the entitlements of Contents/MacOS/wsh cannot be read"
+[ -z "$granted" ] || fail "wsh has entitlements, it must have none: $granted"
+echo "bundle-check-macos: wsh has no entitlements"
 
 out=$("$wsh" help 2>&1)
 status=$?
@@ -140,6 +155,17 @@ app_id=$(codesign -dv "$app" 2>&1 | sed -n 's/^Identifier=//p' | head -n 1)
 echo "bundle-check-macos: the app is signed as $app_id, the same as CFBundleIdentifier"
 sig=$(codesign --verify --strict --deep --verbose=2 "$app" 2>&1) || fail "the signature of the app is not valid: $sig"
 echo "bundle-check-macos: the app signature is valid (strict, deep)"
+runtime_flags "$app" "the app"
+granted=$(codesign -d --entitlements - --xml "$app" 2>/dev/null) || fail "the entitlements of the app cannot be read"
+[ -n "$granted" ] || fail "the app has no entitlements: com.apple.security.automation.apple-events is missing"
+granted=$(printf '%s' "$granted" | plutil -convert json -o - -) || fail "the entitlements of the app are not a property list"
+[ "$granted" = '{"com.apple.security.automation.apple-events":true}' ] ||
+    fail "the entitlements of the app are $granted, not com.apple.security.automation.apple-events alone"
+echo "bundle-check-macos: the app has one entitlement, com.apple.security.automation.apple-events"
+events=$(plutil -extract NSAppleEventsUsageDescription raw -o - "$app/Contents/Info.plist" 2>/dev/null) ||
+    fail "no NSAppleEventsUsageDescription in Info.plist: macOS would refuse to ask before one app controls another"
+[ -n "$events" ] || fail "NSAppleEventsUsageDescription is empty"
+echo "bundle-check-macos: Info.plist says why another app would be controlled"
 
 usage=$(plutil -extract NSLocalNetworkUsageDescription raw -o - "$app/Contents/Info.plist" 2>/dev/null) ||
     fail "no NSLocalNetworkUsageDescription in Info.plist: macOS would ask about the local network without a reason"

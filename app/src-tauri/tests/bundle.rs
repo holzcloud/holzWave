@@ -497,19 +497,83 @@ fn app_identifier() -> String {
 }
 
 #[test]
-fn the_macos_app_is_signed_ad_hoc_under_its_identifier_without_the_hardened_runtime() {
+fn the_macos_app_is_signed_ad_hoc_under_its_identifier_with_the_hardened_runtime() {
     // `-` makes the bundler sign ad hoc, inside out, and take the identifier from the bundle; without it the linker's
-    // signature stays and the identifier changes with every build. The hardened runtime is off because it has not been
-    // tried with WebKit, the Swift bridges and the programs in the panes; turning it on is a decision, so it is pinned.
+    // signature stays and the identifier changes with every build. The hardened runtime keeps other programs from loading
+    // a library into the app or changing its memory; the entitlements file is the only exception list, pinned below.
     let conf = conf();
     let mac = &conf["bundle"]["macOS"];
     assert_eq!(mac["signingIdentity"], "-", "bundle.macOS.signingIdentity is the ad hoc identity");
-    assert_eq!(mac["hardenedRuntime"], false, "bundle.macOS.hardenedRuntime stays off until it has been tried");
-    assert!(mac.get("entitlements").is_none(), "no entitlements are configured");
+    assert_eq!(mac["hardenedRuntime"], true, "bundle.macOS.hardenedRuntime is on");
+    assert_eq!(mac["entitlements"], "Entitlements.plist", "bundle.macOS.entitlements names the file next to tauri.conf.json");
     assert_eq!(mac["minimumSystemVersion"], "13.0");
     // The overlay of the release builds adds the sidecar and the resources only, so a release signs like a plain build.
     let wsh: Value = serde_json::from_str(WSH_CONF).expect("tauri.wsh.conf.json is JSON");
     assert!(wsh["bundle"].get("macOS").is_none(), "the overlay must not change how the macOS app is signed");
+}
+
+/// The one entitlement of the app: a program in a pane counts as holzWave, and with the hardened runtime `osascript` may
+/// control another app only with it. macOS still asks the user for each app that would be controlled.
+const APPLE_EVENTS: &str = "com.apple.security.automation.apple-events";
+
+/// Entitlements that take a protection of the hardened runtime away again.
+const WEAKENING: [&str; 6] = [
+    "com.apple.security.cs.disable-library-validation",
+    "com.apple.security.cs.allow-dyld-environment-variables",
+    "com.apple.security.cs.allow-jit",
+    "com.apple.security.cs.allow-unsigned-executable-memory",
+    "com.apple.security.cs.disable-executable-page-protection",
+    "com.apple.security.get-task-allow",
+];
+
+/// What is wrong with an entitlements file: anything but the one entitlement, set to true. A weakening one is named.
+fn entitlement_problems(plist: &str) -> Vec<String> {
+    let mut text = String::new();
+    for (index, part) in plist.split("<!--").enumerate() {
+        text.push_str(if index == 0 { part } else { part.split_once("-->").map_or("", |(_, after)| after) });
+    }
+    let keys: Vec<&str> = text.split("<key>").skip(1).filter_map(|rest| rest.split("</key>").next()).map(str::trim).collect();
+    let mut problems: Vec<String> =
+        keys.iter().filter(|key| WEAKENING.contains(key)).map(|key| format!("{key} weakens the hardened runtime")).collect();
+    if keys != [APPLE_EVENTS] {
+        problems.push(format!("the entitlements are {keys:?}, not {APPLE_EVENTS} alone"));
+    }
+    let compact: String = text.split_whitespace().collect();
+    if !compact.contains(&format!("<dict><key>{APPLE_EVENTS}</key><true/></dict>")) {
+        problems.push(format!("the dictionary does not hold {APPLE_EVENTS} = true and nothing else"));
+    }
+    problems
+}
+
+#[test]
+fn the_app_has_exactly_one_entitlement_and_none_that_weakens_the_runtime() {
+    // The matcher first, on strings.
+    let one = format!("<plist><!-- <key>x</key> --><dict>\n  <key>{APPLE_EVENTS}</key>\n  <true/>\n</dict></plist>");
+    assert_eq!(entitlement_problems(&one), Vec::<String>::new());
+    for weak in WEAKENING {
+        let more = one.replace("</dict>", &format!("<key>{weak}</key><true/></dict>"));
+        let problems = entitlement_problems(&more);
+        assert!(problems.contains(&format!("{weak} weakens the hardened runtime")), "{weak}: {problems:?}");
+    }
+    assert!(!entitlement_problems(&one.replace("<true/>", "<false/>")).is_empty());
+    assert!(!entitlement_problems(&one.replace("</dict>", "<key>com.apple.security.device.camera</key><true/></dict>")).is_empty());
+    assert!(!entitlement_problems("<plist><dict/></plist>").is_empty());
+
+    // Then the file, and the sentence that macOS shows when a program in a pane asks for the first time.
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("Entitlements.plist");
+    let plist = std::fs::read_to_string(&path).unwrap_or_default();
+    let problems = entitlement_problems(&plist);
+    assert!(problems.is_empty(), "Entitlements.plist: {problems:#?}");
+    // The licence tag below is a string to look for, not a statement about this file.
+    // REUSE-IgnoreStart
+    assert!(plist.contains("SPDX-License-Identifier: GPL-3.0-only"), "Entitlements.plist has no SPDX comment");
+    // REUSE-IgnoreEnd
+    let usage = INFO_PLIST
+        .split_once("<key>NSAppleEventsUsageDescription</key>")
+        .and_then(|(_, after)| after.split("<string>").nth(1))
+        .and_then(|rest| rest.split("</string>").next())
+        .unwrap_or("");
+    assert!(!usage.trim().is_empty() && usage.len() <= 400, "Info.plist needs one sentence for NSAppleEventsUsageDescription");
 }
 
 #[test]
@@ -533,11 +597,22 @@ fn the_sign_script_names_wsh_and_then_the_app_and_signs_without_deep() {
         }
     }
     assert!(lines.iter().any(|l| l.contains("codesign --verify --strict --deep")), "the whole app is verified at the end");
-    for line in lines.iter().filter(|l| l.contains("codesign --force")) {
+    // Both signatures are ad hoc and turn the hardened runtime on; only the app gets entitlements, the file of the shell
+    // crate, found from the script's own folder.
+    let signing: Vec<&&str> = lines.iter().filter(|l| l.contains("codesign --force")).collect();
+    assert_eq!(signing.len(), 2, "the script signs wsh and the app: {signing:?}");
+    for line in &signing {
         assert!(line.contains("--sign - "), "a signature that is not ad hoc: {line}");
+        assert!(line.contains(" --options runtime "), "a signature without the hardened runtime: {line}");
     }
+    assert!(!signing[0].contains("--entitlements"), "wsh gets no entitlement: {}", signing[0]);
+    assert!(signing[1].contains(" --entitlements \"$entitlements\" "), "the app is signed without its entitlements: {}", signing[1]);
+    assert!(
+        lines.iter().any(|l| l.starts_with("entitlements=") && l.contains("dirname") && l.contains("app/src-tauri/Entitlements.plist")),
+        "the path of the entitlements is not taken from the script's own folder"
+    );
     for line in &lines {
-        for forbidden in ["--options", "--entitlements", "--timestamp"] {
+        for forbidden in ["--timestamp", "--preserve-metadata"] {
             assert!(!line.contains(forbidden), "{forbidden} in sign-macos.sh: {line}");
         }
     }
@@ -612,6 +687,20 @@ fn the_bundle_check_demands_both_identifiers_and_compares_the_code_without_signa
     let same = code_lines(MACHO_SAME_CODE);
     assert!(same.iter().any(|l| l.contains("--remove-signature")), "the sidecars are not compared without signatures");
     assert!(lines.iter().any(|l| l.contains("CFBundleIdentifier")), "the bundle identifier is not compared");
+}
+
+#[test]
+fn the_bundle_check_reads_the_runtime_flag_and_the_entitlements_from_the_bundle() {
+    // What the check does with a bundle is tried by scripts/test-bundle-check-macos.sh on a built app; here is that it
+    // compares exactly, for both programs.
+    let lines = code_lines(BUNDLE_CHECK_MACOS);
+    let has = |needle: &str| lines.iter().any(|l| l.contains(needle));
+    assert!(has("codesign -d -vvv") && has("0x10002(adhoc,runtime)"), "the signature flags are not compared exactly");
+    assert!(has("codesign -d --entitlements - --xml"), "the entitlements are not read from the bundle");
+    assert!(has(&format!("{{\"{APPLE_EVENTS}\":true}}")), "the entitlements are not compared with the one that is allowed");
+    for call in ["runtime_flags \"$wsh\"", "runtime_flags \"$app\""] {
+        assert!(has(call), "no call `{call}`");
+    }
 }
 
 // ---- the code of the sidecar without its signature ----------------------------------------------------------------

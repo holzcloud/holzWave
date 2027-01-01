@@ -327,18 +327,23 @@ folder made by `sh scripts/wsh-linux.sh` on a Mac or Linux host, and without it 
 The macOS code comparison is `scripts/macho-same-code.sh`: `codesign --remove-signature` leaves the `__LINKEDIT` vmsize rounded up
 for the signature that was there, so the ad hoc signature and the linker's leave different values in that one field, which the
 comparison sets aside and nothing else. `sh scripts/test-bundle-check-macos.sh` runs the check on a built bundle in both directions
-without writing to it: with the built sidecar it passes, with a copy whose code has one changed byte it fails.
+without writing to it: with the built sidecar it passes, with a copy whose code has one changed byte it fails, and so do copies of
+the app that were signed again without the hardened runtime on the app or on `wsh`, with a further entitlement, or with an
+entitlement on `wsh`.
 The macOS bundle, the GNU-ABI installer and the arm64 deb, rpm and AppImage of the container script were built and inspected on a Mac
 with these checks; `scripts/release-windows.ps1` (the MSVC installer) and the amd64 Linux build were not run since `wsh` was added to
 them. The installed packages of earlier versions have been run by the author on Windows and Linux.
 
-**The signature on macOS.** The bundler signs the app ad hoc (`bundle.macOS.signingIdentity` `"-"`, `hardenedRuntime` false) and
-takes the identifier `ch.holzcloud.holzwave` from the bundle. It names the sidecar after its file, so `sh scripts/sign-macos.sh
-<path to holzWave.app>` signs `Contents/MacOS/wsh` as `ch.holzcloud.holzwave.wsh` and then the app again, inside out, never with
-`--deep`. `scripts/release-macos.sh` runs it after the Tauri build and before `scripts/bundle-check-macos.sh`; after a local build
-with the `tauri.wsh.conf.json` overlay run it by hand, while a plain build without the overlay is already right. Why: macOS files
-the Local Network permission under the signing identifier, and the linker's own signature changed it on every build. What has not
-been tried is listed in [signing.md](signing.md#untested).
+**The signature on macOS.** The bundler signs the app ad hoc with the hardened runtime (`bundle.macOS.signingIdentity` `"-"`,
+`hardenedRuntime` true) and the one entitlement of `app/src-tauri/Entitlements.plist`, and takes the identifier
+`ch.holzcloud.holzwave` from the bundle. It names the sidecar after its file, so `sh scripts/sign-macos.sh <path to holzWave.app>`
+signs `Contents/MacOS/wsh` as `ch.holzcloud.holzwave.wsh`, without an entitlement, and then the app again, inside out, never with
+`--deep` and both with `--options runtime`. `scripts/release-macos.sh` runs it after the Tauri build and before
+`scripts/bundle-check-macos.sh`, which compares the signature flags and the entitlements of both programs exactly; after a local
+build with the `tauri.wsh.conf.json` overlay run it by hand, while a plain build without the overlay is already right. Why the
+identifier: macOS files the Local Network permission under it, and the linker's own signature changed it on every build. Why the
+runtime and what it gives is in [signing.md](signing.md#why-windows-and-macos-are-not-signed); what has not been tried is listed
+in [signing.md](signing.md#untested).
 
 **Preview packages for Windows and Linux, built on this Mac** (owner decision of 2026-10-14; they only build and checksum,
 they never publish):
