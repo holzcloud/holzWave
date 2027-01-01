@@ -529,8 +529,10 @@ fn word_for(code: u16) -> &'static str {
     }
 }
 
-fn session_event(state: &str, seconds: i64) -> String {
-    format!(r#"{{"event":"hw-session","payload":{{"state":"{state}","seconds":{seconds}}}}}"#)
+/// What the page is told about its session. Every one of these events has the same members; `max_message` is the largest
+/// message this socket takes, which the page checks before it sends.
+fn session_event(state: &str, seconds: i64, max_message: usize) -> String {
+    format!(r#"{{"event":"hw-session","payload":{{"state":"{state}","seconds":{seconds},"max_message":{max_message}}}}}"#)
 }
 
 fn answer_err(id: u64, text: &str) -> String {
@@ -659,7 +661,7 @@ impl<P: SessionPort> Machine<'_, P> {
     async fn ended_event<T: Transport>(&mut self, transport: &mut T) -> Exit {
         // The page is told before the close; if the write fails or stalls the close still goes out. The announcement of the end
         // reaches this very socket, so the write is not interrupted by it.
-        let _ = timeout(self.settings.stall, transport.send(Outgoing::Text(session_event("ended", 0)))).await;
+        let _ = timeout(self.settings.stall, transport.send(Outgoing::Text(session_event("ended", 0, self.settings.message_bytes)))).await;
         Exit::Close(CLOSE_SESSION, reason::SESSION)
     }
 
@@ -746,12 +748,12 @@ impl<P: SessionPort> Machine<'_, P> {
         }
         let seconds = seconds_left(&self.session, &self.settings.lifetimes, now);
         let state = if seconds <= self.settings.expiring { "expiring" } else { "ok" };
-        self.text(transport, session_event(state, seconds)).await?;
+        self.text(transport, session_event(state, seconds, self.settings.message_bytes)).await?;
         let locked = self.port.locked(self.session.account_id).await;
         if locked {
-            self.text(transport, session_event("locked", seconds)).await?;
+            self.text(transport, session_event("locked", seconds, self.settings.message_bytes)).await?;
         } else if self.locked {
-            self.text(transport, session_event("unlocked", seconds)).await?;
+            self.text(transport, session_event("unlocked", seconds, self.settings.message_bytes)).await?;
         }
         self.locked = locked;
         Ok(())
@@ -810,12 +812,12 @@ async fn drive<T: Transport, P: SessionPort>(
     // The first message is always `ok`; a store that is locked is told right after it.
     let now = m.clock.unix();
     let seconds = seconds_left(&m.session, &settings.lifetimes, now);
-    if let Err(exit) = m.text(transport, session_event("ok", seconds)).await {
+    if let Err(exit) = m.text(transport, session_event("ok", seconds, settings.message_bytes)).await {
         return exit;
     }
     m.locked = m.port.locked(m.session.account_id).await;
     if m.locked
-        && let Err(exit) = m.text(transport, session_event("locked", seconds)).await
+        && let Err(exit) = m.text(transport, session_event("locked", seconds, settings.message_bytes)).await
     {
         return exit;
     }

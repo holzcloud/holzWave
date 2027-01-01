@@ -1528,7 +1528,7 @@ contradicts itself is refused (`max_connections_per_address` above `max_connecti
 | `limits.max_connections` | 1024 | 1 to 65536 | The most connections open at once, from everywhere. |
 | `limits.max_connections_per_address` | 64 | 1 to 65536 | The most connections open at once from one address. |
 | `limits.api_body_bytes` | 65536 | 1024 to 1048576 | The largest JSON body of an API route, in bytes. |
-| `limits.ws_message_bytes` | 8388608 | 65536 to 67108864 | The largest message the socket accepts from the page, in bytes: the largest command cap. |
+| `limits.ws_message_bytes` | 8388608 | 65536 to 67108864 | The largest message the socket accepts from the page, in bytes: the largest command cap. The page learns it when it connects and refuses a larger message itself, so the socket stays open. |
 | `limits.ws_command_bytes` | 65536 | 4096 to 8388608 | The largest message of every command except the paste family, in bytes. |
 | `limits.ws_small_command_bytes` | 4096 | 256 to 65536 | The largest message of the small commands (key, mouse, wheel, resize), in bytes. |
 | `limits.ws_queue_bytes` | 4194304 | 65536 to 268435456 | The bytes waiting to be sent to one socket before the socket is closed. |

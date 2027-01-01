@@ -866,7 +866,7 @@ async fn events_the_payloads_have_the_members_of_the_golden_shapes() {
                 shape_matches_any(payload, &Value::Array(frames))
             }
             "layout" => same_shape(payload, golden_at("view").expect("the golden view")),
-            "hw-session" => same_shape(payload, &json!({"state": "ok", "seconds": 1})),
+            "hw-session" => same_shape(payload, &json!({"state": "ok", "seconds": 1, "max_message": 1})),
             other => match golden_at(&format!("events.{other}")) {
                 Some(golden) => shape_matches_any(payload, golden),
                 None => Err(String::from("no golden shape")),

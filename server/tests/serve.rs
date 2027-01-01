@@ -256,6 +256,27 @@ async fn assemble_lets_a_person_open_the_socket_and_call_a_command() {
     stop(running).await;
 }
 
+/// Every session event names the largest message of the limits in force, the first one of a socket included, so that the page
+/// can refuse a larger one itself.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_first_message_of_a_socket_says_the_largest_message_it_takes() {
+    for (configured, expected) in [(None, 8_388_608), (Some(65_536), 65_536)] {
+        let mut site = Site::new();
+        if let Some(bytes) = configured {
+            site.set("limits.ws_message_bytes", json!(bytes));
+        }
+        let running = site.start().await;
+        let (_, cookie) = person(&running, "alice");
+        let mut socket = site.socket(running.addr, &cookie).await;
+        let first = socket.read_json(PATIENCE).await.expect("the session message");
+        assert_eq!(first["event"], "hw-session");
+        assert_eq!(first["payload"]["max_message"], json!(expected), "{first}");
+        assert_eq!(first["payload"]["state"], "ok");
+        assert!(first["payload"]["seconds"].as_i64().is_some_and(|seconds| seconds > 0), "{first}");
+        stop(running).await;
+    }
+}
+
 /// A server assembled from a configuration with `workers.max_image_mib` set to `cap`; a person's real worker runs `/bin/sh`
 /// in a pane and is typed a command that prints one picture of `bytes` bytes. True when a frame of the pane, the full one asked
 /// for after the picture was taken or refused included, carries a placement. The cap travels the whole way: the file, the
