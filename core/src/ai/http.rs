@@ -3,7 +3,7 @@
 
 //! The one place every byte to a model provider passes through.
 //!
-//! TLS comes from `rustls` with the `ring` provider, passed to the configuration explicitly, and from the certificate
+//! TLS comes from `rustls` with the `aws-lc-rs` provider, passed to the configuration explicitly, and from the certificate
 //! verifier of the operating system (`rustls-platform-verifier`). Nothing is installed as the process-wide default
 //! crypto provider, so the SSH client and the WebDAV client keep the configuration they have. The client follows no
 //! redirect, sends no `Accept-Encoding` and has no overall deadline: a stream may be long, and Stop is the user's way
@@ -110,12 +110,13 @@ impl ClientOptions {
     }
 }
 
-/// The TLS configuration of the client: TLS 1.2 and 1.3 with the `ring` provider and the platform verifier.
+/// The TLS configuration of the client: TLS 1.2 and 1.3 with the `aws-lc-rs` provider, which offers the hybrid
+/// post-quantum key exchange X25519MLKEM768 first, and the platform verifier.
 ///
 /// The provider is handed to the builder; nothing is installed as the process default. The configuration offers no way
 /// to skip the certificate check.
 pub fn tls_config() -> crate::Result<rustls::ClientConfig> {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let builder = rustls::ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .map_err(|e| Error::Unsupported(format!("ai http: tls: {e}")))?;

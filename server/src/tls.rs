@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: 2026 holzcloud.ch
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! TLS termination from certificate files with rustls on the ring provider.
+//! TLS termination from certificate files with rustls on the aws-lc-rs provider.
 //!
-//! The server speaks TLS 1.3 only, with the suites of the ring provider, no client certificate, no early data (0-RTT) and
+//! The server speaks TLS 1.3 only, with the suites and key exchange groups of the aws-lc-rs provider (the hybrid post-quantum
+//! group X25519MLKEM768 first), no client certificate, no early data (0-RTT) and
 //! the ALPN list `h2` then `http/1.1`. The certificate is served for any server name. Nothing in this file parses a
 //! certificate or a key by hand: PEM goes through `rustls-pki-types`, keys and chains through `rustls`.
 //!
@@ -75,9 +76,9 @@ impl fmt::Display for TlsError {
 
 impl std::error::Error for TlsError {}
 
-/// The crypto provider: ring, and nothing else.
+/// The crypto provider: aws-lc-rs, and nothing else.
 fn provider() -> Arc<CryptoProvider> {
-    Arc::new(rustls::crypto::ring::default_provider())
+    Arc::new(rustls::crypto::aws_lc_rs::default_provider())
 }
 
 /// Reads at most [`MAX_PEM_BYTES`] of `file` into memory that is wiped when it is dropped.

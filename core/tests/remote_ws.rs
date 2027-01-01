@@ -500,15 +500,15 @@ fn unhex(text: &str) -> Vec<u8> {
     (0..text.len()).step_by(2).map(|i| u8::from_str_radix(&text[i..i + 2], 16).expect("hex")).collect()
 }
 
-fn ring() -> Arc<rustls::crypto::CryptoProvider> {
-    Arc::new(rustls::crypto::ring::default_provider())
+fn provider() -> Arc<rustls::crypto::CryptoProvider> {
+    Arc::new(rustls::crypto::aws_lc_rs::default_provider())
 }
 
 fn server_tls() -> Arc<rustls::ServerConfig> {
     let cert = rustls::pki_types::CertificateDer::from(unhex(CERT_HEX));
     let key = rustls::pki_types::PrivateKeyDer::from(rustls::pki_types::PrivatePkcs8KeyDer::from(unhex(KEY_HEX)));
     Arc::new(
-        rustls::ServerConfig::builder_with_provider(ring())
+        rustls::ServerConfig::builder_with_provider(provider())
             .with_safe_default_protocol_versions()
             .expect("protocol versions")
             .with_no_client_auth()
@@ -522,7 +522,7 @@ fn trusting_the_test_certificate() -> Arc<rustls::ClientConfig> {
     let mut roots = rustls::RootCertStore::empty();
     roots.add(rustls::pki_types::CertificateDer::from(unhex(CERT_HEX))).expect("a trust anchor");
     Arc::new(
-        rustls::ClientConfig::builder_with_provider(ring())
+        rustls::ClientConfig::builder_with_provider(provider())
             .with_safe_default_protocol_versions()
             .expect("protocol versions")
             .with_root_certificates(roots)
@@ -572,13 +572,13 @@ fn wss_url(peer: &Peer) -> WsUrl {
 
 #[test]
 fn the_platform_tls_configuration_builds() {
-    platform_tls().expect("the ring provider and the platform verifier make a configuration");
+    platform_tls().expect("the aws-lc-rs provider and the platform verifier make a configuration");
 }
 
 /// A client configuration with a trust store that holds nothing: every certificate is from an unknown issuer.
 fn trusting_nothing() -> Arc<rustls::ClientConfig> {
     Arc::new(
-        rustls::ClientConfig::builder_with_provider(ring())
+        rustls::ClientConfig::builder_with_provider(provider())
             .with_safe_default_protocol_versions()
             .expect("protocol versions")
             .with_root_certificates(rustls::RootCertStore::empty())

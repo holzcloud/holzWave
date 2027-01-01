@@ -422,7 +422,7 @@ pub struct WsClient {
 pub async fn tls_to(addr: SocketAddr, der: &CertificateDer<'static>) -> TlsStream<TcpStream> {
     let mut store = RootCertStore::empty();
     store.add(der.clone()).expect("trust the generated certificate");
-    let mut config = ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+    let mut config = ClientConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
         .with_protocol_versions(&[&rustls::version::TLS13])
         .expect("client protocol versions")
         .with_root_certificates(store)

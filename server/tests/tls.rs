@@ -18,7 +18,8 @@ use holzwave_server::limits;
 use holzwave_server::proxy::{Admission, Mode, TrustedProxies};
 use holzwave_server::tls::{self, FileResolver};
 use rustls::pki_types::{CertificateDer, ServerName};
-use rustls::{ClientConfig, ProtocolVersion, RootCertStore};
+use rustls::client::WebPkiServerVerifier;
+use rustls::{ClientConfig, NamedGroup, ProtocolVersion, RootCertStore};
 use scratch::Scratch;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -50,7 +51,7 @@ fn client_config(versions: &[&'static rustls::SupportedProtocolVersion], roots: 
     for pair in roots {
         store.add(pair.der.clone()).expect("add the generated certificate as a root");
     }
-    ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+    ClientConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
         .with_protocol_versions(versions)
         .expect("client protocol versions")
         .with_root_certificates(store)
@@ -159,12 +160,91 @@ async fn handshake_from_files_is_tls13_with_h2_and_serves_hello() {
     panic!("the slots of finished connections were not given back");
 }
 
-#[test]
-fn the_key_exchange_groups_are_the_ring_providers() {
-    let provider = rustls::crypto::ring::default_provider();
-    let names: Vec<String> = provider.kx_groups.iter().map(|g| format!("{:?}", g.name())).collect();
-    println!("Key exchange: {}", names.join(", "));
-    assert!(!names.iter().any(|n| n.contains("MLKEM")), "{names:?}");
+/// The handshake of `config` with a server on `pair`: the key exchange group that both sides agreed on.
+async fn negotiated_group(pair: &Pair, config: ClientConfig) -> NamedGroup {
+    let dir = Scratch::new("tls-groups");
+    let (cert, key) = write_pair(&dir, pair);
+    let resolver = Arc::new(FileResolver::new(&cert, &key).expect("load the pair"));
+    let server = serve(resolver, limits::HANDSHAKE_TIMEOUT).await;
+    let mut stream = connect(&server, config).await.expect("handshake");
+    let mut hello = [0u8; 5];
+    stream.read_exact(&mut hello).await.expect("read hello");
+    stream.get_ref().1.negotiated_key_exchange_group().expect("a group").name()
+}
+
+/// The core's own client configuration and the server's listener agree on the hybrid of X25519 and ML-KEM-768, so recorded
+/// traffic stays closed to a later quantum computer. Only the trust in the generated certificate is the test's.
+#[tokio::test]
+async fn the_core_client_and_the_server_agree_on_the_post_quantum_group() {
+    let pair = generate(NAME);
+    let mut config = holzwave_core::ai::http::tls_config().expect("the core's configuration");
+    let mut roots = RootCertStore::empty();
+    roots.add(pair.der.clone()).expect("root");
+    let verifier = WebPkiServerVerifier::builder_with_provider(Arc::new(roots), config.crypto_provider().clone()).build().expect("verifier");
+    config.dangerous().set_certificate_verifier(verifier);
+    assert_eq!(negotiated_group(&pair, config).await, NamedGroup::X25519MLKEM768);
+}
+
+/// A client without the hybrid group still connects.
+#[tokio::test]
+async fn a_client_with_x25519_only_still_connects() {
+    let pair = generate(NAME);
+    let mut provider = rustls::crypto::aws_lc_rs::default_provider();
+    provider.kx_groups.retain(|group| group.name() == NamedGroup::X25519);
+    assert_eq!(provider.kx_groups.len(), 1);
+    let mut roots = RootCertStore::empty();
+    roots.add(pair.der.clone()).expect("root");
+    let config = ClientConfig::builder_with_provider(Arc::new(provider))
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .expect("client versions")
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    assert_eq!(negotiated_group(&pair, config).await, NamedGroup::X25519);
+}
+
+/// A certificate for `old.example.invalid` and its key (PKCS #8), DER in hex, made by the crypto library of 0.0.2 for this test.
+/// The key is worthless and was never used for anything else.
+const OLD_CERT: &str = concat!(
+    "308201a43082012ba0030201020214449609ce7b9c0d9ae852e433f9f2d1b3fd7a4725300a06082a8648ce3d04030330",
+    "21311f301d06035504030c16726367656e2073656c66207369676e656420636572743020170d37353031303130303030",
+    "30305a180f34303936303130313030303030305a3021311f301d06035504030c16726367656e2073656c66207369676e",
+    "656420636572743076301006072a8648ce3d020106052b810400220362000436f430408192b36e4c1125964b94c6e8da",
+    "b0f439a157677003b3ac75dbc70fe597dfae0c91a11bfc63088ae9e68fa5c1c065c93fc7e706412fc7b1bb3f529df6c1",
+    "4f852b95650ac6a7e5412551970cee1a8272844e3230b3360f6ec8528395b7a3223020301e0603551d11041730158213",
+    "6f6c642e6578616d706c652e696e76616c6964300a06082a8648ce3d040303036700306402301785927afed6ff67ee2f",
+    "9d41152f371c0d02d0593425ca9d38f5014d450945ffadcbc4f1aab2510bd998124fccf2fb1b0230539d7f3202fb2bb7",
+    "14808845c40f58fd4871a66fe7ef327d3ef934dba9afcbd8047c16d3742921557af44d5e7a489b2c"
+);
+const OLD_KEY: &str = concat!(
+    "3081b6020100301006072a8648ce3d020106052b8104002204819e30819b02010104303e28fb069cc316ec31f6f6d6d5",
+    "4c04fcb46f7bf1d763378b44874ff2344950ec2471e36a1a4c906d08452213c50663bba1640362000436f430408192b3",
+    "6e4c1125964b94c6e8dab0f439a157677003b3ac75dbc70fe597dfae0c91a11bfc63088ae9e68fa5c1c065c93fc7e706",
+    "412fc7b1bb3f529df6c14f852b95650ac6a7e5412551970cee1a8272844e3230b3360f6ec8528395b7"
+);
+
+/// A certificate key that an earlier release wrote loads and serves, from the files of an operator and from the ACME cache.
+#[tokio::test]
+async fn a_certificate_key_of_an_earlier_release_still_serves() {
+    let unhex = |text: &str| -> Vec<u8> {
+        (0..text.len()).step_by(2).map(|i| u8::from_str_radix(&text[i..i + 2], 16).expect("hex")).collect()
+    };
+    let pem = |label: &str, der: &[u8]| {
+        use base64::Engine as _;
+        let text = base64::engine::general_purpose::STANDARD.encode(der);
+        let lines: Vec<&str> = text.as_bytes().chunks(64).map(|line| std::str::from_utf8(line).expect("ascii")).collect();
+        format!("-----BEGIN {label}-----\n{}\n-----END {label}-----\n", lines.join("\n"))
+    };
+    let (cert, key) = (unhex(OLD_CERT), unhex(OLD_KEY));
+    let der = CertificateDer::from(cert.clone());
+    holzwave_server::acme::certified_from(std::slice::from_ref(&der), &key).expect("the key of the ACME cache loads");
+
+    let pair = Pair { cert_pem: pem("CERTIFICATE", &cert), key_pem: pem("PRIVATE KEY", &key), der };
+    let dir = Scratch::new("tls-old-key");
+    let (server, _) = server_for(&dir, &pair, limits::HANDSHAKE_TIMEOUT).await;
+    let tcp = TcpStream::connect(server.addr).await.expect("connect");
+    let name = ServerName::try_from("old.example.invalid").expect("server name");
+    let stream = TlsConnector::from(Arc::new(tls13_client(&[&pair]))).connect(name, tcp).await.expect("the old key signs the handshake");
+    assert_eq!(stream.get_ref().1.protocol_version(), Some(ProtocolVersion::TLSv1_3));
 }
 
 #[test]
@@ -416,7 +496,7 @@ async fn a_client_with_no_suite_in_common_fails() {
     let pair = generate(NAME);
     let (server, _) = server_for(&dir, &pair, limits::HANDSHAKE_TIMEOUT).await;
     // The client offers both versions but only the suites of the older one, and the server has none of the older ones.
-    let mut provider = rustls::crypto::ring::default_provider();
+    let mut provider = rustls::crypto::aws_lc_rs::default_provider();
     provider.cipher_suites.retain(|suite| matches!(suite, rustls::SupportedCipherSuite::Tls12(_)));
     assert!(!provider.cipher_suites.is_empty());
     let mut store = RootCertStore::empty();

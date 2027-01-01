@@ -6,8 +6,8 @@
 //!
 //! What this file decides, and the library does not:
 //!
-//! * **The transport.** `wss` runs over the core's own rustls stream with the ring provider and the operating system's trust
-//!   store (the configuration of the AI client, [`crate::ai::http::tls_config`]); the library's TLS features are not used and
+//! * **The transport.** `wss` runs over the core's own rustls stream with the aws-lc-rs provider and the operating system's
+//!   trust store (the configuration of the AI client, [`crate::ai::http::tls_config`]); the library's TLS features are not used and
 //!   there is no way to skip the certificate check. `ws` is accepted for a loopback address only, so a token never crosses a
 //!   network in clear text. A redirect is an answer like any other: the upgrade is not followed anywhere.
 //! * **The bounds.** The server and the network are untrusted. A message is at most [`WsLimits::max_message`] bytes and a frame
@@ -333,7 +333,7 @@ pub enum Recv {
     Closed(u16),
 }
 
-/// The TLS configuration of the platform: the ring provider and the operating system's trust store. The same function as the
+/// The TLS configuration of the platform: the aws-lc-rs provider and the operating system's trust store. The same function as the
 /// AI client's; there is no way to skip the certificate check.
 pub fn platform_tls() -> Result<Arc<rustls::ClientConfig>, WsError> {
     crate::ai::http::tls_config().map(Arc::new).map_err(|_| WsError::Tls)

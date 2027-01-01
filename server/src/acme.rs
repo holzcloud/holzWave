@@ -93,9 +93,9 @@ impl fmt::Display for AcmeError {
 
 impl std::error::Error for AcmeError {}
 
-/// The crypto provider: ring, and nothing else.
+/// The crypto provider: aws-lc-rs, and nothing else.
 fn provider() -> Arc<CryptoProvider> {
-    Arc::new(rustls::crypto::ring::default_provider())
+    Arc::new(rustls::crypto::aws_lc_rs::default_provider())
 }
 
 /// The most bytes of one answer of the certificate authority, the size a certificate chain may have.

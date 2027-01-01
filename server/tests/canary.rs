@@ -316,7 +316,7 @@ fn source_scan_every_struct_that_holds_a_secret_prints_a_marker_or_has_a_reason(
 /// The canary of one run: a text that is built from the seed and a label, so that a child process and its parent make the
 /// same ones, and that no other run and no source file contains.
 fn canary(seed: &str, label: &str) -> String {
-    let digest = ring::digest::digest(&ring::digest::SHA256, format!("{seed}/{label}").as_bytes());
+    let digest = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, format!("{seed}/{label}").as_bytes());
     format!("cn-{label}-{}", &unlock_env::hex(digest.as_ref())[..24])
 }
 

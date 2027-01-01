@@ -27,8 +27,8 @@ use holzwave_server::clock::{Clock, ManualClock};
 use http_body_util::BodyExt;
 use openidconnect::url::{Url, form_urlencoded};
 use openidconnect::{AsyncHttpClient, HttpRequest, HttpResponse};
-use ring::rand::SystemRandom;
-use ring::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair};
+use aws_lc_rs::rand::SystemRandom;
+use aws_lc_rs::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tower::ServiceExt;
@@ -175,7 +175,7 @@ pub struct TestProvider {
 fn new_key() -> EcdsaKeyPair {
     let rng = SystemRandom::new();
     let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &rng).expect("a key is generated");
-    EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, pkcs8.as_ref(), &rng).expect("the key loads")
+    EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, pkcs8.as_ref()).expect("the key loads")
 }
 
 fn b64(bytes: &[u8]) -> String {
@@ -365,8 +365,8 @@ impl TestProvider {
             Signer::Second => self.sign(&self.second, &signing_input),
             Signer::None => String::new(),
             Signer::Hs256 => {
-                let key = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, self.client_secret.as_deref().unwrap_or("").as_bytes());
-                b64(ring::hmac::sign(&key, signing_input.as_bytes()).as_ref())
+                let key = aws_lc_rs::hmac::Key::new(aws_lc_rs::hmac::HMAC_SHA256, self.client_secret.as_deref().unwrap_or("").as_bytes());
+                b64(aws_lc_rs::hmac::sign(&key, signing_input.as_bytes()).as_ref())
             }
         };
         format!("{signing_input}.{signature}")

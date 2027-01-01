@@ -612,12 +612,12 @@ pub fn unix_now() -> i64 {
     i64::try_from(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("time").as_secs()).expect("time")
 }
 
-/// The six-digit authenticator code of RFC 6238 (HMAC-SHA1, 30-second step) at `unix`, computed with `ring`, independently of
+/// The six-digit authenticator code of RFC 6238 (HMAC-SHA1, 30-second step) at `unix`, computed with `aws-lc-rs`, independently of
 /// the product's own implementation.
 pub fn totp_code(secret: &[u8], unix: i64) -> String {
     let step = u64::try_from(unix / 30).expect("a positive time");
-    let key = ring::hmac::Key::new(ring::hmac::HMAC_SHA1_FOR_LEGACY_USE_ONLY, secret);
-    let tag = ring::hmac::sign(&key, &step.to_be_bytes());
+    let key = aws_lc_rs::hmac::Key::new(aws_lc_rs::hmac::HMAC_SHA1_FOR_LEGACY_USE_ONLY, secret);
+    let tag = aws_lc_rs::hmac::sign(&key, &step.to_be_bytes());
     let digest = tag.as_ref();
     let offset = usize::from(digest[digest.len() - 1] & 0x0f);
     let value = u32::from_be_bytes([digest[offset] & 0x7f, digest[offset + 1], digest[offset + 2], digest[offset + 3]]);

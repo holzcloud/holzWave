@@ -107,12 +107,10 @@ struct Answer {
     body: Vec<u8>,
 }
 
-/// The crypto provider of every sync client's TLS (a holzWave server and WebDAV), `ring`. It is handed to ureq itself, whose
-/// `rustls` feature would pick `aws-lc-rs`, the C library this build leaves out. A client built without it panics at its first
-/// `https` connection, because nothing is installed as the process default.
-#[allow(deprecated)]
+/// The crypto provider of every sync client's TLS (a holzWave server and WebDAV), `aws-lc-rs`. It is handed to ureq itself: a
+/// client built without it panics at its first `https` connection, because nothing is installed as the process default.
 pub(crate) fn tls_provider() -> std::sync::Arc<rustls::crypto::CryptoProvider> {
-    std::sync::Arc::new(rustls::crypto::ring::default_provider())
+    std::sync::Arc::new(rustls::crypto::aws_lc_rs::default_provider())
 }
 
 /// The HTTP agent every request to a holzWave server goes through: the platform's certificate verifier, `https` only unless
@@ -598,6 +596,11 @@ mod tests {
                 assert!(!text.contains(SERVER_WORDS), "{status}");
             }
         }
+    }
+
+    #[test]
+    fn the_sync_clients_offer_the_post_quantum_group_first() {
+        assert_eq!(tls_provider().kx_groups.first().map(|group| group.name()), Some(rustls::NamedGroup::X25519MLKEM768));
     }
 
     #[test]

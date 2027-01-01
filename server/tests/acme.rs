@@ -73,7 +73,7 @@ impl ServerCertVerifier for AcceptAnyChain {
 }
 
 fn client_config(alpn: &[&[u8]]) -> ClientConfig {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let mut config = ClientConfig::builder_with_provider(provider.clone())
         .with_protocol_versions(&[&rustls::version::TLS13])
         .expect("client protocol versions")
@@ -248,7 +248,7 @@ async fn challenge_resolver_serves_the_issued_certificate_to_a_normal_handshake_
     // A certificate arrives (a stand-in made here): the next handshake gets it, a challenge for it is still refused.
     let made = rcgen::generate_simple_self_signed(vec![NAME.to_owned()]).expect("a certificate");
     let der = rustls::pki_types::PrivateKeyDer::Pkcs8(rustls::pki_types::PrivatePkcs8KeyDer::from(made.signing_key.serialize_der()));
-    let signing = rustls::crypto::ring::default_provider().key_provider.load_private_key(der).expect("signing key");
+    let signing = rustls::crypto::aws_lc_rs::default_provider().key_provider.load_private_key(der).expect("signing key");
     resolver.set_certified_key(Arc::new(rustls::sign::CertifiedKey::new(vec![made.cert.der().clone()], signing)));
     let seen = handshake(&listener, NAME, &[b"h2", b"http/1.1"]).await.expect("served after issuance");
     assert_eq!(seen.leaf, made.cert.der().as_ref());
@@ -973,7 +973,7 @@ fn trusting(roots: &[rustls::pki_types::CertificateDer<'static>], alpn: &[&[u8]]
     for root in roots {
         store.add(root.clone()).expect("a root certificate");
     }
-    let mut config = ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+    let mut config = ClientConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
         .with_protocol_versions(&[&rustls::version::TLS13])
         .expect("versions")
         .with_root_certificates(store)
@@ -1162,13 +1162,9 @@ async fn manager_the_back_off_grows_although_the_cache_cannot_be_written() {
     assert_eq!(rig.manager.cache().read_meta().expect("read").expect("present").failures, 0);
 }
 
-/// A CA whose directory answer is far over the bound: the order ends there, and nothing else is asked of it.
-#[tokio::test]
-async fn an_answer_of_the_authority_over_the_bound_is_refused() {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
+/// A TLS listener on 127.0.0.1 that stands for the authority: its acceptor, its base address and the file with its root.
+async fn local_authority(dir: &Scratch) -> (tokio_rustls::TlsAcceptor, TcpListener, String, std::path::PathBuf) {
     let (chain, key) = issue(&["localhost"], ts(2020, 1, 1, 0, 0, 0), ts(2089, 1, 1, 0, 0, 0));
-    let dir = Scratch::new("acme-huge");
     let mut root = String::from("-----BEGIN CERTIFICATE-----\n");
     use base64::Engine as _;
     for line in base64::engine::general_purpose::STANDARD.encode(chain[1].as_ref()).as_bytes().chunks(64) {
@@ -1178,7 +1174,7 @@ async fn an_answer_of_the_authority_over_the_bound_is_refused() {
     root.push_str("-----END CERTIFICATE-----\n");
     let ca_file = dir.write_file("ca.pem", root.as_bytes(), 0o644);
 
-    let config = rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+    let config = rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
         .with_protocol_versions(&[&rustls::version::TLS13])
         .expect("versions")
         .with_no_client_auth()
@@ -1187,6 +1183,114 @@ async fn an_answer_of_the_authority_over_the_bound_is_refused() {
     let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let base = format!("https://localhost:{}", listener.local_addr().expect("address").port());
+    (acceptor, listener, base, ca_file)
+}
+
+/// An ACME account as 0.0.2 stored it, in parts: the key (PKCS #8) and its public point, both in hex. The key was made by the
+/// crypto library of that release for this test, was never known to any authority and is worthless.
+const OLD_ACCOUNT_KEY: &str = concat!(
+    "308187020100301306072a8648ce3d020106082a8648ce3d030107046d306b02010104204655a63c83f76c644d6a0a33",
+    "90638d1bc1d5fe135f85c27e06a3b828607947dea144034200046dffce924221a9b4ddd8bc597b958f1e9cf17471e627",
+    "5658fbe91bace9857ef335aea20e7ffc2c5e979e5adc8f5bbcbd5a954d77d086d840445247c3b26d613a"
+);
+const OLD_ACCOUNT_POINT: &str = concat!(
+    "046dffce924221a9b4ddd8bc597b958f1e9cf17471e6275658fbe91bace9857ef335aea20e7ffc2c5e979e5adc8f5bbc",
+    "bd5a954d77d086d840445247c3b26d613a"
+);
+
+fn unhex(text: &str) -> Vec<u8> {
+    (0..text.len()).step_by(2).map(|i| u8::from_str_radix(&text[i..i + 2], 16).expect("hex")).collect()
+}
+
+/// Reads one HTTP/1.1 request: its first line and its body. `None` when the client has closed the connection.
+async fn read_request(stream: &mut (impl tokio::io::AsyncRead + Unpin)) -> Option<(String, Vec<u8>)> {
+    use tokio::io::AsyncReadExt;
+
+    let mut head = Vec::new();
+    while !head.ends_with(b"\r\n\r\n") {
+        head.push(stream.read_u8().await.ok()?);
+    }
+    let head = String::from_utf8(head).expect("a text head");
+    let length = head
+        .lines()
+        .filter_map(|line| line.split_once(':'))
+        .find(|(name, _)| name.eq_ignore_ascii_case("content-length"))
+        .map_or(0, |(_, value)| value.trim().parse().expect("a length"));
+    let mut body = vec![0; length];
+    stream.read_exact(&mut body).await.ok()?;
+    Some((head.lines().next().unwrap_or_default().to_owned(), body))
+}
+
+/// The account of an earlier release is used again: the authority is asked for an order, signed with the stored key, and never
+/// for a new account.
+#[tokio::test]
+async fn an_account_key_of_an_earlier_release_still_signs() {
+    use base64::Engine as _;
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64;
+    use tokio::io::AsyncWriteExt;
+
+    let dir = Scratch::new("acme-old-account");
+    let (acceptor, listener, base, ca_file) = local_authority(&dir).await;
+    let (sender, mut requests) = tokio::sync::mpsc::unbounded_channel();
+    let url = base.clone();
+    let task = tokio::spawn(async move {
+        loop {
+            let Ok((stream, _)) = listener.accept().await else { return };
+            let Ok(mut tls) = acceptor.accept(stream).await else { continue };
+            let (sender, url) = (sender.clone(), url.clone());
+            tokio::spawn(async move {
+                while let Some((line, body)) = read_request(&mut tls).await {
+                    let (status, answer) = match line.split(' ').nth(1) {
+                        Some("/dir") => ("200 OK", format!("{{\"newNonce\":\"{url}/n\",\"newAccount\":\"{url}/a\",\"newOrder\":\"{url}/o\"}}")),
+                        Some("/n") => ("200 OK", String::new()),
+                        _ => ("403 Forbidden", "{\"type\":\"urn:ietf:params:acme:error:unauthorized\",\"detail\":\"enough seen\"}".to_owned()),
+                    };
+                    let _ = sender.send((line, body));
+                    let length = answer.len();
+                    let answer = format!("HTTP/1.1 {status}\r\nreplay-nonce: bm9uY2U\r\ncontent-type: application/json\r\ncontent-length: {length}\r\n\r\n{answer}");
+                    if tls.write_all(answer.as_bytes()).await.is_err() {
+                        return;
+                    }
+                }
+            });
+        }
+    });
+
+    let directory = format!("{base}/dir");
+    let id = "https://ca.example.invalid/account/1";
+    let stored = serde_json::json!({ "id": id, "key_pkcs8": BASE64.encode(unhex(OLD_ACCOUNT_KEY)), "directory": directory });
+    let settings =
+        AcmeSettings::new(&directory, "ops@example.test", &[NAME.to_owned()], Some(ca_file), true, Some(NAME)).expect("settings");
+    let manager = AcmeManager::new(settings, Arc::new(AcmeResolver::new()), &server_key(5), dir.path(), Arc::new(ManualClock::new(now0())))
+        .expect("manager");
+    manager.cache().write_account(stored.to_string().as_bytes()).expect("store the account");
+    tokio::time::timeout(Duration::from_secs(20), manager.order_once()).await.expect("ends").expect_err("the order is refused");
+    task.abort();
+
+    let mut posts = Vec::new();
+    while let Ok((line, body)) = requests.try_recv() {
+        if line.starts_with("POST") {
+            posts.push((line, body));
+        }
+    }
+    assert_eq!(posts.len(), 1, "one signed request");
+    assert_eq!(posts[0].0, "POST /o HTTP/1.1", "an order with the stored account, and no new account");
+    let signed: serde_json::Value = serde_json::from_slice(&posts[0].1).expect("JSON");
+    let part = |name: &str| signed[name].as_str().expect("a text").to_owned();
+    let header: serde_json::Value = serde_json::from_slice(&BASE64.decode(part("protected")).expect("base64")).expect("JSON");
+    assert_eq!((header["alg"].as_str(), header["kid"].as_str()), (Some("ES256"), Some(id)));
+    aws_lc_rs::signature::UnparsedPublicKey::new(&aws_lc_rs::signature::ECDSA_P256_SHA256_FIXED, unhex(OLD_ACCOUNT_POINT))
+        .verify(format!("{}.{}", part("protected"), part("payload")).as_bytes(), &BASE64.decode(part("signature")).expect("base64"))
+        .expect("the signature is made with the stored key");
+}
+
+/// A CA whose directory answer is far over the bound: the order ends there, and nothing else is asked of it.
+#[tokio::test]
+async fn an_answer_of_the_authority_over_the_bound_is_refused() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let dir = Scratch::new("acme-huge");
+    let (acceptor, listener, base, ca_file) = local_authority(&dir).await;
     let asked = Arc::new(AtomicUsize::new(0));
     let (seen, url) = (asked.clone(), base.clone());
     let task = tokio::spawn(async move {

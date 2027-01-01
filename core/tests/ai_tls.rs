@@ -234,7 +234,7 @@ fn runtime() -> tokio::runtime::Runtime {
 // ---- the tracer -------------------------------------------------------------------------------------------
 
 #[test]
-fn the_client_is_built_from_the_ring_provider_and_installs_no_process_default() {
+fn the_client_is_built_from_the_aws_lc_rs_provider_and_installs_no_process_default() {
     build_client(&ClientOptions::new(false, ProxyPolicy::Direct)).expect("a client");
     build_client(&ClientOptions::new(true, ProxyPolicy::System)).expect("a client that follows the proxy settings");
 
@@ -242,6 +242,14 @@ fn the_client_is_built_from_the_ring_provider_and_installs_no_process_default() 
         rustls::crypto::CryptoProvider::get_default().is_none(),
         "building the client installed a process-wide crypto provider: the SSH and WebDAV clients would change"
     );
+}
+
+#[test]
+fn the_client_offers_the_post_quantum_group_first() {
+    let config = holzwave_core::ai::http::tls_config().expect("a configuration");
+    let groups: Vec<_> = config.crypto_provider().kx_groups.iter().map(|group| group.name()).collect();
+    assert_eq!(groups.first(), Some(&rustls::NamedGroup::X25519MLKEM768), "{groups:?}");
+    assert!(groups.contains(&rustls::NamedGroup::X25519), "the classical group stays for a peer without the hybrid: {groups:?}");
 }
 
 #[test]

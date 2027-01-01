@@ -45,16 +45,16 @@ tower = { version = "=0.5.3", default-features = false, features = ["util"] }
 cookie = { version = "=0.18.4", default-features = false }
 rust-embed = "=8.14.0"
 
-# TLS: rustls with the ring provider only, as in the core. The default features of tokio-rustls, instant-acme and rcgen
-# select aws-lc-rs, which the policy test forbids, so they are off and the ring feature is named.
-tokio-rustls = { version = "=0.26.6", default-features = false, features = ["ring", "tls12"] }
-rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+# TLS: rustls with the aws-lc-rs provider only, as in the core, for the hybrid post-quantum key exchange. The default features
+# stay off, so that nothing but the named provider is on; the policy test forbids a second one (ring).
+tokio-rustls = { version = "=0.26.6", default-features = false, features = ["aws_lc_rs", "tls12"] }
+rustls = { version = "0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 rustls-pki-types = "=1.16.0"
-instant-acme = { version = "=0.8.6", default-features = false, features = ["ring", "hyper-rustls"] }
-rcgen = { version = "=0.14.12", default-features = false, features = ["ring", "pem"] }
+instant-acme = { version = "=0.8.6", default-features = false, features = ["aws-lc-rs", "hyper-rustls"] }
+rcgen = { version = "=0.14.12", default-features = false, features = ["aws_lc_rs", "pem"] }
 
-# Sign-in. The default features of openidconnect select reqwest 0.12 with aws-lc-rs, so they are off and the HTTP exchange
-# goes through an adapter over the reqwest of the core's spelling (ring provider, platform verifier).
+# Sign-in. The default features of openidconnect select a second, older reqwest (0.12), so they are off and the HTTP exchange
+# goes through an adapter over the reqwest of the core's spelling (aws-lc-rs provider, platform verifier).
 # `conditional-ui` is the library's name for the discoverable (username-less) authentication calls.
 webauthn-rs = { version = "=0.6.3", features = ["conditional-ui"] }
 openidconnect = { version = "=4.1.1", default-features = false }
@@ -77,5 +77,5 @@ rustix = { version = "=1.1.7", features = ["fs", "process", "thread", "net", "ev
 [dev-dependencies]
 webauthn-authenticator-rs = { version = "=0.6.3", default-features = false, features = ["softpasskey"] }
 tokio-tungstenite = { version = "=0.30.0", default-features = false, features = ["handshake"] }
-ring = "=0.17.14"
+aws-lc-rs = { version = "=1.20.0", default-features = false, features = ["alloc", "aws-lc-sys"] }
 hyper = { version = "=1.13.1", default-features = false, features = ["http1", "http2", "client", "server"] }

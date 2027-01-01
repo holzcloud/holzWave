@@ -95,7 +95,7 @@ impl Idp {
 
     /// Serves the provider's pages on `127.0.0.1:<port>` until the task is aborted.
     pub async fn serve(self: &Arc<Idp>, certificate: CertificateDer<'static>, key: PrivateKeyDer<'static>) -> std::io::Result<JoinHandle<()>> {
-        let mut config = ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+        let mut config = ServerConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
             .with_protocol_versions(&[&rustls::version::TLS13])
             .expect("protocol versions")
             .with_no_client_auth()

@@ -244,7 +244,7 @@ impl Harness {
     async fn connect(&self) -> TlsStream<TcpStream> {
         let mut store = RootCertStore::empty();
         store.add(self.der.clone()).expect("trust the generated certificate");
-        let mut config = ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+        let mut config = ClientConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
             .with_protocol_versions(&[&rustls::version::TLS13])
             .expect("client protocol versions")
             .with_root_certificates(store)

@@ -8,7 +8,7 @@
 //! fixed words, so that no address, header or body of a provider ends up in an error text.
 //!
 //! [`HttpsClient`] is the production client. It is built with the core's client builder, so the TLS stack is the same as the
-//! desktop's (`rustls` with the `ring` provider and the platform's certificate verifier) and so are the rules that no redirect
+//! desktop's (`rustls` with the `aws-lc-rs` provider and the platform's certificate verifier) and so are the rules that no redirect
 //! is followed, no proxy setting of the environment is used and the address must be `https`. On top of that it sends no
 //! cookie and keeps none (the cookie store of the HTTP crate is not compiled), allows ten seconds for the connection and ten
 //! seconds in total for a request, and reads at most one MiB of a response: a longer answer is cut off as soon as the limit is

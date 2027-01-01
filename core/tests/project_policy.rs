@@ -15,7 +15,8 @@
 //!   forces a conscious decision in this file);
 //! * the dependency closure of the app: no telemetry or network client crate, except the named exceptions with a
 //!   reason and their exact set of parents;
-//! * the lock holds one TLS stack, rustls with the ring provider: no second crypto provider, no native TLS, no OpenSSL;
+//! * the lock holds one TLS stack, rustls with the aws-lc-rs provider: no second crypto provider, no native TLS, no OpenSSL,
+//!   and the C library behind it is built from the lock and never taken from the machine;
 //! * the sources: no network API in the production Rust of every workspace member or in the page, except the named
 //!   hits with a reason (a file is skipped only when it is a declared `#[cfg(test)] mod tests;`);
 //! * the page policy (no remote origin in the CSP except the named ones, no dev server URL, no updater) and the
@@ -131,8 +132,8 @@ const WORKSPACE_ALLOWLIST: &[(&str, &[Dependency])] = &[
             ("russh-sftp", "SFTP file access over an SSH connection (files.rs)"),
             (
                 "rustls",
-                "TLS of the AI client (ai/http.rs): the ring provider is passed to the configuration explicitly and no \
-                 process default is installed; the rustls and ring that ureq already links, so the lock holds one TLS stack",
+                "TLS of the AI client (ai/http.rs): the aws-lc-rs provider is passed to the configuration explicitly and no \
+                 process default is installed; the rustls that ureq already links, so the lock holds one TLS stack",
             ),
             (
                 "rustls-platform-verifier",
@@ -252,6 +253,11 @@ const WORKSPACE_ALLOWLIST: &[(&str, &[Dependency])] = &[
                  the sync uses",
             ),
             (
+                "aws-lc-rs",
+                "dev dependency only: signs the test ID tokens of the OIDC tests and checks the signature of an ACME request; it \
+                 is the provider rustls already uses",
+            ),
+            (
                 "axum",
                 "routing and the WebSocket upgrade (http/router.rs, http/ws.rs), with HTTP/2, forms and tracing off; the \
                  accept loop under it is the server's own, so every connection has a known peer",
@@ -290,7 +296,7 @@ const WORKSPACE_ALLOWLIST: &[(&str, &[Dependency])] = &[
             ),
             (
                 "instant-acme",
-                "the ACME client for the server's own certificate (acme.rs), ring provider only; its hyper-rustls connector \
+                "the ACME client for the server's own certificate (acme.rs), aws-lc-rs provider only; its hyper-rustls connector \
                  makes it a parent of hyper-util and hyper-rustls, named in reqwest_parents_are_the_documented_set",
             ),
             (
@@ -301,17 +307,13 @@ const WORKSPACE_ALLOWLIST: &[(&str, &[Dependency])] = &[
             ),
             (
                 "rcgen",
-                "the certificate request and the challenge certificate of the ACME TLS-ALPN-01 flow (acme.rs), ring \
-                 provider and PEM only",
+                "the certificate request and the challenge certificate of the ACME TLS-ALPN-01 flow (acme.rs), \
+                 aws-lc-rs provider and PEM only",
             ),
             (
                 "reqwest",
                 "the outgoing HTTP client of the OIDC exchange (auth/oidc_http.rs), built with the core's feature set: \
-                 rustls with the ring provider and the platform verifier; a named parent in EXCEPTIONS",
-            ),
-            (
-                "ring",
-                "dev dependency only: signs the test ID tokens of the OIDC tests; it is the provider rustls already uses",
+                 rustls with the aws-lc-rs provider and the platform verifier; a named parent in EXCEPTIONS",
             ),
             ("rusqlite", "the SQLite store of accounts, sessions and credentials (store.rs), bundled as in the core"),
             (
@@ -326,7 +328,7 @@ const WORKSPACE_ALLOWLIST: &[(&str, &[Dependency])] = &[
             ),
             (
                 "rustls",
-                "the TLS of the listener (tls.rs): the ring provider is passed explicitly and no process default is \
+                "the TLS of the listener (tls.rs): the aws-lc-rs provider is passed explicitly and no process default is \
                  installed; the one stack the lock holds",
             ),
             ("rustls-pki-types", "certificate and key types read from PEM files for the listener (tls.rs)"),
@@ -342,8 +344,8 @@ const WORKSPACE_ALLOWLIST: &[(&str, &[Dependency])] = &[
             ),
             (
                 "tokio-rustls",
-                "the TLS acceptor of the accept loop (tls.rs); its default features select aws-lc-rs, so they are off and \
-                 ring is named",
+                "the TLS acceptor of the accept loop (tls.rs); its default features are off and aws-lc-rs is the \
+                 one provider named",
             ),
             (
                 "tokio-tungstenite",
@@ -502,7 +504,7 @@ const EXCEPTIONS: &[Exception] = &[
         "reqwest",
         &["holzwave-core", "holzwave-server", "tauri"],
         "three uses: tauri's dev-server proxy, which is not instantiated on desktop and has no devUrl; the HTTP client \
-         of the AI chat in core/src/ai/http.rs, rustls with the ring provider and the platform verifier, no redirects; and \
+         of the AI chat in core/src/ai/http.rs, rustls with the aws-lc-rs provider and the platform verifier, no redirects; and \
          the OIDC exchange of the server, which is not in the closure of the desktop (see desktop_closure_problems)",
     ),
     (
@@ -910,11 +912,10 @@ fn parents_of(graph: &Graph, name: &str) -> BTreeSet<String> {
 }
 
 /// TLS stacks that must not be in the lock, each with the reason: the AI client and the SSH and WebDAV clients share
-/// one stack, rustls with the ring provider. Whole package names only (`openssl-probe`, which finds certificate paths,
+/// one stack, rustls with the aws-lc-rs provider. Whole package names only (`openssl-probe`, which finds certificate paths,
 /// is not `openssl`).
 const FORBIDDEN_TLS_STACKS: &[(&str, &str)] = &[
-    ("aws-lc-rs", "a second crypto provider with a C toolchain; the owner chose ring"),
-    ("aws-lc-sys", "the C library behind aws-lc-rs, which needs a C toolchain on every platform"),
+    ("ring", "a second crypto provider, without the post-quantum key exchange that aws-lc-rs offers"),
     ("native-tls", "a second TLS backend that bypasses the pinned rustls configuration"),
     ("hyper-tls", "the native TLS connector of hyper, a second TLS backend"),
     ("tokio-native-tls", "the native TLS adapter of tokio, a second TLS backend"),
@@ -922,23 +923,28 @@ const FORBIDDEN_TLS_STACKS: &[(&str, &str)] = &[
     ("openssl-sys", "the bindings to the system OpenSSL: absent on Windows and a supply-chain surface of its own"),
 ];
 
+/// The one package that may name `ring` in the lock. Its feature `alloc` holds `ring?/alloc`, and Cargo writes the package of
+/// such a conditional feature into the lock although nothing turns it on, so nothing builds it (`cargo tree --target all -i ring`
+/// prints nothing). The provider itself reaches a build only through `rustls`, which then depends on `ring` in the lock too.
+const RING_LEFTOVER: &str = "rustls-webpki";
+
 /// What is wrong with the TLS stacks of a lock, one sentence each: every forbidden package that exists in `graph`,
-/// naming the packages that depend on it, and a graph in which `rustls` is absent or does not depend on `ring` (the one
-/// stack must be there, and it must be ring).
+/// naming the packages that depend on it (except `ring` with [`RING_LEFTOVER`] as its only parent), and a graph in which
+/// `rustls` is absent or does not depend on `aws-lc-rs` (the one stack must be there, and it must be aws-lc-rs).
 fn tls_stack_problems(graph: &Graph) -> Vec<String> {
     let mut problems = Vec::new();
     for (name, why) in FORBIDDEN_TLS_STACKS {
-        if graph.contains_key(*name) {
+        let parents = parents_of(graph, name);
+        if graph.contains_key(*name) && !(*name == "ring" && parents == set(&[RING_LEFTOVER])) {
             problems.push(format!(
-                "{name} is in the lock (parents: {:?}) and the lock must hold one TLS stack, rustls with ring: {why}",
-                parents_of(graph, name)
+                "{name} is in the lock (parents: {parents:?}) and the lock must hold one TLS stack, rustls with aws-lc-rs: {why}"
             ));
         }
     }
     match graph.get("rustls") {
         None => problems.push("rustls is not in the lock: the one TLS stack is missing".to_owned()),
-        Some(dependencies) if !dependencies.contains("ring") => {
-            problems.push("rustls does not depend on ring: the one TLS stack must use the ring provider".to_owned());
+        Some(dependencies) if !dependencies.contains("aws-lc-rs") => {
+            problems.push("rustls does not depend on aws-lc-rs: the one TLS stack must use the aws-lc-rs provider".to_owned());
         }
         Some(_) => {}
     }
@@ -946,9 +952,39 @@ fn tls_stack_problems(graph: &Graph) -> Vec<String> {
 }
 
 #[test]
-fn the_lock_has_one_tls_stack_rustls_with_ring() {
+fn the_lock_has_one_tls_stack_rustls_with_aws_lc_rs() {
     let problems = tls_stack_problems(&lock_graph());
     assert!(problems.is_empty(), "the TLS stack of the lock changed:\n  {}", problems.join("\n  "));
+}
+
+/// The line of `.cargo/config.toml` that makes the build script of `aws-lc-sys` compile the library of the crate. Without it
+/// the script links an installed AWS-LC when it finds one; `force` keeps the environment from changing it.
+const NO_SYSTEM_AWS_LC: &str = r#"AWS_LC_SYS_USE_SYSTEM = { value = "0", force = true }"#;
+
+/// Whether the `[env]` table of a Cargo configuration holds [`NO_SYSTEM_AWS_LC`].
+fn builds_aws_lc_from_the_lock(config: &str) -> bool {
+    config
+        .lines()
+        .map(str::trim)
+        .skip_while(|line| *line != "[env]")
+        .skip(1)
+        .take_while(|line| !line.starts_with('['))
+        .any(|line| line == NO_SYSTEM_AWS_LC)
+}
+
+#[test]
+fn no_build_links_an_installed_aws_lc() {
+    let config = read(".cargo/config.toml");
+    assert!(builds_aws_lc_from_the_lock(&config), "the [env] table of .cargo/config.toml must hold: {NO_SYSTEM_AWS_LC}");
+
+    for bad in [
+        config.replace(NO_SYSTEM_AWS_LC, ""),
+        config.replace(NO_SYSTEM_AWS_LC, r#"AWS_LC_SYS_USE_SYSTEM = "0""#),
+        config.replace(NO_SYSTEM_AWS_LC, &format!("# {NO_SYSTEM_AWS_LC}")),
+        config.replace("[env]", "[other]"),
+    ] {
+        assert!(!builds_aws_lc_from_the_lock(&bad), "accepted:\n{bad}");
+    }
 }
 
 fn is_denied(name: &str) -> bool {
@@ -1887,8 +1923,8 @@ fn closure_guard_reports_a_stale_exception() {
 fn tls_guard_reports_a_second_tls_stack() {
     let graph = parse_lock(&toy_lock(&[
         ("app", &["rustls", "native-tls", "openssl"]),
-        ("rustls", &["ring"]),
-        ("ring", &[]),
+        ("rustls", &["aws-lc-rs"]),
+        ("aws-lc-rs", &[]),
         ("native-tls", &["openssl"]),
         ("openssl", &[]),
     ]));
@@ -1904,7 +1940,8 @@ fn tls_guard_reports_a_second_tls_stack() {
 fn tls_guard_names_the_parent_of_the_forbidden_crate() {
     let graph = parse_lock(&toy_lock(&[
         ("app", &["rustls"]),
-        ("rustls", &["ring", "aws-lc-rs"]),
+        ("rustls", &["aws-lc-rs", "ring", "rustls-webpki"]),
+        ("rustls-webpki", &["aws-lc-rs", "ring"]),
         ("ring", &[]),
         ("aws-lc-rs", &[]),
     ]));
@@ -1912,8 +1949,26 @@ fn tls_guard_names_the_parent_of_the_forbidden_crate() {
     let problems = tls_stack_problems(&graph);
 
     assert_eq!(problems.len(), 1, "{problems:?}");
-    assert!(problems[0].starts_with("aws-lc-rs is in the lock"), "{problems:?}");
-    assert!(problems[0].contains(r#"{"rustls"}"#), "the parent is not named: {problems:?}");
+    assert!(problems[0].starts_with("ring is in the lock"), "{problems:?}");
+    assert!(problems[0].contains(r#"{"rustls", "rustls-webpki"}"#), "the parents are not named: {problems:?}");
+}
+
+#[test]
+fn tls_guard_accepts_the_leftover_of_a_conditional_feature_only() {
+    // What Cargo writes for `ring?/alloc` of rustls-webpki: the package is named there and nowhere else.
+    let leftover = parse_lock(&toy_lock(&[
+        ("app", &["rustls"]),
+        ("rustls", &["aws-lc-rs", "rustls-webpki"]),
+        ("rustls-webpki", &["aws-lc-rs", "ring"]),
+        ("ring", &[]),
+        ("aws-lc-rs", &[]),
+    ]));
+    assert_eq!(tls_stack_problems(&leftover), Vec::<String>::new());
+
+    let used = parse_lock(&toy_lock(&[("app", &["ring", "rustls"]), ("rustls", &["aws-lc-rs"]), ("ring", &[]), ("aws-lc-rs", &[])]));
+    let problems = tls_stack_problems(&used);
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(problems[0].starts_with("ring is in the lock"), "{problems:?}");
 }
 
 #[test]
@@ -1921,8 +1976,8 @@ fn tls_guard_matches_whole_names_only() {
     // `openssl-probe` finds certificate paths and is linked today; it is not the system OpenSSL.
     let graph = parse_lock(&toy_lock(&[
         ("app", &["rustls", "openssl-probe"]),
-        ("rustls", &["ring"]),
-        ("ring", &[]),
+        ("rustls", &["aws-lc-rs"]),
+        ("aws-lc-rs", &[]),
         ("openssl-probe", &[]),
     ]));
 
@@ -1930,12 +1985,12 @@ fn tls_guard_matches_whole_names_only() {
 }
 
 #[test]
-fn tls_guard_reports_a_rustls_without_ring() {
-    let without_ring = parse_lock(&toy_lock(&[("app", &["rustls"]), ("rustls", &[])]));
-    let problems = tls_stack_problems(&without_ring);
-    assert_eq!(problems, ["rustls does not depend on ring: the one TLS stack must use the ring provider".to_owned()]);
+fn tls_guard_reports_a_rustls_without_aws_lc_rs() {
+    let without_provider = parse_lock(&toy_lock(&[("app", &["rustls"]), ("rustls", &[])]));
+    let problems = tls_stack_problems(&without_provider);
+    assert_eq!(problems, ["rustls does not depend on aws-lc-rs: the one TLS stack must use the aws-lc-rs provider".to_owned()]);
 
-    let no_rustls = parse_lock(&toy_lock(&[("app", &["ring"]), ("ring", &[])]));
+    let no_rustls = parse_lock(&toy_lock(&[("app", &["aws-lc-rs"]), ("aws-lc-rs", &[])]));
     let problems = tls_stack_problems(&no_rustls);
     assert_eq!(problems, ["rustls is not in the lock: the one TLS stack is missing".to_owned()]);
 }
