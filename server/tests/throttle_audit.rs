@@ -845,7 +845,7 @@ async fn throttle_a_step_up_with_the_password_makes_an_old_session_fresh() {
     f.clock.advance(6 * 60);
     assert!(!f.sessions.step_up_fresh(&session, f.clock.unix()), "older than the window");
     let lines = f.lines().len();
-    f.signin.step_up_password(&mut session, PASSWORD, ADDR).await.expect("step-up");
+    f.signin.step_up_password(&mut session, PASSWORD, &f.code("alice"), ADDR).await.expect("step-up");
     assert!(f.sessions.step_up_fresh(&session, f.clock.unix()));
     assert_eq!(session.last_auth, f.clock.unix());
     assert!(session.last_auth > signed_at);
@@ -867,7 +867,7 @@ async fn throttle_a_wrong_step_up_changes_nothing_and_counts_on_both_keys() {
     f.clock.advance(6 * 60);
     let before = session.clone();
     let lines = f.lines().len();
-    let outcome = f.signin.step_up_password(&mut session, WRONG, ADDR).await;
+    let outcome = f.signin.step_up_password(&mut session, WRONG, &f.code("alice"), ADDR).await;
     assert_eq!(outcome.expect_err("wrong"), SignInError::Invalid);
     assert_eq!(session, before, "the session is as it was");
     assert!(!f.sessions.step_up_fresh(&session, f.clock.unix()));
@@ -880,6 +880,36 @@ async fn throttle_a_wrong_step_up_changes_nothing_and_counts_on_both_keys() {
 }
 
 #[tokio::test]
+async fn throttle_a_step_up_with_a_code_that_is_not_good_is_one_failure_like_a_wrong_password() {
+    let f = fixture("th-stepup-code");
+    let alice = f.person("alice").await;
+    let used = f.code("alice");
+    let mut session = signed_in(&f, "alice").await;
+    let before = session.clone();
+    for (n, (what, code)) in
+        [("the code of the sign-in again", used), ("a wrong code", f.wrong_code("alice")), ("a malformed code", "12345".to_owned())].into_iter().enumerate()
+    {
+        let lines = f.lines().len();
+        let outcome = f.signin.step_up_password(&mut session, PASSWORD, &code, ADDR).await;
+        assert_eq!(outcome.expect_err(what), SignInError::Invalid, "{what}");
+        assert_eq!(session, before, "{what}: the session is as it was");
+        let counted = i64::try_from(n).expect("small") + 1;
+        assert_eq!((f.failures(&account_key("alice")), f.failures(&address_key(ADDR))), (counted, counted), "{what}");
+        let new: Vec<Value> = f.lines()[lines..].to_vec();
+        assert_eq!(new.len(), 1, "{what}");
+        assert_eq!((new[0]["action"].as_str(), new[0]["detail"]["step"].as_str()), (Some("signin.fail"), Some("step_up")), "{what}");
+        assert_eq!(new[0]["detail"]["reason"], "invalid", "{what}: the line does not say which part was wrong");
+        assert_eq!(new[0]["target"], alice.get().to_string());
+    }
+    // A wrong password is refused before the code is looked at, so the code still works, and then works once.
+    f.clock.advance(30);
+    let code = f.code("alice");
+    f.signin.step_up_password(&mut session, WRONG, &code, ADDR).await.expect_err("wrong password");
+    f.signin.step_up_password(&mut session, PASSWORD, &code, ADDR).await.expect("the code was not used up");
+    f.signin.step_up_password(&mut session, PASSWORD, &code, ADDR).await.expect_err("and it works once");
+}
+
+#[tokio::test]
 async fn throttle_a_session_that_was_not_made_with_a_password_cannot_step_up_with_one() {
     let f = fixture("th-stepup-method");
     let alice = f.person("alice").await;
@@ -887,7 +917,7 @@ async fn throttle_a_session_that_was_not_made_with_a_password_cannot_step_up_wit
     let derivations = f.gate.derivations();
     for method in [Method::Passkey, Method::Oidc] {
         let mut session = f.sessions.create(alice, method, f.clock.unix(), DEVICE, Some(ADDR)).expect("session").session;
-        let outcome = f.signin.step_up_password(&mut session, PASSWORD, ADDR).await;
+        let outcome = f.signin.step_up_password(&mut session, PASSWORD, &f.code("alice"), ADDR).await;
         assert_eq!(outcome.expect_err("not a password session"), SignInError::Invalid);
     }
     assert_eq!(f.gate.derivations(), derivations, "nothing was derived");
@@ -901,11 +931,11 @@ async fn throttle_the_step_up_is_throttled_like_the_first_step() {
     f.person("alice").await;
     let mut session = signed_in(&f, "alice").await;
     for _ in 0..5 {
-        f.signin.step_up_password(&mut session, WRONG, ADDR).await.expect_err("wrong");
+        f.signin.step_up_password(&mut session, WRONG, &f.code("alice"), ADDR).await.expect_err("wrong");
     }
     assert_eq!((f.count("signin.fail"), f.count("signin.locked")), (4, 1));
     let derivations = f.gate.derivations();
-    let outcome = f.signin.step_up_password(&mut session, PASSWORD, ADDR).await;
+    let outcome = f.signin.step_up_password(&mut session, PASSWORD, &f.code("alice"), ADDR).await;
     assert!(matches!(outcome, Err(SignInError::Throttled { .. })), "{outcome:?}");
     assert_eq!(f.gate.derivations(), derivations);
     // The lock is the one of the name, so the first step is refused too.
@@ -1156,11 +1186,11 @@ async fn throttle_every_audited_path_leaves_exactly_one_line_and_never_a_secret(
     f.signin.finish_totp(token.expose(), &f.wrong_code("alice"), ADDR, DEVICE).expect_err("wrong code");
     at = take(&f, "signin.fail totp", 1, at);
     f.clock.advance(6 * 60);
-    f.signin.step_up_password(&mut grant.session.session, WRONG, ADDR).await.expect_err("wrong");
+    f.signin.step_up_password(&mut grant.session.session, WRONG, &f.code("alice"), ADDR).await.expect_err("wrong");
     at = take(&f, "signin.fail step_up", 1, at);
 
     // session.step_up
-    f.signin.step_up_password(&mut grant.session.session, PASSWORD, ADDR).await.expect("step-up");
+    f.signin.step_up_password(&mut grant.session.session, PASSWORD, &f.code("alice"), ADDR).await.expect("step-up");
     at = take(&f, "session.step_up", 1, at);
 
     // The canary typed as a user name, and as a password.

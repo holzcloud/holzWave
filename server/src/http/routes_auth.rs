@@ -669,13 +669,15 @@ async fn step_up_begin_route(
     ))
 }
 
-/// The members of a step-up body: the password, or the credential (with the `prf` member the page sends beside it, which a
+/// The members of a step-up body: the password with the code of the authenticator, or the credential (with the `prf` member the page sends beside it, which a
 /// step-up has no use for).
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct StepUpBody {
     #[serde(default)]
     password: Option<serde_json::Value>,
+    #[serde(default)]
+    code: Option<serde_json::Value>,
     #[serde(default)]
     credential: Option<serde_json::Value>,
     #[serde(default)]
@@ -684,24 +686,44 @@ struct StepUpBody {
 
 /// The one form of a step-up body.
 enum StepUpForm {
-    Password(Zeroizing<String>),
+    Password {
+        password: Zeroizing<String>,
+        code: Zeroizing<String>,
+    },
     Passkey(serde_json::Value),
 }
 
 fn step_up_form(body: StepUpBody) -> Result<StepUpForm, ApiError> {
-    match (body.password, body.credential, body.prf) {
-        (Some(serde_json::Value::String(text)), None, None) => {
-            Ok(StepUpForm::Password(Zeroizing::new(text)))
+    match (body.password, body.code, body.credential, body.prf) {
+        (None, None, Some(credential), _) => Ok(StepUpForm::Passkey(credential)),
+        (None, None, None, _) | (_, _, Some(_), _) | (_, _, _, Some(_)) => {
+            Err(ApiError::BadRequest { field: None })
         }
-        (Some(_), None, None) => Err(ApiError::BadRequest {
-            field: Some("password"),
-        }),
-        (None, Some(credential), _) => Ok(StepUpForm::Passkey(credential)),
-        _ => Err(ApiError::BadRequest { field: None }),
+        (password, code, None, None) => {
+            // Both are wiped when one of them is refused.
+            let password = text_member(password);
+            let code = text_member(code);
+            Ok(StepUpForm::Password {
+                password: password.ok_or(ApiError::BadRequest {
+                    field: Some("password"),
+                })?,
+                code: code.ok_or(ApiError::BadRequest {
+                    field: Some("code"),
+                })?,
+            })
+        }
     }
 }
 
-/// `POST /auth/step-up`: proves again, with the password or with a passkey, that the person is there. It moves the time of the
+/// The text of a secret member, in a string that is wiped. `None` when it is missing or no text.
+fn text_member(value: Option<serde_json::Value>) -> Option<Zeroizing<String>> {
+    match value {
+        Some(serde_json::Value::String(text)) => Some(Zeroizing::new(text)),
+        _ => None,
+    }
+}
+
+/// `POST /auth/step-up`: proves again, with the password and a code or with a passkey, that the person is there. It moves the time of the
 /// last sign-in and nothing else: the idle and the absolute end of the session stay where they were. A form of a method that
 /// is off does not exist.
 async fn step_up_route(
@@ -715,13 +737,13 @@ async fn step_up_route(
     let addr = authed.client;
     let mut cookies_out = Vec::new();
     match step_up_form(body)? {
-        StepUpForm::Password(password) => {
+        StepUpForm::Password { password, code } => {
             if !services.app.auth.password_totp {
                 return Err(ApiError::NotFound.into());
             }
             services
                 .signin
-                .step_up_password(&mut session, &password, addr)
+                .step_up_password(&mut session, &password, &code, addr)
                 .await?;
         }
         StepUpForm::Passkey(credential) => {

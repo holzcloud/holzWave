@@ -376,7 +376,9 @@ async fn trigger(action: &str) -> (Vec<Row>, Vec<String>) {
             env.eventually("a lock line for each person", || env.lock_lines() == 2).await;
         }
         "session.step_up" => {
-            let r = env.api(&w.bob_session, "POST", "/auth/step-up", Some(&json!({"password": w.bob.password}))).await;
+            env.advance(unlock_env::CODE_STEP);
+            let code = holzwave_server::auth::totp::code_at(&w.bob.secret, env.now()).expect("a code").to_string();
+            let r = env.api(&w.bob_session, "POST", "/auth/step-up", Some(&json!({"password": w.bob.password, "code": code}))).await;
             assert_eq!(r.status, 200, "{}", r.text());
         }
         "account.create" => {

@@ -1528,7 +1528,7 @@ async fn gates_every_change_needs_a_recent_sign_in_and_changes_nothing_without_o
     assert_eq!(env.me.pending_count(), 0);
     assert!(env.audit_lines().is_empty(), "no audit line at all: {:?}", env.audit_lines());
     // After a step-up the same call goes through.
-    let step_up = env.send(env.post_json("/auth/step-up", &json!({"password": PASSWORD}), &bob)).await;
+    let step_up = env.send(env.post_json("/auth/step-up", &json!({"password": PASSWORD, "code": env.code("bob")}), &bob)).await;
     assert_eq!(step_up.status, 200, "{}", step_up.text());
     let fresh = Signed { session: env.store.read(|tx| tx.session_get(&bob.session.id_hash)).expect("read").expect("row"), ..bob };
     let again = env.send(env.post_json("/api/me/recovery", &json!({}), &fresh)).await;
@@ -2042,7 +2042,7 @@ async fn gates_an_old_sign_in_needs_a_step_up_first_and_then_the_same_call_works
     assert!(env.secrets.calls().is_empty() && env.observer.ended().is_empty());
     assert_eq!(env.send(env.get_as("/api/admin/accounts", &alice)).await.status, 200, "a read needs no recent sign-in");
 
-    let step_up = env.send(env.post_json("/auth/step-up", &json!({"password": PASSWORD}), &alice)).await;
+    let step_up = env.send(env.post_json("/auth/step-up", &json!({"password": PASSWORD, "code": env.code("alice")}), &alice)).await;
     assert_eq!(step_up.status, 200, "{}", step_up.text());
     assert_no_content(&admin_post(&env, &alice, bob, "unlock-signin").await, "after the step-up");
     println!("Step-up: 7 changes by an old sign-in 403 {{forbidden, step_up:true}} and nothing written; after /auth/step-up the same kind of call 204");

@@ -10,6 +10,7 @@ export const backends = ["ws"];
 export const backendNote = "the layer exists on the web backend only: http() throws on the Tauri backend";
 
 const PASSWORD = "hunter2 hunter2";
+const CODE = "482913";
 const ME = {
   account: { id: "acc1", username: "holz", display_name: "Holz", role: "admin" },
   oidc: null,
@@ -27,6 +28,12 @@ export default async function ({ page, url, errors }) {
   await installAuthenticator(page);
   const layer = () => page.getByRole("dialog", { name: "Confirm it is you" });
   const pw = () => page.locator("#web-step-field");
+  const code = () => page.locator("#web-step-code");
+  const both = async (password, digits = CODE) => {
+    await pw().fill(password);
+    await code().fill(digits);
+  };
+  const values = async () => [await pw().inputValue(), await code().inputValue()];
   /** Start a change through `withStepUp`; the promise stays pending in the page under `window[slot]`. */
   const start = (path, slot = "__done", method = "PUT") =>
     page.evaluate(
@@ -66,30 +73,42 @@ export default async function ({ page, url, errors }) {
     await layer().waitFor();
     assert.equal(await focusedName(page), "Password", "the password field has the focus");
     assert.equal(await page.locator(".web-step .set-title").textContent(), "Confirm it is you");
-    assert.equal(await page.locator(".web-step .web-lead").textContent(), "Signed in as holz. Enter your password to make this change.");
+    assert.equal(await page.locator(".web-step .web-lead").textContent(), "Signed in as holz. Enter your password and the code of your authenticator app to make this change.");
     assert.equal(await page.locator(".web-step .web-lead b").textContent(), "holz", "the account name stands out in its own element");
     assert.equal(await pw().getAttribute("type"), "password");
     assert.equal(await pw().getAttribute("autocomplete"), "current-password");
+    assert.equal(await page.getByLabel("Code").getAttribute("id"), "web-step-code");
+    assert.equal(await code().getAttribute("autocomplete"), "one-time-code");
+    assert.equal(await code().getAttribute("inputmode"), "numeric");
+    assert.equal(await code().getAttribute("maxlength"), "12");
     assert.equal(await page.getByRole("button", { name: "Use a passkey" }).count(), 0, "no passkey button for an account without one");
     assert.equal(await page.getByRole("button", { name: "Cancel" }).count(), 1);
     assert.equal(server.count("PUT", "/api/me/passphrase"), 1, "one PUT before the proof");
     await page.keyboard.type(PASSWORD);
     await page.keyboard.press("Enter");
+    assert.equal(await focusedName(page), "Code", "Enter in the password moves to the empty code");
+    assert.equal(server.count("POST", "/auth/step-up"), 0, "and sends nothing");
+    await page.getByRole("button", { name: "Confirm" }).click();
+    assert.equal(await focusedName(page), "Code", "so does Confirm");
+    assert.equal(await pw().inputValue(), PASSWORD, "the password waits for the code");
+    assert.equal(server.count("POST", "/auth/step-up"), 0);
+    await page.keyboard.type("482 913");
+    await page.keyboard.press("Enter");
     await page.waitForFunction(() => document.querySelector(".web-step")?.getAttribute("aria-busy") === "true");
-    assert.equal(await pw().inputValue(), "", "the field is empty after the submit");
+    assert.deepEqual(await values(), ["", ""], "both fields are empty after the submit");
     assert.equal(await page.getByRole("button", { name: "Confirm…" }).count(), 1);
-    assert.deepEqual(await holdsSecret(page, [PASSWORD]), []);
+    assert.deepEqual(await holdsSecret(page, [PASSWORD, CODE, "482 913"]), []);
     const result = await outcome();
     assert.deepEqual(result, { ok: true, v: null }, "the promise resolves with the answer of the second PUT");
     await layer().waitFor({ state: "detached" });
     assert.equal(server.count("PUT", "/api/me/passphrase"), 2, "exactly two PUTs");
     assert.equal(server.count("POST", "/auth/step-up"), 1);
-    assert.deepEqual(server.requests("POST", "/auth/step-up")[0].json, { password: PASSWORD });
+    assert.deepEqual(server.requests("POST", "/auth/step-up")[0].json, { password: PASSWORD, code: CODE }, "the space of the code is not sent");
     assert.equal(await page.evaluate(() => document.activeElement?.id), "opener", "the focus returns to the button that opened it");
-    assert.deepEqual(await holdsSecret(page, [PASSWORD]), []);
+    assert.deepEqual(await holdsSecret(page, [PASSWORD, CODE]), []);
     clean(server, "happy path");
     const log = server.log.filter((l) => l.path !== "/api/session" || l.method !== "GET");
-    console.log(`Step-up: ${log.map((l) => `${l.method} ${l.path}${l.method === "POST" && l.path === "/auth/step-up" ? ` {"password":"<${l.json.password.length} characters>"}` : ""}`).join(" -> ")}`);
+    console.log(`Step-up: ${log.map((l) => `${l.method} ${l.path}${l.method === "POST" && l.path === "/auth/step-up" ? ` {"password":"<${l.json.password.length} characters>","code":"<${l.json.code.length} characters>"}` : ""}`).join(" -> ")}`);
   }
 
   // ---- Escape cancels: StepUpCancelled and nothing more is sent -----------------------------------------------------------
@@ -98,7 +117,7 @@ export default async function ({ page, url, errors }) {
     await opener();
     await start("/api/me/passphrase");
     await layer().waitFor();
-    await page.keyboard.type("not sent");
+    await both("not sent", "111222");
     await page.keyboard.press("Escape");
     await layer().waitFor({ state: "detached" });
     assert.deepEqual(await outcome(), { ok: false, name: "StepUpCancelled", status: null });
@@ -112,11 +131,11 @@ export default async function ({ page, url, errors }) {
     assert.equal((await outcome("__done2")).name, "StepUpCancelled");
     assert.equal(server.count("POST", "/auth/step-up"), 0);
     assert.equal(server.count("PUT", "/api/me/passphrase"), 2, "each start sent one PUT and no more");
-    assert.deepEqual(await holdsSecret(page, ["not sent"]), []);
+    assert.deepEqual(await holdsSecret(page, ["not sent", "111222"]), []);
     clean(server, "cancel");
   }
 
-  // ---- a wrong password keeps the layer with the sentence; a right one finishes it ---------------------------------------
+  // ---- a wrong password or code keeps the layer with the sentence; a right one finishes it ---------------------------------------
   {
     const server = await open([
       me(),
@@ -129,24 +148,29 @@ export default async function ({ page, url, errors }) {
     ]);
     await start("/api/me/passphrase");
     await layer().waitFor();
-    await pw().fill("wrong");
+    await both("wrong", "333444");
     await page.keyboard.press("Enter");
     await page.waitForFunction(() => document.querySelector("#web-step-error")?.textContent !== "");
     assert.equal(await page.locator("#web-step-error").textContent(), "Sign-in failed. Check your details or ask an admin.");
-    assert.equal(await pw().inputValue(), "", "nothing is put back");
-    assert.equal(await pw().getAttribute("aria-invalid"), "true");
+    assert.deepEqual(await values(), ["", ""], "nothing is put back");
+    assert.deepEqual(await holdsSecret(page, ["wrong", "333444"]), [], "neither secret is in the page after a refusal");
+    for (const field of [pw(), code()]) {
+      assert.equal(await field.getAttribute("aria-invalid"), "true");
+      assert.equal(await field.getAttribute("aria-describedby"), "web-step-error");
+    }
     assert.equal(await focusedName(page), "Password");
     assert.equal(await layer().count(), 1);
-    await pw().fill("wrong again");
+    await both("wrong again", "555666");
     await page.getByRole("button", { name: "Confirm" }).click();
     await page.waitForFunction(() => document.querySelector("#web-step-error")?.textContent.startsWith("Too many"));
     assert.equal(await page.locator("#web-step-error").textContent(), "Too many attempts. Try again in 40 seconds.");
-    await pw().fill(PASSWORD);
+    assert.deepEqual(await values(), ["", ""]);
+    await both(PASSWORD);
     await page.keyboard.press("Enter");
     assert.equal((await outcome()).ok, true);
     assert.equal(server.count("PUT", "/api/me/passphrase"), 2, "the change was repeated once, after the proof");
     assert.equal(server.count("POST", "/auth/step-up"), 3);
-    assert.deepEqual(await holdsSecret(page, ["wrong", PASSWORD]), []);
+    assert.deepEqual(await holdsSecret(page, ["wrong", PASSWORD, CODE, "333444", "555666"]), []);
     clean(server, "wrong password");
   }
 
@@ -155,7 +179,7 @@ export default async function ({ page, url, errors }) {
     const server = await open([me(), { method: "PUT", path: "/api/me/passphrase", answers: [STEP, STEP, STEP] }, { method: "POST", path: "/auth/step-up", body: { step_up: 300 } }]);
     await start("/api/me/passphrase");
     await layer().waitFor();
-    await pw().fill(PASSWORD);
+    await both(PASSWORD);
     await page.keyboard.press("Enter");
     assert.deepEqual(await outcome(), { ok: false, name: "HttpError", status: 403 });
     assert.equal(server.count("PUT", "/api/me/passphrase"), 2, "the retry is made exactly once");
@@ -195,7 +219,7 @@ export default async function ({ page, url, errors }) {
     await page.waitForTimeout(300);
     assert.equal(await layer().count(), 1, "one layer");
     assert.equal(server.count("GET", "/api/me"), 1, "the account was asked once");
-    await pw().fill(PASSWORD);
+    await both(PASSWORD);
     await page.keyboard.press("Enter");
     assert.equal((await outcome("__one")).ok, true);
     assert.equal((await outcome("__two")).ok, true);
@@ -216,13 +240,13 @@ export default async function ({ page, url, errors }) {
     assert.equal(await focusedName(page), "Password", "the password is first");
     const key = page.getByRole("button", { name: "Use a passkey" });
     assert.equal(await key.count(), 1);
-    // Tab order: Password, Cancel, Confirm, Use a passkey.
+    // Tab order: Password, Code, Cancel, Confirm, Use a passkey.
     const order = [];
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 5; i++) {
       order.push(await focusedName(page));
       await page.keyboard.press("Tab");
     }
-    assert.deepEqual(order, ["Password", "Cancel", "Confirm", "Use a passkey"]);
+    assert.deepEqual(order, ["Password", "Code", "Cancel", "Confirm", "Use a passkey"]);
     await key.click();
     assert.equal((await outcome()).ok, true);
     assert.deepEqual(server.requests("POST", "/auth/step-up/begin")[0].json, {});
@@ -246,6 +270,7 @@ export default async function ({ page, url, errors }) {
     await start("/api/me/passphrase");
     await layer().waitFor();
     assert.equal(await pw().count(), 0, "no password field without a password");
+    assert.equal(await code().count(), 0, "and no code field");
     assert.equal(await page.locator(".web-step .web-lead").textContent(), "Signed in as holz. Use your passkey to make this change.");
     assert.equal(await focusedName(page), "Use a passkey");
     await page.getByRole("button", { name: "Use a passkey" }).click();

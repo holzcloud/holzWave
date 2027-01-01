@@ -4,7 +4,8 @@
 // the server answers that a recent sign-in is needed, it shows one layer, sends the proof and repeats the change exactly
 // once. A cancel sends nothing more and rejects with `StepUpCancelled`. Callers that need it at the same time share one layer.
 //
-// The password is read from its field once, the field is emptied at every submit, and nothing is ever put back. The only
+// An account with a password confirms with the password and the code of its authenticator app. Both are read from their fields
+// once, both fields are emptied at every submit, and nothing is ever put back. The only
 // request function is `http` of the bridge. Every server string (the account name, the provider's name) is put in with
 // `textContent`; the provider link is a path built from an id that passed a strict pattern, and a hostile id gives no link.
 import { http } from "./bridge.js";
@@ -83,6 +84,7 @@ async function build(opener: HTMLElement | null, resolve: () => void, reject: (e
 
   const lead = el("p", "web-lead", box);
   let input: HTMLInputElement | null = null;
+  let codeInput: HTMLInputElement | null = null;
   const line = el("p", "web-err", box);
   line.id = "web-step-error";
   line.setAttribute("role", "alert");
@@ -109,6 +111,18 @@ async function build(opener: HTMLElement | null, resolve: () => void, reject: (e
     input.type = "password";
     input.autocomplete = "current-password";
     input.spellcheck = false;
+    const second = el("div", "web-field");
+    field.after(second);
+    const codeLabel = el("label", "label web-label", second);
+    codeLabel.htmlFor = "web-step-code";
+    codeLabel.textContent = "Code";
+    codeInput = el("input", "web-input", second);
+    codeInput.id = "web-step-code";
+    codeInput.type = "text";
+    codeInput.autocomplete = "one-time-code";
+    codeInput.inputMode = "numeric";
+    codeInput.maxLength = 12;
+    codeInput.spellcheck = false;
   }
 
   const actions = el("div", "dlg-actions", box);
@@ -137,48 +151,62 @@ async function build(opener: HTMLElement | null, resolve: () => void, reject: (e
     passkeyButton.textContent = "Use a passkey";
   }
 
+  const fields = (): HTMLInputElement[] => [input, codeInput].filter((f) => f !== null);
+  const empty = (): void => {
+    for (const f of fields()) f.value = "";
+  };
   let busy = false;
   const working = (on: boolean): void => {
     busy = on;
     if (on) box.setAttribute("aria-busy", "true");
     else box.removeAttribute("aria-busy");
-    if (input) input.readOnly = on;
+    for (const f of fields()) f.readOnly = on;
     if (hasPassword && confirmButton) confirmButton.textContent = on ? "Confirm…" : "Confirm";
   };
   const fail = (text: string): void => {
     line.textContent = text;
-    if (input) {
-      input.setAttribute("aria-invalid", "true");
-      input.setAttribute("aria-describedby", "web-step-error");
-      input.focus();
+    // The sentence does not say which of the two was wrong, so both are marked and both are asked for again.
+    empty();
+    for (const f of fields()) {
+      f.setAttribute("aria-invalid", "true");
+      f.setAttribute("aria-describedby", "web-step-error");
     }
+    input?.focus();
   };
   const clearError = (): void => {
     line.textContent = "";
-    input?.removeAttribute("aria-invalid");
-    input?.removeAttribute("aria-describedby");
+    for (const f of fields()) {
+      f.removeAttribute("aria-invalid");
+      f.removeAttribute("aria-describedby");
+    }
   };
   const done = (): void => {
-    if (input) input.value = "";
+    empty();
     layer.close();
     resolve();
   };
   cancel = (): void => {
-    if (input) input.value = "";
+    empty();
     layer.close();
     reject(new StepUpCancelled());
   };
 
+  /** `Confirm`, and `Enter` in a field: sends nothing while a field is empty, and moves to that field. */
   async function submitPassword(): Promise<void> {
-    if (busy || input === null) return;
+    if (busy || input === null || codeInput === null) return;
     const secret = input.value;
-    if (secret === "") return;
-    // Read once, now; the field is empty before the request goes out.
-    input.value = "";
+    // An app shows the code in two groups, and a copy of it may keep the space.
+    const code = codeInput.value.replace(/\s+/g, "");
+    if (secret === "" || code === "") {
+      (secret === "" ? input : codeInput).focus();
+      return;
+    }
+    // Read once, now; the fields are empty before the request goes out.
+    empty();
     working(true);
     clearError();
     try {
-      await http("POST", "/auth/step-up", { password: secret });
+      await http("POST", "/auth/step-up", { password: secret, code });
     } catch (e) {
       working(false);
       const { status, body } = failureOf(e);

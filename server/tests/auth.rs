@@ -1193,7 +1193,7 @@ async fn step_up_by_password_after_the_window_gives_a_fresh_window() {
     let who = env.password_sign_in("alice").await;
     env.clock.advance(301);
     assert_eq!(page_view(&env, &who).await["step_up"], 0, "the sign-in is older than the window");
-    let response = step_up(&env, &json!({"password": PASSWORD}), &who).await;
+    let response = step_up(&env, &json!({"password": PASSWORD, "code": env.code("alice")}), &who).await;
     assert_eq!(response.status, 200, "{}", response.text());
     assert_eq!(response.json(), json!({"step_up": 300}));
     assert_eq!(response.header("cache-control").as_deref(), Some("no-store"));
@@ -1211,7 +1211,7 @@ async fn a_step_up_never_extends_the_session() {
     let before = page_view(&env, &who).await;
     let row_before = env.sessions.lookup(&who.cookie, env.clock.unix()).expect("alive");
     env.clock.advance(10);
-    let response = step_up(&env, &json!({"password": PASSWORD}), &who).await;
+    let response = step_up(&env, &json!({"password": PASSWORD, "code": env.code("alice")}), &who).await;
     assert_eq!(response.status, 200, "{}", response.text());
     let row_after = env.sessions.lookup(&who.cookie, env.clock.unix()).expect("alive");
     assert_eq!(row_after.absolute_expires, row_before.absolute_expires, "the absolute end did not move");
@@ -1228,15 +1228,45 @@ async fn a_wrong_password_at_step_up_is_401_and_counts_on_the_sign_in_throttle()
     let who = env.password_sign_in("alice").await;
     env.clock.advance(301);
     for n in 1..=5 {
-        let response = step_up(&env, &json!({"password": WRONG}), &who).await;
+        let response = step_up(&env, &json!({"password": WRONG, "code": env.code("alice")}), &who).await;
         assert_invalid(&response, &format!("wrong password {n}"));
     }
-    let locked = step_up(&env, &json!({"password": PASSWORD}), &who).await;
+    let locked = step_up(&env, &json!({"password": PASSWORD, "code": env.code("alice")}), &who).await;
     assert_eq!(locked.status, 429, "{}", locked.text());
     assert_eq!(locked.json()["code"], "throttled");
     assert!(locked.header("retry-after").is_some());
     assert_eq!(page_view(&env, &who).await["step_up"], 0, "the session did not step up");
     println!("Step-up: wrong password 401 x5, then 429 retry_seconds={}", locked.json()["retry_seconds"]);
+}
+
+#[tokio::test]
+async fn a_step_up_needs_the_password_and_the_code_and_does_not_say_which_was_wrong() {
+    let env = AuthEnv::all();
+    env.person("alice").await;
+    let used = env.code("alice");
+    let who = env.password_sign_in("alice").await;
+    let replayed = step_up(&env, &json!({"password": PASSWORD, "code": used}), &who).await;
+    env.clock.advance(301);
+    let code = env.code("alice");
+    let refusals = [
+        ("the code of the sign-in again", replayed),
+        ("a wrong code", step_up(&env, &json!({"password": PASSWORD, "code": env.wrong_code("alice")}), &who).await),
+        ("a malformed code", step_up(&env, &json!({"password": PASSWORD, "code": "12 45"}), &who).await),
+        ("a wrong password with the right code", step_up(&env, &json!({"password": WRONG, "code": code}), &who).await),
+    ];
+    for (what, response) in &refusals {
+        assert_invalid(response, what);
+        assert_eq!(fingerprint(response), fingerprint(&refusals[0].1), "{what} looks like the others");
+    }
+    assert_eq!(page_view(&env, &who).await["step_up"], 0, "the session is as it was");
+    assert_eq!(env.failures(&holzwave_server::auth::throttle::account_key("alice")), 4, "each refusal is one failure");
+    assert_eq!((env.count("signin.fail"), env.count("session.step_up")), (4, 0));
+    let text = env.audit_text();
+    assert!(!text.contains(&code) && !text.contains(PASSWORD), "no line holds a secret");
+    // The wrong password left the code alone.
+    let right = step_up(&env, &json!({"password": PASSWORD, "code": code}), &who).await;
+    assert_eq!(right.status, 200, "{}", right.text());
+    assert_eq!(page_view(&env, &who).await["step_up"], 300);
 }
 
 #[tokio::test]
@@ -1246,12 +1276,12 @@ async fn a_password_at_step_up_from_a_session_made_another_way_is_401() {
     let by_passkey = env.passkey_sign_in(&mut key, None).await;
     let who = env.signed_from(&by_passkey);
     env.clock.advance(301);
-    let response = step_up(&env, &json!({"password": PASSWORD}), &who).await;
+    let response = step_up(&env, &json!({"password": PASSWORD, "code": "482913"}), &who).await;
     assert_invalid(&response, "a passkey session with a password");
     let (_, callback, transaction) = env.oidc_begin().await;
     let sso = env.send(env.oidc_callback_request(&callback.code, &callback.state, Some(&transaction))).await;
     let sso = env.signed_from(&sso);
-    let response = step_up(&env, &json!({"password": PASSWORD}), &sso).await;
+    let response = step_up(&env, &json!({"password": PASSWORD, "code": "482913"}), &sso).await;
     assert_invalid(&response, "a single sign-on session with a password");
 }
 
@@ -1260,18 +1290,29 @@ async fn a_step_up_body_has_exactly_one_form() {
     let env = AuthEnv::all();
     env.person("alice").await;
     let who = signed(&env, "alice");
-    for (what, body) in [
-        ("both forms", json!({"password": PASSWORD, "credential": {"id": "x"}})),
-        ("neither form", json!({})),
-        ("an unknown member", json!({"password": PASSWORD, "extra": 1})),
-        ("a password that is a number", json!({"password": 5})),
-        ("an array", json!([PASSWORD])),
+    for (what, field, body) in [
+        ("both forms", None, json!({"password": PASSWORD, "code": env.code("alice"), "credential": {"id": "x"}})),
+        ("a password beside a credential", None, json!({"password": PASSWORD, "credential": {"id": "x"}})),
+        ("a code beside a credential", None, json!({"code": env.code("alice"), "credential": {"id": "x"}})),
+        ("a prf beside a password", None, json!({"password": PASSWORD, "code": env.code("alice"), "prf": "x"})),
+        ("neither form", None, json!({})),
+        ("an unknown member", None, json!({"password": PASSWORD, "code": env.code("alice"), "extra": 1})),
+        ("no code", Some("code"), json!({"password": PASSWORD})),
+        ("a code that is null", Some("code"), json!({"password": PASSWORD, "code": null})),
+        ("a code that is a number", Some("code"), json!({"password": PASSWORD, "code": 123_456})),
+        ("no password", Some("password"), json!({"code": env.code("alice")})),
+        ("a password that is a number", Some("password"), json!({"password": 5, "code": env.code("alice")})),
+        ("an array", None, json!([PASSWORD])),
     ] {
         let response = step_up(&env, &body, &who).await;
         assert_eq!(response.status, 400, "{what}: {}", response.text());
         assert_eq!(response.json()["code"], "bad_request", "{what}");
+        if let Some(field) = field {
+            assert_eq!(response.json()["field"], field, "{what}");
+        }
     }
-    let no_token = env.send(env.post("/auth/step-up", &json!({"password": PASSWORD})).set_cookies(&[(SESSION, &who.cookie)])).await;
+    assert_eq!(env.failures(&holzwave_server::auth::throttle::account_key("alice")), 0, "a body of the wrong form is no attempt");
+    let no_token = env.send(env.post("/auth/step-up", &json!({"password": PASSWORD, "code": env.code("alice")})).set_cookies(&[(SESSION, &who.cookie)])).await;
     assert_eq!(no_token.status, 403);
 }
 
@@ -1367,7 +1408,7 @@ async fn the_method_matrix_covers_logout_unlock_and_step_up() {
             ("/auth/logout", body(json!({})), true),
             ("/auth/unlock", body(json!({"passphrase": "p"})), true),
             ("/auth/step-up/begin", body(json!({})), methods.passkey),
-            ("/auth/step-up", body(json!({"password": "p"})), methods.password),
+            ("/auth/step-up", body(json!({"password": "p", "code": "482913"})), methods.password),
             ("/auth/step-up", body(json!({"credential": {"id": "x"}})), methods.passkey),
         ];
         let mut statuses = Vec::new();
@@ -1460,7 +1501,7 @@ const ROUTES: [(&str, &[&str], bool); 8] = [
     ("/auth/passkey/finish", &["credential", "prf"], false),
     ("/auth/logout", &[], true),
     ("/auth/unlock", &["passphrase", "recovery_code"], true),
-    ("/auth/step-up", &["password", "credential"], true),
+    ("/auth/step-up", &["password", "code", "credential"], true),
     ("/auth/step-up/begin", &[], true),
 ];
 
@@ -1503,7 +1544,8 @@ fn hostile_bodies(route: &str, members: &[&str]) -> Vec<(String, Vec<u8>, &'stat
             bodies.push(("a recovery code of 65 characters".into(), format!("{{\"recovery_code\":\"{}\"}}", "R".repeat(65)).into_bytes(), json_type));
         }
         "/auth/step-up" => {
-            bodies.push(("a password of 257 bytes".into(), format!("{{\"password\":\"{}\"}}", "p".repeat(257)).into_bytes(), json_type));
+            bodies.push(("a password of 257 bytes".into(), format!("{{\"password\":\"{}\",\"code\":\"482913\"}}", "p".repeat(257)).into_bytes(), json_type));
+            bodies.push(("a code without a password".into(), format!("{{\"code\":\"{MARKER}\"}}").into_bytes(), json_type));
             bodies.push(("a credential string".into(), format!("{{\"credential\":\"{MARKER}\"}}").into_bytes(), json_type));
         }
         _ => {}
@@ -1606,13 +1648,15 @@ async fn a_canary_in_every_input_appears_in_no_answer_header_or_audit_line() {
     let pending = set_cookie_value(&first, PENDING).expect("pending");
     note(&env.send(env.post("/auth/totp", &json!({"code": CANARY})).set_cookies(&[(PENDING, &pending)])).await);
     note(&env.send(env.post("/auth/totp", &json!({"code": env.code("alice")})).set_cookies(&[(PENDING, &CANARY.replace(' ', "-"))])).await);
-    // As the prf value, the credential, the passphrase, the recovery code, the step-up password.
+    // As the prf value, the credential, the passphrase, the recovery code, the step-up password and code.
     let (_, _, pending) = env.passkey_begin().await;
     note(&finish_passkey(&env, Some(&pending), json!({"id": CANARY}), Some(json!(CANARY))).await);
     note(&unlock(&env, &json!({"passphrase": CANARY}), &who).await);
     note(&unlock(&env, &json!({"recovery_code": CANARY}), &who).await);
-    note(&step_up(&env, &json!({"password": CANARY}), &who).await);
-    note(&step_up(&env, &json!({"password": format!("{CANARY}-wrong")}), &who).await);
+    note(&step_up(&env, &json!({"password": CANARY, "code": env.code("alice")}), &who).await);
+    note(&step_up(&env, &json!({"password": CANARY, "code": CANARY}), &who).await);
+    note(&step_up(&env, &json!({"password": format!("{CANARY}-wrong"), "code": CANARY}), &who).await);
+    env.clock.advance(31); // the step-up used this step's code
     // And as the real thing: the sign-in that succeeds with the canary as the password.
     let good = env.send(env.post("/auth/totp", &json!({"code": env.code("alice")})).set_cookies(&[(PENDING, &pending_of(&env).await)])).await;
     note(&good);

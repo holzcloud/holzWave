@@ -83,7 +83,7 @@ test("readStepUpMe_refuses_what_is_not_an_account_and_bounds_the_rest", () => {
 
 test("leadParts_names_the_account_and_the_way_to_confirm", () => {
   const password = leadParts([{ kind: "password" }]);
-  assert.equal(`${password.before}holz${password.after}`, "Signed in as holz. Enter your password to make this change.");
+  assert.equal(`${password.before}holz${password.after}`, "Signed in as holz. Enter your password and the code of your authenticator app to make this change.");
   const passkey = leadParts([{ kind: "passkey" }]);
   assert.equal(`${passkey.before}holz${passkey.after}`, "Signed in as holz. Use your passkey to make this change.");
   assert.equal(leadParts([{ kind: "passkey" }, { kind: "password" }]).after, password.after, "a password is the first thing asked");

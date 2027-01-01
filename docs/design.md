@@ -2664,15 +2664,17 @@ button does not return to the dialog). The palette entry `Sign out` ends this se
 **Confirm it is you.** Every change asks for a sign-in no older than five minutes. The page sends the change; when the answer
 says that a recent sign-in is needed, it shows this layer once and repeats the change after it. A layer above the dialog,
 with its own backdrop over the dialog, the same box as the other dialogs, centred, 24 rem wide. It shows the account name in
-mono in the sentence `Signed in as NAME. Enter your password to make this change.`, so that no other dialog can pass for it
-(an administrator sees the same box for an admin action). Then the field `Password` (`current-password`, focused), the buttons `Cancel` and `Confirm`
-(solid) and a text button `Use a passkey` when the account has a passkey. An account with neither a password nor a passkey has
+mono in the sentence `Signed in as NAME. Enter your password and the code of your authenticator app to make this change.`, so that no other dialog can pass for it
+(an administrator sees the same box for an admin action). Then the field `Password` (`current-password`, focused), under it the field `Code` (`one-time-code`, with
+`inputmode="numeric"`), the buttons `Cancel` and `Confirm` (solid) and a text button `Use a passkey` when the account has a passkey. Both fields are needed: `Confirm` with one of
+them empty sends nothing and puts the focus on the empty one, and `Enter` in `Password` with an empty `Code` moves to `Code`. An account with neither a password nor a passkey has
 `Sign in again with NAME` (the provider's name) in place of the field and `Confirm`; it leaves the page like a sign-in. A
-wrong password says the sentence of 6.28 rule 1 (a throttled one the sentence of rule 2). `Escape` is `Cancel`; the focus stays inside the layer and returns to the
+wrong password and a wrong code say the one sentence of 6.28 rule 1, which does not tell which of the two was wrong (a throttled try says the sentence of rule 2); every refusal empties both
+fields and puts the focus on `Password`. `Escape` is `Cancel`; the focus stays inside the layer and returns to the
 button that opened it. A confirmation does not extend the session. The layer asks once: after a confirmation the change is sent again one time,
 and a second refusal is the change's own, with no second layer. Two changes that need it at the same moment share one layer. The words follow the
 ways the account has: with a password and a passkey the layer is the one above (`Use a passkey` is the text button, last in the order of the keys:
-`Password`, `Cancel`, `Confirm`, `Use a passkey`); with a passkey and no password the sentence is `Signed in as NAME. Use your passkey to make this
+`Password`, `Code`, `Cancel`, `Confirm`, `Use a passkey`); with a passkey and no password the sentence is `Signed in as NAME. Use your passkey to make this
 change.`, there is no field and the solid button is `Use a passkey`; with a provider only the sentence is `Signed in as NAME. Sign in again to make this
 change.` and the link `Sign in again with NAME` is the solid button. A prompt of the browser that the person closed says nothing and leaves the layer
 as it was; a browser that fails says the sentence of 6.28 rule 1. An account with none of the three ways says `There is no way to confirm it here. Sign

@@ -33,7 +33,7 @@ await runTest("people", {}, async ({ harness, open }) => {
   equal(entriesOfMember.map((e) => e.label).join(" | "), "Make admin | Disable | Reset secrets | Delete", "the menu of an active member");
   check(entriesOfMember.every((e) => !e.held), "no entry of an active member is held back");
   await page.getByRole("menuitem", { name: "Make admin" }).click();
-  await confirmItsYou(page, admin.password);
+  await confirmItsYou(page, admin);
   await poll(async () => ((await personFacts(page, lena.username)).role === "admin" ? true : undefined), "the list shows lena as an administrator");
   const stepUps = ["the first action asked for the password"];
   // Within the step-up time the next action does not ask.

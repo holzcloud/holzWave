@@ -1011,7 +1011,9 @@ impl Rig {
             }
             ("POST", "/auth/step-up") => {
                 let (user, signed) = self.member().await;
-                let parts = self.page(Some(&signed), "POST", row.path, Some(&json!({"password": user.password})));
+                env.advance(unlock_env::CODE_STEP);
+                let code = real_process::totp_code(&user.secret, env.now());
+                let parts = self.page(Some(&signed), "POST", row.path, Some(&json!({"password": user.password, "code": code})));
                 plain(parts, 200, Watch { person: Some((user, signed)), ..Watch::default() })
             }
             ("POST", "/auth/step-up/begin") => {
@@ -1494,7 +1496,8 @@ fn routes_a_member_is_refused_on_every_administrator_row_and_a_stale_sign_in_is_
             assert_eq!(reply.status, 200, "{path} with an old sign-in: {}", reply.text());
         }
         // After a step-up the same kind of call is allowed.
-        let stepped = rig.send(&rig.page(Some(&rig.admin_first), "POST", "/auth/step-up", Some(&json!({"password": rig.admin.password})))).await;
+        let code = real_process::totp_code(&rig.admin.secret, rig.env.now());
+        let stepped = rig.send(&rig.page(Some(&rig.admin_first), "POST", "/auth/step-up", Some(&json!({"password": rig.admin.password, "code": code})))).await;
         assert_eq!(stepped.status, 200, "{}", stepped.text());
         let allowed = rig.send(&rig.page(Some(&rig.admin_first), "POST", &format!("/api/admin/accounts/{id}/unlock-signin"), Some(&json!({})))).await;
         assert_eq!(allowed.status, 204, "after the step-up: {}", allowed.text());
@@ -1638,7 +1641,9 @@ async fn admin_sweep_body() {
     assert!(own_view.iter().any(|f| f.canary == "content uploaded" && f.surface.contains("GET /files/")), "the sweep sees bob's upload in bob's download");
 
     // ---- A signs in freshly and calls every administrator route ----
-    let stepped = alice.client.call("POST", "/auth/step-up", Some(&json!({"password": alice.password}))).await;
+    // The code of the enrolment is used up; the server also takes the one after it.
+    let code = real_process::totp_code(&alice_enrolled.secret_bytes(), real_process::unix_now() + 30);
+    let stepped = alice.client.call("POST", "/auth/step-up", Some(&json!({"password": alice.password, "code": code}))).await;
     assert_eq!(stepped.status, 200, "{}", stepped.text());
     let rows = route_walk::table();
     let listed = alice.client.call("GET", "/api/admin/accounts", None).await;
@@ -1771,7 +1776,7 @@ async fn admin_sweep_body() {
     let layout_text = layout_a.to_string();
     assert!(sweep.scan_text("alice layout", &layout_text).is_empty(), "alice's layout holds nothing of bob's");
     assert_eq!(oks_with_b_pane, oks_with_b_pane.min(calls), "counted");
-    let _ = (&alice_enrolled, &carol);
+    let _ = &carol;
 
     // ---- the positive control: bob's canary placed in alice's own pane is found in alice's frames ----
     // The barrage may have closed or stopped her pane, so the control uses a fresh socket and its own focused pane.

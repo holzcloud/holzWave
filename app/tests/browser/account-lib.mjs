@@ -76,10 +76,14 @@ export const itemsOf = (page, id) =>
     return Array.from(document.querySelectorAll(`.account [data-group="${g}"] .acc-item`)).map((li) => Array.from(li.children).map(words).join(" | "));
   }, id);
 
-/** Confirm it is you, in the layer, with `password`. */
-export async function confirmWith(page, password) {
+/** The code `confirmWith` types when the caller names none. */
+export const STEP_CODE = "482913";
+
+/** Confirm it is you, in the layer, with `password` and the code of the authenticator app. */
+export async function confirmWith(page, password, code = STEP_CODE) {
   await layer(page).waitFor();
   await page.locator("#web-step-field").fill(password);
+  await page.locator("#web-step-code").fill(code);
   await page.keyboard.press("Enter");
   await layer(page).waitFor({ state: "detached" });
 }

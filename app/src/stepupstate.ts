@@ -65,7 +65,7 @@ export function providerPath(id: string): string | null {
 /** The sentence under the title: it names the account in the first words, so that no other dialog can pass for this layer. */
 export function leadParts(methods: readonly Method[]): { before: string; after: string } {
   const has = (k: Method["kind"]) => methods.some((m) => m.kind === k);
-  if (has("password")) return { before: "Signed in as ", after: ". Enter your password to make this change." };
+  if (has("password")) return { before: "Signed in as ", after: ". Enter your password and the code of your authenticator app to make this change." };
   if (has("passkey")) return { before: "Signed in as ", after: ". Use your passkey to make this change." };
   return { before: "Signed in as ", after: ". Sign in again to make this change." };
 }

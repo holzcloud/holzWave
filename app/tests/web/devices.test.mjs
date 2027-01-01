@@ -60,7 +60,7 @@ await runTest("devices", {}, async ({ harness, open }) => {
   // A sign-in that has grown old: the first press asks who the person is.
   await harness.backdate(admin.username);
   await dialog.getByRole("button", { name: "Approve" }).click();
-  await confirmItsYou(page, admin.password);
+  await confirmItsYou(page, admin);
   await poll(async () => ((await dialog.locator(".dev-status").innerText()).includes("Device approved.") ? true : undefined), "the dialog says Device approved.");
   equal((await dialog.locator(".dev-glyph").innerText()).trim(), "●", "the result has a second cue besides colour");
   equal(await dialog.getByRole("button").evaluateAll((b) => b.map((x) => x.textContent).join(" | ")), "Close", "after a result Close is all that is left");
@@ -382,7 +382,7 @@ await runTest("devices", {}, async ({ harness, open }) => {
     equal(await target.count(), 1, "one device of that person is left");
     await target.getByRole("button").click();
     await target.getByRole("button").click();
-    await confirmItsYou(adminPage, admin.password);
+    await confirmItsYou(adminPage, admin);
     await poll(async () => ((await again.locator('[data-group="devices"] .dev-row').count()) === 2 ? true : undefined), "the list shows only the administrator's own devices");
     equal((await native.me(phone.token)).status, 401, "a device that the administrator revoked is refused on the next request");
     equal((await native.me(adminLaptop.token)).status, 200, "the administrator's own device is untouched");

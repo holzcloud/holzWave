@@ -419,7 +419,7 @@ export async function openPeople(page) {
 
 /**
  * An invitation made the way an administrator makes it: the people dialog, the form, the step-up layer when the sign-in is old
- * (the password of `admin` answers it), and the link read from the layer that shows it once. The dialog is closed again.
+ * (the password and the next code of `admin` answer it), and the link read from the layer that shows it once. The dialog is closed again.
  * Resolves with the link.
  */
 export async function inviteLink(page, admin, { role = "Member" } = {}) {
@@ -433,8 +433,7 @@ export async function inviteLink(page, admin, { role = "Member" } = {}) {
   // After a recent sign-in the link comes at once; after an old one the layer comes first.
   const first = await poll(async () => ((await layer.count()) > 0 ? "step-up" : (await shown.count()) > 0 ? "link" : undefined), "the step-up layer or the link");
   if (first === "step-up") {
-    await page.locator("#web-step-field").fill(admin.password);
-    await page.getByRole("button", { name: "Confirm" }).click();
+    await answerStepUp(page, admin);
     await shown.waitFor();
   }
   const link = (await page.locator(".ppl-link-text").textContent()).trim();
@@ -465,12 +464,18 @@ export async function openMenu(page, username) {
   return { menu, out };
 }
 
-/** The step-up layer, answered with the password. Resolves when it is gone. */
-export async function confirmItsYou(page, password) {
+/** Fill the step-up layer with the password and the next code of `person` and send it. */
+async function answerStepUp(page, person) {
+  await page.locator("#web-step-field").fill(person.password);
+  await page.locator("#web-step-code").fill(await person.authenticator.next());
+  await page.getByRole("button", { name: "Confirm" }).click();
+}
+
+/** The step-up layer, answered by `person` with the password and the next code. Resolves when it is gone. */
+export async function confirmItsYou(page, person) {
   const layer = page.getByRole("dialog", { name: "Confirm it is you" });
   await layer.waitFor();
-  await page.locator("#web-step-field").fill(password);
-  await page.getByRole("button", { name: "Confirm" }).click();
+  await answerStepUp(page, person);
   await layer.waitFor({ state: "detached" });
 }
 

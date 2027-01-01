@@ -607,6 +607,13 @@ pub struct Enrolled {
     pub recovery: String,
 }
 
+impl Enrolled {
+    /// The authenticator secret as the bytes [`totp_code`] takes.
+    pub fn secret_bytes(&self) -> Vec<u8> {
+        totp_rs::Secret::try_from_base32(self.secret.clone()).expect("base32").as_bytes().to_vec()
+    }
+}
+
 /// Seconds since the epoch.
 pub fn unix_now() -> i64 {
     i64::try_from(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("time").as_secs()).expect("time")

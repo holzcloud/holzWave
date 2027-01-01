@@ -556,13 +556,20 @@ impl SignIn {
 
     // ---- step-up ----
 
-    /// Proves again, for a sensitive action, that the person at the keyboard knows the password of the session's own account:
-    /// the same gate, the same throttle and the same single answer as the first step. A right password moves the session's
-    /// `last_auth` to now and writes one `session.step_up` line; a wrong one writes `signin.fail` with step `step_up`, counts
-    /// under the name and the address and leaves the session as it was. A session that was not made with the password (a
+    /// Proves again, for a sensitive action, that the person at the keyboard knows the password of the session's own account
+    /// and holds its authenticator: the same gate, the same throttle and the same single answer as a sign-in. The password is
+    /// checked first, and only a right one uses up the code, which works once like the code of a sign-in. Both right move the
+    /// session's `last_auth` to now and write one `session.step_up` line; either one wrong is the same failure: it writes one
+    /// `signin.fail` with step `step_up`, counts once under the name and the address and leaves the session as it was. A session that was not made with the password (a
     /// passkey or single sign-on) is [`SignInError::Invalid`] before anything is derived or counted: it has nothing to prove
     /// with here.
-    pub async fn step_up_password(&self, session: &mut Session, password: &str, addr: IpAddr) -> Result<(), SignInError> {
+    pub async fn step_up_password(
+        &self,
+        session: &mut Session,
+        password: &str,
+        code: &str,
+        addr: IpAddr,
+    ) -> Result<(), SignInError> {
         if session.method != PASSWORD_METHOD {
             return Err(SignInError::Invalid);
         }
@@ -590,6 +597,14 @@ impl SignIn {
                 return Err(self.fail(Stage::StepUp, Some(account), who, now, SignInError::Invalid));
             }
             Err(PasswordError::Busy) => return Err(self.fail(Stage::StepUp, None, who, now, SignInError::Busy)),
+            Err(_) => return Err(SignInError::Internal),
+        }
+        // The claim above covers the code as well: one confirmation is one attempt.
+        match self.store.write(|tx| Ok(totp::verify_and_consume(tx, &self.sealer, account, code, now)))? {
+            Ok(()) => {}
+            Err(TotpError::InvalidCode) => {
+                return Err(self.fail(Stage::StepUp, Some(account), who, now, SignInError::Invalid));
+            }
             Err(_) => return Err(SignInError::Internal),
         }
         self.sessions.reauth(session, now).map_err(|_| SignInError::Internal)?;

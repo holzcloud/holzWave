@@ -5,7 +5,7 @@
 // the recovery code are in account-keys.test.mjs, the sessions and the hostile strings in account-sessions.test.mjs.
 import assert from "node:assert/strict";
 import { actionTitles, errorText, terminalHasFocus } from "./websession-lib.mjs";
-import { STEP, clean, confirmWith, dialog, fixture, focusedName, holdsSecret, itemsOf, layer, legends, openAccountDialog, rowOf, runAction, statusLine, stepUpRoute } from "./account-lib.mjs";
+import { STEP, STEP_CODE, clean, confirmWith, dialog, fixture, focusedName, holdsSecret, itemsOf, layer, legends, openAccountDialog, rowOf, runAction, statusLine, stepUpRoute } from "./account-lib.mjs";
 
 export const backends = ["ws"];
 export const backendNote = "the dialog exists on the web backend only: http() throws on the Tauri backend";
@@ -197,7 +197,7 @@ export default async function ({ page, url, errors }) {
     assert.deepEqual(posts[3].json, { current: OLD, new: NEW });
     assert.deepEqual(posts[0].json, { current: OLD, new: NEW });
     assert.equal(server.count("POST", "/auth/step-up"), 1, "the layer was shown once");
-    assert.deepEqual(server.requests("POST", "/auth/step-up")[0].json, { password: STEP_PW });
+    assert.deepEqual(server.requests("POST", "/auth/step-up")[0].json, { password: STEP_PW, code: STEP_CODE });
     assert.equal(posts[0].headers["x-csrf-token"], "csrf-token-1");
     await clean(page, server, [OLD, NEW, STEP_PW, "short"], "password");
   }

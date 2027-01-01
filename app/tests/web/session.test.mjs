@@ -31,7 +31,7 @@ await runTest("session", {}, async ({ harness, open }) => {
   await openMenu(adminPage, dana.username);
   await adminPage.getByRole("menuitem", { name: "Disable" }).click();
   const started = Date.now();
-  await confirmItsYou(adminPage, admin.password);
+  await confirmItsYou(adminPage, admin);
   await marker.waitFor({ timeout: (LAYER_LIMIT_S + 5) * 1000 });
   const seconds = (Date.now() - started) / 1000;
   check(seconds <= LAYER_LIMIT_S, `the layer came ${seconds.toFixed(1)} s after the disable, the limit is ${LAYER_LIMIT_S} s`);
