@@ -1115,8 +1115,16 @@ folder`, `Search files`, `Read a pane`, `Write a file`, `Edit a file`, `Run a co
 This computer`). When the target is a remote host the chip `remote host` in the warn colour follows; the word is the cue.
 Under the head one line says what the effect is: `Reads only. Nothing is changed.` or, for a write, `Changes one file. Check the changes below.` or, for a command, `Runs one command in a separate process with your account's rights. Check the command below.` A write card shows the diff box of 6.16 between this line and the payload.
 
+**Resolved target.** A path can lead somewhere else: through a symbolic link, from `~`, or from a folder the chat works in.
+When the place that a path or a working directory leads to differs from what was asked, one line directly under the effect
+line says so: `Resolves to /Users/holz/.config/talos/notes.txt`. The whole line is mono and in the warn colour, and the words
+are underlined as the second cue. The path is written with the same escapes as the payload, wrapped and never cut, and the
+line has no height limit. It stands outside the diff box and the payload box, so neither can scroll it away. There is no line
+when both are equal, and none for a command that named no working directory, because nothing was asked that could differ.
+
 **Payload.** A hairline box in mono with one row for every field the core sent, in the core's order: the name (dim), the
-value (ink, wrapped, never cut) and the size (dim, at the right, `27 B`). The box is at most 16 rem high, scrolls inside
+value (ink, wrapped, never cut) and the size (dim, at the right, `27 B`). The resolved value (`resolved_path`, `resolved_cwd`)
+is the row directly under the value it belongs to. The box is at most 16 rem high, scrolls inside
 and takes the focus with `Tab`, so it can be scrolled by keyboard. A command card is the one place where the payload box has no height limit and no scroll of its own (6.17): the card grows and the strip scrolls, so the end of the command is never hidden. Control, bidirectional, zero-width and tag characters
 are written as escapes (`\u{202e}`); nothing is dropped, and a long value scrolls and is never cut in the middle.
 
@@ -1212,6 +1220,7 @@ A refusal is never retried: the next press is a new decision of the person.
 | Approval needed | title of a card that waits |
 | Cannot show in full | title of a request over the caps |
 | Cannot show this request | title of a request that cannot be shown for any other reason |
+| Resolves to | before the resolved path, when a path or a working directory leads somewhere else |
 | Allow once, Deny | the two buttons |
 | Allows this one call only. Nothing is kept for later. Esc denies. | foot of a card that waits |
 | Sending… | while the verdict travels |
@@ -1243,7 +1252,8 @@ at most 60 % of the viewport height and scrolls inside, and the payload box scro
 
 **Accessibility.** The card is a `group` named by its title, `aria-busy` while sending, the status line is the live region,
 every hairline is `--hw-line` so `contrast-high` holds, and nothing moves. Under forced colours the card, the remote chip
-and the place chip get a system-colour outline.
+and the place chip get a system-colour outline; the resolved line keeps its words and
+their underline.
 
 ### 6.16 Changing a file
 
@@ -1255,8 +1265,8 @@ when the text, the size or the change time differ from what the card showed. The
 computes no diff, no count, no digest and no sentence from a file's text, and it does not summarise, reorder, merge, shorten
 or classify a row.
 
-**Place.** The diff is a box inside the approval card of 6.15, between the effect line and the payload box; the order in the
-card is head, effect line, diff, payload, destination, banner, hash and buttons. The card keeps every rule of 6.15: a flat
+**Place.** The diff is a box inside the approval card of 6.15, above the payload box; the order in the card is head, effect
+line, resolved line (only when the path leads somewhere else), diff, payload, destination, banner, hash and buttons. The card keeps every rule of 6.15: a flat
 strip entry, a 2 px bar on its left, mono payload rows, one solid action.
 
 **Heading and effect.** The tool words are `Write a file` and `Edit a file`; the effect line reads `Changes one file. Check
@@ -1361,7 +1371,8 @@ core sent and relays a person's press. It does not summarise, shorten, reorder, 
 and it sends the chat, the call, the verdict and the hash of the card, never the command.
 
 **Place.** Nothing new is added to the card. A command card is the approval card of 6.15 with the document order head,
-effect line, payload, destination, banner, hash and buttons, and it keeps every rule of that card: a flat strip entry, a 2
+effect line, resolved line (only when the named working directory leads somewhere else), payload, destination, banner, hash
+and buttons, and it keeps every rule of that card: a flat strip entry, a 2
 px bar on its left, mono payload rows and one solid action.
 
 **Heading and effect.** The tool words are `Run a command`; the effect line reads `Runs one command in a separate process
@@ -1369,7 +1380,7 @@ with your account's rights. Check the command below.` The head is unchanged: `pa
 `remote host` for a command on a saved connection.
 
 **Payload.** One row for every field the core sent, in the core's order: `tool`, `pane`, `target`, `remote`, `command`,
-`cwd` (only when the call named one), `timeout_secs` and `resolved_cwd`. The command is the core's escaped text (`\n`,
+`cwd` (only when the call named one), `resolved_cwd` and `timeout_secs`. Without a `cwd`, `resolved_cwd` follows `command`. The command is the core's escaped text (`\n`,
 `\t` and `\u{202e}` are visible), wrapped and never cut. On a command card the payload box has no height limit and no
 scroll of its own: the card grows and the strip scrolls, so the end of the command is the last thing above the
 destination line, the banner, the hash and the buttons. The box keeps its place in the keyboard order, and a command

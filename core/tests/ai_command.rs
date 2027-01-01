@@ -181,7 +181,7 @@ fn a_run_command_call_builds_a_card_with_the_exact_command_and_the_host_runs_on_
     assert!(at.windows(2).all(|pair| pair[0] < pair[1]), "the members are not in the order of the card: {at:?}");
     assert_eq!(card.as_object().map(serde_json::Map::len), Some(order.len()), "eleven members");
     assert_eq!(card["effect"], json!("exec"));
-    assert_eq!(names(&pending), ["tool", "pane", "target", "remote", "command", "cwd", "timeout_secs", "resolved_cwd"]);
+    assert_eq!(names(&pending), ["tool", "pane", "target", "remote", "command", "cwd", "resolved_cwd", "timeout_secs"]);
 
     // The command is shown with every hidden character as a visible escape.
     let shown = value(&pending, "command");

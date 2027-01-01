@@ -297,7 +297,7 @@ fn a_read_call_is_proposed_approved_rechecked_and_executed() {
     assert_eq!(pending.effect, holzwave_core::ai::tools::Effect::Read);
     assert_eq!((pending.pane, pending.target.as_str(), pending.remote), (3, "build box", true));
     let names: Vec<&str> = pending.payload.iter().map(|field| field.name).collect();
-    assert_eq!(names, ["tool", "pane", "target", "remote", "path", "offset", "limit", "resolved_path"]);
+    assert_eq!(names, ["tool", "pane", "target", "remote", "path", "resolved_path", "offset", "limit"]);
     assert!(is_lower_hex(&pending.hash), "the hash is 64 lower-case hex digits: {}", pending.hash);
     assert!(!pending.tainted && pending.taint.is_empty());
     let listed = table.pending("c1");
@@ -1000,7 +1000,7 @@ fn the_card_shows_every_field_escaped_and_the_hash_covers_all_of_them() {
         .propose(&host, &scope3, &call("run", "run_command", json!({ "command": command, "cwd": "/srv/app" })))
         .unwrap();
     let names: Vec<&str> = pending.payload.iter().map(|f| f.name).collect();
-    assert_eq!(names, ["tool", "pane", "target", "remote", "command", "cwd", "timeout_secs", "resolved_cwd"]);
+    assert_eq!(names, ["tool", "pane", "target", "remote", "command", "cwd", "resolved_cwd", "timeout_secs"]);
     assert_eq!(field(&pending, "command"), Some(("printf 'a\\nb'\\t\\u{202e}x".to_owned(), command.len())));
     assert_eq!(field(&pending, "timeout_secs").map(|f| f.0), Some("60".to_owned()), "the effective timeout is shown");
     assert_eq!(field(&pending, "resolved_cwd").map(|f| f.0), Some("/srv/app".to_owned()));
@@ -1014,7 +1014,7 @@ fn the_card_shows_every_field_escaped_and_the_hash_covers_all_of_them() {
         .unwrap();
     assert_eq!(field(&pending, "content"), Some(("line1\nline2\\r\nend\t\\\\".to_owned(), content.len())));
     let names: Vec<&str> = pending.payload.iter().map(|f| f.name).collect();
-    assert_eq!(names, ["tool", "pane", "target", "remote", "path", "content", "resolved_path"]);
+    assert_eq!(names, ["tool", "pane", "target", "remote", "path", "resolved_path", "content"]);
 
     // Every part of the world the decision covers changes the hash.
     let write = |path: &str| call("h", "write_file", json!({ "path": path, "content": "x" }));
@@ -1042,6 +1042,30 @@ fn the_card_shows_every_field_escaped_and_the_hash_covers_all_of_them() {
     for (what, hash) in &variants {
         assert_ne!(*hash, base, "changing {what} changes the hash");
         assert!(seen.insert(hash.clone()), "changing {what} gives a hash that another change gave too");
+    }
+}
+
+/// The place a path leads to is the row under the path, for every tool that takes one, and the hash covers that order.
+#[test]
+fn the_resolved_path_stands_directly_under_the_path_that_was_asked_for() {
+    let host = FakeHost::remote();
+    host.redirect("/srv/app/link", "/home/u/.config/x");
+    let table = table_with(&[]);
+    let scope = scope("c1", 1, 3);
+    for (tool, args) in [
+        ("read_file", json!({ "path": "/srv/app/link" })),
+        ("list_dir", json!({ "path": "/srv/app/link" })),
+        ("grep", json!({ "path": "/srv/app/link", "pattern": "x" })),
+        ("write_file", json!({ "path": "/srv/app/link", "content": "x" })),
+        ("edit_file", json!({ "path": "/srv/app/link", "old_text": "x", "new_text": "y" })),
+    ] {
+        let pending = table.propose(&host, &scope, &call(tool, tool, args)).expect(tool);
+        let at = pending.payload.iter().position(|f| f.name == "path").expect("a path");
+        let below = &pending.payload[at + 1];
+        assert_eq!((below.name, below.value.as_str()), ("resolved_path", "/home/u/.config/x"), "{tool}");
+        assert_eq!(pending.payload.iter().filter(|f| f.name == "resolved_path").count(), 1, "{tool}");
+        let pairs: Vec<(&str, &str)> = pending.payload.iter().map(|f| (f.name, f.value.as_str())).collect();
+        assert_eq!(pending.hash, expected_hash(&pairs), "{tool}: the hash covers the rows in the order of the card");
     }
 }
 
@@ -1089,9 +1113,9 @@ fn the_hash_layout_is_versioned_and_length_prefixed() {
         ("target", "build box"),
         ("remote", "true"),
         ("path", NOTES),
+        ("resolved_path", NOTES),
         ("offset", "0"),
         ("limit", "16384"),
-        ("resolved_path", NOTES),
     ]);
     assert_eq!(pending.hash, expected);
 }
@@ -2097,9 +2121,9 @@ fn the_card_data_serialises_to_a_pinned_shape() {
         field("target", "build box"),
         field("remote", "true"),
         field("path", NOTES),
+        field("resolved_path", NOTES),
         field("offset", "0"),
         field("limit", "16384"),
-        field("resolved_path", NOTES),
     ]
     .join(",");
     let expected = format!(

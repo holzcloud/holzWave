@@ -221,7 +221,7 @@ fn a_write_over_an_existing_file_builds_a_card_with_a_diff_and_the_host_runs_on_
     assert_eq!(card["effect"], json!("write"));
     assert_eq!(
         payload_names(&card),
-        ["tool", "pane", "target", "remote", "path", "content", "resolved_path", "stamp", "base"]
+        ["tool", "pane", "target", "remote", "path", "resolved_path", "content", "stamp", "base"]
     );
     assert_eq!(payload_value(&card, "stamp").as_deref(), Some("1700000000"));
     assert_eq!(payload_value(&card, "base"), Some(sha256(&old)), "the digest of the text the diff is made from");
@@ -523,7 +523,7 @@ fn a_read_card_keeps_its_shape_and_a_host_that_does_not_inspect_keeps_the_old_ca
         ["conversation", "call_id", "tool", "effect", "pane", "target", "remote", "payload", "hash", "tainted", "taint"]
     );
     let card: Value = serde_json::from_str(&text).expect("a card");
-    assert_eq!(payload_names(&card), ["tool", "pane", "target", "remote", "path", "content", "resolved_path"]);
+    assert_eq!(payload_names(&card), ["tool", "pane", "target", "remote", "path", "resolved_path", "content"]);
     assert!(pending.diff().is_none());
 }
 
@@ -640,7 +640,7 @@ fn edit_file_replaces_one_match_or_all_and_refuses_the_rest() {
     assert_eq!(card["diff"]["kind"], json!("edit"));
     assert_eq!(
         payload_names(&card),
-        ["tool", "pane", "target", "remote", "path", "old_text", "new_text", "replace_all", "resolved_path", "stamp", "base"]
+        ["tool", "pane", "target", "remote", "path", "resolved_path", "old_text", "new_text", "replace_all", "stamp", "base"]
     );
     assert_eq!(payload_value(&card, "replace_all").as_deref(), Some("false"));
 
@@ -702,7 +702,7 @@ fn a_new_file_has_only_added_rows_and_no_stamp() {
     assert_eq!(card["diff"]["removed"], json!(0));
     let rows = card["diff"]["rows"].as_array().expect("rows");
     assert!(rows.iter().all(|r| r["op"] == "add"), "only added rows");
-    assert_eq!(payload_names(&card), ["tool", "pane", "target", "remote", "path", "content", "resolved_path", "base"]);
+    assert_eq!(payload_names(&card), ["tool", "pane", "target", "remote", "path", "resolved_path", "content", "base"]);
     assert_eq!(payload_value(&card, "base").as_deref(), Some("none"));
 
     // An empty text for a file that does not exist is a card with no rows.

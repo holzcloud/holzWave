@@ -852,8 +852,11 @@ impl Item {
 }
 
 /// The list of fields a decision covers, in the order the card shows them: the tool, the pane, the machine, whether it
-/// is remote, the tool's own arguments with defaults applied, then the path and working directory as resolved and the
-/// stamp of the file.
+/// is remote, the tool's own arguments with defaults applied, and last the stamp of the file.
+///
+/// The resolved path and working directory stand directly behind the argument they belong to, so that the card shows
+/// where a path leads under the path that was asked for. A command that named no working directory has the resolved one
+/// behind the command.
 pub(crate) fn payload(tool: &Tool, resolved: &Resolved) -> Vec<Item> {
     let mut items = vec![
         Item::line("tool", tool.name().as_str().to_owned()),
@@ -861,17 +864,24 @@ pub(crate) fn payload(tool: &Tool, resolved: &Resolved) -> Vec<Item> {
         Item::line("target", resolved.target().to_owned()),
         Item::line("remote", (resolved.fs() == FsKind::Remote).to_string()),
     ];
-    items.extend(tool.arguments());
+    let mut arguments = tool.arguments();
     if let Some(path) = resolved.path() {
-        items.push(Item::line("resolved_path", path.to_owned()));
+        insert_behind(&mut arguments, &["path"], Item::line("resolved_path", path.to_owned()));
     }
     if let Some(cwd) = resolved.cwd() {
-        items.push(Item::line("resolved_cwd", cwd.to_owned()));
+        insert_behind(&mut arguments, &["cwd", "command"], Item::line("resolved_cwd", cwd.to_owned()));
     }
+    items.extend(arguments);
     if let Some(stamp) = resolved.stamp() {
         items.push(Item::line("stamp", stamp.to_string()));
     }
     items
+}
+
+/// Puts `item` behind the first of `names` that is an argument, or at the end when none of them is.
+fn insert_behind(arguments: &mut Vec<Item>, names: &[&str], item: Item) {
+    let at = names.iter().find_map(|name| arguments.iter().position(|argument| argument.name == *name));
+    arguments.insert(at.map_or(arguments.len(), |index| index + 1), item);
 }
 
 /// The bytes every payload hash starts with: the version of the layout and a NUL byte.

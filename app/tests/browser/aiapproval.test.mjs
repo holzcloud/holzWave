@@ -31,6 +31,7 @@ export default async function ({ engine, page, url, errors }) {
   await destinationCase(page, url);
   await narrowCase(page, url);
   await modesCase(page, url, engine);
+  await resolvedCase(page, url);
   assert.deepEqual(errors, [], "the page reported errors");
 }
 
@@ -76,7 +77,7 @@ async function traceCase(page, url) {
   const text = await card.textContent();
   for (const words of ["Approval needed", "Read a file", "pane 1 · This computer"]) assert.ok(text.includes(words), `${words} in ${text}`);
   const names = await card.locator("li.approval-row").evaluateAll((rows) => rows.map((r) => r.dataset.name));
-  assert.deepEqual(names, ["tool", "pane", "target", "remote", "path", "offset", "limit", "resolved_path"]);
+  assert.deepEqual(names, ["tool", "pane", "target", "remote", "path", "resolved_path", "offset", "limit"]);
   assert.equal(await card.locator('li.approval-row[data-name="path"] .approval-value').textContent(), TOOL_PATH);
   assert.equal(await card.locator("button.approval-allow").textContent(), "Allow once");
   assert.equal(await card.locator("button.approval-deny").textContent(), "Deny");
@@ -345,7 +346,7 @@ async function gapCase(page, url) {
   const hash = await storedHash(page);
   assert.equal(await card.locator(".approval-hash").textContent(), `hash ${hash.slice(0, 12)}`);
   const names = await card.locator("li.approval-row").evaluateAll((rows) => rows.map((r) => r.dataset.name));
-  assert.deepEqual(names, ["tool", "pane", "target", "remote", "path", "offset", "limit", "resolved_path"]);
+  assert.deepEqual(names, ["tool", "pane", "target", "remote", "path", "resolved_path", "offset", "limit"]);
   await tickClock(page, 1000);
   await card.locator("button.approval-allow").click();
   await page.waitForFunction(() => window.__MOCK__.callsOf("ai_decide").length === 1);
@@ -775,6 +776,57 @@ async function narrowCase(page, url) {
   t = await measure(page);
   for (const b of t.toggles) assert.ok(b.h >= 28 - 0.5 && b.h < 44, `a toggle is ${b.h} px high on the desktop`);
   await page.setViewportSize({ width: 1000, height: 640 });
+}
+
+/** Where the resolved line of a card is: its box against the card's and the strip's, and whether a box of the card scrolls it. */
+const resolvedPlace = (card) =>
+  card.evaluate((n) => {
+    const line = n.querySelector(".approval-resolved");
+    if (line === null) return null;
+    const strip = n.closest(".chat-cards").getBoundingClientRect();
+    const at = line.getBoundingClientRect();
+    let scrolls = false;
+    for (let up = line; up !== n; up = up.parentElement) scrolls ||= ["auto", "scroll", "hidden"].includes(getComputedStyle(up).overflowY);
+    return {
+      text: line.textContent, before: line.previousElementSibling?.className, after: line.nextElementSibling?.className, scrolls,
+      inBox: line.closest(".approval-payload, .approval-diff") !== null, whole: line.scrollHeight <= line.clientHeight + 1,
+      wide: line.scrollWidth <= line.clientWidth + 1, visible: at.top >= strip.top - 1 && at.bottom <= strip.bottom + 1,
+      elements: line.childElementCount, label: getComputedStyle(line.querySelector(".approval-resolved-label")).textDecorationLine,
+    };
+  });
+
+async function resolvedCase(page, url) {
+  // A path that leads somewhere else says so in a line that no box scrolls away, also with the payload box scrolled to its end.
+  await chatBesidePane1(page, url);
+  const far = `/home/u/${"deep/".repeat(58)}x.txt`;
+  assert.ok(far.length >= 300, `${far.length}`);
+  const card = await askForFile(page, { path: "/a/link", resolved: far });
+  await card.locator(".approval-payload").evaluate((n) => {
+    n.style.maxHeight = "4rem";
+    n.scrollTop = n.scrollHeight;
+  });
+  assert.ok(await card.locator(".approval-payload").evaluate((n) => n.scrollTop > 0), "the payload box is scrolled");
+  const place = await resolvedPlace(card);
+  assert.equal(place.text, `Resolves to ${far}`);
+  assert.equal(place.before, "approval-effect", "the line is directly under the effect line");
+  assert.equal(place.after, "approval-payload");
+  assert.equal(place.inBox || place.scrolls, false, "the line is in no scrolling box");
+  assert.equal(place.visible, true, "the line is in the visible part of the card");
+  assert.equal(place.whole && place.wide, true, "the path is wrapped and not cut");
+  assert.equal(place.elements, 1, "the path is a text node beside the label");
+  assert.equal(place.label, "underline", "the label has a second cue besides the colour");
+
+  // A path of 4096 characters is complete, and hidden characters are escapes.
+  for (const resolved of [`/${"d".repeat(4095)}`, "/b/\u202etxt.sh"]) {
+    await chatBesidePane1(page, url);
+    const other = await resolvedPlace(await askForFile(page, { path: "/a/link", resolved }));
+    assert.equal(other.text, `Resolves to ${resolved.replace("\u202e", "\\u{202e}")}`);
+    assert.equal(other.whole && other.wide && !other.scrolls, true, "the line has no height limit");
+  }
+
+  // Equal values have no line.
+  await chatBesidePane1(page, url);
+  assert.equal(await resolvedPlace(await askForFile(page)), null);
 }
 
 async function modesCase(page, url, engine) {

@@ -35,14 +35,14 @@
           "bytes": 12
         },
         {
-          "name": "content",
-          "value": "alpha\nbeta two\ngamma\n",
-          "bytes": 21
-        },
-        {
           "name": "resolved_path",
           "value": "/w/notes.txt",
           "bytes": 12
+        },
+        {
+          "name": "content",
+          "value": "alpha\nbeta two\ngamma\n",
+          "bytes": 21
         },
         {
           "name": "stamp",
@@ -55,7 +55,7 @@
           "bytes": 71
         }
       ],
-      "hash": "ecaba32ac575fb5f73fc0e453eb7fbd7d2b2701d2983109d6c001370b673e0d0",
+      "hash": "1a0be255c5fd52fd25c9857105378ac6a6e7e1a27149b7ec2cbb4ffc4626d254",
       "tainted": false,
       "taint": [],
       "diff": {
@@ -127,14 +127,14 @@
           "bytes": 10
         },
         {
-          "name": "content",
-          "value": "one\ntwo\nthree\n",
-          "bytes": 14
-        },
-        {
           "name": "resolved_path",
           "value": "/w/new.txt",
           "bytes": 10
+        },
+        {
+          "name": "content",
+          "value": "one\ntwo\nthree\n",
+          "bytes": 14
         },
         {
           "name": "base",
@@ -142,7 +142,7 @@
           "bytes": 4
         }
       ],
-      "hash": "00b8f696c98b2448cca11acae6898284dee11142fe46b051fa65a1eeae76eace",
+      "hash": "16a488d9d3b7f603fd244fc41c8564c8d53bdd9882d952fcf75cf16c68e727ea",
       "tainted": false,
       "taint": [],
       "diff": {
@@ -208,6 +208,11 @@
           "bytes": 12
         },
         {
+          "name": "resolved_path",
+          "value": "/w/notes.txt",
+          "bytes": 12
+        },
+        {
           "name": "old_text",
           "value": "beta",
           "bytes": 4
@@ -223,11 +228,6 @@
           "bytes": 5
         },
         {
-          "name": "resolved_path",
-          "value": "/w/notes.txt",
-          "bytes": 12
-        },
-        {
           "name": "stamp",
           "value": "1700000000",
           "bytes": 10
@@ -238,7 +238,7 @@
           "bytes": 71
         }
       ],
-      "hash": "e2d047b62d8335af8c0985ad6c93d23d0f8560ada4277481b0d4971c37d1f4af",
+      "hash": "edc121f139a81c4c0bb8fab924a09c49e008e6a27914dac07ad44e22bbf5414a",
       "tainted": false,
       "taint": [],
       "diff": {
@@ -310,6 +310,11 @@
           "bytes": 12
         },
         {
+          "name": "resolved_path",
+          "value": "/w/notes.txt",
+          "bytes": 12
+        },
+        {
           "name": "old_text",
           "value": "the item",
           "bytes": 8
@@ -325,11 +330,6 @@
           "bytes": 4
         },
         {
-          "name": "resolved_path",
-          "value": "/w/notes.txt",
-          "bytes": 12
-        },
-        {
           "name": "stamp",
           "value": "1700000000",
           "bytes": 10
@@ -340,7 +340,7 @@
           "bytes": 71
         }
       ],
-      "hash": "869b9571e48f500e50386069249f2586b7b07462b0798c02845521bbaeabf969",
+      "hash": "b654695fdc1f1e8ffc3603256892915a7b3cf0b3e708dee7cdc301b98d8844e8",
       "tainted": false,
       "taint": [],
       "diff": {

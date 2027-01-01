@@ -23,7 +23,7 @@ const HASH = "9f3a41c2d7be5a60b1c4e8f2d3a7094b6c5d1e0f8a2b3c4d5e6f708192a3b4c5";
 function card(extra = {}) {
   const rows = [
     ["tool", "read_file"], ["pane", "1"], ["target", "This computer"], ["remote", "false"], ["path", "/home/u/notes.txt"],
-    ["offset", "0"], ["limit", "16384"], ["resolved_path", "/home/u/notes.txt"],
+    ["resolved_path", "/home/u/notes.txt"], ["offset", "0"], ["limit", "16384"],
   ];
   return {
     conversation: "chat-1", call_id: "call_1", tool: "read_file", effect: "read", pane: 1, target: "This computer", remote: false,
@@ -43,7 +43,7 @@ test("a pending entry is read member by member and the hash stays exactly as sen
     ["call_id", "conversation", "effect", "hash", "pane", "remote", "rows", "taint", "tainted", "target", "tool"],
   );
   assert.equal(seen.approval.hash, HASH);
-  assert.deepEqual(seen.approval.rows.map((r) => r.name), ["tool", "pane", "target", "remote", "path", "offset", "limit", "resolved_path"]);
+  assert.deepEqual(seen.approval.rows.map((r) => r.name), ["tool", "pane", "target", "remote", "path", "resolved_path", "offset", "limit"]);
   assert.deepEqual(seen.approval.rows[4], { name: "path", value: "/home/u/notes.txt", bytes: 17 });
   assert.equal(canAllow(seen), true);
   assert.equal(canDeny(seen), true);
@@ -106,7 +106,7 @@ test("every card of the recorded tool run reads, keeps its hash and its field or
     assert.deepEqual(seen.approval.rows.map((r) => r.name), entry.payload.map((p) => p.name));
     assert.deepEqual(seen.approval.rows.map((r) => r.value), entry.payload.map((p) => p.value));
     if (entry.tool === "read_file") {
-      assert.deepEqual(seen.approval.rows.map((r) => r.name), ["tool", "pane", "target", "remote", "path", "offset", "limit", "resolved_path"]);
+      assert.deepEqual(seen.approval.rows.map((r) => r.name), ["tool", "pane", "target", "remote", "path", "resolved_path", "offset", "limit"]);
     }
   }
   // The snapshot taken while a card waits holds exactly one, and it reads like the card of the event.
@@ -119,6 +119,34 @@ test("every card of the recorded tool run reads, keeps its hash and its field or
   const proposed = RUN.events.filter((e) => e.kind === "tool_proposed");
   assert.ok(proposed.length >= 2);
   for (const event of proposed) assert.equal(readApproval(event.pending).approval.hash, event.pending.hash);
+});
+
+/** A card of `tool` whose payload ends with `rows` (the value as the core sent it). */
+function cardOf(tool, effect, rows) {
+  const head = [["tool", tool], ["pane", "1"], ["target", "This computer"], ["remote", "false"]];
+  return card({ tool, effect, payload: [...head, ...rows].map(([name, value]) => ({ name, value, bytes: value.length })) });
+}
+
+test("a path or a working directory that leads somewhere else has its resolved value, and an equal one has none", () => {
+  assert.equal(WORDS.resolves, "Resolves to");
+  const read = (path, resolved) => readApproval(cardOf("read_file", "read", [["path", path], ["resolved_path", resolved]])).approval;
+  assert.equal(read("/a/link", "/home/u/.config/x").resolved, "/home/u/.config/x");
+  assert.equal(Object.hasOwn(read("/a/b", "/a/b"), "resolved"), false);
+
+  // The same for the working directory of a command; one that was not named has nothing that could differ.
+  const run = (rows) => readApproval(cardOf("run_command", "exec", [["command", "ls"], ...rows, ["timeout_secs", "60"]])).approval;
+  assert.equal(run([["cwd", "~/proj"], ["resolved_cwd", "/srv/real"]]).resolved, "/srv/real");
+  assert.equal(Object.hasOwn(run([["cwd", "/srv/app"], ["resolved_cwd", "/srv/app"]]), "resolved"), false);
+  assert.equal(Object.hasOwn(run([["resolved_cwd", "/home/u"]]), "resolved"), false);
+  // A tool without a path has none either, and a path without a resolved value does not invent one.
+  assert.equal(Object.hasOwn(readApproval(cardOf("read_pane", "read", [["rows", "50"]])).approval, "resolved"), false);
+  assert.equal(Object.hasOwn(readApproval(cardOf("read_file", "read", [["path", "/a"]])).approval, "resolved"), false);
+
+  // Hidden and direction characters are escapes, two values that only look equal still differ, and nothing is cut.
+  assert.equal(read("/a/link", "/b/\u202etxt.sh\u200b").resolved, "/b/\\u{202e}txt.sh\\u{200b}");
+  assert.equal(read("/a/\\u{200b}", "/a/\u200b").resolved, "/a/\\u{200b}");
+  const long = `/${"d".repeat(4095)}`;
+  assert.equal(read("/a/link", long).resolved, long);
 });
 
 test("characters that would hide something are shown as escapes, never dropped", () => {

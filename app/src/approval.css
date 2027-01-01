@@ -35,6 +35,10 @@
   margin: 0 0 .333rem; font-family: "Manrope", system-ui, sans-serif; font-size: 1.083rem; line-height: 1.45; overflow-wrap: anywhere;
 }
 .approval-effect { color: var(--hw-dim); }
+/* Where the path really leads: in the warn colour, with the underlined words as the second cue. It wraps and has no height limit. */
+.approval-resolved { margin: 0 0 .333rem; color: var(--hw-warn); font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 1rem;
+                     line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
+.approval-resolved-label { text-decoration: underline; }
 .approval-dest { color: var(--hw-ink); }
 .approval-model, .approval-host, .approval-place { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 1rem; }
 .approval-place { padding: 0 .5rem; border: 1px solid var(--hw-line); border-radius: 62.5rem; color: var(--hw-dim); }

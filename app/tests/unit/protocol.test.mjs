@@ -618,7 +618,7 @@ test("the recorded ai tool run is pinned and holds no key, native turn or stored
     assert.equal(pending.remote, false);
     assert.match(pending.hash, /^[0-9a-f]{64}$/, "a hash is 64 lower-case hex digits");
     assert.deepEqual(pending.payload.map((field) => field.name), [
-      "tool", "pane", "target", "remote", "path", "offset", "limit", "resolved_path",
+      "tool", "pane", "target", "remote", "path", "resolved_path", "offset", "limit",
     ]);
     for (const field of pending.payload) assert.deepEqual(keys(field), ["bytes", "name", "value"]);
     const resolved = pending.payload.find((field) => field.name === "resolved_path").value;

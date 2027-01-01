@@ -93,6 +93,11 @@
             "value": "/scratch/proj/notes.txt"
           },
           {
+            "bytes": 23,
+            "name": "resolved_path",
+            "value": "/scratch/proj/notes.txt"
+          },
+          {
             "bytes": 1,
             "name": "offset",
             "value": "0"
@@ -101,11 +106,6 @@
             "bytes": 5,
             "name": "limit",
             "value": "16384"
-          },
-          {
-            "bytes": 23,
-            "name": "resolved_path",
-            "value": "/scratch/proj/notes.txt"
           }
         ],
         "remote": false,
@@ -291,6 +291,11 @@
             "value": "/scratch/proj/notes.txt"
           },
           {
+            "bytes": 23,
+            "name": "resolved_path",
+            "value": "/scratch/proj/notes.txt"
+          },
+          {
             "bytes": 1,
             "name": "offset",
             "value": "0"
@@ -299,11 +304,6 @@
             "bytes": 5,
             "name": "limit",
             "value": "16384"
-          },
-          {
-            "bytes": 23,
-            "name": "resolved_path",
-            "value": "/scratch/proj/notes.txt"
           }
         ],
         "remote": false,
@@ -615,6 +615,11 @@
                 "value": "/scratch/proj/notes.txt"
               },
               {
+                "bytes": 23,
+                "name": "resolved_path",
+                "value": "/scratch/proj/notes.txt"
+              },
+              {
                 "bytes": 1,
                 "name": "offset",
                 "value": "0"
@@ -623,11 +628,6 @@
                 "bytes": 5,
                 "name": "limit",
                 "value": "16384"
-              },
-              {
-                "bytes": 23,
-                "name": "resolved_path",
-                "value": "/scratch/proj/notes.txt"
               }
             ],
             "remote": false,
@@ -1332,6 +1332,11 @@
               "value": "/scratch/proj/notes.txt"
             },
             {
+              "bytes": 23,
+              "name": "resolved_path",
+              "value": "/scratch/proj/notes.txt"
+            },
+            {
               "bytes": 1,
               "name": "offset",
               "value": "0"
@@ -1340,11 +1345,6 @@
               "bytes": 5,
               "name": "limit",
               "value": "16384"
-            },
-            {
-              "bytes": 23,
-              "name": "resolved_path",
-              "value": "/scratch/proj/notes.txt"
             }
           ],
           "remote": false,
@@ -2262,6 +2262,11 @@
               "value": "/scratch/proj/notes.txt"
             },
             {
+              "bytes": 23,
+              "name": "resolved_path",
+              "value": "/scratch/proj/notes.txt"
+            },
+            {
               "bytes": 1,
               "name": "offset",
               "value": "0"
@@ -2270,11 +2275,6 @@
               "bytes": 5,
               "name": "limit",
               "value": "16384"
-            },
-            {
-              "bytes": 23,
-              "name": "resolved_path",
-              "value": "/scratch/proj/notes.txt"
             }
           ],
           "remote": false,

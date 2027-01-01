@@ -150,6 +150,12 @@ export function mountApprovals(strip: HTMLElement, approvals: Approvals, view: C
       if (a.remote) el("span", "approval-remote", head).textContent = WORDS.remote;
       const effect = Object.hasOwn(EFFECT_WORDS, a.effect) ? EFFECT_WORDS[a.effect] : undefined;
       if (effect !== undefined) el("p", "approval-effect", section).textContent = effect;
+      // Where the path really leads stands outside the two boxes below, so nothing can scroll it away.
+      if (a.resolved !== undefined) {
+        const line = el("p", "approval-resolved", section);
+        el("span", "approval-resolved-label", line).textContent = WORDS.resolves;
+        line.append(document.createTextNode(` ${a.resolved}`));
+      }
       // A write shows what it would change before the fields of the request, so the person reads the changes first.
       if (a.diff !== undefined) diffBox(section, a.diff);
 

@@ -39,6 +39,8 @@ export interface Approval {
   hash: string;
   tainted: boolean;
   taint: string[];
+  /** Where the path or the working directory leads, when that is not what was asked for; an own member only then. */
+  resolved?: string;
   /** The changes of a write, as the core built them; an own member of a write card only. */
   diff?: Diff;
 }
@@ -217,6 +219,23 @@ function readRows(raw: unknown): PayloadRow[] | undefined {
   return rows;
 }
 
+/** A field that names a place, and the field that says where it leads. */
+const RESOLVED: readonly (readonly [string, string])[] = [["path", "resolved_path"], ["cwd", "resolved_cwd"]];
+
+/**
+ * Where a request leads when that is not the place it names, as the card shows it; null when both are equal, or when the
+ * request named no place. The values are compared as the core sent them, so two that only look equal still differ.
+ */
+function resolvedOf(raw: Obj[]): string | null {
+  const value = (name: string): unknown => member(raw.find((item) => member(item, "name") === name) ?? {}, "value");
+  for (const [asked, leads] of RESOLVED) {
+    const from = value(asked);
+    const to = value(leads);
+    if (typeof from === "string" && typeof to === "string" && from !== to) return showText(to);
+  }
+  return null;
+}
+
 /** A line number: a positive whole number. */
 function lineNumber(raw: unknown): number | null {
   return typeof raw === "number" && Number.isSafeInteger(raw) && raw >= 1 && raw <= MAX_BYTES ? raw : null;
@@ -344,6 +363,8 @@ function readCard(o: Obj, id: string, tool: string, hash: string): Approval | Ex
     conversation, call_id: id, tool, effect, pane, target: shown(target, MAX_TARGET), remote, rows, hash,
     tainted: flag === true || labels.length > 0, taint: labels,
   };
+  const resolved = resolvedOf(raw);
+  if (resolved !== null) card.resolved = resolved;
   if (diff !== null) card.diff = diff;
   return card;
 }
@@ -494,6 +515,7 @@ export const WORDS = Object.freeze({
   ended: "That call is no longer waiting.",
   changed: "The request changed. Nothing ran. Read the card again.",
   remote: "remote host",
+  resolves: "Resolves to",
   bannerTitle: "Untrusted text in this turn",
   destinationUnknown: "The result is sent to the model of this chat.",
   fieldsLabel: "Fields of the request",

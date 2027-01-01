@@ -35,17 +35,17 @@
           "bytes": 19
         },
         {
-          "name": "timeout_secs",
-          "value": "60",
-          "bytes": 2
-        },
-        {
           "name": "resolved_cwd",
           "value": "/Users/holz/proj",
           "bytes": 16
+        },
+        {
+          "name": "timeout_secs",
+          "value": "60",
+          "bytes": 2
         }
       ],
-      "hash": "9c39ed317865c8711228cdf71f439ff0d387d71c34f2cf8d0564e578bb7dfec5",
+      "hash": "9599833b7da4c0886cb233eb82942a8e99cc714afdc12471ce3a14d6d35671d5",
       "tainted": false,
       "taint": []
     },
@@ -89,17 +89,17 @@
           "bytes": 8
         },
         {
-          "name": "timeout_secs",
-          "value": "120",
-          "bytes": 3
-        },
-        {
           "name": "resolved_cwd",
           "value": "/srv/app",
           "bytes": 8
+        },
+        {
+          "name": "timeout_secs",
+          "value": "120",
+          "bytes": 3
         }
       ],
-      "hash": "98fc33f235a0e5dd9547f61afdad80903e47e2dd7e953854048b7857c5a19176",
+      "hash": "c358c8af26d133a961c232eb42c9d0d052d4b8c5a3b205127e7a90563e52baed",
       "tainted": false,
       "taint": []
     },
@@ -138,17 +138,17 @@
           "bytes": 9
         },
         {
-          "name": "timeout_secs",
-          "value": "60",
-          "bytes": 2
-        },
-        {
           "name": "resolved_cwd",
           "value": "/Users/holz/proj",
           "bytes": 16
+        },
+        {
+          "name": "timeout_secs",
+          "value": "60",
+          "bytes": 2
         }
       ],
-      "hash": "da9d3be474453b1f1c743a6f88f0cdd83f57012c93ef993da3c353afff00d5a0",
+      "hash": "81249f69d9411de30279ff316077225680fb1e809a8a3e7b5b61f31f465e0bcf",
       "tainted": true,
       "taint": [
         "output of read_file"

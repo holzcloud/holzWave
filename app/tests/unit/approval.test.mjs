@@ -13,7 +13,7 @@ const HASH_B = "b".repeat(63) + "2";
 function card(id, hash, extra = {}) {
   const rows = [
     ["tool", "read_file"], ["pane", "1"], ["target", "This computer"], ["remote", "false"], ["path", `/work/${id}.txt`],
-    ["offset", "0"], ["limit", "16384"], ["resolved_path", `/work/${id}.txt`],
+    ["resolved_path", `/work/${id}.txt`], ["offset", "0"], ["limit", "16384"],
   ];
   return {
     conversation: "chat-1", call_id: id, tool: "read_file", effect: "read", pane: 1, target: "This computer", remote: false,

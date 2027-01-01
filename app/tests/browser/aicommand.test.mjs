@@ -79,7 +79,7 @@ async function traceCase(page, url) {
 
   // The payload keeps every field the core sent, in the core's order, and the command is the core's escaped text.
   const fields = await card.locator("li.approval-row").evaluateAll((r) => r.map((n) => n.dataset.name));
-  assert.deepEqual(fields, ["tool", "pane", "target", "remote", "command", "timeout_secs", "resolved_cwd"]);
+  assert.deepEqual(fields, ["tool", "pane", "target", "remote", "command", "resolved_cwd", "timeout_secs"]);
   assert.equal(await card.locator('li.approval-row[data-name="command"] .approval-value').textContent(), SHOWN);
 
   // The card never takes the keyboard, and nothing is decided yet.
@@ -407,8 +407,18 @@ async function remoteCase(page, url) {
   assert.equal(await card.locator(".approval-remote").textContent(), "remote host");
   assert.equal(await card.locator(".approval-where").textContent(), "pane 1 \u00b7 talos-1");
   const fields = await card.locator("li.approval-row").evaluateAll((r) => r.map((n) => n.dataset.name));
-  assert.deepEqual(fields, ["tool", "pane", "target", "remote", "command", "cwd", "timeout_secs", "resolved_cwd"]);
+  assert.deepEqual(fields, ["tool", "pane", "target", "remote", "command", "cwd", "resolved_cwd", "timeout_secs"]);
   assert.equal(await card.locator("p.approval-dest").textContent(), `The command's output is sent to ${PROFILE.model} at ${PROFILE.host} (this computer).`);
+
+  assert.equal(await card.locator(".approval-resolved").count(), 0, "a folder that leads where it says has no resolved line");
+
+  // A working directory that leads somewhere else says so; one that was not named has nothing that could differ.
+  await chatBesidePane1(page, url);
+  card = await askForCommand(page, { cwd: "/srv/link", resolved: "/srv/real" });
+  assert.equal(await card.locator("p.approval-resolved").textContent(), "Resolves to /srv/real");
+  await chatBesidePane1(page, url);
+  card = await askForCommand(page, { resolved: "/srv/real" });
+  assert.equal(await card.locator(".approval-resolved").count(), 0);
 
   // A cloud route leaves the computer and says so; after a reload the route is not known and the card does not guess.
   await chatBesidePane1(page, url, { profiles: [PROFILE, OTHER_PROFILE] });

@@ -2482,7 +2482,7 @@ mod tests {
         assert_eq!(header, (Some(pane), Some("This computer"), Some(false)));
         assert_eq!(
             payload_names(card),
-            ["tool", "pane", "target", "remote", "path", "offset", "limit", "resolved_path"]
+            ["tool", "pane", "target", "remote", "path", "resolved_path", "offset", "limit"]
         );
         let field = |name: &str| {
             let fields = card["payload"].as_array().expect("a payload");
@@ -2667,7 +2667,7 @@ mod tests {
         assert_eq!(header, (Some(u64::from(pane)), Some("This computer"), Some(false)));
         assert_eq!(
             payload_names(card),
-            ["tool", "pane", "target", "remote", "command", "cwd", "timeout_secs", "resolved_cwd"]
+            ["tool", "pane", "target", "remote", "command", "cwd", "resolved_cwd", "timeout_secs"]
         );
         let field = |name: &str| {
             let fields = card["payload"].as_array().expect("a payload");
@@ -3510,7 +3510,7 @@ mod tests {
         assert_eq!(card["target"], json!("This computer"));
         assert_eq!(
             payload_names(card),
-            ["tool", "pane", "target", "remote", "path", "content", "resolved_path", "stamp", "base"]
+            ["tool", "pane", "target", "remote", "path", "resolved_path", "content", "stamp", "base"]
         );
         let field = |name: &str| {
             let fields = card["payload"].as_array().expect("a payload");
@@ -3649,7 +3649,7 @@ mod tests {
         assert_eq!(card["diff"]["kind"], json!("edit"));
         assert_eq!(
             payload_names(card),
-            ["tool", "pane", "target", "remote", "path", "old_text", "new_text", "replace_all", "resolved_path", "stamp", "base"]
+            ["tool", "pane", "target", "remote", "path", "resolved_path", "old_text", "new_text", "replace_all", "stamp", "base"]
         );
         let hash = card["hash"].as_str().expect("a hash").to_owned();
         decision(&core, &chat, "call_1", "allow", &hash).expect("the decision is accepted");

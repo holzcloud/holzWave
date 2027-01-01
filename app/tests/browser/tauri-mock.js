@@ -237,7 +237,7 @@
 //                      `timeout_secs`, `target`, `remote`, `tainted`, `taint`, `output`, `failed`, `overrides` and `payload` replace what
 //                      the mock builds). The card has the eleven members of the core's card with the effect `exec`, the payload in the
 //                      core's order (`tool`, `pane`, `target`, `remote`, `command` with the core's escapes, `cwd` only when the call gave
-//                      one, `timeout_secs`, `resolved_cwd`), and its hash is made from the call id and the payload. An allow "runs" the
+//                      one, `resolved_cwd`, `timeout_secs`), and its hash is made from the call id and the payload. An allow "runs" the
 //                      command: it is recorded in `runs` and its `tool_result` is the scripted `output` (an error result when `failed`).
 //                      runs         every command the mock ran, oldest first
 //                      hold(), release()  an allowed command keeps running (no result) until `release()`; a stop ends it with the
@@ -649,7 +649,7 @@
       const top = [["tool", call.tool], ["pane", String(pane)], ["target", spec.target ?? "This computer"], ["remote", String(spec.remote === true)]];
       const rest = [["command", c.command]];
       if (c.cwd !== undefined) rest.push(["cwd", c.cwd]);
-      rest.push(["timeout_secs", String(c.timeout_secs)], ["resolved_cwd", spec.resolved ?? c.cwd ?? "/work/proj"]);
+      rest.push(["resolved_cwd", spec.resolved ?? c.cwd ?? "/work/proj"], ["timeout_secs", String(c.timeout_secs)]);
       const changed = spec.overrides ?? {};
       return [...top, ...rest].map(([name, value]) => {
         const raw = Object.hasOwn(changed, name) ? changed[name] : value;
@@ -659,9 +659,8 @@
     if (call.write !== null) {
       const a = call.write.args;
       const raw = call.tool === "write_file"
-        ? [["path", path], ["content", a.content, true]]
-        : [["path", path], ["old_text", a.old_text, true], ["new_text", a.new_text, true], ["replace_all", String(a.replace_all)]];
-      raw.push(["resolved_path", resolved]);
+        ? [["path", path], ["resolved_path", resolved], ["content", a.content, true]]
+        : [["path", path], ["resolved_path", resolved], ["old_text", a.old_text, true], ["new_text", a.new_text, true], ["replace_all", String(a.replace_all)]];
       if (call.write.base !== undefined) raw.push(["stamp", String(WRITE_STAMP)]);
       raw.push(["base", call.write.baseDigest]);
       const top = [["tool", call.tool], ["pane", String(pane)], ["target", spec.target ?? "This computer"], ["remote", String(spec.remote === true)]];
@@ -669,10 +668,10 @@
     }
     const head = [["tool", call.tool], ["pane", String(pane)], ["target", spec.target ?? "This computer"], ["remote", String(spec.remote === true)]];
     const rest =
-      call.tool === "list_dir" ? [["path", path], ["max_entries", "200"], ["resolved_path", resolved]]
-      : call.tool === "grep" ? [["pattern", spec.pattern ?? ""], ["path", path], ["ignore_case", "false"], ["max_matches", "50"], ["resolved_path", resolved]]
+      call.tool === "list_dir" ? [["path", path], ["resolved_path", resolved], ["max_entries", "200"]]
+      : call.tool === "grep" ? [["pattern", spec.pattern ?? ""], ["path", path], ["resolved_path", resolved], ["ignore_case", "false"], ["max_matches", "50"]]
       : call.tool === "read_pane" ? [["rows", String(spec.rows ?? 50)]]
-      : [["path", path], ["offset", "0"], ["limit", "16384"], ["resolved_path", resolved]];
+      : [["path", path], ["resolved_path", resolved], ["offset", "0"], ["limit", "16384"]];
     return [...head, ...rest].map(([name, value]) => ({ name, value, bytes: bytesOf(value) }));
   };
   /** The labels the history gives a later card: one `output of <tool>` for each call of the chat that has a result. */

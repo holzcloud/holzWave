@@ -64,7 +64,7 @@ async function cardsCase(page, url) {
   assert.equal(order.indexOf("chat-status"), order.indexOf("chat-cards") + 1, `the status line follows the strip: ${order}`);
   assert.equal(await card.getAttribute("data-mode"), "ask");
   const names = await card.locator("li.approval-row").evaluateAll((rows) => rows.map((r) => r.dataset.name));
-  assert.deepEqual(names, ["tool", "pane", "target", "remote", "path", "offset", "limit", "resolved_path"]);
+  assert.deepEqual(names, ["tool", "pane", "target", "remote", "path", "resolved_path", "offset", "limit"]);
   assert.equal(await page.evaluate(() => document.activeElement?.className), "chat-input", "the card takes no keyboard");
   assert.deepEqual(await decisionCalls(page), []);
   assert.equal(await page.locator("#sidebar .chat-status").textContent(), "waiting for your decision");

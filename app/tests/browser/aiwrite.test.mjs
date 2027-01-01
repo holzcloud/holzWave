@@ -102,7 +102,7 @@ async function traceCase(page, url) {
 
   // The payload keeps every field the core sent, with the digest of the old text as the last row.
   const fields = await card.locator("li.approval-row").evaluateAll((r) => r.map((n) => n.dataset.name));
-  assert.deepEqual(fields, ["tool", "pane", "target", "remote", "path", "content", "resolved_path", "stamp", "base"]);
+  assert.deepEqual(fields, ["tool", "pane", "target", "remote", "path", "resolved_path", "content", "stamp", "base"]);
   assert.match(await card.locator('li.approval-row[data-name="base"] .approval-value').textContent(), /^sha256:[0-9a-f]{64}$/);
 
   // The card never takes the keyboard, and nothing is decided yet.
@@ -299,7 +299,7 @@ async function editCase(page, url) {
   assert.equal(await card.locator(".diff-kind").textContent(), "Changes parts of the file");
   assert.deepEqual(
     await card.locator("li.approval-row").evaluateAll((r) => r.map((n) => n.dataset.name)),
-    ["tool", "pane", "target", "remote", "path", "old_text", "new_text", "replace_all", "resolved_path", "stamp", "base"],
+    ["tool", "pane", "target", "remote", "path", "resolved_path", "old_text", "new_text", "replace_all", "stamp", "base"],
   );
   assert.equal(await card.locator('li.approval-row[data-name="replace_all"] .approval-value').textContent(), "false");
   await tickClock(page, 1000);
@@ -343,6 +343,7 @@ async function remoteCase(page, url) {
   });
   await sendText(page, "make the script");
   let card = await openCard(page, "call_1");
+  assert.equal(await card.locator(".approval-resolved").count(), 0, "a path that leads where it says has no resolved line");
   assert.equal(await card.getAttribute("data-remote"), "true");
   assert.equal(await card.locator(".approval-remote").textContent(), "remote host");
   assert.ok((await card.locator(".approval-where").textContent()).includes("pane 1 \u00b7 talos-1"));
@@ -354,13 +355,25 @@ async function remoteCase(page, url) {
   assert.deepEqual(await diff.locator(".diff-old").allTextContents(), ["", ""]);
   assert.deepEqual(
     await card.locator("li.approval-row").evaluateAll((r) => r.map((n) => n.dataset.name)),
-    ["tool", "pane", "target", "remote", "path", "content", "resolved_path", "base"],
+    ["tool", "pane", "target", "remote", "path", "resolved_path", "content", "base"],
   );
   assert.equal(await card.locator('li.approval-row[data-name="base"] .approval-value').textContent(), "none");
   assert.equal(
     await card.locator("p.approval-dest").textContent(),
     `Only the outcome (saved or not) is sent to ${PROFILE.model} at ${PROFILE.host} (this computer).`,
   );
+
+  // A path that leads somewhere else says so above the diff box.
+  await chatBesidePane1(page, url);
+  await scriptWrite(page, {
+    id: "call_1", tool: "write_file", path: "/srv/app/link.sh", resolved: "/srv/other/real.sh", content: "x\n", target: "talos-1", remote: true,
+    answer: "Done.",
+  });
+  await sendText(page, "make the script");
+  card = await openCard(page, "call_1");
+  assert.equal(await card.locator("p.approval-resolved").textContent(), "Resolves to /srv/other/real.sh");
+  const around = await card.locator("p.approval-resolved").evaluate((n) => [n.previousElementSibling.className, n.nextElementSibling.className]);
+  assert.deepEqual(around, ["approval-effect", "approval-diff"]);
 
   // A cloud route leaves the computer, and says so in words.
   await chatBesidePane1(page, url, { profiles: [PROFILE, OTHER_PROFILE] });
