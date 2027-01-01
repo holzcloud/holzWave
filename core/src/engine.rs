@@ -774,6 +774,11 @@ pub struct CopyState {
     pub yanked: Option<String>,
 }
 
+/// What a pane hands in to be told that the process became full of pictures
+/// ([`TerminalEngine::watch_image_pressure`]). It lives here, not in the picture module: the trait exists without that
+/// module, which is compiled only with the terminal engine.
+pub type PressureNudge = dyn Fn() + Send + Sync;
+
 /// The boundary between holzWave and a terminal emulation library.
 ///
 /// `libghostty-vt` is young and its API moves, so nothing outside the engine
@@ -917,7 +922,7 @@ pub trait TerminalEngine {
     /// Have `nudge` called, from the thread of any pane, when the process becomes full of pictures while this engine holds
     /// some; the owner then calls [`TerminalEngine::relieve_if_pressed`] on the engine's thread. An engine without
     /// images never calls it.
-    fn watch_image_pressure(&mut self, _nudge: std::sync::Arc<crate::images::Nudge>) {}
+    fn watch_image_pressure(&mut self, _nudge: std::sync::Arc<PressureNudge>) {}
 
     /// Drop the pictures when the process is full and this engine holds more than its share; `true` when it did.
     fn relieve_if_pressed(&mut self) -> bool {

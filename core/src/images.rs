@@ -19,6 +19,8 @@ use libghostty_vt::alloc::Allocator;
 use libghostty_vt::sys::{DecodePng, DecodedImage, PNG_DECODER, RustPngDecoder};
 
 pub use crate::engine::MAX_PLACEMENTS;
+/// What a pane hands in to be told that the process became full of pictures ([`watch_pressure`]).
+pub use crate::engine::PressureNudge as Nudge;
 
 /// The image memory of one engine when the caller names no limit: 64 MiB of decoded pixels per screen.
 pub const DEFAULT_IMAGE_BYTES: u64 = 64 * 1024 * 1024;
@@ -166,9 +168,6 @@ pub fn process_image_memory() -> ProcessImageMemory {
 pub fn reset_process_image_peak() {
     PROCESS_PEAK.store(PROCESS_LIVE.load(Ordering::Relaxed), Ordering::Relaxed);
 }
-
-/// What a pane hands in to be told that the process became full of pictures ([`watch_pressure`]).
-pub type Nudge = dyn Fn() + Send + Sync;
 
 /// Whether the process is full and the panes were told; cleared when there is room for a pane again, so they are told
 /// once each time it fills up.
