@@ -114,8 +114,8 @@ pub struct Created {
 /// How many announcements of ended sessions wait for a slow listener before it is told that it missed some.
 const ENDED_BACKLOG: usize = 256;
 
-/// A session that was ended on purpose (a sign-out, a sign-out everywhere, a session that ran out when it was looked up), named
-/// by its stored identity and never by a cookie value. Open sockets listen for these so that nothing runs after a sign-out.
+/// A session that was ended on purpose (a sign-out, a sign-out everywhere, a changed credential, a session that ran out when it
+/// was looked up), named by its stored identity and never by a cookie value. Open sockets listen for these so that nothing runs after a sign-out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ended {
     /// One session, by the hash its row is stored under.
@@ -126,6 +126,14 @@ pub enum Ended {
         account: AccountId,
         /// The first bytes of the hash.
         prefix: [u8; HANDLE_BYTES],
+    },
+    /// Every session of the account but one, named by the hash its row is stored under: the session that changed a credential
+    /// goes on. No device ends.
+    Others {
+        /// The account.
+        account: AccountId,
+        /// The session that stays.
+        keep: TokenHash,
     },
     /// Every session of the account, and every device of it (an account that is disabled or deleted loses both).
     Account(AccountId),
@@ -142,6 +150,7 @@ impl Ended {
             Ended::Handle { account, prefix } => {
                 *account == session.account_id && session.id_hash[..HANDLE_BYTES] == prefix[..]
             }
+            Ended::Others { account, keep } => *account == session.account_id && *keep != session.id_hash,
             Ended::Account(account) => *account == session.account_id,
             Ended::Device(_) => false,
         }
@@ -153,7 +162,7 @@ impl Ended {
         match self {
             Ended::Device(id) => *id == device,
             Ended::Account(owner) => *owner == account,
-            Ended::Session(_) | Ended::Handle { .. } => false,
+            Ended::Session(_) | Ended::Handle { .. } | Ended::Others { .. } => false,
         }
     }
 }
@@ -211,6 +220,12 @@ impl SessionManager {
     /// first; the announcement names the device by its row id and carries nothing secret.
     pub fn announce_device(&self, device: i64) {
         self.announce(Ended::Device(device));
+    }
+
+    /// Tells the open sockets that every session of `account` but `keep` was ended by a changed credential. The rows are the
+    /// caller's to delete first, in the transaction of the change.
+    pub fn announce_others(&self, account: AccountId, keep: TokenHash) {
+        self.announce(Ended::Others { account, keep });
     }
 
     /// The time of the manager's clock in unix seconds.

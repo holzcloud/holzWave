@@ -588,6 +588,32 @@ fn ending_a_session_on_purpose_is_announced_by_identity() {
 }
 
 #[test]
+fn the_other_sessions_of_an_account_end_and_the_named_one_and_every_device_stay() {
+    let (f, alice) = fixture("session-others");
+    let bob = account(&f.store, "bob");
+    let (_, kept) = make(&f, alice, NOW);
+    let (_, one) = make(&f, alice, NOW);
+    let (_, two) = make(&f, alice, NOW + 1);
+    let (_, foreign) = make(&f, bob, NOW);
+    let mut listener = f.manager.subscribe_ended();
+    assert_eq!(f.store.write(|tx| tx.session_delete_others(alice, &kept.id_hash)).expect("delete"), 2);
+    assert_eq!((rows(&f, alice), rows(&f, bob)), (1, 1));
+    assert!(f.manager.check(&kept, NOW + 1).is_ok(), "the named session is the one that is left");
+    assert_eq!(f.store.write(|tx| tx.session_delete_others(alice, &kept.id_hash)).expect("again"), 0);
+
+    f.manager.announce_others(alice, kept.id_hash);
+    let told = listener.try_recv().expect("announced");
+    assert_eq!(told, Ended::Others { account: alice, keep: kept.id_hash });
+    assert!(told.ends(&one) && told.ends(&two));
+    assert!(!told.ends(&kept) && !told.ends(&foreign));
+    assert!(!told.ends_device(1, alice), "a device is no session");
+
+    // A hash of somebody else's session spares nothing, and that session is not touched.
+    assert_eq!(f.store.write(|tx| tx.session_delete_others(alice, &foreign.id_hash)).expect("delete"), 1);
+    assert_eq!((rows(&f, alice), rows(&f, bob)), (0, 1));
+}
+
+#[test]
 fn a_session_that_runs_out_when_it_is_looked_up_is_announced() {
     let (f, alice) = fixture("session-ended-expired");
     let mut listener = f.manager.subscribe_ended();

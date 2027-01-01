@@ -905,7 +905,16 @@ impl Passkeys {
     /// line. The last way to sign in cannot be removed ([`PasskeyError::Conflict`], one failed line): an account keeps at
     /// least one of a password with an authenticator, another passkey and a single sign-on identity. A removal writes one
     /// `auth.passkey.remove` line.
-    pub fn remove(&self, account: AccountId, id: i64, addr: Option<IpAddr>) -> Result<(), PasskeyError> {
+    ///
+    /// `keep` is the session that removes the passkey: every other session of the account ends in the same transaction, and the
+    /// answer and the line say how many. The caller tells the open sockets. Without one no session is touched.
+    pub fn remove(
+        &self,
+        account: AccountId,
+        id: i64,
+        addr: Option<IpAddr>,
+        keep: Option<&TokenHash>,
+    ) -> Result<usize, PasskeyError> {
         let outcome = self.store.write(|tx| {
             let rows = tx.passkey_list(account)?;
             if !rows.iter().any(|row| row.id == id) {
@@ -918,14 +927,19 @@ impl Passkeys {
                 return Ok(Err(PasskeyError::Conflict));
             }
             tx.passkey_remove(account, id)?;
-            Ok(Ok(()))
+            Ok(Ok(match keep {
+                Some(keep) => tx.session_delete_others(account, keep)?,
+                None => 0,
+            }))
         })?;
         match outcome {
-            Ok(()) => {
+            Ok(ended) => {
                 self.record(
-                    &Event::new(Action::AuthPasskeyRemove, Outcome::Ok, Actor::Account(account), addr).target(account),
+                    &Event::new(Action::AuthPasskeyRemove, Outcome::Ok, Actor::Account(account), addr)
+                        .target(account)
+                        .detail(DetailKey::Count, DetailValue::Number(i64::try_from(ended).unwrap_or(i64::MAX))),
                 );
-                Ok(())
+                Ok(ended)
             }
             Err(PasskeyError::Conflict) => {
                 self.record(

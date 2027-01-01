@@ -1865,6 +1865,15 @@ impl Tx<'_> {
         Ok(self.conn.prepare_cached("DELETE FROM sessions WHERE account_id = ?1")?.execute(params![id.0])?)
     }
 
+    /// Ends every session of an account but the one stored under `keep`, for a change of a credential; answers how many there
+    /// were. A hash that is not one of the account's sessions spares none of them.
+    pub fn session_delete_others(&self, id: AccountId, keep: &TokenHash) -> Result<usize> {
+        Ok(self
+            .conn
+            .prepare_cached("DELETE FROM sessions WHERE account_id = ?1 AND id_hash <> ?2")?
+            .execute(params![id.0, &keep[..]])?)
+    }
+
     /// Removes sessions whose absolute expiry has passed or that were idle for `idle_secs`, at most `max_rows` of them.
     /// Answers how many it removed; a caller that gets `max_rows` back calls again.
     pub fn sessions_purge(&self, now: i64, idle_secs: i64, max_rows: usize) -> Result<usize> {

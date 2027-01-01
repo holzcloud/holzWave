@@ -9,6 +9,12 @@ import { cleanText } from "./safetext.js";
 
 /** The line of the dialog after a change was made. */
 export const SAVED = "Saved.";
+/** The same after a change that also ended other sessions. */
+export const SAVED_OTHERS = "Saved. Your other sessions were signed out.";
+/** Said under the fields of the two forms whose change ends the other sessions. */
+export const SIGNS_OUT_OTHERS = "Saving signs out your other sessions.";
+/** The same above the rows of the passkeys. */
+export const REMOVAL_SIGNS_OUT = "Removing a passkey signs out your other sessions.";
 /** The refusal that a person must hear in these words: the last way to sign in cannot go. */
 export const LAST_WAY = "This is your last way to sign in. Add another first.";
 /** A change that the server refused for a reason this page has no better words for. */
@@ -221,6 +227,9 @@ export function groupStates(me: Me): Group[] {
 export function sessionRows(me: Me): SessionRow[] {
   return [...me.sessions].sort((a, b) => Number(b.current) - Number(a.current) || b.lastSeenMs - a.lastSeenMs);
 }
+
+/** The line after a change that ends the other sessions, from the account as it was read before the change. */
+export const savedText = (before: Me | null): string => (before?.sessions.some((s) => !s.current) ? SAVED_OTHERS : SAVED);
 
 /** Which change a refusal belongs to. */
 export type ChangeKind = "password" | "totp" | "passkey-add" | "passkey-remove" | "passphrase" | "recovery" | "session";

@@ -12,6 +12,9 @@
 //!   told as what it is (423 `locked`, 503 `busy`, 409 on `method`), and nothing changes.
 //! - **Nothing secret is written down.** A password, a code, a passphrase and a recovery code are in no log line, no audit line
 //!   and no answer but the one that must carry them (the authenticator secret and the recovery code, once each).
+//! - **A changed credential ends the other sessions.** A new password, a replaced authenticator and a removed passkey end every
+//!   other session of the person in the transaction of the change, so whoever came in with the old one is out. The session that
+//!   made the change goes on.
 //! - **Half-finished steps are bounded.** An authenticator or a passkey enrolment waits for its second step in memory, one per
 //!   person and kind, for five minutes, at most [`MAX_PENDING`] together; it is wiped when it goes.
 //! - **A session is named by a handle.** The id of a session in an answer is the first 12 bytes of its stored hash, which is not
@@ -244,6 +247,27 @@ impl MeServices {
             log::event(Level::Error, what, &[]);
         }
     }
+
+    /// Tells the open sockets that a changed credential ended `ended` other sessions; with none there is nothing to tell.
+    fn tell_others(&self, authed: &Authed, ended: usize) {
+        if ended > 0 {
+            self.app.session_manager.announce_others(authed.account.id, authed.session.id_hash);
+        }
+    }
+
+    /// What follows a credential that was changed, after its transaction: the one line of the change with the number of
+    /// sessions that ended with it, and the word to their open sockets.
+    fn changed(&self, action: Action, authed: &Authed, ended: usize) {
+        let account = authed.account.id;
+        let count = i64::try_from(ended).unwrap_or(i64::MAX);
+        self.record(
+            &Event::new(action, Outcome::Ok, Actor::Account(account), Some(authed.client))
+                .target(account)
+                .detail(DetailKey::Count, DetailValue::Number(count)),
+            "me.audit_failed",
+        );
+        self.tell_others(authed, ended);
+    }
 }
 
 type Shared = Arc<MeServices>;
@@ -416,7 +440,8 @@ struct PasswordBody {
 
 /// `POST /api/me/password`: in order, the current password is checked (the sign-in's own gate and lock), the new one is held to
 /// the policy and derived, the seam sets the slot of the new password opened by the old key, and the database takes the new
-/// credential and its unlock row in one transaction. A database that fails sets the seam back with the keys exchanged.
+/// credential and its unlock row and ends the other sessions in one transaction. A database that fails sets the seam back with
+/// the keys exchanged.
 async fn password_route(
     State(services): State<Shared>,
     authed: Authed,
@@ -444,25 +469,23 @@ async fn password_route(
     let now = services.now();
     let store = services.app.store.clone();
     let kept = prepared.clone();
+    let own = authed.session.id_hash;
     let stored = blocking(move || {
         store.write(|tx| {
             store_prepared(tx, account, &kept, now).map_err(store_error)?;
             tx.unlock_replace(account, UnlockKind::Password, kept.salt(), kept.params(), None)?;
-            Ok(())
+            tx.session_delete_others(account, &own)
         })
     })
     .await?;
-    if stored.is_err() {
+    let Ok(ended) = stored else {
         // The slot is put back to what the database still holds: the old key, opened by the new one.
         let back = ProvisionKey::new(UnlockKind::Password, None, old.kek());
         let via = ProvisionKey::new(UnlockKind::Password, None, prepared.kek());
         let _ = seam(services.secrets.set_slot(account, back, Some(via))).await;
         return Err(busy());
-    }
-    services.record(
-        &Event::new(Action::AuthPasswordChange, Outcome::Ok, Actor::Account(account), Some(addr)).target(account),
-        "me.audit_failed",
-    );
+    };
+    services.changed(Action::AuthPasswordChange, &authed, ended);
     Ok(no_content(Vec::new()))
 }
 
@@ -485,7 +508,8 @@ fn issuer(host: &str) -> &str {
 }
 
 /// `POST /api/me/totp`: `begin` shows a new secret and keeps it; `finish` with a code from the app that holds it replaces the
-/// authenticator. The old authenticator stays until the finish succeeds, and the confirmed step is spent.
+/// authenticator and ends the other sessions. The old authenticator stays until the finish succeeds, and the confirmed step is
+/// spent.
 async fn totp_route(
     State(services): State<Shared>,
     authed: Authed,
@@ -532,22 +556,21 @@ async fn totp_route(
         Held::Totp(secret) => **secret,
         Held::Passkey { .. } => [0u8; totp::SECRET_BYTES],
     });
+    let own = authed.session.id_hash;
     let stored = blocking(move || {
         store.write(|tx| {
             totp::store_secret(tx, &sealer, account, &secret_copy[..], confirmed)
-                .map_err(|_| StoreError::Invalid("the authenticator could not be stored"))
+                .map_err(|_| StoreError::Invalid("the authenticator could not be stored"))?;
+            tx.session_delete_others(account, &own)
         })
     })
     .await?;
-    if stored.is_err() {
+    let Ok(ended) = stored else {
         // The failure was not the person's: the step stays as it was, and they may try the same code again.
         services.put_back(account, StepKind::Totp, taken, false);
         return Err(busy());
-    }
-    services.record(
-        &Event::new(Action::AuthTotpEnrol, Outcome::Ok, Actor::Account(account), Some(authed.client)).target(account),
-        "me.audit_failed",
-    );
+    };
+    services.changed(Action::AuthTotpEnrol, &authed, ended);
     Ok(no_content(Vec::new()))
 }
 
@@ -683,7 +706,8 @@ fn passkey_refusal_for_begin(error: PasskeyError) -> Refusal {
 }
 
 /// `DELETE /api/me/passkeys/{id}`: removes one passkey of the account, with the unlock row of its credential and its slot. The
-/// last way to sign in cannot go (409 on `method`); an id that is not the account's, or is not a plain number, is 404.
+/// other sessions end with it. The last way to sign in cannot go (409 on `method`); an id that is not the account's, or is not a
+/// plain number, is 404.
 async fn passkey_remove_route(
     State(services): State<Shared>,
     authed: Authed,
@@ -692,13 +716,14 @@ async fn passkey_remove_route(
     let Some(id) = row_id(path) else { return Err(Refusal(ApiError::NotFound)) };
     let account = authed.account.id;
     let client = authed.client;
+    let own = authed.session.id_hash;
     let worker = services.clone();
-    let outcome = blocking(move || -> Result<Vec<u8>, ApiError> {
+    let (credential, ended) = blocking(move || -> Result<(Vec<u8>, usize), ApiError> {
         // The credential id is looked up before the row goes: the unlock row is found by it.
         let rows = worker.app.store.read(|tx| tx.passkey_list(account)).map_err(|_| ApiError::Busy)?;
         let Some(row) = rows.into_iter().find(|row| row.id == id) else { return Err(ApiError::NotFound) };
-        match worker.passkeys.remove(account, id, Some(client)) {
-            Ok(()) => Ok(row.credential_id),
+        match worker.passkeys.remove(account, id, Some(client), Some(&own)) {
+            Ok(ended) => Ok((row.credential_id, ended)),
             Err(PasskeyError::NotFound) => Err(ApiError::NotFound),
             Err(PasskeyError::Conflict) => Err(ApiError::Conflict { field: Some("method") }),
             Err(_) => Err(ApiError::Busy),
@@ -707,13 +732,15 @@ async fn passkey_remove_route(
     .await?
     .map_err(Refusal)?;
 
+    services.tell_others(&authed, ended);
+
     let store = services.app.store.clone();
-    let credential_id = outcome.clone();
+    let credential_id = credential.clone();
     let removed = blocking(move || store.write(|tx| tx.unlock_remove_credential(account, &credential_id))).await?;
     match removed {
         Ok(rows) if rows > 0 => {
             // The slot is the seam's to remove; a seam that cannot leaves a slot nobody can reach any more.
-            let _ = seam(services.secrets.remove_slot(account, UnlockKind::Prf, Some(outcome))).await;
+            let _ = seam(services.secrets.remove_slot(account, UnlockKind::Prf, Some(credential))).await;
         }
         Ok(_) => {}
         Err(_) => log::event(Level::Error, "me.unlock_row_not_removed", &[]),

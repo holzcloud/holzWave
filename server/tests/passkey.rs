@@ -710,8 +710,8 @@ fn removing_another_accounts_passkey_does_nothing() {
     f.register("alice", alice_handle, "Laptop");
     let (_bob_key, bob_id) = f.register("bob", bob_handle, "Phone");
     f.add_password_with_authenticator(alice);
-    assert_eq!(f.passkeys.remove(alice, bob_id, Some(ADDR)).err(), Some(PasskeyError::NotFound));
-    assert_eq!(f.passkeys.remove(alice, 9_999, Some(ADDR)).err(), Some(PasskeyError::NotFound));
+    assert_eq!(f.passkeys.remove(alice, bob_id, Some(ADDR), None).err(), Some(PasskeyError::NotFound));
+    assert_eq!(f.passkeys.remove(alice, 9_999, Some(ADDR), None).err(), Some(PasskeyError::NotFound));
     assert_eq!(f.count("auth.passkey.remove"), 0, "no line for an id that is not the account's");
     assert_eq!(f.passkeys.list(bob).expect("list").len(), 1);
 }
@@ -722,7 +722,7 @@ fn the_last_way_to_sign_in_cannot_be_removed() {
     let f = fixture("last-1");
     let (alice, handle) = f.account("alice");
     let (_key, id) = f.register("alice", handle, "Only");
-    assert_eq!(f.passkeys.remove(alice, id, Some(ADDR)).err(), Some(PasskeyError::Conflict));
+    assert_eq!(f.passkeys.remove(alice, id, Some(ADDR), None).err(), Some(PasskeyError::Conflict));
     assert_eq!(f.passkeys.list(alice).expect("list").len(), 1);
     let lines = f.shapes("auth.passkey.remove");
     assert_eq!(lines.len(), 1);
@@ -737,26 +737,26 @@ fn the_last_way_to_sign_in_cannot_be_removed() {
             )
         })
         .expect("password only");
-    assert_eq!(f.passkeys.remove(alice, id, Some(ADDR)).err(), Some(PasskeyError::Conflict));
+    assert_eq!(f.passkeys.remove(alice, id, Some(ADDR), None).err(), Some(PasskeyError::Conflict));
 
     // Case 2: the passkey and a password with an authenticator.
     f.add_password_with_authenticator(alice);
-    f.passkeys.remove(alice, id, Some(ADDR)).expect("allowed with a password and an authenticator");
+    f.passkeys.remove(alice, id, Some(ADDR), None).expect("allowed with a password and an authenticator");
 
     // Case 3: two passkeys.
     let f = fixture("last-3");
     let (alice, handle) = f.account("alice");
     let (_a, first) = f.register("alice", handle, "One");
     let (_b, second) = f.register("alice", handle, "Two");
-    f.passkeys.remove(alice, first, Some(ADDR)).expect("allowed with another passkey");
-    assert_eq!(f.passkeys.remove(alice, second, Some(ADDR)).err(), Some(PasskeyError::Conflict));
+    f.passkeys.remove(alice, first, Some(ADDR), None).expect("allowed with another passkey");
+    assert_eq!(f.passkeys.remove(alice, second, Some(ADDR), None).err(), Some(PasskeyError::Conflict));
 
     // Case 4: the passkey and a single sign-on identity.
     let f = fixture("last-4");
     let (alice, handle) = f.account("alice");
     let (_key, id) = f.register("alice", handle, "Only");
     f.store.write(|tx| tx.oidc_link(alice, "https://idp.example.test", "subject-1")).expect("link");
-    f.passkeys.remove(alice, id, None).expect("allowed with a single sign-on identity");
+    f.passkeys.remove(alice, id, None, None).expect("allowed with a single sign-on identity");
 }
 
 #[test]
@@ -765,14 +765,34 @@ fn a_removal_writes_one_line_and_the_removed_credential_no_longer_signs_in() {
     let (alice, handle) = f.account("alice");
     let (mut first, first_id) = f.register("alice", handle, "One");
     let (mut second, _second_id) = f.register("alice", handle, "Two");
-    f.passkeys.remove(alice, first_id, Some(ADDR)).expect("removes");
+    f.passkeys.remove(alice, first_id, Some(ADDR), None).expect("removes");
     let lines = f.shapes("auth.passkey.remove");
     assert_eq!(lines.len(), 1);
     assert_eq!(lines[0]["result"], "ok");
     assert_eq!(lines[0]["actor"], alice.to_string());
     assert_eq!(f.sign_in(&mut first, None).err(), Some(PasskeyError::Invalid));
     f.sign_in(&mut second, None).expect("the other passkey still signs in");
-    assert_eq!(f.passkeys.remove(alice, first_id, Some(ADDR)).err(), Some(PasskeyError::NotFound), "gone");
+    assert_eq!(f.passkeys.remove(alice, first_id, Some(ADDR), None).err(), Some(PasskeyError::NotFound), "gone");
+}
+
+#[test]
+fn a_removal_by_a_session_ends_the_others_and_a_refused_one_ends_none() {
+    let f = fixture("remove-sessions");
+    let (alice, handle) = f.account("alice");
+    let (mut key, first) = f.register("alice", handle, "One");
+    let (_second_key, second) = f.register("alice", handle, "Two");
+    let here = f.sign_in(&mut key, None).expect("signs in").session.session;
+    f.sign_in(&mut key, None).expect("signs in again");
+    let count = || f.store.read(|tx| tx.session_list(alice)).expect("rows").len();
+    assert_eq!(count(), 2);
+    assert_eq!(f.passkeys.remove(alice, 9_999, Some(ADDR), Some(&here.id_hash)).err(), Some(PasskeyError::NotFound));
+    assert_eq!(count(), 2);
+    assert_eq!(f.passkeys.remove(alice, second, Some(ADDR), Some(&here.id_hash)).expect("removes"), 1);
+    let left = f.store.read(|tx| tx.session_list(alice)).expect("rows");
+    assert_eq!(left.iter().map(|s| s.id_hash).collect::<Vec<_>>(), [here.id_hash]);
+    f.sign_in(&mut key, None).expect("signs in once more");
+    assert_eq!(f.passkeys.remove(alice, first, Some(ADDR), Some(&here.id_hash)).err(), Some(PasskeyError::Conflict));
+    assert_eq!(count(), 2, "the last way to sign in stays, and so do the sessions");
 }
 
 // ---- accounts that cannot sign in ----
@@ -1381,8 +1401,8 @@ fn a_canary_in_the_names_shows_up_nowhere_it_should_not() {
     shown.push(format!("{:?}", f.passkeys.finish_sign_in(CANARY, CANARY, Some(CANARY), ADDR, CANARY)));
     let (_o, token) = f.start_sign_in();
     shown.push(format!("{:?}", f.passkeys.finish_sign_in(token.expose(), CANARY, Some(CANARY), ADDR, CANARY)));
-    shown.push(format!("{:?}", f.passkeys.remove(alice, 99, Some(ADDR))));
-    shown.push(format!("{:?}", f.passkeys.remove(alice, 1, Some(ADDR))));
+    shown.push(format!("{:?}", f.passkeys.remove(alice, 99, Some(ADDR), None)));
+    shown.push(format!("{:?}", f.passkeys.remove(alice, 1, Some(ADDR), None)));
     let mut session = f.session(alice);
     let (_o, token) = f.passkeys.start_step_up(&session).expect("starts");
     shown.push(format!("{:?}", f.passkeys.finish_step_up(token.expose(), CANARY, &mut session, ADDR)));

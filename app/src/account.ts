@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // The account dialog (docs/design.md 6.29): a person changes their own password, authenticator, passkeys, unlock passphrase and
 // recovery code, and ends their sessions. Every change goes through `withStepUp`, so a refusal that asks for a recent sign-in
-// shows `Confirm it is you` once and the change is repeated once.
+// shows `Confirm it is you` once and the change is repeated once. A new password, a replaced authenticator and a removed passkey
+// end the other sessions of the person on the server; the dialog says so before and after.
 //
 // Nothing secret outlives its step. A secret that a person types is read from its field once and the field is emptied at
 // once; nothing is ever put back. A secret the server sends (the authenticator key, the new recovery code) is shown by the
@@ -10,7 +11,7 @@
 // name) is put in with `textContent` in an element of its own, so none of it is ever markup. The only request function is
 // `http` of the bridge; the dialog makes no `call` of the core.
 import { http } from "./bridge.js";
-import { agoText, changeMessage, CHANGE_FAILED, groupStates, readMe, REPLACES_OLD, SAVED, SECTION_LEGENDS, sessionRows, usedText } from "./accountstate.js";
+import { agoText, changeMessage, CHANGE_FAILED, groupStates, readMe, REMOVAL_SIGNS_OUT, REPLACES_OLD, SAVED, savedText, SECTION_LEGENDS, sessionRows, SIGNS_OUT_OTHERS, usedText } from "./accountstate.js";
 import type { Group, Me, Section } from "./accountstate.js";
 import { buildDevicesGroup } from "./devices.js";
 import { armed, armedWords, el } from "./dom.js";
@@ -203,6 +204,11 @@ export async function openAccount(): Promise<void> {
     return input;
   }
 
+  /** A dim line in a form, under what the form has so far and before its error line. */
+  const hint = (form: Form, text: string): void => {
+    form.body.insertBefore(el("p", "acc-hint"), form.err).textContent = text;
+  };
+
   const working = (form: Form, on: boolean, label: string): void => {
     busy = on;
     if (on) box.setAttribute("aria-busy", "true");
@@ -231,9 +237,9 @@ export async function openAccount(): Promise<void> {
   };
 
   /** A change was made: say so, close the form, read the account again and put the focus back. */
-  async function made(id: string): Promise<void> {
+  async function made(id: string, text = SAVED): Promise<void> {
     current?.close(false);
-    say(SAVED);
+    say(text);
     await reload();
     focusGroup(id);
   }
@@ -310,7 +316,7 @@ export async function openAccount(): Promise<void> {
       clearError(form);
       const r = await change(() => http("POST", "/api/me/password", { current: old, new: next }));
       working(form, false, "Save");
-      if (r.ok) return made("password");
+      if (r.ok) return made("password", savedText(me));
       if (r.cancelled) return void currentPassword.focus();
       const m = changeMessage("password", r.status, r.body);
       refuse(form, m.text, m.field === "new" ? newPassword : currentPassword);
@@ -318,6 +324,7 @@ export async function openAccount(): Promise<void> {
     const form = openForm("password", "Save", submit);
     const currentPassword = field(form, "Current password", { type: "password", autocomplete: "current-password" });
     const newPassword = field(form, "New password", { type: "password", autocomplete: "new-password" });
+    hint(form, SIGNS_OUT_OTHERS);
     currentPassword.focus();
   }
 
@@ -348,7 +355,7 @@ export async function openAccount(): Promise<void> {
       clearError(form);
       const r = await change(() => http("POST", "/api/me/totp", { step: "finish", code }));
       working(form, false, "Save");
-      if (r.ok) return made("totp");
+      if (r.ok) return made("totp", savedText(me));
       if (r.cancelled) return void codeInput.focus();
       const m = changeMessage("totp", r.status, r.body);
       refuse(form, m.text, codeInput);
@@ -363,12 +370,14 @@ export async function openAccount(): Promise<void> {
       host.remove();
     };
     const codeInput = field(form, "Code", { type: "text", autocomplete: "one-time-code", inputmode: "numeric", maxLength: 12 });
+    hint(form, SIGNS_OUT_OTHERS);
   }
 
   // ---- passkeys -----------------------------------------------------------------------------------------------------------
 
   function drawPasskeys(account: Me, fs: HTMLElement): void {
     if (account.passkeys.length === 0) return;
+    el("p", "acc-hint", fs).textContent = REMOVAL_SIGNS_OUT;
     const list = el("ul", "acc-list", fs);
     const now = Date.now();
     for (const key of account.passkeys) {
@@ -384,7 +393,7 @@ export async function openAccount(): Promise<void> {
         async () => {
           const r = await change(() => http("DELETE", `/api/me/passkeys/${encodeURIComponent(key.id)}`));
           if (r.ok) {
-            say(SAVED);
+            say(savedText(me));
             await reload();
             focusGroup("passkeys");
           } else if (!r.cancelled) say(changeMessage("passkey-remove", r.status, r.body).text);

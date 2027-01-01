@@ -24,7 +24,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use edge::{Resp, Signed};
 use holzwave_server::accounts::Ending;
 use holzwave_server::auth::password::params_text;
-use holzwave_server::auth::session::parse_token;
+use holzwave_server::auth::session::{Ended, parse_token};
 use holzwave_server::auth::totp;
 use holzwave_server::clock::{Clock as _, from_unix, rfc3339};
 use holzwave_server::http::routes_me::SecretsError;
@@ -647,18 +647,176 @@ async fn password_a_body_that_is_not_the_two_strings_names_the_member_and_derive
     assert_eq!(env.count("signin.fail"), 0, "a malformed body is not a wrong password");
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// A changed credential ends the other sessions of the person
+// ---------------------------------------------------------------------------------------------------------------------
+
+/// What is announced about ended sessions and devices from now on.
+fn listen(env: &ApiEnv) -> tokio::sync::broadcast::Receiver<Ended> {
+    env.app.session_manager.subscribe_ended()
+}
+
+/// Checks that `here` goes on with the sign-in time it had, that `there` is over for the store, for the next request and for an
+/// open socket, and that `eve` noticed nothing.
+async fn assert_only_this_session_is_left(
+    env: &ApiEnv,
+    told: &mut tokio::sync::broadcast::Receiver<Ended>,
+    here: &Signed,
+    there: &Signed,
+    eve: &Signed,
+    what: &str,
+) {
+    assert_eq!(env.me_of(there).await.status, 401, "{what}: the other session is over");
+    assert_eq!(env.me_of(here).await.status, 200, "{what}: the session that made the change goes on");
+    assert_eq!(env.me_of(eve).await.status, 200, "{what}: another person's session stays");
+    let rows = env.store.read(|tx| tx.session_list(here.account)).expect("rows");
+    assert_eq!(rows.len(), 1, "{what}: one row is left");
+    assert_eq!(rows[0].id_hash, here.session.id_hash, "{what}");
+    assert_eq!(rows[0].last_auth, here.session.last_auth, "{what}: no confirmation was recorded");
+    let ended = told.try_recv().unwrap_or_else(|_| panic!("{what}: the open sockets are told"));
+    assert!(ended.ends(&there.session), "{what}: a socket of the other session closes");
+    assert!(!ended.ends(&here.session), "{what}: a socket of this session stays open");
+    assert!(!ended.ends(&eve.session), "{what}: a socket of another person stays open");
+    assert!(!ended.ends_device(1, here.account), "{what}: a socket of a device stays open");
+    assert!(told.try_recv().is_err(), "{what}: one announcement");
+    assert_eq!(env.count("signout"), 0, "{what}: no line of a sign-out");
+}
+
+/// Checks that two sessions are alive and that nobody was told of an end.
+async fn assert_both_sessions_are_left(
+    env: &ApiEnv,
+    told: &mut tokio::sync::broadcast::Receiver<Ended>,
+    here: &Signed,
+    there: &Signed,
+    what: &str,
+) {
+    assert_eq!(env.me_of(here).await.status, 200, "{what}: this session");
+    assert_eq!(env.me_of(there).await.status, 200, "{what}: the other session");
+    assert!(told.try_recv().is_err(), "{what}: nothing is announced");
+}
+
 #[tokio::test]
-async fn password_a_change_ends_no_session_and_moves_no_sign_in_time() {
+async fn password_a_change_ends_the_other_sessions_and_spares_the_one_that_made_it() {
     let env = ApiEnv::new();
     let bob = env.member_with_password("bob").await;
     let other = env.another_session("bob");
+    let eve = env.member("eve");
+    let mut told = listen(&env);
     env.clock.advance(20);
     let response = env.send(env.post_json("/api/me/password", &change_body(PASSWORD, NEW_PASSWORD), &bob)).await;
     assert_no_content(&response, "the change");
-    assert_eq!(env.session_rows(bob.account), 2);
-    assert_eq!(env.me_of(&other).await.status, 200, "the other session still works");
-    let rows = env.store.read(|tx| tx.session_list(bob.account)).expect("rows");
-    assert!(rows.iter().all(|s| s.last_auth == bob.session.last_auth), "no step-up was recorded");
+    assert!(response.all("set-cookie").is_empty(), "this browser keeps its cookie");
+    assert_only_this_session_is_left(&env, &mut told, &bob, &other, &eve, "a new password").await;
+    let lines = action_lines(&env, "auth.password.change");
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert_eq!(lines[0]["detail"], json!({"count": 1}), "the line says how many sessions ended");
+}
+
+#[tokio::test]
+async fn password_a_change_with_no_other_session_announces_nothing() {
+    let env = ApiEnv::new();
+    let bob = env.member_with_password("bob").await;
+    let mut told = listen(&env);
+    let response = env.send(env.post_json("/api/me/password", &change_body(PASSWORD, NEW_PASSWORD), &bob)).await;
+    assert_no_content(&response, "the change");
+    assert!(told.try_recv().is_err());
+    assert_eq!(action_lines(&env, "auth.password.change")[0]["detail"], json!({"count": 0}));
+}
+
+#[tokio::test]
+async fn password_a_change_that_is_refused_or_cannot_be_stored_ends_no_session() {
+    let env = ApiEnv::new();
+    let bob = env.member_with_password("bob").await;
+    let other = env.another_session("bob");
+    let mut told = listen(&env);
+    let wrong = env.send(env.post_json("/api/me/password", &change_body(WRONG, NEW_PASSWORD), &bob)).await;
+    assert_eq!(wrong.status, 401, "{}", wrong.text());
+    assert_both_sessions_are_left(&env, &mut told, &bob, &other, "a wrong current password").await;
+    let weak = env.send(env.post_json("/api/me/password", &change_body(PASSWORD, "short"), &bob)).await;
+    assert_eq!(weak.status, 400, "{}", weak.text());
+    assert_both_sessions_are_left(&env, &mut told, &bob, &other, "a refused new password").await;
+
+    // The change and the end of the sessions are one transaction: whichever of the two cannot be written, neither is.
+    let before = env.credential_dump(bob.account);
+    for (event, table) in [("INSERT", "unlock_methods"), ("DELETE", "sessions")] {
+        env.break_writes("hw_broken", event, table, "");
+        let broken = env.send(env.post_json("/api/me/password", &change_body(PASSWORD, NEW_PASSWORD), &bob)).await;
+        assert_code(&broken, 503, json!({"code": "busy"}), table);
+        env.repair("hw_broken");
+        assert_both_sessions_are_left(&env, &mut told, &bob, &other, table).await;
+        assert_eq!(env.credential_dump(bob.account), before, "{table}: the old password stays");
+    }
+    assert_eq!(env.count("auth.password.change"), 0);
+}
+
+#[tokio::test]
+async fn totp_a_replaced_authenticator_ends_the_other_sessions_and_only_at_the_finish() {
+    let env = ApiEnv::new();
+    let bob = env.member_with_password("bob").await;
+    let other = env.another_session("bob");
+    let eve = env.member("eve");
+    let mut told = listen(&env);
+    let secret = secret_of(&totp_begin(&env, &bob).await);
+    assert_both_sessions_are_left(&env, &mut told, &bob, &other, "begin").await;
+    let wrong = totp_finish(&env, &bob, &wrong_code_for(&env, &secret)).await;
+    assert_eq!(wrong.status, 401, "{}", wrong.text());
+    assert_both_sessions_are_left(&env, &mut told, &bob, &other, "a wrong code").await;
+
+    let code = totp::code_at(&secret, env.clock.unix()).expect("a code").to_string();
+    env.break_writes("hw_broken", "DELETE", "sessions", "");
+    let before = env.credential_dump(bob.account);
+    assert_code(&totp_finish(&env, &bob, &code).await, 503, json!({"code": "busy"}), "a store that fails");
+    env.repair("hw_broken");
+    assert_eq!(env.credential_dump(bob.account), before, "the old authenticator stays");
+    assert_both_sessions_are_left(&env, &mut told, &bob, &other, "a store that fails").await;
+
+    assert_no_content(&totp_finish(&env, &bob, &code).await, "the finish");
+    assert_only_this_session_is_left(&env, &mut told, &bob, &other, &eve, "a replaced authenticator").await;
+    let lines = action_lines(&env, "auth.totp.enrol");
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert_eq!(lines[0]["detail"], json!({"count": 1}));
+}
+
+#[tokio::test]
+async fn passkey_a_removal_ends_the_other_sessions_and_an_added_one_ends_nothing() {
+    let env = ApiEnv::new();
+    let bob = env.member_with_password("bob").await;
+    let other = env.another_session("bob");
+    let eve = env.member("eve");
+    let mut told = listen(&env);
+    let (added, _key) = add_passkey(&env, &bob, "Laptop", None).await;
+    assert_eq!(added.status, 200, "{}", added.text());
+    assert_both_sessions_are_left(&env, &mut told, &bob, &other, "a new passkey").await;
+    let id = added.json()["id"].as_i64().expect("an id");
+    let unknown = env.send(env.delete_as(&format!("/api/me/passkeys/{}", id + 1000), &bob)).await;
+    assert_eq!(unknown.status, 404);
+    assert_both_sessions_are_left(&env, &mut told, &bob, &other, "an unknown passkey").await;
+    env.break_writes("hw_broken", "DELETE", "sessions", "");
+    assert_code(&env.send(env.delete_as(&format!("/api/me/passkeys/{id}"), &bob)).await, 503, json!({"code": "busy"}), "a store that fails");
+    env.repair("hw_broken");
+    assert_eq!(passkey_ids(&env, bob.account), [id], "the passkey stays");
+    assert_both_sessions_are_left(&env, &mut told, &bob, &other, "a store that fails").await;
+
+    assert_no_content(&env.send(env.delete_as(&format!("/api/me/passkeys/{id}"), &bob)).await, "the removal");
+    assert_only_this_session_is_left(&env, &mut told, &bob, &other, &eve, "a removed passkey").await;
+    let lines = action_lines(&env, "auth.passkey.remove");
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert_eq!(lines[0]["detail"], json!({"count": 1}));
+}
+
+#[tokio::test]
+async fn a_refused_removal_a_passphrase_and_a_recovery_code_end_no_session() {
+    let env = ApiEnv::new();
+    let (pk, _key) = env.member_with_passkey("pk");
+    let there = env.another_session("pk");
+    let mut told = listen(&env);
+    let id = passkey_ids(&env, pk.account)[0];
+    assert_eq!(env.send(env.delete_as(&format!("/api/me/passkeys/{id}"), &pk)).await.status, 409);
+    assert_both_sessions_are_left(&env, &mut told, &pk, &there, "the last way to sign in").await;
+    assert_eq!(set_passphrase(&env, &pk, NEW_PASSPHRASE).await.status, 204);
+    assert_both_sessions_are_left(&env, &mut told, &pk, &there, "a passphrase").await;
+    assert_eq!(replace_recovery(&env, &pk).await.status, 200);
+    assert_both_sessions_are_left(&env, &mut told, &pk, &there, "a recovery code").await;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

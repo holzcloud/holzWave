@@ -105,6 +105,11 @@ export default async function ({ page, url, errors }) {
       { method: "DELETE", path: "/api/me/passkeys/k2", answers: [STEP, { status: 204 }] },
       stepUpRoute,
     ]);
+    // What a removal ends stands above the rows.
+    assert.deepEqual(
+      await page.evaluate(() => Array.from(document.querySelectorAll('.account [data-group="passkeys"] > :is(.acc-hint, .acc-list)')).map((e) => (e.tagName === "UL" ? "rows" : e.textContent))),
+      ["Removing a passkey signs out your other sessions.", "rows"],
+    );
     const remove = page.locator('.account [data-group="passkeys"] .acc-danger').first();
     await remove.click();
     assert.equal(await shown(remove), "Press again to remove");
@@ -123,7 +128,7 @@ export default async function ({ page, url, errors }) {
     await remove.click();
     await remove.click();
     await page.waitForFunction(() => document.querySelector('.account [data-group="passkeys"] .acc-name')?.textContent === "1 passkey");
-    assert.equal(await statusLine(page), "Saved.");
+    assert.equal(await statusLine(page), "Saved. Your other sessions were signed out.");
     assert.deepEqual(await itemsOf(page, "passkeys"), ["Phone | used 3 days ago | Remove"]);
     // Another passkey, with a recent sign-in needed.
     const other = page.locator('.account [data-group="passkeys"] .acc-danger').first();
@@ -132,6 +137,11 @@ export default async function ({ page, url, errors }) {
     await confirmWith(page, STEP_PW);
     assert.equal(server.count("DELETE", "/api/me/passkeys/k2"), 2, "the removal was repeated once after the confirmation");
     await clean(page, server, [STEP_PW], "remove passkey");
+  }
+  {
+    // With no passkey there is nothing to remove, and the line is not drawn.
+    await openAccountDialog(page, url, { me: fixture({ passkeys: [] }) });
+    assert.equal(await page.locator('.account [data-group="passkeys"] .acc-hint').count(), 0);
   }
 
   // ---- the unlock passphrase: set, refused by the rule, and a locked store ----------------------------------------------------------

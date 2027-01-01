@@ -31,6 +31,8 @@
 .dlg.account .acc-end { justify-content: flex-end; }
 .dlg.account .acc-form { display: flex; flex-direction: column; min-width: 0; padding: .25rem 0; }
 .dlg.account .acc-note { margin: 0 0 .5rem; color: var(--hw-ink-2); overflow-wrap: anywhere; }
+/* What a change ends, said before it is made: dim, under the fields of a form and above the rows of the passkeys. */
+.dlg.account .acc-hint { margin: 0 0 .25rem; color: var(--hw-dim); overflow-wrap: anywhere; }
 .dlg.account .acc-buttons { display: flex; gap: .5rem; margin-top: .25rem; }
 .dlg.account .acc-save { color: var(--hw-on-accent); background: var(--hw-rose-deep); border-color: var(--hw-rose-deep); }
 .dlg.account .acc-save:hover { color: var(--hw-on-accent); background: var(--hw-rose-deep); }

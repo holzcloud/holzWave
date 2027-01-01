@@ -15,7 +15,16 @@ const LINK = `otpauth://totp/holz?secret=${SECRET}&issuer=holzWave`;
 const OLD = "old password value";
 const NEW = "a brand new password";
 const STEP_PW = "step up password";
+const SAVED_OTHERS = "Saved. Your other sessions were signed out.";
+const SIGNS_OUT = "Saving signs out your other sessions.";
 const RULE = "Use at least 12 characters. Not your username, not one repeated character.";
+
+/** The labels of the fields, the dim lines and the first button of an open form, from top to bottom. */
+const formOrder = (page, id) =>
+  page.evaluate((g) => {
+    const form = document.querySelector(`.account [data-group="${g}"] .acc-form`);
+    return Array.from(form.querySelectorAll(".web-field > label, .acc-hint, .acc-save")).map((e) => e.textContent);
+  }, id);
 
 export default async function ({ page, url, errors }) {
   // ---- the palette, the dialog, the groups and their words -----------------------------------------------------------------
@@ -157,6 +166,8 @@ export default async function ({ page, url, errors }) {
     assert.equal(await page.getByLabel("New password").getAttribute("autocomplete"), "new-password");
     assert.equal(await page.locator('.account [data-group="password"] input').count(), 2, "two fields, as the design asks");
     assert.equal(await page.getByLabel("Current password").getAttribute("type"), "password");
+    // The form says before the change what it ends, under its fields and over its buttons.
+    assert.deepEqual(await formOrder(page, "password"), ["Current password", "New password", SIGNS_OUT, "Save"]);
     // A wrong current password: the sentence at its field, both fields empty, nothing put back.
     await page.getByLabel("Current password").fill(OLD);
     await page.getByLabel("New password").fill(NEW);
@@ -186,8 +197,8 @@ export default async function ({ page, url, errors }) {
     assert.equal(await page.getByLabel("New password").inputValue(), "");
     assert.deepEqual(await holdsSecret(page, [OLD, NEW]), [], "no password stands in the page while the layer asks");
     await confirmWith(page, STEP_PW);
-    await page.waitForFunction(() => document.querySelector(".account .set-status")?.textContent === "Saved.");
-    assert.equal(await statusLine(page), "Saved.");
+    await page.waitForFunction(() => document.querySelector(".account .set-status")?.textContent.startsWith("Saved."));
+    assert.equal(await statusLine(page), SAVED_OTHERS, "the account had two other sessions");
     await page.waitForSelector('.account [data-group="password"] .acc-row:not([hidden])');
     assert.equal(await page.locator('.account [data-group="password"] input').count(), 0, "the form is gone");
     assert.equal(await focusedName(page), "Change", "the focus is back on the button of the group");
@@ -247,7 +258,7 @@ export default async function ({ page, url, errors }) {
     await clean(page, server, [SECRET, LINK, STEP_PW, "123456"], "authenticator cancelled");
   }
   {
-    const state = { me: fixture() };
+    const state = { me: fixture({ sessions: fixture().sessions.filter((s) => s.current) }) };
     const server = await openAccountDialog(page, url, state, [
       {
         method: "POST",
@@ -257,9 +268,12 @@ export default async function ({ page, url, errors }) {
     ]);
     await page.getByRole("button", { name: "Replace" }).click();
     await page.waitForSelector(".account .lg-secret");
+    assert.deepEqual(await formOrder(page, "totp"), ["Code", SIGNS_OUT, "Save"]);
     await page.getByLabel("Code").fill("654321");
     await page.getByRole("button", { name: "Save" }).click();
-    await page.waitForFunction(() => document.querySelector(".account .set-status")?.textContent === "Saved.");
+    // This account has no other session, so nothing is said about one.
+    await page.waitForFunction(() => document.querySelector(".account .set-status")?.textContent.startsWith("Saved."));
+    assert.equal(await statusLine(page), "Saved.");
     assert.equal(await page.locator(".account .lg-secret, .account .lg-tx").count(), 0, "after the step ends the secret elements are empty");
     assert.deepEqual(server.requests("POST", "/api/me/totp").map((r) => r.json), [{ step: "begin" }, { step: "finish", code: "654321" }]);
     assert.equal(server.count("POST", "/auth/step-up"), 0, "no layer when the sign-in is recent");

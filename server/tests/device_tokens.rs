@@ -24,6 +24,7 @@ mod route_walk;
 mod sweep;
 
 use api_env::ApiEnv;
+use auth_env::PASSWORD;
 use axum::http::Method;
 use device_env::{
     ALL_DEVICES, ME, MY_DEVICES, account_of, approve, bearer, bearer_get, code, device_rows,
@@ -131,6 +132,33 @@ async fn a_person_lists_only_their_own_devices_newest_first_and_the_list_holds_n
         env.send(bearer_get(MY_DEVICES, &first.token)).await.status,
         401
     );
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// A changed credential
+// ---------------------------------------------------------------------------------------------------------------------
+
+#[tokio::test]
+async fn a_new_password_ends_the_other_sessions_and_no_device() {
+    let env = env();
+    open(&env);
+    let alice = env.member_with_password("alice").await;
+    let other = env.another_session("alice");
+    let device = grant_flow(&env, &other, "Phone").await;
+    let mut ended = env.app.session_manager.subscribe_ended();
+    let body = json!({ "current": PASSWORD, "new": "a different horse battery" });
+    let resp = env.send(env.post_json("/api/me/password", &body, &alice)).await;
+    assert_eq!(resp.status, 204, "{}", resp.text());
+    assert_eq!(env.me_of(&other).await.status, 401);
+    assert_eq!(
+        env.send(bearer_get(ME, &device.token)).await.status,
+        200,
+        "the device that the ended session approved stays signed in"
+    );
+    let told = ended.try_recv().expect("an announcement");
+    assert!(!told.ends_device(device.device_id, alice.account));
+    assert!(ended.try_recv().is_err());
+    assert!(revoke_lines(&env).is_empty());
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

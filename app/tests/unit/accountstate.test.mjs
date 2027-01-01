@@ -9,6 +9,8 @@ import {
   LAST_WAY,
   LOCKED_FIRST,
   SAVED,
+  SAVED_OTHERS,
+  savedText,
   SECTION_LEGENDS,
   agoText,
   changeMessage,
@@ -206,6 +208,14 @@ test("sessionRows_puts_this_session_first_and_the_rest_by_last_seen", () => {
   assert.deepEqual(rows.map((r) => r.current), [true, false, false], "`this session` is only on the current one");
   assert.equal(readMe(ME).sessions[0].id, "s1", "the list of the answer is not reordered in place");
   assert.deepEqual(sessionRows(me({ sessions: [] })), []);
+});
+
+test("savedText_says_that_other_sessions_ended_only_when_there_was_one", () => {
+  assert.equal(savedText(me()), "Saved. Your other sessions were signed out.");
+  assert.equal(SAVED_OTHERS, savedText(me()));
+  assert.equal(savedText(me({ sessions: ME.sessions.filter((s) => s.current) })), SAVED);
+  assert.equal(savedText(me({ sessions: [] })), SAVED);
+  assert.equal(savedText(null), SAVED, "an account that was not read says nothing it does not know");
 });
 
 test("changeMessage_chooses_the_words_for_each_refusal", () => {
