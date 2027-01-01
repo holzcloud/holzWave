@@ -1085,12 +1085,11 @@ mod sftp_tests {
 
     fn serve_with(shared: Arc<Shared>) -> Served {
         let key = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap();
-        let config = Arc::new(server::Config {
-            keys: vec![key.clone()],
-            auth_rejection_time: Duration::from_millis(0),
-            auth_rejection_time_initial: Some(Duration::from_millis(0)),
-            ..Default::default()
-        });
+        let mut config = server::Config::default();
+        config.keys = vec![key.clone()];
+        config.auth_rejection_time = Duration::from_millis(0);
+        config.auth_rejection_time_initial = Some(Duration::from_millis(0));
+        let config = Arc::new(config);
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();

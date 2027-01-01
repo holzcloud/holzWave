@@ -1448,13 +1448,11 @@ pub(crate) async fn open_waiting(
     wait: Duration,
     asking: &Arc<HostKeyAsking>,
 ) -> std::result::Result<Handle<Client>, Outcome> {
-    let mut config = client::Config {
-        keepalive_interval: Some(Duration::from_secs(15)),
-        keepalive_max: 3,
-        nodelay: true,
-        preferred: offered(),
-        ..Default::default()
-    };
+    let mut config = client::Config::default();
+    config.keepalive_interval = Some(Duration::from_secs(15));
+    config.keepalive_max = 3;
+    config.nodelay = true;
+    config.preferred = offered();
     config.preferred.key = known_first(&config.preferred.key, &known_algorithms(target)).into();
     let config = Arc::new(config);
     let refused = Arc::new(Mutex::new(None));
@@ -2787,13 +2785,12 @@ mod tests {
 
     fn serve_tuned(drop_first: bool, flood: usize, window_size: u32, tune: impl FnOnce(&mut Fake)) -> Running {
         let key = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap();
-        let config = Arc::new(server::Config {
-            keys: vec![key.clone()],
-            auth_rejection_time: Duration::from_millis(0),
-            auth_rejection_time_initial: Some(Duration::from_millis(0)),
-            window_size,
-            ..Default::default()
-        });
+        let mut config = server::Config::default();
+        config.keys = vec![key.clone()];
+        config.auth_rejection_time = Duration::from_millis(0);
+        config.auth_rejection_time_initial = Some(Duration::from_millis(0));
+        config.window_size = window_size;
+        let config = Arc::new(config);
         let open = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let resizes = Arc::new(Mutex::new(Vec::new()));
         let connections = Arc::new(AtomicUsize::new(0));
@@ -2943,12 +2940,11 @@ mod tests {
     #[test]
     fn no_answer_in_time_ends_the_login() {
         let key = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap();
-        let config = Arc::new(server::Config {
-            keys: vec![key.clone()],
-            auth_rejection_time: Duration::from_millis(0),
-            auth_rejection_time_initial: Some(Duration::from_millis(0)),
-            ..Default::default()
-        });
+        let mut config = server::Config::default();
+        config.keys = vec![key.clone()];
+        config.auth_rejection_time = Duration::from_millis(0);
+        config.auth_rejection_time_initial = Some(Duration::from_millis(0));
+        let config = Arc::new(config);
         let (tx, rx) = mpsc::channel();
         thread::spawn(move || {
             let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
@@ -4033,12 +4029,11 @@ mod tests {
 
     fn serve_exec_with(policy: ChannelPolicy) -> ExecServer {
         let key = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap();
-        let config = Arc::new(server::Config {
-            keys: vec![key.clone()],
-            auth_rejection_time: Duration::from_millis(0),
-            auth_rejection_time_initial: Some(Duration::from_millis(0)),
-            ..Default::default()
-        });
+        let mut config = server::Config::default();
+        config.keys = vec![key.clone()];
+        config.auth_rejection_time = Duration::from_millis(0);
+        config.auth_rejection_time_initial = Some(Duration::from_millis(0));
+        let config = Arc::new(config);
         let seen = Arc::new(ExecSeen::default());
         let mut fake = ExecFake { seen: seen.clone(), index: 0, policy, channels: 0, cats: Default::default() };
         let (tx, rx) = mpsc::channel();

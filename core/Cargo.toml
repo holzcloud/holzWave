@@ -33,7 +33,7 @@ libghostty-vt = { git = "https://github.com/Uzaaft/libghostty-rs", rev = "0d92d0
 portable-pty = "0.9"
 nucleo-matcher = "0.3"
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
-russh = { version = "0.66.1", default-features = false, features = ["flate2", "ring", "cipher-aes-ctr", "cipher-aes-gcm", "kex-dh", "kex-ecdh", "kex-mlkem", "kex-mlkem-nistp", "key-ecdsa", "key-encryption", "key-rsa"] }
+russh = { version = "0.67.1", default-features = false, features = ["flate2", "ring", "cipher-aes-ctr", "cipher-aes-gcm", "kex-dh", "kex-ecdh", "kex-mlkem", "kex-mlkem-nistp", "key-ecdsa", "key-encryption", "key-rsa"] }
 quick-xml = "0.42"
 rusqlite = { version = "0.44", features = ["bundled"] }
 russh-sftp = "4"

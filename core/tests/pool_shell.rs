@@ -146,24 +146,27 @@ fn wait_until(what: &str, secs: u64, condition: impl FnMut() -> bool) {
     assert!(common::wait_until(Duration::from_secs(secs), condition), "no {what} within {secs} s");
 }
 
-/// Ask for listings behind a paused pane until one is not answered, and hand out where its answer will arrive. The files
-/// are held only once the server has filled the channel behind the pause, which takes as long as the machine takes, so
-/// there is no fixed time to wait for. An answered listing before that is the whole one.
-fn a_listing_that_waits(files: SftpSource, root: &str) -> mpsc::Receiver<usize> {
-    let files = Arc::new(files);
-    let deadline = Instant::now() + Duration::from_secs(10);
-    loop {
-        let (files, root) = (files.clone(), root.to_owned());
-        let (tx, rx) = mpsc::channel();
-        std::thread::spawn(move || {
-            let _ = tx.send(names(&files, &root).len());
-        });
-        match rx.recv_timeout(Duration::from_secs(1)) {
-            Err(mpsc::RecvTimeoutError::Timeout) => return rx,
-            answered => assert_eq!(answered, Ok(2)),
-        }
-        assert!(Instant::now() < deadline, "the listing did not wait for the pane");
-        std::thread::sleep(Duration::from_millis(50));
+/// How long the files and commands of a login may take while a pane of the same login is paused.
+const AT_ONCE: Duration = Duration::from_secs(5);
+
+/// What `ask` returns, which must be there within [`AT_ONCE`].
+fn at_once<T: Send + 'static>(what: &str, ask: impl FnOnce() -> T + Send + 'static) -> T {
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(ask());
+    });
+    rx.recv_timeout(AT_ONCE).unwrap_or_else(|e| panic!("{what} was not answered within {AT_ONCE:?}: {e}"))
+}
+
+/// Ask for a listing and a command `rounds` times in turn behind a paused pane; each is answered at once.
+fn files_and_commands_go_on(files: &Arc<SftpSource>, exec: &Arc<SshExec>, root: &str, rounds: usize) {
+    for round in 0..rounds {
+        let (source, folder) = (files.clone(), root.to_owned());
+        assert_eq!(at_once(&format!("listing {round}"), move || names(&source, &folder).len()), 2);
+        let (exec, command) = (exec.clone(), format!("echo {round}"));
+        let expected = format!("ran:{command}");
+        assert_eq!(at_once(&format!("command {round}"), move || run(&exec, &command)), expected);
+        std::thread::sleep(Duration::from_millis(100));
     }
 }
 
@@ -498,26 +501,47 @@ fn the_backlog_counter_is_exact() {
     Box::new(link).close().unwrap();
 }
 
-#[test]
-fn the_files_wait_while_a_pane_catches_up_and_then_go_on() {
-    const SIZE: usize = 12 * 1024 * 1024;
-    let w = World::new("flood-catch-up", |o| o.shell_flood(SIZE), true, "pw");
-    let files = w.files();
-    assert_eq!(names(&files, w.root()).len(), 2);
+/// A pane on `w` whose reader is not read, paused by the flood of its shell.
+fn paused_by_a_flood(w: &World) -> (SshLink, Box<dyn Read + Send>, Box<dyn Write + Send>) {
     let mut link = SshLink::attach(w.connection(), 80, 24).unwrap();
     let reader = link.take_reader().unwrap();
     let mut input = link.take_writer().unwrap();
     wait_until("the shell", 10, || link.backlog_bytes() > 0);
     input.write_all(b"flood\n").unwrap();
     wait_until("the pause", 20, || link.backlog_bytes() >= HIGH_WATER);
+    (link, reader, input)
+}
 
-    let rx = a_listing_that_waits(files, w.root());
+/// Read raw output in a thread until it ends with `end`, and return all of it.
+fn read_all(mut reader: Box<dyn Read + Send>, end: &'static [u8], secs: u64) -> Vec<u8> {
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let (mut all, mut buf) = (Vec::new(), vec![0u8; 64 * 1024]);
+        while !all.ends_with(end) {
+            match reader.read(&mut buf) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => all.extend_from_slice(&buf[..n]),
+            }
+        }
+        let _ = tx.send(all);
+    });
+    rx.recv_timeout(Duration::from_secs(secs)).unwrap_or_else(|_| panic!("the output did not end within {secs} s"))
+}
+
+#[test]
+fn the_files_and_commands_go_on_while_a_pane_catches_up_and_the_flood_arrives_whole() {
+    const SIZE: usize = 12 * 1024 * 1024;
+    let w = World::new("flood-catch-up", |o| o.shell_flood(SIZE), true, "pw");
+    let (files, exec) = (Arc::new(w.files()), Arc::new(w.exec()));
+    assert_eq!(names(&files, w.root()).len(), 2);
+    let (link, reader, _input) = paused_by_a_flood(&w);
+
+    files_and_commands_go_on(&files, &exec, w.root(), 10);
+    assert!(link.backlog_bytes() >= HIGH_WATER, "the pane is still paused");
     assert!(link.backlog_bytes() < MAX_BACKLOG / 2, "the server was not slowed down: {}", link.backlog_bytes());
 
-    let (seen, tail) = read_until(reader, "flood done\r\n", 60);
-    assert_eq!(seen, flood_text(SIZE).len(), "every byte arrived");
-    assert!(!tail.contains('\x1b'), "no notice: the pane was not cut");
-    assert_eq!(rx.recv_timeout(Duration::from_secs(20)).expect("the listing"), 2);
+    let all = read_all(reader, b"flood done\r\n", 60);
+    assert!(all == flood_text(SIZE), "every byte arrived, in order ({} bytes of {})", all.len(), flood_text(SIZE).len());
     assert_eq!(link.state(), ConnState::Connected);
     assert_eq!(w.logins(), 1);
     Box::new(link).close().unwrap();
@@ -525,30 +549,23 @@ fn the_files_wait_while_a_pane_catches_up_and_then_go_on() {
 
 /// This one takes [`STALL_LIMIT`] to run: it is the real bound that is checked.
 #[test]
-fn a_pane_that_never_reads_holds_the_files_only_until_the_stall_limit() {
+fn a_pane_that_never_reads_ends_its_shell_at_the_stall_limit_and_holds_nobody() {
     let w = World::new("flood-never", |o| o.shell_flood(64 * 1024 * 1024), true, "pw");
-    let files = w.files();
-    let exec = w.exec();
+    let (files, exec) = (Arc::new(w.files()), Arc::new(w.exec()));
     assert_eq!(names(&files, w.root()).len(), 2);
-    let mut link = SshLink::attach(w.connection(), 80, 24).unwrap();
-    let reader = link.take_reader().unwrap();
-    let mut input = link.take_writer().unwrap();
-    wait_until("the shell", 10, || link.backlog_bytes() > 0);
-    input.write_all(b"flood\n").unwrap();
-    wait_until("the pause", 20, || link.backlog_bytes() >= HIGH_WATER);
+    let (mut link, reader, _input) = paused_by_a_flood(&w);
 
     let paused = Instant::now();
-    let listing = a_listing_that_waits(files, w.root());
-    assert_eq!(listing.recv_timeout(STALL_LIMIT + Duration::from_secs(20)).expect("the listing"), 2);
-    assert_eq!(run(&exec, "echo after"), "ran:echo after");
-    let held = paused.elapsed();
-    assert!(held < STALL_LIMIT + Duration::from_secs(15), "the files were held for {held:?}");
-    wait_until("the end of the shell", 15, || link.state() == ConnState::Failed);
-    assert!(held + Duration::from_secs(2) >= STALL_LIMIT, "the files did not wait for the pause: {held:?}");
+    while link.state() != ConnState::Failed {
+        assert!(paused.elapsed() < STALL_LIMIT + Duration::from_secs(15), "the shell was not ended");
+        files_and_commands_go_on(&files, &exec, w.root(), 1);
+        std::thread::sleep(Duration::from_millis(200));
+    }
     assert!(paused.elapsed() + Duration::from_secs(2) >= STALL_LIMIT, "ended early, after {:?}", paused.elapsed());
     assert_eq!(link.try_wait().unwrap(), None, "the pane stays open and waits for Enter");
     assert!(link.backlog_bytes() < MAX_BACKLOG / 2, "ended by the stall, not by the cap: {}", link.backlog_bytes());
     // The session stays up for the files.
+    files_and_commands_go_on(&files, &exec, w.root(), 1);
     assert_eq!(w.logins(), 1);
     assert_eq!(w.count(|s| &s.disconnects), 0);
 
@@ -561,25 +578,20 @@ fn a_pane_that_never_reads_holds_the_files_only_until_the_stall_limit() {
     Box::new(link).close().unwrap();
 }
 
-/// The first request of a kind opens its channel, and behind a paused pane the answer to that open is held like any
-/// other. The open waits longer than a pane may hold it, so it is answered when the stall ends the shell.
+/// The first request of a kind opens a channel of its own, and the answer to that open does not wait for the pane either.
 #[test]
-fn a_first_file_request_behind_a_paused_pane_is_answered_after_the_stall() {
+fn a_first_file_request_behind_a_paused_pane_is_answered_during_the_pause() {
     let w = World::new("flood-first", |o| o.shell_flood(64 * 1024 * 1024), true, "pw");
-    let listed = w.files();
-    assert_eq!(names(&listed, w.root()).len(), 2);
-    // Its own channel is not open yet: nothing has asked it for more than a listing.
-    let asked = w.files();
-    let mut link = SshLink::attach(w.connection(), 80, 24).unwrap();
-    let _reader = link.take_reader().unwrap();
-    let mut input = link.take_writer().unwrap();
-    wait_until("the shell", 10, || link.backlog_bytes() > 0);
-    input.write_all(b"flood\n").unwrap();
-    wait_until("the pause", 20, || link.backlog_bytes() >= HIGH_WATER);
-
-    let listing = a_listing_that_waits(listed, w.root());
-    asked.stat(w.root()).expect("a request behind a paused pane");
-    assert_eq!(listing.recv_timeout(STALL_LIMIT + Duration::from_secs(20)).expect("the listing"), 2);
+    let (link, _reader, _input) = paused_by_a_flood(&w);
+    // Long enough for the server to send all it may behind the pause.
+    std::thread::sleep(Duration::from_millis(500));
+    // Nothing was asked of the files before: the listing and the request about one file open their channels now.
+    let (listed, root) = (w.files(), w.root().to_owned());
+    assert_eq!(at_once("the first listing", move || names(&listed, &root).len()), 2);
+    let (asked, root) = (w.files(), w.root().to_owned());
+    at_once("the first request about a file", move || asked.stat(&root).map(drop)).expect("a request behind a paused pane");
+    assert!(link.backlog_bytes() >= HIGH_WATER, "the pane is still paused");
+    assert_eq!(link.state(), ConnState::Connected);
     assert_eq!(w.logins(), 1);
 }
 

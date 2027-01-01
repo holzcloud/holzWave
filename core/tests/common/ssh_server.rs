@@ -16,7 +16,9 @@
 //! - **Shell.** A pty request is accepted and counted; a shell request prints `welcome N` (`N` is the zero-based index
 //!   of the connection), each input line comes back as `echo:<line>` and the line `exit` ends the shell with status 3.
 //!   With [`Options::shell_flood`] the line `flood` is answered with a stream of bytes, and with
-//!   [`Options::cut_shell_after`] the first connection is cut a while after its shell started.
+//!   [`Options::cut_shell_after`] the first connection is cut a while after its shell started. Everything a flooding
+//!   shell says goes through the writing half of its channel, which waits for the client's window: what is sent with the
+//!   session's handle instead waits inside the server and holds up its other channels.
 //! - **Channel limit.** With [`Options::max_channels`] a session channel beyond that many open at once is refused, as
 //!   OpenSSH's `MaxSessions` does.
 //! - **Exec.** The command line is recorded, `ran:<command>` is printed and the command ends with status 0.
@@ -64,9 +66,10 @@ use russh::keys::ssh_key::private::{KeypairData, RsaKeypair};
 use russh::keys::ssh_key::LineEnding;
 use russh::keys::{Algorithm, PrivateKey, PublicKey};
 use russh::server::{self, Auth, Msg, Server as _, Session};
-use russh::{Channel, ChannelId, Disconnect};
+use russh::{Channel, ChannelId, ChannelWriteHalf, Disconnect};
 use russh_sftp::protocol::{Attrs, Data, File, FileAttributes, Handle as SftpHandle, Name, OpenFlags, Status, StatusCode, Version};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::mpsc as tmpsc;
 
 /// What the server accepts.
 #[derive(Clone)]
@@ -394,14 +397,13 @@ impl Drop for PinnedDir {
 /// Start a server on a loopback port of the system's choosing.
 pub fn start(options: Options) -> Server {
     let host = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap();
-    let config = Arc::new(server::Config {
-        keys: std::iter::once(host.clone()).chain(options.more_host_keys.iter().cloned()).collect(),
-        // A refusal is quick, so a test of a refused login does not wait.
-        auth_rejection_time: Duration::from_millis(0),
-        auth_rejection_time_initial: Some(Duration::from_millis(0)),
-        preferred: options.prefer.clone().unwrap_or_default(),
-        ..Default::default()
-    });
+    let mut config = server::Config::default();
+    config.keys = std::iter::once(host.clone()).chain(options.more_host_keys.iter().cloned()).collect();
+    // A refusal is quick, so a test of a refused login does not wait.
+    config.auth_rejection_time = Duration::from_millis(0);
+    config.auth_rejection_time_initial = Some(Duration::from_millis(0));
+    config.preferred = options.prefer.clone().unwrap_or_default();
+    let config = Arc::new(config);
     let seen = Arc::new(Seen::default());
     let mut factory = Factory { seen: seen.clone(), options };
     let (tx, rx) = mpsc::channel();
@@ -675,6 +677,7 @@ impl server::Server for Factory {
             index,
             shells: HashSet::new(),
             channels: HashMap::new(),
+            floods: HashMap::new(),
             open: HashSet::new(), sftp: HashSet::new(),
             kbd_at: 0,
         }
@@ -688,9 +691,12 @@ struct Handler {
     index: usize,
     /// The channels that run the shell. Data on any other channel (a forwarded connection) is not the shell's input.
     shells: HashSet<ChannelId>,
-    /// Session channels that have not asked for anything yet: an `sftp` request needs the channel itself. A channel is
-    /// let go of when it runs a shell or a command, because nobody reads it then and its data would pile up.
+    /// Session channels that have not asked for anything yet: an `sftp` request and a flooding shell need the channel
+    /// itself. A channel is let go of when it runs any other shell or a command, because nobody reads it then and its data
+    /// would pile up.
     channels: HashMap<ChannelId, Channel<Msg>>,
+    /// What the shells of [`Options::shell_flood`] still have to say, in order (see [`speak`]).
+    floods: HashMap<ChannelId, tmpsc::UnboundedSender<Say>>,
     /// The session channels that are open now, for [`Options::max_channels`].
     open: HashSet<ChannelId>,
     /// The ones of them that run the `sftp` subsystem.
@@ -703,6 +709,38 @@ impl Drop for Handler {
     fn drop(&mut self) {
         self.seen.disconnects.fetch_add(1, Ordering::SeqCst);
     }
+}
+
+/// The next thing a flooding shell says.
+enum Say {
+    Bytes(Vec<u8>),
+    /// That many bytes of the flood and its end line.
+    Flood(usize),
+}
+
+/// Say what a flooding shell has to say, one thing after the other, as fast as the client's window allows.
+async fn speak(channel: ChannelWriteHalf<Msg>, mut queue: tmpsc::UnboundedReceiver<Say>) {
+    while let Some(next) = queue.recv().await {
+        let sent = match next {
+            Say::Bytes(bytes) => channel.data_bytes(bytes).await,
+            Say::Flood(total) => flood(&channel, total).await,
+        };
+        if sent.is_err() {
+            return;
+        }
+    }
+}
+
+async fn flood(channel: &ChannelWriteHalf<Msg>, total: usize) -> Result<(), russh::Error> {
+    let mut sent = 0usize;
+    while sent < total {
+        let n = (total - sent).min(16 * 1024);
+        let chunk: Vec<u8> = (sent..sent + n).map(|i| b'a' + (i % 26) as u8).collect();
+        channel.data_bytes(chunk).await?;
+        sent += n;
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    channel.data_bytes(b"flood done\r\n".to_vec()).await
 }
 
 impl Handler {
@@ -797,7 +835,7 @@ impl server::Handler for Handler {
             return Ok(());
         }
         self.open.insert(channel.id());
-        if self.options.sftp_root.is_some() {
+        if self.options.sftp_root.is_some() || self.options.shell_flood.is_some() {
             self.channels.insert(channel.id(), channel);
         }
         reply.accept().await;
@@ -816,6 +854,7 @@ impl server::Handler for Handler {
     async fn channel_close(&mut self, channel: ChannelId, _session: &mut Session) -> Result<(), Self::Error> {
         self.open.remove(&channel);
         self.channels.remove(&channel);
+        self.floods.remove(&channel);
         Ok(())
     }
 
@@ -876,12 +915,22 @@ impl server::Handler for Handler {
     }
 
     async fn shell_request(&mut self, channel: ChannelId, session: &mut Session) -> Result<(), Self::Error> {
-        self.channels.remove(&channel);
+        let own = self.channels.remove(&channel);
         self.seen.shells.fetch_add(1, Ordering::SeqCst);
         self.seen.event("shell");
         self.shells.insert(channel);
         session.channel_success(channel)?;
-        session.data(channel, format!("welcome {}\r\n", self.index).into_bytes())?;
+        let welcome = format!("welcome {}\r\n", self.index).into_bytes();
+        match own.filter(|_| self.options.shell_flood.is_some()) {
+            // The reading half goes at once: what the client sends reaches `data`.
+            Some(own) => {
+                let (say, queue) = tmpsc::unbounded_channel();
+                let _ = say.send(Say::Bytes(welcome));
+                tokio::spawn(speak(own.split().1, queue));
+                self.floods.insert(channel, say);
+            }
+            None => session.data(channel, welcome)?,
+        }
         if let (Some(ms), 0) = (self.options.cut_shell_after, self.index) {
             let handle = session.handle();
             tokio::spawn(async move {
@@ -897,24 +946,13 @@ impl server::Handler for Handler {
             return Ok(());
         }
         let text = String::from_utf8_lossy(data).to_string();
-        if let (Some(total), "flood") = (self.options.shell_flood, text.trim()) {
-            // Sent from a task of its own through the session's handle, so the handler returns at once and the
-            // connection keeps serving its other channels while the flood runs.
-            let handle = session.handle();
-            tokio::spawn(async move {
-                let mut sent = 0usize;
-                while sent < total {
-                    let n = (total - sent).min(16 * 1024);
-                    let chunk: Vec<u8> = (sent..sent + n).map(|i| b'a' + (i % 26) as u8).collect();
-                    if handle.data(channel, chunk).await.is_err() {
-                        return;
-                    }
-                    sent += n;
-                    tokio::time::sleep(Duration::from_millis(1)).await;
-                }
-                let _ = handle.data(channel, b"flood done\r\n".to_vec()).await;
-            });
-            return Ok(());
+        if let (Some(total), Some(say)) = (self.options.shell_flood, self.floods.get(&channel)) {
+            // Said by a task of its own, so the handler returns at once and the connection keeps serving its other channels
+            // while the flood runs.
+            if text.trim() != "exit" {
+                let _ = say.send(if text.trim() == "flood" { Say::Flood(total) } else { Say::Bytes(format!("echo:{text}").into_bytes()) });
+                return Ok(());
+            }
         }
         if text.trim() == "exit" {
             session.exit_status_request(channel, 3)?;
