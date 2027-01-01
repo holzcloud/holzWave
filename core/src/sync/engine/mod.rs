@@ -163,10 +163,11 @@ fn compared_digest(name: &str, bytes: &[u8]) -> String {
 }
 
 /// Whether `recorded`, the hash a run or a staged download noted for `name`, is that of `bytes`: as they are compared, or
-/// as an earlier build noted them (the whole file, or the settings without fewer members).
+/// as an earlier build noted them (the whole file, the settings without fewer members, or the secrets in the flat form).
 fn is_recorded(name: &str, recorded: &str, bytes: &[u8]) -> bool {
     recorded == compared_digest(name, bytes)
         || recorded == digest(bytes)
+        || is_flat_record(name, recorded, bytes)
         || (name == SETTINGS && recorded == digest(&without(name, bytes, &LOCAL_SETTINGS_BEFORE)))
 }
 
@@ -910,6 +911,15 @@ fn parse_secrets(bytes: &[u8]) -> Result<BTreeMap<String, Synced>> {
     }
 }
 
+/// Whether `recorded` is the hash of the secrets in `bytes` as an earlier build wrote them, the flat map without targets.
+fn is_flat_record(name: &str, recorded: &str, bytes: &[u8]) -> bool {
+    name == SECRETS
+        && parse_secrets(bytes).is_ok_and(|secrets| {
+            let flat: BTreeMap<&str, &str> = secrets.iter().map(|(account, synced)| (account.as_str(), synced.value.as_str())).collect();
+            serde_json::to_vec(&flat).is_ok_and(|flat| recorded == digest(&flat))
+        })
+}
+
 /// What a refused account says. The sentences name no account and no value.
 const NOT_AN_ACCOUNT: &str = "the synced secrets name an account that is not a connection";
 const BAD_VALUE: &str = "the synced secrets hold an integration value that is empty, larger than 1024 bytes or not text";
@@ -1441,9 +1451,13 @@ impl<B: Backend, S: Source> Syncer<B, S> {
         let local = self.source.read(name)?;
         // Changed against the record, in whichever form a build noted it.
         let local_changed = local.as_deref().is_some_and(|bytes| !seen.as_ref().is_some_and(|s| is_recorded(name, &s.hash, bytes)));
+        // The secrets are the ones an earlier build sent, in its form: they are sent once more in today's, when the server
+        // still has that version. Nobody changed them, so a version that has moved is taken like any other.
+        let earlier_form = local.as_deref().is_some_and(|bytes| seen.as_ref().is_some_and(|s| is_flat_record(name, &s.hash, bytes)));
         // The record of an earlier build is written in today's form at once: later, a change of only what stays here
-        // could no longer be told from one that is to be sent.
-        if let (Some(bytes), false, Some(record)) = (local.as_deref(), local_changed, self.state.files.get_mut(name)) {
+        // could no longer be told from one that is to be sent. That of the secrets stays until they were sent or taken, so
+        // that a run that fails is made up for.
+        if let (Some(bytes), false, false, Some(record)) = (local.as_deref(), local_changed, earlier_form, self.state.files.get_mut(name)) {
             record.hash = compared_digest(name, bytes);
         }
         let base = seen.as_ref().map_or(0, |s| s.counter);
@@ -1468,7 +1482,8 @@ impl<B: Backend, S: Source> Syncer<B, S> {
                 // Held back by the checks of the run (a missing folder, too many at once); already reported.
                 return Ok(());
             }
-            let writes = local_changed || send_delete;
+            let resend = earlier_form && remote.is_some() && !etag_moved;
+            let writes = local_changed || send_delete || resend;
             let must_read = remote.is_some() && (etag_moved || suspect || writes);
             if !must_read && !local_changed {
                 return Ok(());
@@ -1601,8 +1616,9 @@ impl<B: Backend, S: Source> Syncer<B, S> {
                     report.downloaded.push(name.to_owned());
                     return Ok(());
                 }
-                // Only the local file changed: send it, over the version just read (or as a new name).
-                (Some(bytes), None, true) => {
+                // Only the local file changed: send it, over the version just read (or as a new name). The same for one
+                // that is only to have today's form.
+                (Some(bytes), None, changed) if changed || resend => {
                     let etag = verified.or_else(|| remote.as_ref().map(|r| r.etag.clone()));
                     match self.upload(name, bytes, base.saturating_add(1), etag.as_deref()) {
                         Ok((etag, sum)) => {
@@ -1619,7 +1635,7 @@ impl<B: Backend, S: Source> Syncer<B, S> {
                     }
                 }
                 // Both changed: the higher stamp wins, the other version is kept.
-                (Some(bytes), Some(f), true) if *bytes == *f.plain => {
+                (Some(bytes), Some(f), true) if is_recorded(name, &digest(&f.plain), bytes) => {
                     // Both changed to the very same content (two devices that moved to the same unit): nothing to keep.
                     self.remember(name, f.stamp.counter, &f.etag, &f.blob_digest, &compared_digest(name, &f.plain));
                     return Ok(());

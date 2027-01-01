@@ -3236,6 +3236,137 @@ fn a_record_that_hashed_the_whole_settings_file_is_not_a_change() {
     assert_eq!(connect(&srv, &a, "pw").unwrap().sync_once().unwrap(), Report::default());
 }
 
+// ---- the secrets after an update ------------------------------------------------------------------------------------------
+
+/// The server's secrets in the flat form of an earlier build, with `change` applied to the map, sealed by `d` with a
+/// counter `later` past the one that is there.
+fn flat_on_the_server(srv: &Server, d: &Device, later: u64, change: impl Fn(&mut BTreeMap<String, String>)) -> (Vec<u8>, Vec<u8>) {
+    let (stamp, plain) = connect(srv, d, "pw").unwrap().key.open(SECRETS, &blob_of(srv, SECRETS)).unwrap();
+    let mut map = parse_secrets(&plain).unwrap().into_iter().map(|(account, synced)| (account, synced.value)).collect();
+    change(&mut map);
+    let flat = serde_json::to_vec(&map).unwrap();
+    let stamp = Stamp { counter: stamp.counter + later, time: now(), device: [9; 16] };
+    (connect(srv, d, "pw").unwrap().key.seal(SECRETS, stamp, &flat).unwrap(), flat)
+}
+
+/// Turn the server and the records of `devices` into what an earlier build left after a run: the flat form everywhere, in
+/// the same version and under the same ETag.
+fn as_an_earlier_build_left_it(srv: &Server, devices: &[&Device]) {
+    let (blob, flat) = flat_on_the_server(srv, devices[0], 0, |_| {});
+    srv.store.lock().unwrap().files.get_mut(&format!("{FILES}/{}", remote_file(SECRETS))).unwrap().0 = blob.clone();
+    for d in devices {
+        let mut state = json(d, "sync_state.json");
+        state["files"][SECRETS]["hash"] = digest(&flat).into();
+        state["files"][SECRETS]["blob"] = sha256_hex(&blob).into();
+        write_atomic(&d.dir.join("sync_state.json"), state.to_string().as_bytes()).unwrap();
+    }
+}
+
+/// Two computers and a server that an earlier build brought level, both with the password of `web`.
+fn earlier_pair(tag: &str) -> (Server, Device, Device) {
+    let srv = server();
+    let (a, b) = (device(&format!("a-{tag}")), device(&format!("b-{tag}")));
+    save_web(&a, "web.example", "the-password");
+    run_and_start(&srv, &a);
+    run_and_start(&srv, &b);
+    assert!(web_secret_goes(&a) && web_secret_goes(&b));
+    as_an_earlier_build_left_it(&srv, &[&a, &b]);
+    (srv, a, b)
+}
+
+/// The hash a device recorded for the secrets.
+fn secrets_record(d: &Device) -> String {
+    remembered(d, SECRETS).1
+}
+
+#[test]
+fn the_first_run_after_an_update_sends_the_secrets_once_in_the_new_form() {
+    let (srv, a, _b) = earlier_pair("resend");
+    assert!(!String::from_utf8(server_plain(&srv, &a, SECRETS)).unwrap().contains("version"), "the server has the earlier form");
+    let report = run_and_start(&srv, &a);
+    assert_eq!((report.uploaded.clone(), report.downloaded.len(), report.conflicts.len()), (vec![SECRETS.to_owned()], 0, 0), "{report:?}");
+    assert!(server_plain(&srv, &a, SECRETS).starts_with(br#"{"version":2,"#));
+    let puts = srv.counts().puts;
+    assert_eq!(run_and_start(&srv, &a), Report::default());
+    assert_eq!(srv.counts().puts, puts, "the second run sends nothing");
+}
+
+#[test]
+fn two_computers_that_update_one_after_the_other_settle_after_one_run_each() {
+    let (srv, a, b) = earlier_pair("pair");
+    run_and_start(&srv, &a);
+    let report = run_and_start(&srv, &b);
+    assert_eq!((report.uploaded.len(), report.downloaded.clone(), report.conflicts.len()), (0, vec![SECRETS.to_owned()], 0), "{report:?}");
+    let puts = srv.counts().puts;
+    for d in [&a, &b] {
+        assert_eq!(run_and_start(&srv, d), Report::default());
+    }
+    assert_eq!(srv.counts().puts, puts);
+    assert_eq!(secrets_record(&a), secrets_record(&b));
+    assert!(web_secret_goes(&a) && web_secret_goes(&b), "nobody is asked for a password again");
+}
+
+#[test]
+fn a_password_an_earlier_build_changed_is_taken_and_not_written_over() {
+    let (srv, a, _b) = earlier_pair("moved");
+    let (blob, _) = flat_on_the_server(&srv, &a, 1, |map| {
+        map.insert("ssh:web".into(), "changed-elsewhere".into());
+    });
+    serve_again(&srv, SECRETS, blob);
+    let report = run_and_start(&srv, &a);
+    assert_eq!((report.uploaded.len(), report.downloaded.clone(), report.conflicts.len()), (0, vec![SECRETS.to_owned()], 0), "{report:?}");
+    assert_eq!(a.secrets.get("ssh:web").unwrap().as_deref(), Some("changed-elsewhere"));
+    assert!(!web_secret_goes(&a), "nothing says what the new password was saved for");
+    // The version that was taken is of the earlier form, so the next run sends the new one.
+    assert_eq!(run_and_start(&srv, &a).uploaded, vec![SECRETS.to_owned()]);
+    assert_eq!(run_and_start(&srv, &a), Report::default());
+}
+
+#[test]
+fn a_password_changed_here_after_an_update_is_an_ordinary_change() {
+    let (srv, a, b) = earlier_pair("own");
+    save_web(&a, "web.example", "changed-here");
+    let report = run_and_start(&srv, &a);
+    assert_eq!((report.uploaded.clone(), report.conflicts.len()), (vec![SECRETS.to_owned()], 0), "{report:?}");
+    run_and_start(&srv, &b);
+    assert_eq!(b.secrets.get("ssh:web").unwrap().as_deref(), Some("changed-here"));
+    assert!(web_secret_goes(&b));
+}
+
+#[test]
+fn a_resend_that_fails_is_tried_again() {
+    let (srv, a, _b) = earlier_pair("fails");
+    let before = secrets_record(&a);
+    // The record of the targets cannot be read for now (a folder in its place): the run says so and keeps its record.
+    let (file, aside) = (a.dir.join(crate::secret_targets::FILE), a.dir.join("aside"));
+    fs::rename(&file, &aside).unwrap();
+    fs::create_dir(&file).unwrap();
+    let report = connect(&srv, &a, "pw").unwrap().sync_once().unwrap();
+    assert!(report.errors.iter().any(|(name, _)| name == SECRETS) && report.uploaded.is_empty(), "{report:?}");
+    assert_eq!(secrets_record(&a), before);
+    fs::remove_dir(&file).unwrap();
+    fs::rename(&aside, &file).unwrap();
+    assert_eq!(run_and_start(&srv, &a).uploaded, vec![SECRETS.to_owned()]);
+}
+
+#[test]
+fn turning_the_sync_on_again_over_the_earlier_form_is_no_conflict() {
+    let (srv, a, _b) = earlier_pair("again");
+    forget_record(&a);
+    assert!(run_and_start(&srv, &a).conflicts.is_empty());
+    assert_eq!(run_and_start(&srv, &a).uploaded, vec![SECRETS.to_owned()]);
+    assert_eq!(run_and_start(&srv, &a), Report::default());
+}
+
+#[test]
+fn a_computer_without_a_secret_uploads_none() {
+    let srv = server();
+    let a = device("a-no-secret");
+    web_list("web.example").save(&a.dir).unwrap();
+    assert_eq!(run_and_start(&srv, &a).uploaded, vec![CONNECTIONS.to_owned()]);
+    assert_eq!(run_and_start(&srv, &a), Report::default());
+}
+
 // ---- a target that goes back ------------------------------------------------------------------------------------------
 
 /// The server serves the version of `name` it had before again, as after a restore or by a replay.
