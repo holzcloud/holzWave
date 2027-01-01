@@ -10,7 +10,7 @@
 // No DOM access at import: node reads the compiled file for the unit test.
 import { STRINGS, isLockedFailure } from "./vaultstate.js";
 
-/** The closed list of codes, the same twenty-seven as the table of docs/design.md 6.37. */
+/** The closed list of codes, the same thirty as the table of docs/design.md 6.37. */
 export type ReasonCode =
   | "unknown"
   | "host_unreachable"
@@ -38,6 +38,9 @@ export type ReasonCode =
   | "block_failed"
   | "file_unreadable"
   | "file_not_saved"
+  | "file_is_link"
+  | "message_too_large"
+  | "secret_left"
   | "system_no_answer";
 
 /** The two sentences of a code. `todo` is empty for the one code whose first sentence is final (`server_certificate`, 6.35). */
@@ -80,6 +83,15 @@ export const REASONS: Readonly<Record<ReasonCode, ReasonWords>> = Object.freeze(
   block_failed: { what: "The block could not be opened.", todo: "Check the source, then try again." },
   file_unreadable: { what: "The file cannot be read.", todo: "Check that it exists and that you may read it." },
   file_not_saved: { what: "The file could not be saved.", todo: "Your changes are still in the editor. Try again." },
+  file_is_link: {
+    what: "The file is a link, so it was not saved.",
+    todo: "Your changes are still in the editor. Open the file it points to and save there.",
+  },
+  message_too_large: { what: "This is too large to send from the browser.", todo: "Use less text, or the desktop app." },
+  secret_left: {
+    what: "The connection was changed, but its saved password or passphrase could not be removed from the system keychain.",
+    todo: "Unlock the keychain and remove the entry there.",
+  },
   system_no_answer: { what: "The system did not answer.", todo: "Try again. If it keeps failing, restart holzWave." },
 });
 
@@ -97,6 +109,8 @@ const HOST_SENTENCES: ReadonlyMap<string, ReasonCode> = new Map<string, ReasonCo
   ["The server has as many sessions open as it allows.", "server_limit"],
   ["Too many devices or requests. Try again later.", "server_limit"],
   ["The sync address or user changed since the password was saved.", "sync_address_changed"],
+  ["the file is a link, so it was not saved", "file_is_link"],
+  ["the request is too large", "message_too_large"], // the page's own transport (webtransport.ts) refuses it
 ]);
 
 /** The longest text that is compared; a longer one is no fixed sentence of the host. */

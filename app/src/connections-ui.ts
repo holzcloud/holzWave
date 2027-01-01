@@ -13,7 +13,8 @@ import { state } from "./state.js";
 import { armed, armedWords, el, loadStyles, setText } from "./dom.js";
 import { pushKeyHandler } from "./keystack.js";
 import { INTERACTIVE_HINT } from "./loginpromptstate.js";
-import { reasonOf, showReason } from "./reasons.js";
+import { reasonOf, sentenceOf, showReason } from "./reasons.js";
+import { showNotice } from "./status.js";
 import { lockedAnswer } from "./vaultstate.js";
 import { buildServerRow, desktopSource, webSource } from "./sessions-ui.js";
 import type { ServerRowHandle } from "./sessions-ui.js";
@@ -418,6 +419,17 @@ async function show(): Promise<void> {
             ? { kind: "clear" }
             : { kind: "keep" };
 
+    /** Whether the core says that a saved secret stayed in the keychain; an older answer does not say it. */
+    const secretLeft = (answer: unknown): boolean =>
+      typeof answer === "object" && answer !== null && (answer as { secret_left?: unknown }).secret_left === true;
+    /** The last save left a secret behind, for `Connect`, which closes the dialog after it. */
+    let leftBehind = false;
+    /** Say that the change was made, or that it was made and its secret is still there. */
+    const sayDone = (word: string, left: boolean): void => {
+      if (left) showReason(statusLine, "secret_left");
+      else say(word);
+    };
+
     /** Save the form; resolves to the saved connection, or null after showing why not. */
     const doSave = async (): Promise<Connection | null> => {
       say("");
@@ -426,7 +438,8 @@ async function show(): Promise<void> {
         await refreshConnections();
         const found = connections().find((c) => c.id === saved.id) ?? null;
         if (found) fill(found, true);
-        say("Saved.");
+        leftBehind = secretLeft(saved);
+        sayDone("Saved.", leftBehind);
         return found;
       } catch (e) {
         // A refusal of the host holds a name or a path and is never drawn: the place says that the change was not made.
@@ -443,10 +456,10 @@ async function show(): Promise<void> {
       box,
       drawn.signal,
       async () => {
-        await call("connection_delete", { id: current.id });
+        const left = secretLeft(await call<unknown>("connection_delete", { id: current.id }));
         await refreshConnections();
         fill(connections()[0] ?? blankConnection());
-        say("Deleted.");
+        sayDone("Deleted.", left);
       },
       {
         armedName: () => `${armedWords("Delete")} ${current.name}`,
@@ -460,6 +473,8 @@ async function show(): Promise<void> {
         if (!target) return;
         say("");
         const reason = await connect(target.id);
+        // The dialog closes or says why there is no connection, so the notice says that the saved secret is still there.
+        if (leftBehind) showNotice(sentenceOf("secret_left"), "warn");
         if (reason === null) finish();
         // The secrets are locked: the quiet line, not the warn colour of a refusal (docs/design.md 6.6).
         else if (reason === "secrets_locked") say(lockedAnswer("connect"), true);

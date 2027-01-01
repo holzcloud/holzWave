@@ -59,6 +59,14 @@ export interface ConnectionInfo {
 export interface SessionInfo {
   state: string;
   seconds?: number;
+  /** The longest message the server takes, in bytes. The transport reads it; absent from an older server. */
+  max_message?: number;
+}
+
+/** The limit a session event names, or null when it names none that can be believed. */
+function serverLimit(payload: unknown): number | null {
+  const n = typeof payload === "object" && payload !== null ? (payload as { max_message?: unknown }).max_message : undefined;
+  return typeof n === "number" && Number.isSafeInteger(n) && n >= MIN_SERVER_LIMIT && n <= MAX_SERVER_LIMIT ? n : null;
 }
 
 /** The transport the bridge builds. */
@@ -72,8 +80,14 @@ export interface Transport {
 
 /** The longest message the page accepts from the server, in bytes; a longer one closes the socket (16 MiB). */
 export const MAX_MESSAGE_BYTES = 16 * 1024 * 1024;
-/** The longest request the page sends, in bytes of the JSON text: 8 MiB for a paste or an upload chunk plus 4 KiB of frame. */
-export const MAX_REQUEST_BYTES = 8 * 1024 * 1024 + 4 * 1024;
+/**
+ * The longest request the page sends, in bytes of the JSON text, until the server says its own limit: the default of the server's
+ * `limits.ws_message_bytes`. A longer message would make the server close the socket, so it is refused here.
+ */
+export const DEFAULT_REQUEST_BYTES = 8 * 1024 * 1024;
+/** What a server may say its limit is (64 KiB to 64 MiB); any other value is ignored. */
+export const MIN_SERVER_LIMIT = 64 * 1024;
+export const MAX_SERVER_LIMIT = 64 * 1024 * 1024;
 /** The longest event name the page accepts, in bytes of UTF-8. */
 export const MAX_EVENT_NAME_BYTES = 64;
 /** How long the calls of the page's start wait for the first connection (15 s). */
@@ -151,6 +165,8 @@ export function createTransport(deps: TransportDeps): Transport {
   let started = false;
   let startedAt = 0;
   let everOpened = false;
+  /** The longest request this connection takes: the server's own number once it has said it. */
+  let requestLimit = DEFAULT_REQUEST_BYTES;
   let endedWith = 0;
   let attempt = 0;
   let nextId = 1;
@@ -272,6 +288,7 @@ export function createTransport(deps: TransportDeps): Transport {
   const onOpen = (s: SocketLike) => {
     const resumed = everOpened;
     everOpened = true;
+    requestLimit = DEFAULT_REQUEST_BYTES; // what the last connection said may have been another server's
     cancel(firstTimer);
     firstTimer = undefined;
     lastMessageAt = deps.now();
@@ -286,6 +303,7 @@ export function createTransport(deps: TransportDeps): Transport {
     if (!Object.hasOwn(f, "payload")) return;
     const payload = f.payload;
     if (name === SESSION_EVENT) {
+      requestLimit = serverLimit(payload) ?? requestLimit;
       for (const cb of [...sessionCallbacks]) safely(() => cb(payload as SessionInfo));
       return;
     }
@@ -405,7 +423,7 @@ export function createTransport(deps: TransportDeps): Transport {
           reject("the request cannot be sent");
           return;
         }
-        if (overBytes(text, MAX_REQUEST_BYTES)) {
+        if (overBytes(text, requestLimit)) {
           reject("the request is too large");
           return;
         }

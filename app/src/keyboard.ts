@@ -37,6 +37,7 @@ import {
 import { offerKey, pushKeyHandler } from "./keystack.js";
 import { refusalSentence } from "./links.js";
 import { confirmPaste, holdsControl, isConfirmingPaste, pasteDecision } from "./paste-confirm.js";
+import { reasonOf, sentenceOf } from "./reasons.js";
 import { inBar, walkBar } from "./regions.js";
 import { state } from "./state.js";
 import { showNotice } from "./status.js";
@@ -542,7 +543,9 @@ async function sendPaste(pane: number, text: string): Promise<void> {
     }
     await call("paste", { pane, text, allow_unsafe: true });
   } catch (reason) {
-    showNotice(refusalSentence(reason, PASTE_FAILED));
+    // The transport of the browser build refuses what the server would not take; that has words of its own (docs/design.md 6.37).
+    const tooLarge = reasonOf(reason) === "message_too_large";
+    showNotice(tooLarge ? sentenceOf("message_too_large") : refusalSentence(reason, PASTE_FAILED));
   }
 }
 

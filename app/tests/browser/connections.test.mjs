@@ -622,6 +622,23 @@ async function dialogCase(page, url) {
   assert.equal(await line.getAttribute("data-reason"), null, "a plain line carries no reason");
   assert.equal(await line.evaluate((n) => getComputedStyle(n).textDecorationLine), "none", "and no underline");
 
+  // A save or a delete whose secret stayed in the keychain says so in place of `Saved.` and `Deleted.`; only `true` says it.
+  const LEFT =
+    "The connection was changed, but its saved password or passphrase could not be removed from the system keychain. Unlock the keychain and remove the entry there.";
+  for (const [answer, reason, text] of [[true, "secret_left", LEFT], [false, null, "Saved."], ["true", null, "Saved."], [undefined, null, "Saved."]]) {
+    await page.evaluate((left) => window.__MOCK__.on("connection_save", ({ profile }) => ({ ...profile, has_secret: false, secret_left: left })), answer);
+    await page.getByRole("button", { name: "Save connection", exact: true }).click();
+    await page.waitForFunction((want) => document.querySelector(".conns .set-status")?.textContent === want, text);
+    assert.equal(await line.getAttribute("data-reason"), reason, `secret_left ${JSON.stringify(answer)}`);
+  }
+  for (const [answer, reason, text] of [[{ secret_left: true }, "secret_left", LEFT], [{ secret_left: false }, null, "Deleted."], [null, null, "Deleted."]]) {
+    await page.evaluate((a) => window.__MOCK__.on("connection_delete", () => a), answer);
+    await deleteButton.click();
+    await deleteButton.click();
+    await page.waitForFunction((want) => document.querySelector(".conns .set-status")?.textContent === want, text);
+    assert.equal(await line.getAttribute("data-reason"), reason, `a delete answered ${JSON.stringify(answer)}`);
+  }
+
   // A connect that fails says the sentences of `unknown` (the place cannot tell a refused login from an unreachable host), never the
   // host's own text, which here names a path and a user.
   await page.evaluate(() => window.__MOCK__.on("connection_save", ({ profile }) => ({ ...profile, has_secret: true })));
@@ -635,12 +652,14 @@ async function dialogCase(page, url) {
 
   // Connect saves, opens and closes the dialog.
   await page.evaluate(() => window.__MOCK__.on("connect", () => window.__MOCK__.view()));
-  await page.evaluate(() => window.__MOCK__.on("connection_save", ({ profile }) => ({ ...profile, has_secret: true })));
+  // A secret that stayed behind does not keep it from opening; the notice of the status line says it, because the dialog is gone.
+  await page.evaluate(() => window.__MOCK__.on("connection_save", ({ profile }) => ({ ...profile, has_secret: true, secret_left: true })));
   await page.locator(".conns .cx-list button", { hasText: "Talos" }).click();
   await page.getByRole("button", { name: "Connect", exact: true }).click();
   await page.waitForFunction(() => window.__MOCK__.callsOf("connect").length === 2);
   assert.deepEqual(await page.evaluate(() => window.__MOCK__.callsOf("connect")), [{ id: "talos" }, { id: "talos" }], "the refused connect and this one");
   await page.waitForSelector(".dlg.conns", { state: "detached" });
+  await page.waitForFunction((want) => document.querySelector("#status")?.textContent.includes(want), LEFT);
 
   // Escape closes the dialog and the terminal gets its keyboard back.
   await page.evaluate(() => window.__registry.runAction("connections.open"));

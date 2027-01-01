@@ -7,8 +7,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  BACKOFF_FIRST_MS, BACKOFF_MAX_MS, CLOSE_REFUSED, CLOSE_SESSION_ENDED, FIRST_CONNECT_MS, JITTER, MAX_MESSAGE_BYTES,
-  MAX_REQUEST_BYTES, PROBE_MS, SILENCE_MS, createTransport, socketUrl,
+  BACKOFF_FIRST_MS, BACKOFF_MAX_MS, CLOSE_REFUSED, CLOSE_SESSION_ENDED, DEFAULT_REQUEST_BYTES, FIRST_CONNECT_MS, JITTER,
+  MAX_MESSAGE_BYTES, MAX_SERVER_LIMIT, MIN_SERVER_LIMIT, PROBE_MS, SILENCE_MS, createTransport, socketUrl,
 } from "../../dist/webtransport.js";
 
 /** A manual clock: timers run in order of their due time when `advance` passes them. */
@@ -477,23 +477,69 @@ test("a server that speaks every 30 s is never asked", () => {
   assert.deepEqual(s.closed, []);
 });
 
-test("a request over 8 MiB plus 4 KiB is refused before it is sent, one of exactly that size is sent", async () => {
+test("a request over 8 MiB is refused before it is sent, one of exactly that size is sent", async () => {
   const w = world();
   const s = connected(w);
   const frameOverhead = JSON.stringify({ id: 1, cmd: "paste", args: { text: "" } }).length;
-  const exact = MAX_REQUEST_BYTES - frameOverhead;
+  const exact = DEFAULT_REQUEST_BYTES - frameOverhead;
   const ok = settle(w.t.call("paste", { text: "x".repeat(exact) }));
   assert.equal(s.sent.length, 1);
-  assert.equal(s.sent[0].length, MAX_REQUEST_BYTES);
+  assert.equal(s.sent[0].length, DEFAULT_REQUEST_BYTES);
   s.message('{"id":1,"ok":null}');
   assert.deepEqual(await ok, { ok: null });
   const over = await settle(w.t.call("paste", { text: "x".repeat(exact + 1) })); // one byte over
   assert.deepEqual(over, { err: "the request is too large" });
   assert.equal(s.sent.length, 1);
-  assert.deepEqual(await settle(w.t.call("paste", { text: "é".repeat(MAX_REQUEST_BYTES / 2) })), { err: "the request is too large" });
+  assert.deepEqual(await settle(w.t.call("paste", { text: "é".repeat(DEFAULT_REQUEST_BYTES / 2) })), { err: "the request is too large" });
   assert.equal(s.sent.length, 1);
   // a value that is not JSON is refused, not thrown
   assert.deepEqual((await settle(w.t.call("big", { n: 1n }))).err.length > 0, true);
+});
+
+test("the server's own limit of a message is the page's, for that connection, and a value that cannot be one is ignored", async () => {
+  assert.equal(DEFAULT_REQUEST_BYTES, 8388608);
+  const w = world();
+  let s = connected(w);
+  let id = 0;
+  const say = (limit) => s.message(JSON.stringify({ event: "hw-session", payload: { state: "ok", max_message: limit } }));
+  /** Ask with a frame of exactly `bytes` bytes: whether it was sent. */
+  const sends = async (bytes) => {
+    id++;
+    const before = s.sent.length;
+    const overhead = JSON.stringify({ id, cmd: "paste", args: { text: "" } }).length;
+    const answer = settle(w.t.call("paste", { text: "x".repeat(bytes - overhead) }));
+    if (s.sent.length === before) {
+      assert.deepEqual(await answer, { err: "the request is too large" });
+      return false;
+    }
+    assert.equal(s.sent.at(-1).length, bytes);
+    s.message(JSON.stringify({ id, ok: null }));
+    await answer;
+    return true;
+  };
+  say(100_000);
+  assert.equal(await sends(100_000), true, "exactly the limit");
+  assert.equal(await sends(100_001), false, "one byte more");
+  assert.deepEqual(s.closed, [], "the socket stays open");
+  for (const bad of [0, 1.5, "200000", 2 ** 40, -1, null, true, MIN_SERVER_LIMIT - 1, MAX_SERVER_LIMIT + 1]) {
+    say(bad);
+    assert.equal(await sends(100_001), false, `ignored: ${JSON.stringify(bad)}`);
+  }
+  s.message('{"event":"hw-session","payload":{"state":"ok"}}');
+  s.message('{"event":"hw-session","payload":null}');
+  assert.equal(await sends(100_001), false, "an event that names no limit keeps it");
+  say(MIN_SERVER_LIMIT);
+  assert.equal(await sends(MIN_SERVER_LIMIT + 1), false, "the lowest limit that is taken");
+  say(MAX_SERVER_LIMIT);
+  assert.equal(await sends(DEFAULT_REQUEST_BYTES + 1), true, "the highest one");
+  say(100_000);
+  // A new connection may be to another server: it starts from the default.
+  s.onclose?.({ code: 1006 });
+  w.c.advance(BACKOFF_FIRST_MS * 2);
+  s = w.sockets.at(-1);
+  s.open();
+  assert.equal(await sends(DEFAULT_REQUEST_BYTES), true, "the default after a reconnect");
+  assert.equal(await sends(DEFAULT_REQUEST_BYTES + 1), false);
 });
 
 test("a callback of onConnection that throws does not stop the others", () => {
