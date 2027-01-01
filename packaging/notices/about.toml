@@ -511,20 +511,20 @@ license = "MIT"
 path = "@VENDOR@/rustwasm-gloo-74e5ff6cb542a1d63200d8dea77c88926b203eb7/LICENSE-MIT"
 checksum = "5a6f5443ea473f130adbdcf84254761d1292bc79759b5253915d4b5e7afbef66"
 
-# github.com/jni-rs/jni-rs at 5ae9458a4ec4 (jni 0.21.1, jni 0.22.4).
+# github.com/jni-rs/jni-rs at f396f5a9d215 (jni 0.22.5; jni 0.21.1 has the same file).
 # jni: holzWave takes the MIT option of MIT OR Apache-2.0.
 [jni.clarify]
 license = "MIT"
 [[jni.clarify.files]]
-path = "@VENDOR@/jni-rs-jni-rs-5ae9458a4ec44c5318f37ddc7569c1d4ae8a69e7/LICENSE-MIT"
+path = "@VENDOR@/jni-rs-jni-rs-f396f5a9d21583e62df38d78bb66b705167bdde3/LICENSE-MIT"
 checksum = "fea1d5bf3dd71605ce5d7d2ff695c1837e914c77195e523a86b5391716477960"
 
-# github.com/jni-rs/jni-rs at 33045a124105 (jni-macros 0.22.4).
+# github.com/jni-rs/jni-rs at f396f5a9d215 (jni-macros 0.22.5).
 # jni-macros: holzWave takes the MIT option of MIT OR Apache-2.0.
 [jni-macros.clarify]
 license = "MIT"
 [[jni-macros.clarify.files]]
-path = "@VENDOR@/jni-rs-jni-rs-33045a124105c939d1e2cbdcb5a39e5d868ffa03/LICENSE-MIT"
+path = "@VENDOR@/jni-rs-jni-rs-f396f5a9d21583e62df38d78bb66b705167bdde3/LICENSE-MIT"
 checksum = "fea1d5bf3dd71605ce5d7d2ff695c1837e914c77195e523a86b5391716477960"
 
 # github.com/jni-rs/jni-sys at 64d77b7a5f11 (jni-sys-macros 0.4.1).

@@ -1754,7 +1754,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ==============================================================================
-@codemirror/view 6.44.3 (MIT)
+@codemirror/view 6.44.5 (MIT)
 ==============================================================================
 MIT License
 
@@ -3792,7 +3792,7 @@ an image contains, at https://snapshot.debian.org/ (the version of each package 
 RUST CRATES
 ================================================================================
 
-MIT License (MIT): 627
+MIT License (MIT): 630
 ISC License (ISC): 23
 Unicode License v3 (Unicode-3.0): 20
 Apache License 2.0 (Apache-2.0): 16
@@ -7256,11 +7256,14 @@ Used by:
     crate: windows-future 0.3.2 https://github.com/microsoft/windows-rs
     crate: windows-implement 0.60.2 https://github.com/microsoft/windows-rs
     crate: windows-interface 0.59.3 https://github.com/microsoft/windows-rs
+    crate: windows-link 0.100.0 https://github.com/microsoft/windows-rs
     crate: windows-link 0.101.0 https://github.com/microsoft/windows-rs
     crate: windows-link 0.2.1 https://github.com/microsoft/windows-rs
     crate: windows-numerics 0.3.1 https://github.com/microsoft/windows-rs
-    crate: windows-registry 0.6.1 https://github.com/microsoft/windows-rs
+    crate: windows-registry 0.101.0 https://github.com/microsoft/windows-rs
+    crate: windows-result 0.101.0 https://github.com/microsoft/windows-rs
     crate: windows-result 0.4.1 https://github.com/microsoft/windows-rs
+    crate: windows-strings 0.101.0 https://github.com/microsoft/windows-rs
     crate: windows-strings 0.5.1 https://github.com/microsoft/windows-rs
     crate: windows-sys 0.101.0 https://github.com/microsoft/windows-rs
     crate: windows-sys 0.45.0 https://github.com/microsoft/windows-rs
@@ -7795,17 +7798,17 @@ Used by:
     crate: cc 1.15.0 https://github.com/rust-lang/cc-rs
     crate: cfg-if 1.0.5 https://github.com/rust-lang/cfg-if
     crate: find-msvc-tools 0.1.18 https://github.com/rust-lang/cc-rs
-    crate: js-sys 0.3.107 https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/js-sys
+    crate: js-sys 0.3.108 https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/js-sys
     crate: oauth2 5.0.0 https://github.com/ramosbugs/oauth2-rs
     crate: openssl-probe 0.2.2 https://github.com/rustls/openssl-probe
     crate: pkg-config 0.3.34 https://github.com/rust-lang/pkg-config-rs
     crate: socket2 0.6.7 https://github.com/rust-lang/socket2
-    crate: wasm-bindgen-futures 0.4.80 https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/futures
-    crate: wasm-bindgen-macro-support 0.2.130 https://github.com/wasm-bindgen/wasm-bindgen/tree/main/crates/macro-support
-    crate: wasm-bindgen-macro 0.2.130 https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/macro
-    crate: wasm-bindgen-shared 0.2.130 https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/shared
-    crate: wasm-bindgen 0.2.130 https://github.com/wasm-bindgen/wasm-bindgen
-    crate: web-sys 0.3.107 https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/web-sys
+    crate: wasm-bindgen-futures 0.4.81 https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/futures
+    crate: wasm-bindgen-macro-support 0.2.131 https://github.com/wasm-bindgen/wasm-bindgen/tree/main/crates/macro-support
+    crate: wasm-bindgen-macro 0.2.131 https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/macro
+    crate: wasm-bindgen-shared 0.2.131 https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/shared
+    crate: wasm-bindgen 0.2.131 https://github.com/wasm-bindgen/wasm-bindgen
+    crate: web-sys 0.3.108 https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/web-sys
 
 Copyright (c) 2014 Alex Crichton
 
@@ -8043,7 +8046,7 @@ DEALINGS IN THE SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: uuid 1.29.3 https://github.com/uuid-rs/uuid
+    crate: uuid 1.30.0 https://github.com/uuid-rs/uuid
 
 Copyright (c) 2014 The Rust Project Developers
 Copyright (c) 2018 Ashley Mannix, Christopher Armstrong, Dylan DPC, Hunar Roop Kahlon
@@ -8320,7 +8323,7 @@ DEALINGS IN THE SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: plist 1.10.5 https://github.com/ebarnard/rust-plist/
+    crate: plist 1.11.0 https://github.com/ebarnard/rust-plist/
 
 Copyright (c) 2015 Edward Barnard
 
@@ -9414,7 +9417,7 @@ DEALINGS IN THE SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: cipher 0.5.2 https://github.com/RustCrypto/traits
+    crate: cipher 0.5.3 https://github.com/RustCrypto/traits
 
 Copyright (c) 2016-2025 RustCrypto Developers
 
@@ -12150,8 +12153,8 @@ Used by:
     crate: scrypt 0.12.0 https://github.com/RustCrypto/password-hashes
     crate: sec1 0.8.1 https://github.com/RustCrypto/formats
     crate: spki 0.8.1 https://github.com/RustCrypto/formats
-    crate: ssh-encoding 0.4.2 https://github.com/RustCrypto/SSH
-    crate: ssh-key 0.7.0 https://github.com/RustCrypto/SSH
+    crate: ssh-encoding 0.4.3 https://github.com/RustCrypto/SSH
+    crate: ssh-key 0.7.1 https://github.com/RustCrypto/SSH
 
 Copyright (c) 2021-2026 The RustCrypto Project Developers
 
@@ -13015,7 +13018,7 @@ Used by:
     crate: rand 0.10.5 https://github.com/rust-random/rand
     crate: rand 0.8.8 https://github.com/rust-random/rand
     crate: rand 0.9.5 https://github.com/rust-random/rand
-    crate: rand_chacha 0.10.0 https://github.com/rust-random/rand
+    crate: rand_chacha 0.10.1 https://github.com/rust-random/rngs
     crate: rand_chacha 0.3.1 https://github.com/rust-random/rand
     crate: rand_chacha 0.9.0 https://github.com/rust-random/rand
     crate: rand_core 0.6.4 https://github.com/rust-random/rand
@@ -14174,7 +14177,7 @@ SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: dom_query 0.30.0 https://github.com/niklak/dom_query
+    crate: dom_query 0.30.1 https://github.com/niklak/dom_query
 
 MIT License
 
@@ -14383,7 +14386,7 @@ MIT License (MIT)
 Used by:
     crate: tokio-stream 0.1.19 https://github.com/tokio-rs/tokio
     crate: tokio-util 0.7.20 https://github.com/tokio-rs/tokio
-    crate: tokio 1.54.2 https://github.com/tokio-rs/tokio
+    crate: tokio 1.55.0 https://github.com/tokio-rs/tokio
 
 MIT License
 
@@ -14672,7 +14675,7 @@ Used by:
     crate: atomic-waker 1.1.2 https://github.com/smol-rs/atomic-waker
     crate: blocking 1.7.0 https://github.com/smol-rs/blocking
     crate: camino 1.2.6 https://github.com/camino-rs/camino
-    crate: cargo-platform 0.3.3 https://github.com/rust-lang/cargo
+    crate: cargo-platform 0.3.5 https://github.com/rust-lang/cargo
     crate: cargo_metadata 0.23.1 https://github.com/oli-obk/cargo_metadata
     crate: concurrent-queue 2.5.0 https://github.com/smol-rs/concurrent-queue
     crate: curve25519-dalek-derive 0.1.1 https://github.com/dalek-cryptography/curve25519-dalek
@@ -14695,7 +14698,7 @@ Used by:
     crate: num_enum 0.7.6 https://github.com/illicitonion/num_enum
     crate: num_enum_derive 0.7.6 https://github.com/illicitonion/num_enum
     crate: once_cell 1.21.4 https://github.com/matklad/once_cell
-    crate: ordered-stream 0.2.0 https://github.com/danieldg/ordered-stream
+    crate: ordered-stream 0.2.1 https://github.com/z-galaxy/ordered-stream
     crate: parking 2.2.1 https://github.com/smol-rs/parking
     crate: pin-project-lite 0.2.19 https://github.com/taiki-e/pin-project-lite
     crate: piper 0.2.5 https://github.com/smol-rs/piper
@@ -14726,9 +14729,9 @@ Used by:
     crate: system-deps 7.0.8 https://github.com/gdesmott/system-deps
     crate: system-deps 9.0.1 https://github.com/gdesmott/system-deps
     crate: thiserror-impl 1.0.69 https://github.com/dtolnay/thiserror
-    crate: thiserror-impl 2.0.21 https://github.com/dtolnay/thiserror
+    crate: thiserror-impl 2.0.24 https://github.com/dtolnay/thiserror
     crate: thiserror 1.0.69 https://github.com/dtolnay/thiserror
-    crate: thiserror 2.0.21 https://github.com/dtolnay/thiserror
+    crate: thiserror 2.0.24 https://github.com/dtolnay/thiserror
     crate: typeid 1.0.3 https://github.com/dtolnay/typeid
     crate: unicode-ident 1.0.27 https://github.com/dtolnay/unicode-ident
     crate: utf8-zero 0.8.1 https://github.com/algesten/utf8-zero
@@ -14826,7 +14829,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: siphasher 1.0.5 https://github.com/jedisct1/rust-siphash
+    crate: siphasher 1.0.6 https://github.com/jedisct1/rust-siphash
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -15582,9 +15585,9 @@ SOFTWARE.
 MIT License (MIT)
 
 Used by:
-    crate: jni-macros 0.22.4 https://github.com/jni-rs/jni-rs
+    crate: jni-macros 0.22.5 https://github.com/jni-rs/jni-rs
     crate: jni 0.21.1 https://github.com/jni-rs/jni-rs
-    crate: jni 0.22.4 https://github.com/jni-rs/jni-rs
+    crate: jni 0.22.5 https://github.com/jni-rs/jni-rs
 
 The MIT License (MIT)
 
