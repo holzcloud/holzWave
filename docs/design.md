@@ -2447,7 +2447,11 @@ table at the end of this section.
    under the field, with the error mark and underline of the failed state below. The server decides; the page does not
    count characters before it asks.
 8. **A provider that did not sign the person in** (any failure after the single sign-on redirect) shows the same sentence as
-   rule 1. The page removes `?error=oidc` from the address at once.
+   rule 1. The page removes `?error=oidc` from the address at once. A second address, `/?error=reauth`, says that the provider did not
+   confirm a recent sign-in for a person who was signed in; the page removes it from the address at once, too. In the window a small layer (the box of
+   the other dialogs, 24 rem) says `Your provider did not confirm a recent sign-in, so nothing was changed. Sign in at the provider again, then try once
+   more.` with the one button `Close`, which has the focus; `Escape` does the same, and the keyboard goes back to the terminal. On the sign-in page,
+   when the session ended in the meantime, it is the sentence of rule 1.
 
 **Signing in.** The box, top to bottom. Only the methods that the server offers (`GET /api/session` answers which are on) are
 drawn; nothing is drawn for a method that is off.
@@ -2631,10 +2635,10 @@ only for an account that has a password, the others always) and a group only whe
 |---|---|---|---|
 | `Sign-in` | `Password` (`password`) | `set` | `Change` |
 | | `Authenticator app` (`totp`) | `set` | `Replace` |
-| | `Passkeys` (`passkeys`) | the name reads `N passkeys` (`1 passkey`); with none it reads `No passkeys`, the state `none` and the button `Add passkey`; the state is `saved` with one or more | `Add passkey`; under it one row for each passkey with its name, `used today`, `used 3 days ago` or `not used yet`, and `Remove` |
+| | `Passkeys` (`passkeys`) | the name reads `N passkeys` (`1 passkey`); with none it reads `No passkeys`, the state `none` and the button `Add passkey`; the state is `saved` with one or more | `Add passkey`; under it one row for each passkey with its name, `used today`, `used 3 days ago` or `not used yet`, and `Remove`; above those rows, when there is one, the dim line `Removing a passkey signs out your other sessions.` |
 | `Saved passwords` | `Unlock passphrase` (`passphrase`) | `set` or `not set` | `Change` or `Set`; while the saved passwords are locked `Unlock` instead, which opens the dialog of 6.28 |
 | | `Recovery code` (`recovery`) | `saved` or `none` | `Make a new code`; while the saved passwords are locked `Unlock` instead |
-| `Sessions and devices` | the sessions (`sessions`): one row for each | the session that shows the dialog says `this session` | `Sign out` on every row but this one; under the rows `Sign out everywhere` |
+| `Sessions and devices` | the sessions (`sessions`): one row for each | the session that shows the dialog says `this session` | `Sign out` on every row but this one; under the rows one row with the box `Also remove devices` and, right of it, `Sign out everywhere` |
 | | the devices (`devices`, 6.35), after a 1 px hairline under the sessions | none | `Revoke` on every row, which asks a second time |
 
 The device list is the former seventh group, `Devices` (6.35), and now sits in `Sessions and devices` after the sessions. It is drawn whether or not a device switch is on: a device must always be possible to end, and the page cannot tell a member what the switches say. With no device it says `No devices yet. A device appears here after it signs in to this account.`
@@ -2647,6 +2651,9 @@ the invitation step (a wrong code says `That code did not match. Try again.`, em
 (a prompt that was closed says nothing, a failed one says `That passkey was not saved. Try again.`); the passphrase asks for `New
 passphrase`; a new recovery code says `The new code replaces the old one.` before it is made, with the buttons `Make code` and `Cancel`, and is then shown
 in the same once-only step as in 6.28, during which `Close account` is disabled and `Escape` does nothing. Removing the last way to sign in is refused with `This is your last way to sign in. Add another first.`
+A new password, a replaced authenticator and a removed passkey end every other session of the account; the session that made the change stays. Both forms say so before, in the dim line
+`Saving signs out your other sessions.` under their fields, and the passkey rows in the line above them. After one of the three the status line says `Saved. Your other sessions were signed out.` when at least one
+ended, and `Saved.` otherwise. A passkey that was added, a passphrase and a recovery code end nothing and have no such line.
 A change that was made says `Saved.` in the status line and the dialog reads the account again; a refusal in a form is said under its fields with the mark `!` and the underline of 6.28 and
 empties the secret fields. A change that the server refuses for another reason says `That change was not made. Try again.`; one that needs the saved
 passwords while they are locked says `Your saved passwords are locked. Unlock them first.`; a server that does not answer says `Could not reach the server. Try again.`, which is also what
@@ -2660,6 +2667,11 @@ A session row shows the device (the browser and system, as a short summary), the
 session that shows the dialog is first, marked with the words `this session` and a filled dot `●`, and has no `Sign out`; every other row
 has one, newest first. `Sign out everywhere` ends every session including this one, and the window then shows the start page (the location is replaced, so the browser's back
 button does not return to the dialog). The palette entry `Sign out` ends this session only and does the same, and it does so even when the server cannot be reached. `Account…` and `Sign out` are palette entries of the browser build only.
+
+**Also remove devices.** Devices (6.35) are not sessions: they stay signed in when the sessions end. The box `Also remove devices` removes them with the change. It stands in three places of this dialog: over the
+buttons of the password form and of the authenticator form, with the dim line `Your devices stay signed in unless you tick this.` under it, and in the row of `Sign out everywhere`, left of the button, with the same
+line under the row. It is a real checkbox with a label, drawn as `☐` and `☑` like the box of the recovery step, at least 28 px high (44 px on touch); the tick is its cue, not a colour. It is never ticked when it is drawn,
+also not after a refusal or when the dialog is opened again. A change that removed devices reads the Devices list again. The passkey rows have no box, because the Devices list is in the same dialog.
 
 **Confirm it is you.** Every change asks for a sign-in no older than five minutes. The page sends the change; when the answer
 says that a recent sign-in is needed, it shows this layer once and repeats the change after it. A layer above the dialog,
@@ -2694,10 +2706,11 @@ wash and the button the rose ring.
 | `locked out` | `! locked out`, warn | the mark `!`, an underline and the word |
 
 The menu, in this order: `Make admin` or `Make member`, `Disable` or `Enable`, `Unlock sign-in` (only while the person is locked
-out), then after a hairline `Reset secrets` and `Delete` (danger colour, last). The two below the hairline ask first, in a
-confirmation of the same box (24 rem) that names the person: `Delete NAME?` says `They can no longer sign in and their terminals stop. Their files stay on the
+out), then after a hairline `Reset secrets` and `Delete` (danger colour, last). `Disable` and the two below the hairline ask first, in a
+confirmation of the same box (24 rem) that names the person: `Disable NAME?` says `They can no longer sign in and their terminals stop. Their files and saved
+passwords stay.`, and under it stands the box `Also remove devices`, not ticked, with the dim line `Their devices work again after Enable unless you tick this.`; `Delete NAME?` says `They can no longer sign in and their terminals stop. Their files stay on the
 server, and nobody can open their saved passwords and keys again.`; `Reset secrets of NAME?` says `Their saved passwords and keys are
-deleted. Their account, layout and history stay.` The buttons are `Cancel` and the action's name in a hairline button with the
+deleted. Their account, layout and history stay.` The buttons are `Cancel` (focused) and the action's name in a hairline button with the
 danger border and text (armed, as in 6.27); rose is not used for a destructive action. An administrator cannot disable, delete or
 demote the last active administrator: those three entries stay in the menu, dim and `aria-disabled`, and a press on one does nothing; the menu says
 why under them in the dim style, `The only active administrator.` If another administrator acts at the same moment and the server refuses a change for
@@ -2711,10 +2724,16 @@ the server did not answer. While a change is on its way its buttons are disabled
 `1`, `3`, `7`, `14` and `30`, 7 at first; a list that drops down would be a `select`, which a page under a strict content security policy cannot draw in
 every engine), `Cancel` and the solid `Create link`; a refusal is said in the form, under the choices. The layer then shows the link once: the title `Invitation link`, the
 sentence `Shown once. Copy it now and send it to the person. It works for 7 days, as a member.` (with the real days and role), the link in
-a bordered block in mono cut with an ellipsis, `Copy link` and the solid `Done`. The link is never listed again, is not put into
-the status line or the title, and is removed from the page when `Done` is pressed or the layer closes.
+a bordered block in mono cut with an ellipsis, `Copy link` and the solid `Done`. The link is never shown again, is not put into
+the status line or the title, and is removed from the page when `Done` is pressed or the layer closes; the invitation itself is listed under `Open invitations`, without its link.
 
-The dialog also has the groups `Devices` and `Device access` below the table (6.35), drawn while both switches are off as well: the switches are how a feature is turned on.
+**Open invitations.** A group of the People dialog, under the sentence of the table and above `Devices`: the invitations that can still be used. One row for each: the role (`admin` or `member`), or the name of the
+person when it is for an account that exists; then, dim, `made by NAME, ends in 6 days` (`ends in 1 day`, in the last day `ends in 5 h`, in the last hour `ends in less than 1 h`, always rounded down); then the button `Withdraw`, which asks a second time with
+`Press again to withdraw` (6.37) and needs a recent sign-in like every change here. After it the status line says `The invitation was withdrawn. Its link no longer works.` With none the group says `No open invitations.` The list
+never shows a link, and no part of one. It is read again after a new link was made; when an invitation is gone already (it was used, withdrawn or has ended) the list is read again and nothing is said. An invitation made by
+somebody who is no administrator any more is listed too, because it works again when the role comes back.
+
+The dialog also has the groups `Devices` and `Device access` below the open invitations (6.35), drawn while both switches are off as well: the switches are how a feature is turned on.
 
 No dialog of this section shows any person's secrets, terminal output, commands, scrollback or layout, and there is no audit viewer. An
 administrator reads and changes the account rows and nothing else.
@@ -3251,7 +3270,7 @@ A failure that the first screen meets (the app could not start the request) is s
 
 ![Device sign-in](design/device-authorize.png)
 
-**The device list.** In the Account dialog (6.29) it is the second part of the group `Sessions and devices`, after the sessions and a hairline (it is no group of its own), drawn whether or not a device switch is on (a device must always be possible to end): one row for each device of the person with its name, `macOS · just now` (platform and last seen: `just now`, `3 min ago`, `3 h ago`, `2 days ago` or `never`) and the button `Revoke`, which asks a second time (`Press again to revoke`, 6.37). With none: `No devices yet. A device appears here after it signs in to this account.` A row whose stored name shows nothing reads `Unnamed device`, so that it can still be revoked. In the People dialog an administrator has the same list for everybody, as the group `Devices` below the table of people, with the extra column `Owner`; `Revoke` asks a second time there too and needs a recent sign-in. A revoked device is refused on its next request and its sockets close.
+**The device list.** In the Account dialog (6.29) it is the second part of the group `Sessions and devices`, after the sessions and a hairline (it is no group of its own), drawn whether or not a device switch is on (a device must always be possible to end): one row for each device of the person with its name, `macOS · just now` (platform and last seen: `just now`, `3 min ago`, `3 h ago`, `2 days ago` or `never`) and the button `Revoke`, which asks a second time (`Press again to revoke`, 6.37). With none: `No devices yet. A device appears here after it signs in to this account.` A row whose stored name shows nothing reads `Unnamed device`, so that it can still be revoked. In the People dialog an administrator has the same list for everybody, as the group `Devices` below the table of people and the open invitations, with the extra column `Owner`; `Revoke` asks a second time there too and needs a recent sign-in. A revoked device is refused on its next request and its sockets close. The box `Also remove devices` (6.29) does the same for all devices of a person at once, together with a change of the password, of the authenticator, with `Sign out everywhere` or with `Disable`; without the tick a device stays signed in, and the device of a disabled person is refused until the account is enabled again.
 
 **The group `Device access`.** In the People dialog, below the Devices group: two switches, `Sync target` and `Remote sessions`, each the switch of the Android Security row (6.6) at the desktop's size (28 px high): the word `ON` or `OFF` is inside the knob, `ON` has the knob at the right, filled, a rose outline and the rose wash, `OFF` has the knob at the left, hollow, and a dim hairline. Both are `OFF` by default. A switch that the operator's configuration has turned off for good is drawn `OFF` with a dashed outline, is not operable (`aria-disabled`) and has the dim line `Turned off in the server configuration.`. One dim line sits under the group: `Off by default. Turning one off ends the matching connections; devices stay signed in.` Changing a switch asks for a fresh sign-in like every change in that dialog.
 
@@ -3406,7 +3425,7 @@ Two rules for the words of a dialog: a button that ends or removes something ask
 
 **The closing buttons.** The footer button of the Settings dialog is `Close settings` and that of the Account dialog is `Close account`, so that the name of the button says what it closes. Every other dialog keeps `Close`: only one dialog is in view when it is open and its title is beside the button. Renaming the others is one string each, if one rule for all is wanted. The button of the Connections form that saves is `Save connection`: it stands beside `Connect` and says what it saves.
 
-**The places.** Thirteen buttons ask twice. The count is the number of characters of the armed words, and the longest of a row's labels is the width the row reserves.
+**The places.** Fourteen buttons ask twice. The count is the number of characters of the armed words, and the longest of a row's labels is the width the row reserves.
 
 | Place | Plain | Armed | Count |
 |---|---|---|---|
@@ -3415,6 +3434,7 @@ Two rules for the words of a dialog: a button that ends or removes something ask
 | Session row: end the session (6.34) | `End` | `Press again to end` | 18 |
 | Account: remove a passkey (6.29) | `Remove` | `Press again to remove` | 21 |
 | Account: sign out of every session (6.29) | `Sign out everywhere` | `Press again to sign out everywhere` | 34 |
+| People: withdraw an open invitation (6.29) | `Withdraw` | `Press again to withdraw` | 23 |
 | Devices, in Account and in People: end a device (6.35) | `Revoke` | `Press again to revoke` | 21 |
 | AI providers: remove a provider (6.13) | `Remove provider` | `Press again to remove provider` | 30 |
 | Sync popover: turn sync off (6.9) | `Turn off` | `Press again to turn off` | 23 |

@@ -178,8 +178,8 @@ async function check(file) {
     'web-first-admin': ['Set up this server', 'Setup token', 'Password and authenticator app', 'Use at least 12 characters. Not your username, not one repeated character.'],
     'web-invite': ['You were invited', 'Copy link', 'I have saved this code', 'Tick the box to continue.'],
     'web-unlock': ['Your saved passwords are locked', 'That did not unlock your secrets.', 'Use recovery code', 'an admin can reset your secrets'],
-    'web-account': ['Confirm it is you', 'Sign out everywhere', 'this session', 'Recovery code'],
-    'web-people': ['locked out', 'Unlock sign-in', 'Reset secrets', 'Invitation link'],
+    'web-account': ['Confirm it is you', 'Sign out everywhere', 'this session', 'Recovery code', 'Also remove devices'],
+    'web-people': ['locked out', 'Unlock sign-in', 'Reset secrets', 'Invitation link', 'Open invitations'],
     'web-window': ['Drop to upload', 'Download', 'secrets locked', 'Unlock', 'session ends in 4 min', 'Not available in the browser.', 'blocked by the browser'],
   };
   for (const [view, wanted] of Object.entries(webWords)) {
