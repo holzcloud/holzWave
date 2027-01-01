@@ -81,7 +81,7 @@ run() {
 shim=
 
 # A directory with a C compiler and an archiver for x86_64-unknown-linux-gnu, built on Zig (a build requirement
-# anyway), for the C code of ring and friends: the Mac has no Linux cross compiler. cc-rs adds its own --target, which
+# anyway), for the C code of AWS-LC and SQLite: the Mac has no Linux cross compiler. cc-rs adds its own --target, which
 # Zig must not see twice.
 zshim=
 cleanup() {

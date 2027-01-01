@@ -9,7 +9,7 @@
 # package carries (app/src-tauri/tauri.wsh.conf.json) and that the app uploads to a remote Linux host.
 #
 # Why this works from a Mac while the core cannot: `wsh` depends only on the IPC crate (interprocess, serde,
-# serde_json, getrandom). It has no C dependency and no `ring`, so the only foreign piece is the linker, and the
+# serde_json, getrandom). It has no C dependency and no crypto library, so the only foreign piece is the linker, and the
 # musl target needs nothing from the host's C library. The linker is, in this order, the first that yields a binary
 # that passes the checks below (the script prints which one):
 #   1. `zig cc -target <arch>-linux-musl` through a small wrapper (Zig 0.17 is already a build requirement);

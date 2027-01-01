@@ -335,6 +335,40 @@ checksum = "c0c56f26d9c051cac4d200c34c84e7ae9aaa853e01a982a1df08b09931e518ae"
 # comment says which option holzWave takes: the one that the package's file gives in full, preferring a file with a
 # copyright line.
 
+# The package has LICENSE: the Apache-2.0 text, a copyright line and the ISC text. holzWave takes the ISC option of ISC AND (Apache-2.0 OR ISC).
+[aws-lc-rs.clarify]
+license = "ISC"
+[[aws-lc-rs.clarify.files]]
+path = "LICENSE"
+checksum = "b50b376e7d24a0598488b730c3034ffcd0b58dd36c0913a24b9903a3cfd04bf7"
+
+# The package has LICENSE for the whole C library: the parts (AWS-LC, BoringSSL, OpenSSL, mlkem-native, mldsa-native,
+# fiat-crypto, s2n-bignum, Jitter Entropy) with their copyright lines, and the texts of all their licences. It is given in full
+# under ISC; the texts of the other licences are given again under their own names. holzWave takes ISC where a part offers it
+# next to Apache-2.0, MIT or MIT-0. Jitter Entropy is under BSD-3-Clause, which the file elects, and not under GPL-2.0.
+[aws-lc-sys.clarify]
+license = "ISC AND Apache-2.0 AND MIT AND BSD-3-Clause"
+[[aws-lc-sys.clarify.files]]
+path = "LICENSE"
+license = "ISC"
+checksum = "728536b4160e051f86d7c9c388f704866b3d512cd7df97ac3516c65279523c4e"
+[[aws-lc-sys.clarify.files]]
+path = "LICENSE"
+license = "Apache-2.0"
+start = "Apache License\nVersion 2.0, January 2004"
+end = "See the License for the specific language governing permissions and\nlimitations under the License."
+checksum = "ab8d3d39e67a15d767b83f77557f821672c5399e8d6ffe63555b2e34dcbd128f"
+[[aws-lc-sys.clarify.files]]
+path = "aws-lc/third_party/fiat/LICENSE"
+license = "MIT"
+checksum = "43e358d7b6eb109d0f51f7b3a090fd82607965767c25fadee39e922475de2061"
+[[aws-lc-sys.clarify.files]]
+path = "LICENSE"
+license = "BSD-3-Clause"
+start = "BSD 3-Clause License"
+end = "EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE."
+checksum = "636ab24d0ebae802ea87599d6ea0aa9466fff495c5be10be483860abba2f98c7"
+
 # The package has LICENSE (Dropbox copyright, BSD-3-Clause only). holzWave takes the BSD-3-Clause option of BSD-3-Clause/MIT.
 [brotli-decompressor.clarify]
 license = "BSD-3-Clause"

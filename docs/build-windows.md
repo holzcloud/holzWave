@@ -36,6 +36,7 @@ author has no code-signing certificate (the reason is in [signing.md](signing.md
 | git | <https://git-scm.com>. Used to get the code and by the release script. |
 | Zig **0.17.1** | Installed by `scripts\env.ps1 -InstallZig` below, never by a package manager. |
 | For the ARM64 build only: the Visual Studio component **MSVC ARM64/ARM64EC build tools** and the Rust target `aarch64-pc-windows-msvc` | Tick the individual component with the id `Microsoft.VisualStudio.Component.VC.Tools.ARM64` in the Visual Studio Installer (the id is the authority, the display name changes between releases), then `rustup target add aarch64-pc-windows-msvc`. The build host stays an x64 machine with the MSVC host triple; `scripts\env.ps1` checks the component when `HOLZWAVE_WINDOWS_ARCH` is `arm64`. Building on an ARM64 Windows host was not considered. |
+| For the ARM64 build only: the Visual Studio component **C++ Clang Compiler for Windows** (`clang-cl`) | The crypto library needs it there, see [the ARM64 build](#the-arm64-build-never-run). The id is `Microsoft.VisualStudio.Component.VC.Llvm.Clang`. |
 | WebView2 Evergreen runtime | Already on current Windows 10 and Windows 11. The installer downloads its bootstrapper when the runtime is missing, which needs the network at install time. |
 | Network on the first build | The two source archives of the engine from `release.files.ghostty.org` and the crates. Later builds reuse what is there. |
 
@@ -206,6 +207,13 @@ No release is made by this guide.
 `target\release\bundle\release`. The terminal engine is built through Zig for `aarch64-windows-msvc` (`scripts\engine.ps1`
 maps the Rust target to it), and the Zig 0.17.1 `aarch64-windows` archive is already in the table of `env.ps1`, so
 nothing new is downloaded. The Linux `wsh` resources that the installer carries are the same on both architectures.
+
+The crypto library of the TLS and SSH connections (AWS-LC, in the crate `aws-lc-sys`) is C and assembler code that Cargo compiles.
+For ARM64 it needs `clang-cl`: tick the individual component **C++ Clang Compiler for Windows** (id
+`Microsoft.VisualStudio.Component.VC.Llvm.Clang`) in the Visual Studio Installer. `scripts\env.ps1` checks for it when
+`HOLZWAVE_WINDOWS_ARCH` is `arm64`. For x64 nothing more has to be installed: the assembler NASM is used when it is on the
+`PATH`, and otherwise the prebuilt objects that come with the crate are linked. Both are read from the crate's build script; no
+Windows build has run with this library yet.
 
 The app is a native ARM64 program. The NSIS installer program itself is an x86 program, which Windows on ARM runs under
 emulation. **Not run:** the ARM64 build on any machine, the installer, the app on ARM64 hardware (none was available), the

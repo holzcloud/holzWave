@@ -252,6 +252,28 @@ function Find-HolzwaveArm64Tools {
     }
 }
 
+# clang-cl, which the crypto library of TLS and SSH (the crate aws-lc-sys) needs for -Arch arm64 only: its path, or $null. Looked
+# for where the build script of the crate looks: on PATH, then in the Visual Studio installation. Not tried on a machine that
+# has it: there was no Windows host for this check.
+function Find-HolzwaveClangCl {
+    $command = Get-Command clang-cl -ErrorAction SilentlyContinue
+    if ($command) { return [string]$command.Source }
+    $programFiles = ${env:ProgramFiles(x86)}
+    if (-not $programFiles) { $programFiles = $env:ProgramFiles }
+    if (-not $programFiles) { return $null }
+    $vswhere = Join-Path $programFiles 'Microsoft Visual Studio\Installer\vswhere.exe'
+    if (-not (Test-Path -LiteralPath $vswhere -PathType Leaf)) { return $null }
+    try {
+        $path = & $vswhere -products '*' -latest -requires 'Microsoft.VisualStudio.Component.VC.Llvm.Clang' -property installationPath 2>$null | Select-Object -First 1
+        if (-not $path) { return $null }
+        foreach ($folder in @('VC\Tools\Llvm\ARM64\bin', 'VC\Tools\Llvm\x64\bin')) {
+            $program = Join-Path (Join-Path ([string]$path) $folder) 'clang-cl.exe'
+            if (Test-Path -LiteralPath $program -PathType Leaf) { return $program }
+        }
+    } catch { }
+    return $null
+}
+
 # The whole check. Returns the exit code: 0 everything the build needs was found, 1 something is missing, 2 not Windows.
 function Invoke-HolzwaveEnv([bool]$Install) {
     if (-not (Test-HolzwaveWindows)) {
@@ -304,6 +326,14 @@ function Invoke-HolzwaveEnv([bool]$Install) {
             Write-HolzwaveLine 'the MSVC ARM64 build tools were not found: in the Visual Studio Installer add the individual component "MSVC ... C++ ARM64/ARM64EC build tools (Latest)" (id Microsoft.VisualStudio.Component.VC.Tools.ARM64); the ARM64 build needs it'
             $ok = $false
         }
+        $clang = Find-HolzwaveClangCl
+        if ($clang) {
+            Write-HolzwaveLine "clang-cl ($clang)"
+        } else {
+            Write-HolzwaveLine 'clang-cl was not found: in the Visual Studio Installer add the individual component "C++ Clang Compiler for Windows" (id Microsoft.VisualStudio.Component.VC.Llvm.Clang); the crypto library of the ARM64 build needs it'
+            $ok = $false
+        }
+        Write-HolzwaveLine 'The ARM64 build was never run.'
         Write-HolzwaveLine 'ARM64 build: also needed once: rustup target add aarch64-pc-windows-msvc'
     }
 

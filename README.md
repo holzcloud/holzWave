@@ -370,8 +370,8 @@ Limits that stay in `0.0.2`:
   guessing one name (about 18 or more) can take nearly every password attempt, and someone who knows the password has about
   2.6 % per day to guess a one-time code from many addresses. The figures are calculated, not measured, and the sign-in limits
   were not run behind a real proxy ([docs/server.md](docs/server.md#sessions-and-limits)).
-- holzWave's own TLS connections use the `ring` provider of `rustls`, which has no post-quantum key exchange (the library marks
-  it deprecated, so every build warns).
+- Up to `0.0.2`, holzWave's own TLS connections have no post-quantum key exchange. From the release after it they offer the hybrid
+  X25519MLKEM768 first, and the other side decides whether it is used.
 - An image, video or audio file that cannot be decoded shows its type and size and no picture and no sentence that says so; a
   link that wraps over two lines counts as two and asks again, and the memory of a WebGL texture is not counted against the
   memory setting.
