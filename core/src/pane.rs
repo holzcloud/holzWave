@@ -1713,8 +1713,8 @@ impl<E: TerminalEngine, S: FnMut(PaneEvent)> Actor<E, S> {
         false
     }
 
-    /// Ask for the shell's working directory without waiting for it. The lookup starts a process that can stall
-    /// (a stale network mount), so it runs on a thread of its own and its answer comes back as
+    /// Ask for the shell's working directory without waiting for it. The lookup can stall (a stale network mount),
+    /// so it runs on a thread of its own and its answer comes back as
     /// [`Control::CwdFound`]: keys, resizes and frames of the pane never wait for it.
     fn look_up_cwd(&mut self) {
         let Some(pid) = self.pid.filter(|_| self.cwd_lookup) else {
