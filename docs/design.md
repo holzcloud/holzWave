@@ -1626,7 +1626,7 @@ forced colours the button and its focus ring use system colours; the keyboard fo
 ### 6.20 Asking from the shell (wsh ai)
 
 A program in a pane can ask the model a question with `wsh ai`, and text piped into it goes along. That is not consent:
-every process in a pane holds the same token, so a process can ask and can never answer. Nothing leaves this computer until
+a program in a pane can ask and can never answer. Nothing leaves this computer until
 the person answers in the window. A request shows as a card in the window of the pane that asked, and only a press on that
 card releases it. The request has no tools: the model gets a question and answers in words, and the answer is printed in
 the pane that asked. holzWave keeps no copy of the request.
@@ -2061,7 +2061,7 @@ or in the body where it replaces the rows.
 |---|---|---|
 | waiting for the first answer | `Reading …` | the word; no rows |
 | tool not found | the core's sentence (`kubectl was not found on this computer. Install it or set where it is.`), the places that were searched, a field for the path, `Set path` and `Check again` | warn, underline, the mark `!` |
-| tool unusable | the core's reason (`kubectl cannot be used: writable by everyone.`) | warn, underline, `!` |
+| tool unusable | the core's reason (`kubectl cannot be used: writable by everyone.`; on Windows also `writable by other accounts of this computer`, `its access rights cannot be read` and, for `az.cmd`, `its own Python was not found beside it`) | warn, underline, `!` |
 | signed out, or any other state of the account | drawn as the model the core sends, with its own rows; the page does not interpret the word | the rows |
 | a read failed | `! ` and the core's one sentence; the last rows stay, dimmed, until a good answer | warn, underline, `!`, dimming |
 | the list was cut | the core's note under the table (`Showing the first 2000 of 2500 rows.`) | the words |
@@ -2128,6 +2128,8 @@ hash it was given. It builds no argument, name, program or hash.
 `Use context…`, `Make default…`), a **Write** verb (changes a cluster or an account: `Delete pod…`) and an **Exec** verb (opens
 a session with your credentials: `Exec…`). A verb that only reads has no card. Nothing runs, and no pane opens, until the card
 is allowed.
+On Windows the program of an Azure CLI card is the CLI's own `python.exe`, with `-I -B -m azure.cli` as its first arguments,
+and not `az.cmd`: the card shows what runs.
 
 **Place and form.** A floating layer without a backdrop, 24 rem wide, at the top right of the window under the title bar, in
 whichever pane the action started and whichever tab is shown, so a tab switch cannot hide it; at 640 px and narrower a bottom sheet

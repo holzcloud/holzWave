@@ -464,7 +464,7 @@ table over a real socket and compares it with the desktop's golden.
 | Command history | `history.db` ✅, SQLite, owner-only, deleted rows overwritten | no | fuzzy search (`nucleo-matcher`); each use carries the label of the host it ran on (`local`, `ssh:{id}`, `wsl:{id}`, `docker:{id}`). Only commands typed in a pane of this computer or of a saved connection reach it, nothing is recorded from a far shell. It is not synced: deletions of themes and widgets travel (see [sync.md](sync.md)), but the history is a database that cannot be carried entry by entry, so a forgotten command would come back |
 | Widgets | `widgets/<id>.json`, `widget_notes.json` ✅ | yes | data only, checked by the loader and described by `docs/widget.schema.json` |
 | AI provider profiles | `ai.json` ✅, private atomic write | no | no keys, only a marker that a key exists; the keychain accounts `ai:<id>` are not synced either |
-| AI conversations | `chats/<id>.json` ✅, one file per chat, owner-only, atomic, written at message boundaries | no | terminal context is stored as a marker unless `ai_persist_context` says text; deleting a chat is an unlink, not a secure overwrite; a damaged file is moved aside as `.bad` and kept until the chat is deleted |
+| AI conversations | `chats/<id>.json` ✅, one file per chat, owner-only, atomic, written at message boundaries | no | terminal context is stored as a marker unless `ai_persist_context` says text; deleting a chat is an unlink, not a secure overwrite; a damaged file is moved aside as `.bad` and kept until the chat is deleted or `ai_persist_context` is switched off |
 | Integration profiles | `integrations.json` ✅, atomic | yes | names and flags only; a file that breaks any rule is kept whole as `integrations.json.bad` and the app starts without profiles; described by `docs/integrations.schema.json` |
 | Integration paths | `integration_local.json` ✅ | no | the program and the configuration files of each tool on this computer; never a path in a synced file |
 | Integration selections and launches | `pane_integrations.json` ✅, `pane_launches.json` ✅ | no | which context, namespace, subscription, section or node a pane uses, and the label of a pane that was a tool session (it is not started again after a restart) |
@@ -803,7 +803,8 @@ in one header.
 
 **Stored chats.** A chat is one file in `chats/`, readable by the owner only and written atomically at message boundaries.
 Terminal context is stored as a marker unless `ai_persist_context` says text, and turning that setting off rewrites the
-existing files without it. Deleting a chat is an unlink, not a secure overwrite, and a damaged file is moved aside as `.bad`.
+existing files without it and deletes the `.bad` copies of damaged chats, which cannot be rewritten. Deleting a chat is an
+unlink, not a secure overwrite, and a damaged file is moved aside as `.bad`.
 
 **Consent.** A send that carries terminal content goes through four steps: the state of the pane (what it can offer), the
 share, the preview and the send by ids. The share is per pane and per route: it ends when the provider, the model or the
@@ -834,7 +835,8 @@ per card, the hash). The page's allow-list for model output is checked against t
 core passes relative links, the page only absolute `http`, `https` and `mailto` links.
 
 **Accepted residuals.** A process of the same account can read the memory and the environment of the app and ask the
-keychain; a command of the agent has the rights of the account and no sandbox (a daemon that leaves its process group
+keychain, or read the environment of another pane's process and with it that pane's token for the local socket (the systems
+draw no line between processes of one account); a command of the agent has the rights of the account and no sandbox (a daemon that leaves its process group
 outlives the kill); a name lookup of a host-name provider happens between the last check and the chokepoint's own resolve; a
 test that proves that nothing happened proves it for a time window, never for ever.
 
@@ -843,12 +845,21 @@ test that proves that nothing happened proves it for a time window, never for ev
 **What runs.** Your own `kubectl`, `talosctl`, `az` and GAM7, by an argument list built from a closed catalogue, with the
 environment of section 9, and never through a shell (one constant string picks bash or sh inside a pod). Nothing starts when
 the app opens; a read starts when a block that is shown or a status that the page asks for needs it, and a hidden window
-starts none. The integrations make no connection of their own: the tools do, and what they send is theirs, except that the
+starts none. A block whose pane chose no context (subscription, section) also asks the tool for its current one, at most
+once in the tool's refresh time, to name it in the header; that value is shown and never passed back to the tool. The integrations make no connection of their own: the tools do, and what they send is theirs, except that the
 Azure runs holzWave starts carry `AZURE_CORE_COLLECT_TELEMETRY=false`.
 
 **Where it is looked for and runs.** On macOS and Linux a tool is not used when anyone can write its file, its folder or
 a folder above it (a sticky folder such as `/tmp` aside), and such folders are left out of the `PATH` it gets. A tool
-runs in its own folder, not in the app's.
+runs in its own folder, not in the app's. On Windows the owner and the access list of the file, of its folder and of the
+folders above are read with the Windows API, when the tool is looked for and again before a run. A tool that another account
+can exchange (through a group such as `Everyone`, `Users` or `Authenticated Users`, for example) is not used, nor is one
+whose rights cannot be read, and such folders are left out of the `PATH`. A folder further up that others may only add to,
+as `C:\` is by default, is accepted; a self-made folder such as `C:\Tools` usually lets every signed-in account change it,
+so a tool in it is refused. The Azure CLI is started as its own `python.exe -I -B -m azure.cli` and not through `az.cmd`,
+so the command interpreter reads none of the arguments; an install without that Python is not used. What is left: a file can
+still change between the check and the start, and an entry for one single other account on a folder further up is not
+refused.
 
 **What is cleaned.** A name is validated before it can be an argument (a leading dash, control, direction and format
 characters are refused, and a refusal never quotes the input). Cell text, fault text and card text are cleaned and capped in
@@ -869,8 +880,9 @@ The production guard follows the selection of the pane the request comes from, s
 production context from a pane that is not on one shows that target on its card and needs one press. A compromised page
 could press a button on a card; that is bounded by the page controls and the hash, as for the AI chat. A
 name that is made of blank-looking letters outside the format category of Unicode (such as U+3164) is accepted; nothing
-executes it, and the card spells the characters it shows. The Flatpak build and mobile run no integration, so they have no
-such exposure.
+executes it, and the card spells the characters it shows. The context a block header shows for a pane that chose none is the
+one of the block's last read and could by then be up to about a minute old, so a switch made elsewhere can show one read
+late. The Flatpak build and mobile run no integration, so they have no such exposure.
 
 ### wsh over an SSH tunnel
 
@@ -888,7 +900,7 @@ such exposure.
 
 **Where a preview asked by `wsh` opens.** `view` and `edit` split the pane that asked, from this computer and from a host alike. The new preview takes the keyboard only when that pane had it; otherwise the focused pane, the shown tab and the shown workspace stay as they are.
 
-**How `wsh` finds the socket, and how it gets onto a host.** On macOS and Linux `wsh` finds the app of this computer through `HOLZWAVE_IPC` (the folder of its socket, which only its user can enter). A second app of the same user, started while the first one answers there, listens in a folder of its own inside that one instead of taking the socket over; a link in the place of the folder is refused. A pane gets the variables made for it and none of those the app itself was started with. On Windows the app listens on a named pipe, and the pipes of Windows share one namespace for the whole machine, so the pipe's name (`holzwave-` and 128 random bits as hex) is new with every run of the app and cannot be created by another user in advance; every pane gets it in `HOLZWAVE_SOCKET`, `wsh` connects to a name of exactly that shape and refuses any other value, and `HOLZWAVE_IPC` stays set because the PowerShell hook tests it. A name that is new is not a name that stays secret, so two more things protect the pipe (`ipc/src/winpipe.rs`). The app creates it with an owner-only security descriptor: the user the app runs as gets access, network logons are denied, nobody else is named, and the pipe refuses remote clients. And before `wsh` sends the token or anything else, it checks that the process serving the pipe runs as the same user; when it does not, or when Windows will not say, `wsh` prints `wsh: the program serving this pipe is not yours` and sends nothing. The Windows side was compiled for Windows from a Mac and never run on Windows. On a host reached over SSH the start line sets `HOLZWAVE_SOCKET` (the path of the forwarded socket) with the token and the pane, and not `HOLZWAVE_IPC`: `wsh` prefers `HOLZWAVE_SOCKET` when it is set, and the history hooks, which test `HOLZWAVE_IPC`, stay off on that host. `wsh version` prints the version without an app. The binary gets onto a host by one explicit act, the palette action `Install wsh on this host` for the focused pane of a saved SSH connection: the app asks the host `uname -sm` (a fixed command), accepts Linux on `x86_64` or `aarch64` only, skips the upload when `wsh version` there already says the app's version, and otherwise uploads the static build that the release scripts bundled (read from two fixed names in the resource folder, never downloaded and never built on the host) over the connection's pooled SFTP to `~/.holzwave/bin/wsh`, with the folders at mode 0700 and the file at mode 0755, written aside and swapped in so that an old file is never removed before the new one is in place, runs `wsh version` there to check it, and says the result as a line on the pane. Nothing is installed at connect or on a timer, nothing but that file and its two folders is created, and no startup file of the account is changed (the start line appends `~/.holzwave/bin` to `PATH` itself). A host that is not Linux, another processor, a build of the app without the bundled files, a host without SFTP and a server that refuses the upload each get one sentence on the pane and keep running; a failed upload leaves no temporary file.
+**How `wsh` finds the socket, and how it gets onto a host.** On macOS and Linux `wsh` finds the app of this computer through `HOLZWAVE_IPC` (the folder of its socket, which only its user can enter). A second app of the same user, started while the first one answers there, listens in a folder of its own inside that one instead of taking the socket over; a link in the place of the folder is refused. A pane gets the variables made for it and none of those the app itself was started with. Each local pane has a random token of its own, made when the pane starts and refused once the pane has ended, was closed or was started again; the app takes the pane of a request from the token and ignores the pane number the request names. A client that sends no complete request within 10 seconds is dropped, and at most eight requests and two `wsh ai` answers run at once. On Windows the app listens on a named pipe, and the pipes of Windows share one namespace for the whole machine, so the pipe's name (`holzwave-` and 128 random bits as hex) is new with every run of the app and cannot be created by another user in advance; every pane gets it in `HOLZWAVE_SOCKET`, `wsh` connects to a name of exactly that shape and refuses any other value, and `HOLZWAVE_IPC` stays set because the PowerShell hook tests it. A name that is new is not a name that stays secret, so two more things protect the pipe (`ipc/src/winpipe.rs`). The app creates it with an owner-only security descriptor: the user the app runs as gets access, network logons are denied, nobody else is named, and the pipe refuses remote clients. And before `wsh` sends the token or anything else, it checks that the process serving the pipe runs as the same user; when it does not, or when Windows will not say, `wsh` prints `wsh: the program serving this pipe is not yours` and sends nothing. The Windows side, its time limits included, was compiled for Windows from a Mac and never run on Windows. On a host reached over SSH the start line sets `HOLZWAVE_SOCKET` (the path of the forwarded socket) with the token and the pane, and not `HOLZWAVE_IPC`: `wsh` prefers `HOLZWAVE_SOCKET` when it is set, and the history hooks, which test `HOLZWAVE_IPC`, stay off on that host. `wsh version` prints the version without an app. The binary gets onto a host by one explicit act, the palette action `Install wsh on this host` for the focused pane of a saved SSH connection: the app asks the host `uname -sm` (a fixed command), accepts Linux on `x86_64` or `aarch64` only, skips the upload when `wsh version` there already says the app's version, and otherwise uploads the static build that the release scripts bundled (read from two fixed names in the resource folder, never downloaded and never built on the host) over the connection's pooled SFTP to `~/.holzwave/bin/wsh`, with the folders at mode 0700 and the file at mode 0755, written aside and swapped in so that an old file is never removed before the new one is in place, runs `wsh version` there to check it, and says the result as a line on the pane. Nothing is installed at connect or on a timer, nothing but that file and its two folders is created, and no startup file of the account is changed (the start line appends `~/.holzwave/bin` to `PATH` itself). A host that is not Linux, another processor, a build of the app without the bundled files, a host without SFTP and a server that refuses the upload each get one sentence on the pane and keep running; a failed upload leaves no temporary file.
 
 **What was run against a real OpenSSH.** `sh scripts/ssh-loopback-check.sh` starts a throwaway `sshd` on loopback that allows Unix socket forwarding, builds `wsh`, saves a connection to it with `wsh` ticked in an app core, starts a pane and types the real `wsh` into the real remote shell: `ping`, `setmeta title`, `view` and `edit` of a file of that host work through the forward; `ai`, `hist add` and a wrong token are refused; the socket exists with an owner-only mode while the pane runs and nothing listens on it after the pane closed. That is the build of the computer that runs the check, started by its absolute path, so nothing is installed into a home. What it does not show is a Linux host, another processor, the static Linux builds through the tunnel (they are run in a container by the release scripts) and a server of another make; a real Linux host was not tried.
 ### The platform seam
@@ -932,10 +944,11 @@ Windows and Linux are written and cross-checked from a Mac, and the author has r
 - **The integrations on the platforms.** macOS: built, and run against fake tools and recorded output; the research Mac had
   `kubectl`, `az` and GAM7 and no `talosctl`. Linux: the whole core suite ran once in an Ubuntu container (arm64) with one
   failure outside the integrations (an SSH test); the Linux directory list, Snap, Linuxbrew and a desktop started from a
-  launcher were not covered. Windows: the rules (the `PATHEXT` search, the batch-file argument charset of `az.cmd`, the `;`
-  separator of `KUBECONFIG`, the refusal of UNC and device paths) are tested with injected facts on the Mac; the five tests that
-  use the real system are in `core/tests/integrate_windows.rs`, have never been compiled for Windows and never run, and the
-  Windows and Linux cross-check did not run for this part. Mobile: the code that starts a process is compiled out and the
+  launcher were not covered. Windows: the rules (the `PATHEXT` search, the Python behind `az.cmd`, owners and access lists,
+  the argument charset of any other batch file, the `;` separator of `KUBECONFIG`, the refusal of UNC and device paths) are
+  tested with injected facts on the Mac; the twelve tests that use the real system are in `core/tests/integrate_windows.rs`,
+  compile for Windows (the ConPTY one was not part of that compile) and have never run, and the Linux cross-check did not run
+  for this part. Mobile: the code that starts a process is compiled out and the
   answer is `Unsupported`; the compile for Android runs in `sh scripts/android-check.sh` and none was made for iOS. Flatpak: the runner is built disabled, so
   every tool reads `unsupported` and no process starts; no real sandbox ran. None of the integrations was run on
   Windows or Linux hardware.
@@ -1189,7 +1202,7 @@ All of it runs locally; GitHub builds only on request.
 | A10 | Commands are deny by default; the page sends key facts, never bytes | a webview script gets only the listed commands, and no raw write to a PTY |
 | A11 | One HTTP chokepoint with hand-written wire adapters and no LLM SDK | one file knows the client, so the policy test can name it, and no vendor library brings its own network stack or telemetry |
 | A12 | Consent is a type: a provider accepts only context the gate approved, and the page sends ids, never text | a bug in the page cannot send what the person did not see |
-| A13 | Approval and consent are webview commands only; `wsh` can submit a request but never decide it | every process in a pane holds the token of the socket |
+| A13 | Approval and consent are webview commands only; `wsh` can submit a request but never decide it | a program in a pane holds that pane's token of the socket and can ask for that pane |
 | A14 | The Apple model is a crate with a Swift package behind a C interface, linked weakly and registered only where it is available, not a plugin, with no silent fallback | Tauri's Swift plugins are iOS-only, an older macOS must start the app, and a request must never go to another provider unasked |
 | A15 | AI events carry a sequence number per turn and a snapshot command, not a channel | the webview can reload at any time |
 | A16 | No remembered approvals | every side effect is decided again, on the exact fields |
@@ -1243,10 +1256,9 @@ All of it runs locally; GitHub builds only on request.
    whether `talosctl config context` writes the configuration file. **Open: not run against a real Talos.** The Talos
    parsers are written from the tool's documents and the six Talos fixtures are written, not recorded, until a real
    talosconfig is used; an unknown shape reads as plain text, never an error.
-8. How `az.cmd` on Windows treats the argument character set the integrations allow, and whether any name passes
-   through a batch file unharmed. **Open: not run on a real Windows host.** What is built: an argument outside a strict
-   character set is refused before a process exists (tested with injected Windows facts on the Mac); a real `az.cmd` has
-   never been run.
+8. Whether the Windows rules hold on a real Windows: the start of the Azure CLI through its own Python, the check of
+   owners and access lists, and the time limits of the named pipe. **Open: not run on a real Windows host.** What is built:
+   the rules are tested with injected facts on the Mac and the Windows half is compiled; none of it has run.
 9. The `PATH` of an app started from the Finder, and the cost of asking a login shell for its `PATH` on fish and nushell.
    **Answered in part.** A Finder-launched app on the research Mac (macOS 26) saw only `/usr/bin:/bin:/usr/sbin:/sbin`, so
    none of the four tools was on it; the login-shell probe found the directories of `kubectl` and `az` and took about 7 to

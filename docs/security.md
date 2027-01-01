@@ -224,3 +224,19 @@ These are fixed in the source and are not in a release yet. 0.0.2 and earlier do
 - A held `Enter` on a production card made both presses.
 - The server accepted a display name or a passkey name that holds characters that hide or reorder text. Such a name is
   now refused; one that was stored before is kept as it is.
+- AI: the approval card did not show plainly where a path that is a link or relative really leads; the target could stand
+  out of sight in a box that scrolls.
+- AI: a protected folder was compared by name, so another name of it (`/System/Volumes/Data/...` or `/.vol/...` on macOS, a
+  bind mount on Linux) was not refused.
+- AI: the file tools did not refuse the credentials of Talos, GAM and Vault (`~/.talos`, `~/.gam`, `~/.config/gam`,
+  `~/.vault-token`).
+- AI: switching kept terminal context off left the `.bad` copies of damaged chats, which can hold that text.
+- A Kubernetes, Talos, Azure or GAM7 block in a pane that chose no context did not say which one it read, so a production
+  one had no mark.
+- Windows: the Azure CLI was started through `az.cmd`, so the command interpreter read its arguments. Not yet run on Windows.
+- Windows: holzWave did not check who can change a tool, so another account of the computer could exchange one. Not yet run
+  on Windows.
+- Every pane held the same token of the local `wsh` socket and named its own pane, so a program in one pane could act for
+  another.
+- Windows: a program of the same account that connected to the `wsh` pipe and sent nothing kept its place, and eight of them
+  stopped `wsh`. Not yet run on Windows.

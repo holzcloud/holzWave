@@ -137,6 +137,16 @@ What the output means on Windows:
 
   A case that cannot run says why (for example `skipped: no PowerShell on this machine`) and still counts as passed:
   read that output, not only the summary line. Each case stands for a step of this guide.
+- The Windows rules of the integrations (the start of the Azure CLI, who can change a tool) and the pipe of `wsh` have
+  tests of their own, which have not been run on Windows yet. Run them with a normal account, not an elevated one:
+
+  ```powershell
+  cargo test -p holzwave-core --test integrate_windows -- --nocapture
+  cargo test -p holzwave-ipc -- --nocapture
+  ```
+
+  The first has twelve tests. It needs `TEMP` at its default place in your profile, and the test of the installed Azure
+  CLI prints `SKIPPED` when none is in its default folder.
 - A real failure prints the test's name and what it was waiting for. Copy it into the issue you open.
 
 ### 5. Run the app
