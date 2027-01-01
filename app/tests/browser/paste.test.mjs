@@ -47,6 +47,7 @@ export default async function ({ page, url }) {
   await writtenCase(page, url);
   await overlayCase(page, url);
   await confirmCase(page, url);
+  await defaultCase(page, url);
   await heldKeyCase(page, url);
   await cancelCase(page, url);
   await preferenceCase(page, url);
@@ -139,15 +140,17 @@ async function overlayCase(page, url) {
   assert.equal((await callsOf(page, "key")).length, before + 2, "typing works again");
 }
 
-/** Enter and the Paste button send the same text again with allow_unsafe true. */
+/** The Paste button sends the same text again with allow_unsafe true: clicked, or reached with Tab and pressed by a key. */
 async function confirmCase(page, url) {
-  for (const how of ["Enter", "button"]) {
+  for (const how of ["Enter", "Space", "button"]) {
     await open(page, url);
     await rejectUnsafe(page);
     await paste(page, SEVEN);
     await dialog(page).waitFor({ state: "visible" });
-    if (how === "Enter") await page.keyboard.press("Enter");
-    else await dialog(page).getByRole("button", { name: "Paste" }).click();
+    if (how !== "button") {
+      await page.keyboard.press("Tab");
+      await page.keyboard.press(how);
+    } else await dialog(page).getByRole("button", { name: "Paste" }).click();
     await dialog(page).waitFor({ state: "detached" });
     assert.deepEqual(
       await pastes(page),
@@ -157,6 +160,33 @@ async function confirmCase(page, url) {
     await focusBack(page);
     assert.deepEqual(await callsOf(page, "key"), [], `${how}: the key that confirmed did not reach the pane`);
   }
+}
+
+/** The question starts on Cancel: a key that was meant for the terminal pastes nothing. */
+async function defaultCase(page, url) {
+  for (const key of ["Enter", "Space"]) {
+    await open(page, url);
+    await rejectUnsafe(page);
+    await paste(page, "one\ntwo");
+    await dialog(page).waitFor({ state: "visible" });
+    assert.equal(await page.evaluate(() => document.activeElement.textContent), "Cancel", "the first focus is on Cancel");
+    await page.keyboard.press(key);
+    await dialog(page).waitFor({ state: "detached" });
+    await focusBack(page);
+    assert.equal((await pastes(page)).length, 1, `${key} at once pastes nothing`);
+    assert.deepEqual(await callsOf(page, "key"), [], `${key} did not reach the pane`);
+  }
+  // With the focus on neither button Enter answers nothing.
+  await open(page, url);
+  await rejectUnsafe(page);
+  await paste(page, "one\ntwo");
+  await dialog(page).waitFor({ state: "visible" });
+  await page.evaluate(() => document.activeElement.blur());
+  await page.keyboard.press("Enter");
+  await settle(page);
+  assert.equal((await pastes(page)).length, 1, "Enter on neither button pastes nothing");
+  await page.keyboard.press("Escape");
+  await dialog(page).waitFor({ state: "detached" });
 }
 
 /** A key that was already down when the question appeared, and repeats, answers nothing. */
@@ -187,14 +217,15 @@ async function cancelCase(page, url) {
     if (how === "Escape") await page.keyboard.press("Escape");
     else if (how === "button") await dialog(page).getByRole("button", { name: "Cancel" }).click();
     else if (how === "tab-enter") {
+      const focused = () => page.evaluate(() => document.activeElement.textContent);
+      assert.equal(await focused(), "Cancel");
       await page.keyboard.press("Tab");
-      const inside = await page.evaluate(() => document.querySelector('[role="dialog"]').contains(document.activeElement));
-      assert.equal(inside, true, "Tab stays inside the dialog");
-      assert.equal(await page.evaluate(() => document.activeElement.textContent), "Cancel");
+      assert.equal(await focused(), "Paste", "Tab goes to the other button");
       await page.keyboard.press("Tab");
-      assert.equal(await page.evaluate(() => document.activeElement.textContent), "Paste", "Tab wraps around");
+      assert.equal(await focused(), "Cancel", "Tab wraps around and stays inside the dialog");
       await page.keyboard.press("Shift+Tab");
-      assert.equal(await page.evaluate(() => document.activeElement.textContent), "Cancel", "Shift+Tab goes back");
+      await page.keyboard.press("Shift+Tab");
+      assert.equal(await focused(), "Cancel", "Shift+Tab goes back");
       await page.keyboard.press("Enter");
     } else {
       await page.mouse.click(3, 3); // outside the box

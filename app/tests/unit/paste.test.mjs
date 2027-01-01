@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { PREVIEW_COLUMNS, PREVIEW_LINES, pasteDecision, previewOf } from "../../dist/paste-confirm.js";
+import { PREVIEW_COLUMNS, PREVIEW_LINES, holdsControl, pasteDecision, previewOf } from "../../dist/paste-confirm.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const golden = JSON.parse(readFileSync(join(here, "../fixtures/protocol.json"), "utf8"));
@@ -116,4 +116,10 @@ test("previewOf keeps markup as text and stays cheap on a large paste", () => {
   assert.equal(p.shown.length, 5);
   assert.ok([...p.shown[0]].length <= PREVIEW_COLUMNS + 1);
   assert.ok(performance.now() - t0 < 500, "a 2 MiB paste is previewed in well under a second");
+});
+
+test("holdsControl: every C0 character, DEL and every C1 character, and nothing that is text", () => {
+  const controls = [...Array(0x20).keys(), 0x7f, ...Array.from({ length: 0x20 }, (_, i) => 0x80 + i)];
+  for (const n of controls) assert.equal(holdsControl(`a${String.fromCharCode(n)}b`), true, `U+${n.toString(16)}`);
+  for (const text of ["", " ", "ls -la", "~", "\u00a0", "\u00e9", "\u3042", "\u{1F600}", "\u200d"]) assert.equal(holdsControl(text), false, JSON.stringify(text));
 });

@@ -214,6 +214,17 @@ nobody is left to ask: it is not written, and the pane says so on its screen, in
 `The text was not pasted: it could run commands, and the pane was too busy to ask. Paste it again.` Pasted again, it is
 handled as any paste is, with the question when `Confirm multi-line paste` is on.
 
+**The paste question.** A modal dialog with the title `Paste 1 line?` or `Paste N lines?`, the sentence `The program did not ask for
+bracketed paste, so every line is typed as if you had entered it.`, and, when the text holds a control character other than a tab or a line
+break, `Warning: this text contains terminal control sequences.` Below stand the first five lines in mono, each cut at 80 characters, with
+every character that shows nothing drawn as a marker, and `N more lines not shown` when there are more. The buttons are `Cancel` and
+`Paste`. `Cancel` has the focus first and is the default, so a key that was meant for the terminal pastes nothing. `Enter` and `Space`
+press the focused button and nothing else; `Tab` moves between the two; `Escape` and a click outside are `Cancel`.
+
+Text that an input method, the emoji picker or dictation commits is checked the same way when it holds a control character (a line break,
+`ESC`, `DEL` or any other of C0 and C1): it goes the way of a paste and may end in this question. Text without one is written as typed. A lone
+line break of an on-screen keyboard is the Enter key.
+
 While a modal layer is open (a dialog, a question, the palette, the phone's sheet: everything marked `aria-modal`), no paste
 reaches the terminal behind it, whatever the route: the paste chords, the Edit menu, the `paste` event, and a `Paste` the page
 runs itself, which reads the clipboard. The paste goes nowhere and says nothing, like every other key a layer takes. A text

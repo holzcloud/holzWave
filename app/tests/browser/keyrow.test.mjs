@@ -303,6 +303,12 @@ async function softCase(page, url) {
   assert.deepEqual(await keys(page), []);
   assert.equal(await imeValue(page), SENTINEL);
 
+  // A commit with a line break between its words is checked like a paste: no text and no Enter goes out.
+  await soft(page, "a\nb");
+  assert.deepEqual(await callsOf(page, "paste"), [{ pane: 1, text: "a\nb", allow_unsafe: false }], "one paste");
+  assert.deepEqual(await callsOf(page, "text"), []);
+  assert.deepEqual(await keys(page), []);
+
   // A commit of several characters is one text command and spends an armed modifier; the sentinel is not part of it.
   await tapKey(page, "alt");
   await clearCalls(page);

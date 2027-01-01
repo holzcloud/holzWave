@@ -68,6 +68,14 @@ export function markHidden(line: string): string {
   });
 }
 
+/** C0 with tab and the line breaks, DEL, C1: what a key press or an input method's text has no reason to hold. */
+const ANY_CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
+
+/** Whether `text` holds a control character. Committed text that does is checked like a paste. */
+export function holdsControl(text: string): boolean {
+  return ANY_CONTROL.test(text);
+}
+
 /** The first `PREVIEW_COLUMNS` code points of a line, with an ellipsis when something was left out. */
 function cut(line: string): string {
   const points = Array.from(line.slice(0, PREVIEW_COLUMNS * 4));
@@ -103,8 +111,9 @@ export function isConfirmingPaste(): boolean {
 
 /**
  * Ask whether `text` may be pasted. A modal dialog with the line count, a bounded preview and Cancel and Paste;
- * Enter or Paste resolve true, Escape, Cancel or a click outside resolve false. While it is open every key goes to
- * it (the key handler stack), so nothing reaches the terminal. Focus is not restored here: the caller does that.
+ * Paste resolves true, Cancel, Escape or a click outside resolve false. Cancel has the focus first, and Enter and Space
+ * press the focused button only, so a key meant for the terminal never confirms. While it is open every key goes to it
+ * (the key handler stack), so nothing reaches the terminal. Focus is not restored here: the caller does that.
  */
 export async function confirmPaste(text: string): Promise<boolean> {
   if (open) return false; // one question at a time; the second paste is declined
@@ -168,8 +177,7 @@ export async function confirmPaste(text: string): Promise<boolean> {
       }
       const focused = document.activeElement;
       if (e.key === "Escape") finish(false);
-      else if (e.key === "Enter") finish(focused !== cancel);
-      else if (e.key === " ") {
+      else if (e.key === "Enter" || e.key === " ") {
         if (focused === ok) finish(true);
         else if (focused === cancel) finish(false);
       } else if (e.key === "Tab") (focused === ok ? cancel : ok).focus();
@@ -181,6 +189,6 @@ export async function confirmPaste(text: string): Promise<boolean> {
     backdrop.addEventListener("pointerdown", (e) => {
       if (e.target === backdrop) finish(false);
     });
-    ok.focus();
+    cancel.focus();
   });
 }

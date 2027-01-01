@@ -45,6 +45,7 @@ export default async function ({ page, url }) {
   await inputElementCase(page, url);
   await composeCase(page, url);
   await commitCase(page, url);
+  await controlCommitCase(page, url);
   await placementCase(page, url);
   await focusCase(page, url);
 }
@@ -510,6 +511,38 @@ async function commitCase(page, url) {
   await page.waitForTimeout(150);
   await page.keyboard.press("Enter");
   assert.equal((await callsOf(page, "key")).filter((k) => k.key === "Enter" && !k.release).length, 1, "a later Enter is");
+}
+
+/** Committed text with a control character is checked like a paste: never a `text` call, and the question when the core asks. */
+async function controlCommitCase(page, url) {
+  const pastes = () => callsOf(page, "paste");
+  for (const order of ["webkit", "chromium"]) {
+    for (const text of ["ls\n", "ls\r\n", "a\u007f", "a\u001b[31m", "a\u009b31m", "a\tb"]) {
+      await open(page, url);
+      await page.evaluate(() => window.__MOCK__.on("paste", () => "written"));
+      await compose(page, text, order);
+      await page.keyboard.press("a");
+      await page.waitForFunction(() => window.__MOCK__.callsOf("key").length >= 2);
+      const name = `${order} ${JSON.stringify(text)}`;
+      assert.deepEqual(await pastes(), [{ pane: 2, text, allow_unsafe: false }], `${name}: one paste`);
+      assert.deepEqual(await callsOf(page, "text"), [], `${name}: no text call`);
+      const order2 = (await sent(page)).map(([c]) => c).filter((c) => c === "paste" || c === "key");
+      assert.deepEqual(order2, ["paste", "key", "key"], `${name}: a key after the commit reaches the pane after it`);
+    }
+  }
+  await open(page, url);
+  await page.evaluate(() => window.__MOCK__.on("paste", (a) => (a.allow_unsafe ? "written" : "rejected")));
+  await compose(page, "ls\n");
+  await page.waitForSelector('[role="dialog"] .dlg-cancel');
+  await page.waitForTimeout(150); // an Enter right after a composition is the key that ended it and is not an answer
+  await page.keyboard.press("Enter");
+  await page.waitForSelector('[role="dialog"]', { state: "detached" });
+  assert.equal((await pastes()).length, 1, "the question starts on Cancel");
+
+  await page.waitForTimeout(150);
+  for (const text of ["ls", "\u{1F600}", "\u4f60\u597d"]) await compose(page, text);
+  assert.deepEqual((await callsOf(page, "text")).map((t) => t.text), ["ls", "\u{1F600}", "\u4f60\u597d"], "plain text is text");
+  assert.equal((await pastes()).length, 1);
 }
 
 /** While a composition is active the textarea sits at the cursor cell of the focused pane. */

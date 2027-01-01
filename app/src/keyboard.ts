@@ -34,7 +34,7 @@ import {
 } from "./keyrowstate.js";
 import { offerKey, pushKeyHandler } from "./keystack.js";
 import { refusalSentence } from "./links.js";
-import { confirmPaste, isConfirmingPaste, pasteDecision } from "./paste-confirm.js";
+import { confirmPaste, holdsControl, isConfirmingPaste, pasteDecision } from "./paste-confirm.js";
 import { inBar, walkBar } from "./regions.js";
 import { state } from "./state.js";
 import { showNotice } from "./status.js";
@@ -156,10 +156,22 @@ const ENTER_AFTER_COMPOSITION_MS = 80;
 /** The window in which an `input` event with the text just committed is the same commit. */
 const DUPLICATE_MS = 100;
 
-/** Send committed text (an input method result, a dead-key result) for the focused pane. It is not a paste. */
+/** Line breaks as a textarea's `value` has them, so a commit and the field's copy of it compare equal. */
+function fieldText(text: string): string {
+  return text.replace(/\r\n?/g, "\n");
+}
+
+/**
+ * Send committed text (an input method result, a dead-key result) for the focused pane. It is not a paste, except when it
+ * holds a control character: a line break would run a command nobody confirmed, so such text goes through the paste check.
+ */
 function sendText(text: string): void {
   const pane = state.view?.focus;
   if (pane === undefined || text === "") return;
+  if (holdsControl(text)) {
+    void pasteText(pane, text); // it has its own place in the order of the pane's input
+    return;
+  }
   inOrder(pane, () => void call("text", { pane, text }).catch(() => {}));
 }
 
@@ -204,7 +216,7 @@ function onCompositionEnd(e: CompositionEvent): void {
   const text = e.data ?? "";
   if (text === "") return;
   endedAt = performance.now();
-  recent = { text, until: endedAt + DUPLICATE_MS };
+  recent = { text: fieldText(text), until: endedAt + DUPLICATE_MS };
   sendSoftText(text);
 }
 
@@ -216,7 +228,7 @@ function onInput(e: Event): void {
   const text = touch ? stripSentinel(box.value) : box.value;
   resetField(box);
   if (text === "") return;
-  if (recent && performance.now() < recent.until && text === recent.text) {
+  if (recent && performance.now() < recent.until && fieldText(text) === recent.text) {
     recent = null; // the same commit again: some engines deliver it after compositionend as well
     return;
   }
