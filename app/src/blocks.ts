@@ -7,7 +7,7 @@
 // through an allow-list sanitiser (core/src/preview.rs). Images and video are shown from `blob:` URLs, never from a
 // path. While a block pane has the focus it takes the navigation keys (the key handler stack); everything with a
 // modifier stays with the shortcuts.
-import { every } from "./wake.js";
+import { every, singleFlight } from "./wake.js";
 import { registerAction } from "./actions.js";
 import { call } from "./bridge.js";
 import { armIntent } from "./connectintent.js";
@@ -33,8 +33,8 @@ import { clearReason, reasonOf, sameFailure, sentenceOf, showReason } from "./re
 import type { ReasonCode } from "./reasons.js";
 import { state } from "./state.js";
 import {
-  dirtyPanes, entryIcon, goneChats, humanSize, joinPath, paneBlocks, readBlocks, readDigest, readListing, readSaved, setPaneBlocks,
-  shortDate,
+  dirtyPanes, entryIcon, goneChats, humanSize, joinPath, paneBlocks, readBlocks, readDigest, readLinkTarget, readListing, readSaved,
+  setPaneBlocks, shortDate,
   visibleEntries,
 } from "./blockstate.js";
 import type { BlockInfo, FileEntry, Listing, Opened } from "./blockstate.js";
@@ -85,7 +85,6 @@ const CONFLICTS: readonly string[] = [
   "the file changed on disk since it was opened; save again to overwrite it",
   "unsupported: the file changed on disk since it was opened; save again to overwrite it",
 ];
-let refreshing = false;
 
 /**
  * A file name or a path as a person reads it: control and direction characters are marked with U+FFFD, so their place
@@ -117,28 +116,25 @@ export async function revealUploaded(pane: number, path: string): Promise<boolea
 
 // ---- asking the core ---------------------------------------------------------------------------------------------
 
-/** Ask the core which panes are blocks and draw them. */
-export async function refreshBlocks(): Promise<void> {
-  if (refreshing) return;
-  refreshing = true;
+/**
+ * Ask the core which panes are blocks and draw them. One read at a time: a call during a read makes it run once more, so the last
+ * change is never missed, and every caller waits for a read that began no earlier than its call.
+ */
+export const refreshBlocks = singleFlight(async () => {
+  let raw: unknown = null;
   try {
-    let raw: unknown = null;
-    try {
-      raw = await call<unknown>("pane_blocks");
-    } catch {
-      // no answer is no blocks
-    }
-    // A chat pane that left the core's list is closed: its reply stops. A list that could not be read stops nothing, and
-    // a pane that a tab switch only hides is still in the list.
-    const list = readBlocks(raw);
-    const gone = Array.isArray(raw) ? goneChats([...paneBlocks.values()], list) : [];
-    if (setPaneBlocks(list)) onBlocks();
-    renderOverlay();
-    for (const conversation of gone) chatClosed(conversation);
-  } finally {
-    refreshing = false;
+    raw = await call<unknown>("pane_blocks");
+  } catch {
+    // no answer is no blocks
   }
-}
+  // A chat pane that left the core's list is closed: its reply stops. A list that could not be read stops nothing, and
+  // a pane that a tab switch only hides is still in the list.
+  const list = readBlocks(raw);
+  const gone = Array.isArray(raw) ? goneChats([...paneBlocks.values()], list) : [];
+  if (setPaneBlocks(list)) onBlocks();
+  renderOverlay();
+  for (const conversation of gone) chatClosed(conversation);
+});
 
 /**
  * Open a file browser (`files`), a preview (`preview`), the monitor, a chat or a view of an integration tool in a new tab or beside the
@@ -428,11 +424,18 @@ function catchLinks(doc: HTMLElement): void {
   });
 }
 
+/** What a preview says when another file is asked for in it and its editor holds unsaved text (docs/design.md 6.5). */
+const STAYS = "Another file was asked for here. This one has unsaved changes, so it stays.";
+
 function previewBlock(info: BlockInfo, root: HTMLElement): Instance {
   root.classList.add("block-preview");
   const body = el("div", "bk-body", root);
   const status = el("div", "bk-status", root);
   status.setAttribute("role", "status");
+  // The second line of a save that a link refused: where the link points.
+  const points = el("div", "bk-points", root);
+  points.setAttribute("role", "status");
+  points.hidden = true;
   let current = info;
   /** The grant of the file shown now; the core stops serving it when it is revoked. */
   let grant: string | null = null;
@@ -451,14 +454,31 @@ function previewBlock(info: BlockInfo, root: HTMLElement): Instance {
   /** `wsh edit` asked for the editor: the first load of a Markdown file opens it at once, once, so that leaving the editor
    * without changes shows the page as it does for a file that was opened with `wsh view`. */
   let startInEditor = info.edit === true;
+  /** Where the open file points when it is a link, as the core read it with the file. */
+  let linkTarget: string | null = null;
+  /** The file (source and path) that was last asked for here and not shown, because the editor holds unsaved text. */
+  let refused: string | null = null;
+
+  /** A plain line in the status line: what a failure said there before is over. */
+  const plain = (text: string): void => {
+    clearReason(status);
+    points.hidden = true;
+    setText(status, text);
+  };
+
+  /** A failure in the status line, by its code; for a link the line below says where it points. */
+  const fail = (code: ReasonCode): void => {
+    showReason(status, code);
+    points.hidden = code !== "file_is_link" || linkTarget === null;
+    setText(points, points.hidden ? "" : `It points to ${shownName(linkTarget ?? "")}`);
+  };
 
   const setDirty = (dirty: boolean): void => {
     if (dirty === dirtyPanes.has(info.pane)) return;
     if (dirty) dirtyPanes.add(info.pane);
     else dirtyPanes.delete(info.pane);
     status.dataset.dirty = dirty ? "true" : "false";
-    clearReason(status);
-    setText(status, dirty ? `● unsaved · ${facts}` : facts);
+    plain(dirty ? `● unsaved · ${facts}` : facts);
     onBlocks();
   };
 
@@ -475,11 +495,10 @@ function previewBlock(info: BlockInfo, root: HTMLElement): Instance {
       expected = answer.modified;
       expectedDigest = answer.digest;
       setDirty(editor.getText() !== saved);
-      clearReason(status);
-      if (!dirtyPanes.has(info.pane)) setText(status, `saved · ${facts}`);
+      plain(dirtyPanes.has(info.pane) ? `● unsaved · ${facts}` : `saved · ${facts}`);
     } catch (e) {
-      // The core's text is not shown (docs/design.md 6.37): the editor says `file_not_saved`, and its text stays in the editor.
-      showReason(status, reasonOf(e, "file_not_saved"));
+      // The core's text is not shown (docs/design.md 6.37): the editor says a code, and its text stays in the editor.
+      fail(reasonOf(e, "file_not_saved"));
       // A change on disk is told by the core's whole sentence (matched exactly, never searched); the next save overwrites it on purpose.
       if (CONFLICTS.some((sentence) => sameFailure(e, sentence))) {
         expected = null;
@@ -527,8 +546,7 @@ function previewBlock(info: BlockInfo, root: HTMLElement): Instance {
     body.replaceChildren();
     const p = el("p", "bk-message", body);
     p.textContent = text;
-    clearReason(status);
-    setText(status, "");
+    plain("");
   };
 
   /** A failure: the body and the status line say the two sentences of its reason code, and nothing of the core's own text. */
@@ -537,7 +555,7 @@ function previewBlock(info: BlockInfo, root: HTMLElement): Instance {
     body.replaceChildren();
     const p = el("p", "bk-message", body);
     p.textContent = sentenceOf(code);
-    showReason(status, code);
+    fail(code);
   };
 
   const load = async (): Promise<void> => {
@@ -553,12 +571,12 @@ function previewBlock(info: BlockInfo, root: HTMLElement): Instance {
     if (mine !== token || !opened || typeof opened.content !== "string") return;
     release();
     body.replaceChildren();
-    clearReason(status);
+    linkTarget = readLinkTarget(opened.link_target);
     facts = `${opened.mime} · ${humanSize(opened.size)}`;
     saved = opened.text ?? "";
     expected = opened.modified ?? null;
     expectedDigest = readDigest(opened.digest);
-    setText(status, facts);
+    plain(facts);
     try {
       switch (opened.content) {
         case "markdown": {
@@ -642,6 +660,25 @@ function previewBlock(info: BlockInfo, root: HTMLElement): Instance {
     }
   };
 
+  /**
+   * Another file was asked for here while the editor holds unsaved text: the file and the text stay, the status line says so, and the
+   * core's record is put back once, so that the header and a later start name the file that is shown.
+   */
+  const keepFile = (next: BlockInfo): void => {
+    paneBlocks.set(info.pane, current);
+    plain(STAYS);
+    onBlocks();
+    const asked = JSON.stringify([next.source, next.path]);
+    if (refused === asked) return; // the record is on its way back
+    refused = asked;
+    void call("block_update", { pane: info.pane, path: current.path })
+      .then(refreshBlocks)
+      .then(() => {
+        refused = null; // the record is back: asked for again, the same file is refused again
+      })
+      .catch(() => {});
+  };
+
   void load();
 
   return {
@@ -654,12 +691,18 @@ function previewBlock(info: BlockInfo, root: HTMLElement): Instance {
       return current.path === "" ? null : { source: current.source, path: current.path };
     },
     update(next) {
-      const changed = next.path !== current.path || next.source !== current.source;
-      current = next;
-      if (changed) {
-        startInEditor = next.edit === true;
-        void load();
+      const dirty = dirtyPanes.has(info.pane);
+      const sameFile = next.path === current.path && next.source === current.source;
+      if (!sameFile && dirty) {
+        keepFile(next);
+        return;
       }
+      const sameMode = (next.edit === true) === (current.edit === true);
+      current = next;
+      // The same file asked for the other way (`wsh edit` after `wsh view`) is opened that way, unless its text is being changed.
+      if (sameFile && (sameMode || dirty)) return;
+      startInEditor = next.edit === true;
+      void load();
     },
     key(e) {
       if (pdf) return pdf.key(e);

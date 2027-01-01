@@ -55,6 +55,16 @@ export interface Opened {
   modified: number | null;
   /** The SHA-256 of the bytes the core read (64 lowercase hex characters), sent back with a save for an exact check. */
   digest: string | null;
+  /** Where a symbolic link points, as it is written; null or absent for a file that is none. Read with `readLinkTarget`. */
+  link_target?: string | null;
+}
+
+/** The longest target of a link that is kept. */
+const MAX_LINK_TARGET = 4096;
+
+/** The target of a link as the core says it: a text that is not empty and not too long. Anything else is no target. */
+export function readLinkTarget(raw: unknown): string | null {
+  return typeof raw === "string" && raw !== "" && raw.length <= MAX_LINK_TARGET ? raw : null;
 }
 
 /** A digest as the core writes it: 64 lowercase hex characters. Anything else is no digest. */

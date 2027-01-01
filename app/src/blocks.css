@@ -38,6 +38,8 @@
    alone; the two sentences are normal text, so the status line's capitals and tracking are off and the line wraps. */
 .bk-status[data-reason] { color: var(--hw-warn); text-decoration: underline; text-transform: none; letter-spacing: 0; white-space: normal; }
 .bk-status[data-reason]::before { content: "! "; font-weight: 700; }
+/* Where a link points, under the sentence that a save through it was refused. */
+.bk-points { flex: none; padding: 0 .667rem .167rem; color: var(--hw-ink-2); overflow-wrap: anywhere; }
 .bk-body { flex: 1 1 0; min-height: 0; overflow: auto; }
 .bk-message { margin: 0; padding: .833rem; color: var(--hw-ink-2); overflow-wrap: anywhere; }
 .bk-image { display: block; max-width: 100%; max-height: 100%; margin: 0 auto; object-fit: contain; }

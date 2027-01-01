@@ -63,6 +63,8 @@ export default async function ({ page, url, errors }) {
   assert.deepEqual(await page.evaluate(() => window.__sessions), [{ state: "ok", seconds: 900 }]);
   assert.deepEqual(await page.evaluate(() => window.__listened), []);
 
+  await limitCase(page);
+
   // From here on time is the test's: the clock stops one second ahead.
   const now = await page.evaluate(() => Date.now());
   await page.clock.pauseAt(new Date(now + 1000));
@@ -126,4 +128,49 @@ export default async function ({ page, url, errors }) {
   assert.equal(await socketCount(page), 6, "no attempt after the session ended");
   assert.equal(await bridgeCall(page, "get_layout"), "the session has ended");
   assert.deepEqual(errors, [], "the page reported errors");
+}
+
+/** The server says how long a message may be: a longer paste or save is refused here, in words of its own, and the socket stays open. */
+async function limitCase(page) {
+  const LARGE = "This is too large to send from the browser. Use less text, or the desktop app.";
+  const sockets = await socketCount(page);
+  await page.evaluate(() => window.__MOCK__.emit("hw-session", { state: "ok", seconds: 900, max_message: 65536 }));
+  await settled(page);
+  const pastes = await page.evaluate(() => window.__MOCK__.callsOf("paste").length);
+  await page.evaluate(() => {
+    const data = new DataTransfer();
+    data.setData("text/plain", "x".repeat(70_000));
+    document.getElementById("ime").dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+  });
+  await page.waitForFunction((want) => document.getElementById("status").textContent.includes(want), LARGE);
+  assert.equal(await page.evaluate(() => window.__MOCK__.callsOf("paste").length), pastes, "nothing was sent");
+
+  // The editor of a preview: a text that is too long is not sent and stays in the editor.
+  await page.evaluate(() => {
+    const M = window.__MOCK__;
+    const pane = M.view().panes[1][0];
+    M.on("file_open", () => ({
+      name: "big.txt", size: 70_000, content: "text", mime: "text/plain", language: null, html: null,
+      text: "y".repeat(70_000), modified: 1760000000, digest: "a".repeat(64),
+    }));
+    M.on("pane_blocks", () => [{ pane, kind: "preview", source: "local", path: "/home/holz/big.txt", source_label: "This computer" }]);
+    return M.emit("layout", M.view());
+  });
+  await page.locator(".bk-editor .cm-content").click();
+  await page.keyboard.type("z");
+  await page.keyboard.press("ControlOrMeta+s");
+  await page.waitForFunction(() => document.querySelector(".bk-status")?.dataset.reason === "message_too_large");
+  assert.equal(await page.locator(".bk-status").textContent(), LARGE);
+  assert.equal(await page.locator(".bk-status").getAttribute("data-dirty"), "true", "the text is still unsaved in the editor");
+  assert.deepEqual(await page.evaluate(() => window.__MOCK__.callsOf("file_save")), [], "nothing was sent");
+  assert.equal(await socketCount(page), sockets, "the same socket");
+
+  // Back to a terminal and the ordinary limit for the rest of the file.
+  await page.evaluate(() => {
+    const M = window.__MOCK__;
+    M.on("pane_blocks", () => []);
+    void M.emit("hw-session", { state: "ok", seconds: 900, max_message: 8388608 });
+    return M.emit("layout", M.view());
+  });
+  await page.waitForSelector(".bk-status", { state: "detached" });
 }

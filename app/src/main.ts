@@ -12,7 +12,7 @@ import { backend, call, listen, onConnection } from "./bridge.js";
 import { initAiSettings } from "./aisettings.js";
 import { initAsk } from "./askcard.js";
 import { attention } from "./attentionstate.js";
-import { initBlocks, openBlock } from "./blocks.js";
+import { initBlocks, openBlock, refreshBlocks } from "./blocks.js";
 import { initChat } from "./chat.js";
 import { initChrome } from "./chrome.js";
 import { initConnections, pollConnections } from "./connections.js";
@@ -115,7 +115,11 @@ async function main() {
   initIntegrationActions({ open: (source, path) => openBlock("integration", source, path, "tab"), applyView, say: showNotice });
   initCopyMode(renderStatus);
   await initEvents();
-  await listen<View>("layout", applyView);
+  // A layout event also follows a change of a block alone (a preview that was given another file), which the layout does not show.
+  await listen<View>("layout", (view) => {
+    applyView(view);
+    void refreshBlocks();
+  });
   await initDragDropEvents();
   // The code that exists only in a browser (full screen and the key lock, and what later joins them) is one module, loaded on the
   // web backend only, after the listeners above and before the first layout. The desktop page never requests it.

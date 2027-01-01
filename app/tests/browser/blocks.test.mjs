@@ -16,6 +16,8 @@ export default async function ({ page, url, errors }) {
   await hiddenNamesCase(page, url);
   await failureCase(page, url);
   await editFlagCase(page, url);
+  await reusedPreviewCase(page, url);
+  await linkSaveCase(page, url);
   await pdfCase(page, url);
   await pdfCloseCase(page, url);
   await pdfRangeCase(page, url);
@@ -455,6 +457,119 @@ async function editFlagCase(page, url) {
   await open(page, url, [flagged("/srv/a.png")], { __OPEN: opened({ name: "a.png", content: "image", mime: "image/png", size: 5, text: null }), __GRANT: GRANT });
   await page.locator(".bk-image").waitFor({ state: "attached" });
   assert.equal(await page.locator(".bk-editor").count(), 0);
+}
+
+/**
+ * A preview whose block changed in the core shows the new file, loads an unchanged one once, never takes the keyboard, and never drops
+ * unsaved text: then the file stays, the line says so, and the core's record is put back.
+ */
+async function reusedPreviewCase(page, url) {
+  const A = "/home/holz/a.txt";
+  const B = "/home/holz/b.txt";
+  await open(page, url, [PREVIEW(A)]);
+  await page.evaluate((label) => {
+    const M = window.__MOCK__;
+    M.on("file_open", ({ path }) => ({
+      name: path.split("/").at(-1), content: "text", mime: "text/plain", size: 3, language: null, html: null,
+      text: path, modified: 1760000000, digest: "a".repeat(64), link_target: null,
+    }));
+    M.on("block_update", ({ path }) => {
+      window.__BLOCKS = [{ pane: 2, kind: "preview", source: "local", path, source_label: label }];
+    });
+    window.__ask = (path, edit) => {
+      window.__BLOCKS = [{ pane: 2, kind: "preview", source: "local", path, source_label: label, ...(edit ? { edit } : {}) }];
+      return M.emit("layout", M.view());
+    };
+  }, "This computer");
+  await page.evaluate((p) => window.__ask(p), A);
+  const text = (t) => page.locator(".bk-editor .cm-content").getByText(t, { exact: true }).waitFor(); // in the editor's shadow root
+  const opens = () => page.evaluate(() => window.__MOCK__.callsOf("file_open").length);
+  const focused = () => page.evaluate(() => document.activeElement?.id);
+
+  await page.evaluate((p) => window.__ask(p), B);
+  await text(B);
+  assert.equal(await focused(), "ime", "the keyboard stays with the terminal");
+  assert.equal(await page.evaluate(() => window.__MOCK__.view().focus), 1, "and the focus with its pane");
+  const before = await opens();
+  await page.evaluate((p) => window.__ask(p), B);
+  await page.evaluate((p) => window.__ask(p), B);
+  await page.waitForTimeout(100);
+  assert.equal(await opens(), before, "the same file is not loaded again");
+
+  // Two changes, the second while the first list is still being read: the last one wins.
+  await page.evaluate(([a, b]) => {
+    const M = window.__MOCK__;
+    let held = true;
+    M.on("pane_blocks", async () => {
+      const now = structuredClone(window.__BLOCKS);
+      if (held) {
+        held = false;
+        await new Promise((go) => setTimeout(go, 80));
+      }
+      return now;
+    });
+    void window.__ask(b + "2");
+    setTimeout(() => void window.__ask(a), 30);
+  }, [A, B]);
+  await text(A);
+
+  // Unsaved text: another file asked for here does not replace it.
+  await page.locator(".cm-content").click();
+  await page.keyboard.press("ControlOrMeta+End");
+  await page.keyboard.type("!mine");
+  const status = page.locator('.block[data-pane="2"] .bk-status');
+  const loads = await opens();
+  await page.evaluate((p) => window.__ask(p), B);
+  await page.waitForFunction(() => window.__MOCK__.callsOf("block_update").length === 1);
+  assert.equal(await status.textContent(), "Another file was asked for here. This one has unsaved changes, so it stays.");
+  assert.equal(await status.getAttribute("data-dirty"), "true");
+  await page.waitForTimeout(150);
+  assert.deepEqual(await page.evaluate(() => window.__MOCK__.callsOf("block_update")), [{ pane: 2, path: A }], "the record is put back once");
+  assert.equal(await page.locator(".cm-content").textContent(), `${A}!mine`, "the text stays");
+  assert.equal(await opens(), loads, "nothing was loaded");
+  assert.match(await page.locator('.panehead[data-pane="2"]').innerText(), /a\.txt/i, "the header names the file that is shown");
+  // Asked for again, it is refused again.
+  await page.evaluate((p) => window.__ask(p), B);
+  await page.waitForFunction(() => window.__MOCK__.callsOf("block_update").length === 2);
+
+  // A save writes the file that is shown; after it another file may be shown.
+  await page.locator(".cm-content").click();
+  await page.keyboard.press("ControlOrMeta+s");
+  await page.waitForFunction(() => window.__MOCK__.callsOf("file_save").length === 1);
+  const sent = await page.evaluate(() => window.__MOCK__.callsOf("file_save")[0]);
+  assert.deepEqual([sent.path, sent.text], [A, `${A}!mine`]);
+  await page.waitForFunction(() => document.querySelector('.block[data-pane="2"] .bk-status').dataset.dirty === "false");
+  await page.evaluate((p) => window.__ask(p), B);
+  await text(B);
+}
+
+/** A save through a link is refused with its own code and the place the link points to; the text stays in the editor. */
+async function linkSaveCase(page, url) {
+  const SENTENCE = "The file is a link, so it was not saved. Your changes are still in the editor. Open the file it points to and save there.";
+  const opened = (link_target) => ({
+    name: "l.txt", content: "text", mime: "text/plain", size: 3, language: null, html: null, text: "abc", modified: 1760000000,
+    digest: "a".repeat(64), link_target,
+  });
+  for (const [target, line] of [["real/\u202egnp.txt", "It points to real/\ufffdgnp.txt"], ["<b>x</b>", "It points to <b>x</b>"], [null, null], [7, null]]) {
+    await open(page, url, [PREVIEW("/home/holz/l.txt")], { __OPEN: opened(target), __SAVE_ERR: "the file is a link, so it was not saved" });
+    await page.waitForSelector(".bk-editor .cm-content");
+    await page.locator(".cm-content").click();
+    await page.keyboard.press("End");
+    await page.keyboard.type("d");
+    await page.keyboard.press("ControlOrMeta+s");
+    await page.waitForFunction(() => document.querySelector('.block[data-pane="2"] .bk-status').dataset.reason === "file_is_link");
+    assert.equal(await page.locator('.block[data-pane="2"] .bk-status').textContent(), SENTENCE);
+    const points = page.locator('.block[data-pane="2"] .bk-points');
+    assert.equal(await points.isVisible(), line !== null, `the second line for ${JSON.stringify(target)}`);
+    if (line !== null) assert.equal(await points.textContent(), line);
+    assert.equal(await points.evaluate((n) => n.children.length), 0, "text, never markup");
+    assert.equal(await page.locator(".cm-content").textContent(), "abcd", "the text stays in the editor");
+    // A save that works takes both lines away.
+    await page.evaluate(() => { window.__SAVE_ERR = null; });
+    await page.keyboard.press("ControlOrMeta+s");
+    await page.waitForFunction(() => document.querySelector('.block[data-pane="2"] .bk-status').dataset.reason === undefined);
+    assert.equal(await points.isHidden(), true);
+  }
 }
 
 async function safeHtmlCase(page, url) {

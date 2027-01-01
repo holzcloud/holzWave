@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  baseName, blockContext, blockTitle, chatTitles, entryIcon, goneChats, humanSize, joinPath, paneBlocks, readBlocks, readDigest, readListing, readSaved,
+  baseName, blockContext, blockTitle, chatTitles, entryIcon, goneChats, humanSize, joinPath, paneBlocks, readBlocks, readDigest, readLinkTarget, readListing, readSaved,
   setChatTitle, setPaneBlocks, shortDate, visibleEntries,
 } from "../../dist/blockstate.js";
 
@@ -190,4 +190,10 @@ test("a digest is 64 lowercase hex characters and nothing else", () => {
   const ok = "ab".repeat(32);
   assert.equal(readDigest(ok), ok);
   for (const bad of [null, undefined, 5, "", "ab", ok.toUpperCase(), `${ok}0`, "g".repeat(64)]) assert.equal(readDigest(bad), null);
+});
+
+test("the target of a link is a text of a bounded length, or none", () => {
+  assert.equal(readLinkTarget("../real.txt"), "../real.txt");
+  assert.equal(readLinkTarget("x".repeat(4096)).length, 4096);
+  for (const bad of [null, undefined, 5, true, "", {}, ["a"], "x".repeat(4097)]) assert.equal(readLinkTarget(bad), null);
 });
