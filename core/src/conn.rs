@@ -59,9 +59,12 @@ impl SharedState {
     }
 
     /// Set what hears of a change. Once; a second call is ignored. It is called with no lock of this state held, from the
-    /// thread that made the change, and must not block.
+    /// thread that made the change, and must not block. The link already runs when it is bound, so the binding calls it
+    /// once itself: what changed before is not lost.
     pub fn bind(&self, notify: impl Fn() + Send + Sync + 'static) {
-        let _ = self.0.notify.set(Box::new(notify));
+        if self.0.notify.set(Box::new(notify)).is_ok() {
+            self.announce();
+        }
     }
 
     /// Say that what the pane shows about its connection changed. A link calls it for what it shows besides the state.
@@ -336,7 +339,8 @@ mod tests {
             let _ = seen.get();
             counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         });
-        let count = || calls.load(std::sync::atomic::Ordering::SeqCst);
+        // The binding itself is heard (the next test); what is counted here are the changes after it.
+        let count = || calls.load(std::sync::atomic::Ordering::SeqCst) - 1;
         state.clone().set(ConnState::Connecting);
         assert_eq!(count(), 0);
         state.set(ConnState::Connected);
@@ -345,5 +349,20 @@ mod tests {
         state.set(ConnState::Reconnecting { attempt: 1, of: 5, in_secs: 3 });
         state.set(ConnState::Reconnecting { attempt: 2, of: 5, in_secs: 3 });
         assert_eq!(count(), 3);
+    }
+
+    #[test]
+    fn a_change_made_before_anyone_listened_is_heard_by_the_binding() {
+        let state = SharedState::new(ConnState::Connecting);
+        // The link runs before the pane binds: a failure as quick as this one must not stay unseen.
+        state.set(ConnState::Closed);
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        for _ in 0..2 {
+            let counted = calls.clone();
+            state.bind(move || {
+                counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            });
+        }
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1, "once, by the first binding only");
     }
 }
