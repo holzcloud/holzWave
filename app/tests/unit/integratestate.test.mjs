@@ -193,6 +193,26 @@ test("a run answer has a view, a selection and a time", () => {
   assert.deepEqual(readRunAnswer({ view: table() }).selection.selection, {}, "a missing selection is an empty one");
 });
 
+test("the tool's own selection is read apart, cleaned and capped like a chosen one, and may be absent", () => {
+  const raw = { view: table(), selection: { selection: { context: null }, production: null } };
+  assert.equal(readRunAnswer(raw).toolSelection, null, "an answer without the member is valid");
+  assert.equal(readRunAnswer({ ...raw, tool_selection: "prod" }).toolSelection, null);
+  const own = readRunAnswer({ ...raw, tool_selection: { selection: { context: `prod\u202E-eu${"x".repeat(400)}`, node: 7 }, production: "P" } });
+  assert.deepEqual(own.selection.selection, {}, "the pane's own selection stays empty");
+  assert.equal(own.toolSelection.production, true);
+  assert.deepEqual(Object.keys(own.toolSelection.selection), ["context"]);
+  assert.equal(own.toolSelection.selection.context, `prod-eu${"x".repeat(CAPS.argValue - 7)}`);
+
+  const kube = { id: "kube", label: "Kubernetes", selects: ["context", "namespace"] };
+  const tools = { selection: { context: "prod-eu", namespace: "payments" }, production: false };
+  assert.equal(contextText(kube, {}, 10, tools), "Kubernetes · prod-eu current · payments current · 10 s");
+  assert.equal(contextText(kube, { namespace: "web" }, null, tools), "Kubernetes · prod-eu current · web", "the pane's choice comes first");
+  assert.equal(contextText(kube, { context: "dev", namespace: "web" }, null, tools), "Kubernetes · dev · web");
+  assert.equal(contextText(kube, {}, null, null), "Kubernetes", "nothing is guessed");
+  const long = contextText(kube, {}, null, { selection: { context: "y".repeat(200) }, production: false });
+  assert.equal(long, `Kubernetes · ${"y".repeat(59)}… current`, "a long name is cut and the word stays");
+});
+
 test("the tool entries are read entry by entry", () => {
   const tools = readTools([
     {

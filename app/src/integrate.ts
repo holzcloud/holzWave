@@ -13,9 +13,9 @@ import type { Instance } from "./blocks.js";
 import { focusInput } from "./keyboard.js";
 import {
   ageChangesIn, ageWords, clearIntegrationContext, contextText, entryId, entryTitle, localVerbFor, nextSelection, readFault, readLaunchAnswer,
-  readRunAnswer, refreshDue, setIntegrationContext, setPaneSelection, stateWords, terminalVerbs, viewVerbs,
+  CURRENT_WORD, readRunAnswer, refreshDue, setIntegrationContext, setPaneSelection, shownValue, stateWords, terminalVerbs, viewVerbs,
 } from "./integratestate.js";
-import type { Fault, RowAction, Sel, SelectKind, ToolEntry, ToolId, ViewModel } from "./integratestate.js";
+import type { Fault, RowAction, Sel, Selected, SelectKind, ToolEntry, ToolId, ViewModel } from "./integratestate.js";
 import { requestAction } from "./integrateconfirm.js";
 import { handSetPath, openPicker, pathRow } from "./integratepick.js";
 import type { Picker } from "./integratepick.js";
@@ -135,6 +135,8 @@ export function integrationBlock(info: BlockInfo, root: HTMLElement, deps: Deps)
   let model: ViewModel | null = null;
   let selection: Sel = {};
   let production = false;
+  /** The tool's own selection, when the pane chose none: said in the header and the bar, never sent anywhere. */
+  let own: Selected | null = null;
   let phase: "reading" | "ready" | "failed" = "reading";
   let fault: Fault | null = null;
   /** The core refused what the person asked for in the path field: said on the status line, the state stays. */
@@ -153,6 +155,9 @@ export function integrationBlock(info: BlockInfo, root: HTMLElement, deps: Deps)
 
   const tool = (): ToolId => current.source as ToolId;
 
+  /** Production by the pane's selection, or by the tool's own where that is the one shown. */
+  const marked = (): boolean => production || (own?.production ?? false);
+
   /** Say in the header what the pane reads and from where. */
   const describe = (): void => {
     const entry = toolOf(current.source);
@@ -161,9 +166,10 @@ export function integrationBlock(info: BlockInfo, root: HTMLElement, deps: Deps)
       { label: entry?.label ?? current.source_label, selects: entry?.selects ?? [] },
       selection,
       verb?.refresh_secs ?? null,
+      own,
     );
     setPaneSelection(current.pane, selection);
-    if (setIntegrationContext(current.pane, text, production)) deps.changed();
+    if (setIntegrationContext(current.pane, text, marked())) deps.changed();
     if (alive) draw();
   };
 
@@ -311,6 +317,7 @@ export function integrationBlock(info: BlockInfo, root: HTMLElement, deps: Deps)
         model = answer.view;
         selection = answer.selection.selection;
         production = answer.selection.production;
+        own = answer.toolSelection;
         fault = null;
         phase = "ready";
         received = Date.now();
@@ -421,11 +428,22 @@ export function integrationBlock(info: BlockInfo, root: HTMLElement, deps: Deps)
         bar.insertBefore(chip, prod);
         chips.set(kind, chip);
       }
-      const value = selection[kind];
-      setText(chip, `${kind} ${value ?? "—"}`);
-      chip.setAttribute("aria-label", `${kind}: ${value ?? "none"}`);
+      const shown = shownValue(kind, selection, own);
+      drawChip(chip, `${kind} ${shown?.value ?? "—"}`, shown?.current ?? false);
+      chip.setAttribute("aria-label", `${kind}: ${shown === null ? "none" : shown.current ? `${shown.value} ${CURRENT_WORD}` : shown.value}`);
     }
-    prod.hidden = !production;
+    prod.hidden = !marked();
+  };
+
+  /** The words of a chip. The tool's own value has the dim word after it, which a long name never cuts off. */
+  const drawChip = (chip: HTMLButtonElement, words: string, tools: boolean): void => {
+    const said = tools ? `${words} ${CURRENT_WORD}` : words;
+    if (chip.textContent === said && (chip.querySelector(".ig-current") !== null) === tools) return;
+    chip.textContent = tools ? "" : words;
+    if (!tools) return;
+    el("span", "ig-chip-value", chip).textContent = words;
+    chip.append(" ");
+    el("span", "ig-current", chip).textContent = CURRENT_WORD;
   };
 
   // ---- the list under a chip ---------------------------------------------------------------------------------------

@@ -522,6 +522,10 @@ pub struct RunAnswer {
     pub view: ViewModel,
     /// The selection the read used.
     pub selection: SelectionView,
+    /// The tool's own current selection, beside a pane's read that chose no context, subscription or section, and only
+    /// when it is known. It is there to be shown: no argument list, ticket or stored selection is made from it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tool_selection: Option<SelectionView>,
     /// When it was read, in seconds since the Unix epoch.
     pub fetched: u32,
 }
@@ -580,11 +584,20 @@ struct Slot {
     probed: Option<String>,
     /// The person is not signed in (read from the default verb).
     signed_out: bool,
+    /// When the tool was last asked for its own selection, and whether it named one then.
+    own: Option<(Instant, bool)>,
 }
 
 impl Default for Slot {
     fn default() -> Self {
-        Self { found: None, state: ContextDetection::Unknown, searched: Vec::new(), probed: None, signed_out: false }
+        Self {
+            found: None,
+            state: ContextDetection::Unknown,
+            searched: Vec::new(),
+            probed: None,
+            signed_out: false,
+            own: None,
+        }
     }
 }
 
@@ -742,6 +755,18 @@ fn now_seconds() -> u32 {
 
 fn slot_of(tool: ToolId) -> usize {
     ToolId::ALL.iter().position(|own| *own == tool).unwrap_or(0)
+}
+
+/// Whether a run with this resolution leaves the context, subscription or section to the tool, under the tool's own
+/// configuration: a profile with a directory or variables of its own can make the tool read another one.
+fn follows_the_tool(resolved: &Resolved) -> bool {
+    let selection = &resolved.selection;
+    selection.context.is_none()
+        && selection.subscription.is_none()
+        && selection.section.is_none()
+        && !resolved.isolated
+        && resolved.env_plain.is_empty()
+        && resolved.secret_names.is_empty()
 }
 
 /// A `Selection` of the text of a checked one.
@@ -1302,6 +1327,10 @@ impl IntegrationService {
         let (verb, validated, selection) = (request.verb, &request.validated, &request.resolved.selection);
         let argv = request.integration.argv(verb, validated, selection).map_err(arg_fault)?;
         let (program, argv) = found.command(argv);
+        // The tool's default verb answers the question itself; every other read asks before it starts.
+        let follows = pane.is_some() && follows_the_tool(&request.resolved);
+        let asks = request.integration.spec().verbs.first().is_some_and(|first| first.id == verb.id);
+        let before = if follows && !asks { self.tool_selection(request.tool) } else { None };
         let env = self.build_env(request.tool, &request.resolved, &found, pane, EnvMode::Run)?;
         let hidden = env.hidden();
         let mut result = self
@@ -1316,6 +1345,7 @@ impl IntegrationService {
             Err(ParseError::Unrecognised) => text_fallback(request.verb.label, &stdout),
             Err(other) => return Err(Fault::new(FaultCode::Parse, "unreadable", format!("{}.", other.as_str()))),
         };
+        let tool_selection = if follows && asks { self.tool_selection(request.tool) } else { before };
         let fetched = now_seconds();
         Ok(RunAnswer {
             view: view.with_fetched(fetched),
@@ -1323,6 +1353,7 @@ impl IntegrationService {
                 selection: selection_text(&request.resolved.selection),
                 production: request.resolved.production.clone(),
             },
+            tool_selection,
             fetched,
         })
     }
@@ -1378,12 +1409,42 @@ impl IntegrationService {
             self.context.mark_outdated(request.tool);
         }
         {
+            let now = (self.clock)();
             let mut state = self.lock();
             let slot = slot_of(request.tool);
+            state.slots[slot].own = Some((now, !(unnamed || refused)));
             state.slots[slot].signed_out = read.signed_out;
             state.contexts[slot] = read.contexts;
         }
         self.announce(request.tool);
+    }
+
+    /// The tool's own selection as a block may show it, asked for once through [`IntegrationService::refresh_default`]
+    /// when it was not asked within the tool's refresh time; reads that ask at the same time share that one run. `None`
+    /// when it is not known, also after an ask that failed: nothing is guessed.
+    fn tool_selection(&self, tool: ToolId) -> Option<SelectionView> {
+        let recent = |own: Option<(Instant, bool)>| {
+            let now = (self.clock)();
+            own.filter(|(at, _)| now.saturating_duration_since(*at) < wait_after(tool, 0))
+        };
+        let asked = self.lock().slots[slot_of(tool)].own;
+        if recent(asked).is_none() {
+            let _ = self.refresh_default(tool);
+            let mut state = self.lock();
+            let own = &mut state.slots[slot_of(tool)].own;
+            // A read that gave no value leaves no note; note it, so that a tool that fails is not asked at every read.
+            if recent(*own).is_none() {
+                *own = Some(((self.clock)(), false));
+            }
+        }
+        let selection = self.context.fresh_of(tool).filter(|selection| *selection != Selection::default())?;
+        let state = self.lock();
+        let slot = &state.slots[slot_of(tool)];
+        if slot.signed_out || !slot.own.is_some_and(|(_, named)| named) {
+            return None;
+        }
+        let resolved = context::resolve(&state.profiles, tool, &selection).ok()?;
+        Some(SelectionView { selection: selection_text(&resolved.selection), production: resolved.production })
     }
 
     // ---- selections and the rows of the sidebar ---------------------------------------------------------------------
@@ -1798,6 +1859,7 @@ impl IntegrationService {
     /// of date (the value is kept) and the views that were read before are dropped.
     fn changed(&self, tool: ToolId) {
         self.context.mark_stale(tool);
+        self.lock().slots[slot_of(tool)].own = None;
         self.drop_cached(Some(tool), None);
     }
 
@@ -2043,6 +2105,7 @@ impl IntegrationService {
             let slot = &mut state.slots[slot_of(tool)];
             slot.found = None;
             slot.probed = None;
+            slot.own = None;
         }
         self.drop_cached(Some(tool), None);
         Ok(())

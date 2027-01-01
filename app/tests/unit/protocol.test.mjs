@@ -1001,7 +1001,8 @@ test("the integration answers have the documented shapes", () => {
   assert.equal(missing.state, "not_found");
   assert.ok(missing.searched.length > 0 && missing.path === null);
   // A read answers the model, the selection it used and when it was read.
-  assert.deepEqual(keys(sample.run), ["fetched", "selection", "view"]);
+  assert.deepEqual(keys(sample.run), ["fetched", "selection", "tool_selection", "view"]);
+  assert.deepEqual(keys(sample.run.tool_selection), ["production", "selection"]);
   assert.deepEqual(keys(sample.run.selection), ["production", "selection"]);
   assert.deepEqual(keys(sample.run.selection.selection), ["context", "namespace", "node", "profile", "section", "subscription"]);
   assert.equal(sample.run.view.kind, "table");

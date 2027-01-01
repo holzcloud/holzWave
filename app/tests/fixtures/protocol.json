@@ -580,6 +580,17 @@
             "subscription": null
           }
         },
+        "tool_selection": {
+          "production": null,
+          "selection": {
+            "context": "dev",
+            "namespace": "default",
+            "node": null,
+            "profile": null,
+            "section": null,
+            "subscription": null
+          }
+        },
         "view": {
           "columns": [
             {

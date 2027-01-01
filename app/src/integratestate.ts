@@ -277,9 +277,17 @@ export function readFault(raw: unknown): Fault {
   return { code: o && typeof o.code === "string" ? cut(o.code, 32) : "failed", reason: o && typeof o.reason === "string" ? cut(o.reason, 32) : "", text };
 }
 
+/** A selection as the core answered it, and whether its rule says production. */
+export interface Selected {
+  selection: Sel;
+  production: boolean;
+}
+
 export interface RunAnswer {
   view: ViewModel;
-  selection: { selection: Sel; production: boolean };
+  selection: Selected;
+  /** The tool's own selection beside a read of a pane that chose none; null when the core did not say. It is only shown. */
+  toolSelection: Selected | null;
   fetched: number | null;
 }
 
@@ -294,15 +302,33 @@ function readSel(raw: unknown): Sel {
   return out;
 }
 
-/** The answer of `integration_run`. The production flag is the core's: a text (the profile's name) or `true` means yes. */
+/** The production flag is the core's: a text (the profile's name) or `true` means yes. */
+function readSelected(raw: unknown): Selected | null {
+  const s = obj(raw);
+  if (!s) return null;
+  const production = s.production === true || (typeof s.production === "string" && s.production !== "");
+  return { selection: readSel(s.selection), production };
+}
+
+/** The word after a value that is the tool's own choice and not the pane's. */
+export const CURRENT_WORD = "current";
+
+/** What the header and the chip say for one kind: the pane's choice, else the tool's own value, else nothing. */
+export function shownValue(kind: SelectKind, selection: Sel, own: Selected | null): { value: string; current: boolean } | null {
+  const chosen = selection[kind];
+  if (chosen) return { value: chosen, current: false };
+  const used = own?.selection[kind];
+  return used ? { value: used, current: true } : null;
+}
+
+/** The answer of `integration_run`. */
 export function readRunAnswer(raw: unknown): RunAnswer | null {
   const o = obj(raw);
   if (!o) return null;
   const view = readView(o.view);
   if (!view) return null;
-  const s = obj(o.selection);
-  const production = s !== null && (s.production === true || (typeof s.production === "string" && s.production !== ""));
-  return { view, selection: { selection: readSel(s?.selection), production }, fetched: fetched(o.fetched) };
+  const selection = readSelected(o.selection) ?? { selection: {}, production: false };
+  return { view, selection, toolSelection: readSelected(o.tool_selection), fetched: fetched(o.fetched) };
 }
 
 /** The answer of `integration_launch`: the new pane and the layout that has it. */
@@ -455,11 +481,16 @@ export function nextSelection(tool: ToolId, current: Sel, kind: SelectKind, key:
 }
 
 /** The text of a pane header: the tool, what is selected, and the interval of a view that reads again by itself. */
-export function contextText(tool: { label: string; selects: readonly SelectKind[] }, selection: Sel, refreshSecs: number | null): string {
+export function contextText(
+  tool: { label: string; selects: readonly SelectKind[] },
+  selection: Sel,
+  refreshSecs: number | null,
+  own: Selected | null = null,
+): string {
   const parts = [tool.label];
   for (const kind of tool.selects) {
-    const v = selection[kind];
-    if (v) parts.push(cutCell(v, 60));
+    const shown = shownValue(kind, selection, own);
+    if (shown) parts.push(shown.current ? `${cutCell(shown.value, 60)} ${CURRENT_WORD}` : cutCell(shown.value, 60));
   }
   if (refreshSecs !== null && refreshSecs > 0) {
     parts.push(refreshSecs >= 60 && refreshSecs % 60 === 0 ? `${refreshSecs / 60} min` : `${refreshSecs} s`);

@@ -654,6 +654,13 @@ impl ContextState {
         inner.defaults.get(&slot(tool)).filter(|default| !default.outdated).map(|default| default.selection.clone())
     }
 
+    /// The tool's own current selection, when it is known and nothing says that it may have moved since: what may be
+    /// shown as the tool's current one.
+    pub(crate) fn fresh_of(&self, tool: ToolId) -> Option<Selection> {
+        let inner = self.lock();
+        inner.defaults.get(&slot(tool)).filter(|default| !default.stale).map(|default| default.selection.clone())
+    }
+
     /// [`ContextState::selection_for`], and whether it is the tool's own current selection.
     pub(crate) fn chosen_for(&self, tool: ToolId, pane: Option<PaneId>) -> (Selection, bool) {
         self.lock().chosen(tool, pane)

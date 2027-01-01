@@ -347,7 +347,8 @@ mod protocol {
             "tools": [to_value(&found), to_value(&missing)],
             "run": to_value(&RunAnswer {
                 view: view.with_fetched(1_800_000_000),
-                selection: SelectionView { selection, production: Some("Production".into()) },
+                selection: SelectionView { selection: selection.clone(), production: Some("Production".into()) },
+                tool_selection: Some(SelectionView { selection, production: None }),
                 fetched: 1_800_000_000,
             }),
             "fault": to_value(&IntegrationFault::from(refused)),

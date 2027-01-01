@@ -326,8 +326,8 @@ Each view is a state of the same window. Overlays use the 24 px radius and the s
 | Host shell states | ![](design/host-shell-states.png) | the panel of the row `Host shell` in its three states (6.32): `off`, `on` (warn, underlined, `!`, the box ticked) and `not available` (`?`, the box dashed and disabled), each with its advice; and the line a new local pane shows while the switch is off or not available |
 | Window frame | ![](design/window-frame.png) | the window buttons of Windows and Linux (6.33): the bar in each style and on each side (Windows flat on the right, GNOME round, stock GNOME with one close button, a layout with the buttons on the left, every other desktop flat) and the states of a button, each with a second cue: rest, hover, close under the pointer on Windows, keyboard focus, maximised, close under the pointer on Linux |
 | Window frame settings | ![](design/window-frame-settings.png) | the row `Window frame` of the Settings rail on Windows and on Linux (6.33), with its panel: the row `Frame`, on Linux also the row `Buttons`, the advice under each, and the status line `Applies after the next start.` |
-| Integration block | ![](design/integration-block.png) | a Kubernetes pods block beside its shell (6.25): header `pods`, context `Kubernetes · prod · payments · 10 s` marked as production, the bar with the context and namespace chips and `↻ Refresh`, a table with the status in words, a selected row with its `Logs` button, and the line `Updated 4 s ago` |
-| Integration states | ![](design/integration-states.png) | the block in four states (6.25): `Reading …`, the tool not found with the places searched, a path field, `Set path` and `Check again`, an error line with the last rows kept dimmed, and a table cut with its note |
+| Integration block | ![](design/integration-block.png) | a Kubernetes pods block beside its shell (6.25): header `pods`, context `Kubernetes · prod-eu current · payments current · 10 s` of a pane that chose nothing, marked as production, the bar with the context and namespace chips, each with the dim word `current`, and `↻ Refresh`, a table with the status in words, a selected row with its `Logs` button, and the line `Updated 4 s ago` |
+| Integration states | ![](design/integration-states.png) | the block in five states (6.25): nothing chosen with the tool on production, `Reading …`, the tool not found with the places searched, a path field, `Set path` and `Check again`, an error line with the last rows kept dimmed, and a table cut with its note |
 | Context section | ![](design/integration-context.png) | the sidebar's Context section (6.11): one `--hw-hit` row for each of Kubernetes, Talos, Azure and GAM with the mark, the selection as buttons and `▾` and no drawn name, `production` (warn, underlined, `!`) as a dim line under the Kubernetes row, the listbox open under it with the current value marked and, after a hairline, `Shell` and `Make default…`, the line `New blocks start with prod-eu.`, the status line segments `⎈ prod-eu/payments` `! PRODUCTION` and `az holz-prod`, and a shell pane whose header has the chip `⎈ prod-eu` `! production`; beside it the section in two states, a tool not found with `Set path` and Azure `signed out` |
 | Integration card | ![](design/integration-confirm.png) | the card for `Kubernetes · Delete pod` in a production context, armed (6.26): head `! Confirm needed`, the effect line, the target rows, the argument list spelled element by element, the guard line `Production context: Production EU.` (warn, underlined, `!`), the hash, the danger bar and the button `Press again to allow on production`; the pods block beside it has `Logs`, `Exec…` and `Delete…` on the selected row |
 | Integration card states | ![](design/integration-confirm-states.png) | four cards (6.26): a Local verb with the `changes` sentence, an Exec verb on a context that is not production, `Allowed · running…`, and `That action is no longer waiting.`; under the first one the header of a held terminal with the hollow dot with a dash and `exited 1` (warn, underlined, `!`) |
@@ -2017,13 +2017,24 @@ only with its chord from a hardware keyboard (6.6); Android lists none of these 
 view that refreshes by itself, the interval. Before the core has answered, the context is the tool's name alone. The view is
 changed from the core (a palette entry or a row action of a later section), never by the block itself.
 
-**Production.** When the core says that the selection is a production one, the context text of the header is in the warn
+**The tool's own selection.** When the pane chose no context (subscription, section), the header and the bar name what the
+tool itself uses now, each such value followed by the word `current` (`Kubernetes · prod-eu current · payments current ·
+10 s`), with the production mark of the next paragraph when it applies. The word is the second cue that this is the tool's
+choice and not the pane's; in the bar it is dim, in the header it is part of the context text, which is dim itself. A long
+name is cut and the word stays. The value is only shown: the list under a chip marks none of its entries as chosen, there
+is no `Make default…` for it, and the pane keeps following the tool. The dash of a chip is shown, and the header names
+the tool alone, only when the value is not known; nothing is guessed, and nothing is shown for a profile that gives the
+tool a configuration directory or variables of its own. The value is read at most once in the tool's refresh time (30 s
+for Kubernetes, 60 s for the others), so it can be that old.
+
+**Production.** When the core says that the selection, or the tool's own selection that is shown in its place, is a production one, the context text of the header is in the warn
 colour, underlined and has the mark `!` before it, and the bar shows the word `production` (warn, underlined, `!`) beside the
 context chip. The flag is the core's; the page never decides it from a name.
 
 **The bar.** One row under the header, hairline below it. From the left: one chip for each selection the tool has, showing
-the current value (`context prod-eu`, `namespace payments`; Kubernetes has a context and a namespace, Talos a context and a
-node, Azure a subscription, GAM a section), then the production word when it applies, then at the right `↻ Refresh`. A chip
+the current value (`context prod-eu`, `namespace payments`; the tool's own value with the dim word `current`,
+`context prod-eu current`; Kubernetes has a context and a namespace, Talos a context and a node, Azure a subscription,
+GAM a section), then the production word when it applies, then at the right `↻ Refresh`. A chip
 is a button with `aria-haspopup="listbox"`. A press opens a listbox under the chip with the entries of the matching list
 (`contexts`, `namespaces`, `nodes`, `subscriptions`, `sections`): the first cells of a row are its text, the current value has
 the wash and a 2 px bar, and the mark `●` against `○`. Choosing an entry sets the selection **of this pane only** and reads

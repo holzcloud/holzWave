@@ -653,6 +653,10 @@ fn identical_requests_share_one_run_and_a_young_answer_is_served_again() {
     let rig = Rig::new();
     let fake = logged(FakeCli::new(&rig.bin, "kubectl").prints(&fixture("kubectl/pods.json")), 1);
     let service = rig.service();
+    // The panes choose a context, so that a read is one run: a pane that chose none asks for the tool's own first.
+    for pane in [3, 4, 5] {
+        service.select("kube", Some(pane), &selecting("dev", "payments")).expect("a selection");
+    }
     let request = args(&[]);
 
     let gate = Barrier::new(20);
@@ -701,6 +705,7 @@ fn one_pane_never_has_two_runs_at_once() {
     let rig = Rig::new();
     let fake = logged(FakeCli::new(&rig.bin, "kubectl").prints(&fixture("kubectl/pods.json")), 1);
     let service = rig.service();
+    service.select("kube", Some(3), &selecting("dev", "payments")).expect("a selection");
     let gate = Barrier::new(2);
     std::thread::scope(|scope| {
         for verb in ["pods", "namespaces"] {
@@ -1475,4 +1480,188 @@ fn a_folder_that_other_accounts_can_change_is_not_in_the_path_of_a_tool_on_windo
         .expect("a launch");
     let path = launch.env.iter().find(|(name, _)| name == "PATH").map(|(_, value)| value.as_str());
     assert_eq!(path, Some(r"C:\k\bin;C:\safe;C:\safe\bin"));
+}
+
+// ---- the tool's own selection beside a pane that chose none -------------------------------------------------------
+
+use std::sync::Mutex;
+use std::time::Instant;
+
+/// A fake `kubectl` that answers `config view` with `contexts` and every other call with `other`. Each start is counted,
+/// and the recorded arguments are those of the last call that was not `config view`.
+fn kubectl_with_contexts(rig: &Rig, contexts: Option<&str>, other: &str) -> FakeCli {
+    use std::io::Write;
+    let fake = counted(FakeCli::new(&rig.bin, "kubectl").prints(other));
+    let answer = match contexts {
+        Some(text) => {
+            std::fs::write(rig.bin.join("kubectl.contexts"), text).expect("the contexts of the fake");
+            "cat \"$d/$n.contexts\"; exit 0"
+        }
+        None => "exit 1",
+    };
+    let path = format!("{}.conf", fake.path().display());
+    let mut conf = std::fs::OpenOptions::new().append(true).open(path).expect("the settings of the fake");
+    writeln!(conf, "if [ \"$1\" = config ]; then {answer}; fi").expect("one more line");
+    fake
+}
+
+/// A service whose clock the test moves.
+fn with_moving_clock(service: IntegrationService) -> (IntegrationService, impl Fn(u64)) {
+    let (start, moved) = (Instant::now(), Arc::new(Mutex::new(Duration::ZERO)));
+    let read = Arc::clone(&moved);
+    let service = service.with_clock(Arc::new(move || start + *read.lock().expect("the clock")));
+    (service, move |seconds| *moved.lock().expect("the clock") += Duration::from_secs(seconds))
+}
+
+fn production_profile(id: &str, name: &str, context: &str) -> IntegrationProfile {
+    let mut profile = IntegrationProfile::new(ProfileId::parse(id).expect("an id"), ToolId::Kube, name);
+    profile.context = Some(ContextName::parse(context).expect("a name"));
+    profile.production = true;
+    profile
+}
+
+#[test]
+fn a_pane_that_chose_nothing_is_told_what_the_tool_uses_and_the_tool_is_not() {
+    let rig = Rig::new();
+    let fake = kubectl_with_contexts(&rig, Some(&fixture("kubectl/config_view.json")), &fixture("kubectl/pods.json"));
+    let service = rig.service();
+    service.save_profile(production_profile("prod-dev", "Prod EU", "dev")).expect("a profile");
+    service.open_pane(5, "kube", "pods").expect("a block");
+
+    let answer = service.run_view("kube", "pods", Some(5), &args(&[])).expect("a read");
+    assert_eq!(answer.selection.selection, Selection::default(), "the pane chose nothing and says so");
+    assert_eq!(answer.selection.production, None);
+    let own = answer.tool_selection.as_ref().expect("the tool's own selection");
+    assert_eq!(own.selection.context.as_deref(), Some("dev"));
+    assert_eq!(own.production.as_deref(), Some("Prod EU"), "the same production rule");
+    let shown = argv_of(&fake);
+    assert!(!shown.iter().any(|word| word.contains("dev")), "the shown value is no argument: {shown:?}");
+    assert_eq!(runs(&fake), 2, "asked once, then read");
+    let rows = service.pane_rows();
+    assert_eq!(rows.iter().find(|row| row.pane == 5).expect("the pane").context, None, "and nothing is stored");
+
+    // The same read when the tool's own selection cannot be read: the same arguments, no value, and an answer.
+    let fake = kubectl_with_contexts(&rig, None, &fixture("kubectl/pods.json"));
+    let service = rig.service();
+    service.open_pane(5, "kube", "pods").expect("a block");
+    let answer = service.run_view("kube", "pods", Some(5), &args(&[])).expect("the read answers without it");
+    assert_eq!(answer.tool_selection, None, "nothing is guessed");
+    assert_eq!(argv_of(&fake), shown, "the arguments are the same with and without the shown value");
+    let wire = serde_json::to_value(&answer).expect("json");
+    assert!(wire.get("tool_selection").is_none(), "the member is left out");
+}
+
+#[test]
+fn the_tools_own_selection_is_asked_for_once_in_its_refresh_time() {
+    let rig = Rig::new();
+    let fake = kubectl_with_contexts(&rig, Some(&fixture("kubectl/config_view.json")), &fixture("kubectl/pods.json"));
+    let (service, later) = with_moving_clock(rig.service());
+    service.open_pane(5, "kube", "pods").expect("a block");
+    let read = || service.run_view("kube", "pods", Some(5), &args(&[])).expect("a read");
+
+    assert!(read().tool_selection.is_some());
+    assert_eq!(runs(&fake), 2, "the question and the read");
+    later(10);
+    assert!(read().tool_selection.is_some());
+    assert_eq!(runs(&fake), 3, "a value that is young enough is used again");
+    later(25);
+    assert!(read().tool_selection.is_some());
+    assert_eq!(runs(&fake), 5, "an old one is asked for again");
+
+    // After a run that may have changed the tool, it is asked again at once.
+    let card = service.prepare("kube", "delete_pod", Some(5), &args(&[("pod", "api-0")])).expect("a card");
+    service.confirm(&card.ticket, &card.hash).expect("it runs");
+    assert_eq!(runs(&fake), 6);
+    later(2);
+    assert!(read().tool_selection.is_some());
+    assert_eq!(runs(&fake), 8);
+
+    // A failing question is not repeated at every read either, and an old value is not shown in its place.
+    let fake = kubectl_with_contexts(&rig, None, &fixture("kubectl/pods.json"));
+    later(40);
+    assert_eq!(read().tool_selection, None);
+    assert_eq!(runs(&fake), 10, "the counter of the rig goes on: the question and the read");
+    later(5);
+    assert_eq!(read().tool_selection, None);
+    assert_eq!(runs(&fake), 11);
+}
+
+#[test]
+fn reads_that_wait_at_the_same_time_share_one_question() {
+    let rig = Rig::new();
+    let fake = kubectl_with_contexts(&rig, Some(&fixture("kubectl/config_view.json")), &fixture("kubectl/pods.json"));
+    let path = format!("{}.conf", fake.path().display());
+    let conf = std::fs::read_to_string(&path).expect("the settings of the fake");
+    let slow = conf.replace("if [ \"$1\" = config ]; then ", "if [ \"$1\" = config ]; then sleep 1; ");
+    std::fs::write(&path, slow).expect("the settings of the fake");
+    let service = rig.service();
+    for pane in [5, 6, 7] {
+        service.open_pane(pane, "kube", "pods").expect("a block");
+    }
+    std::thread::scope(|scope| {
+        let service = &service;
+        let reads: Vec<_> = [5, 6, 7]
+            .map(|pane| scope.spawn(move || service.run_view("kube", "pods", Some(pane), &args(&[]))))
+            .into();
+        for read in reads {
+            let answer = read.join().expect("no panic").expect("a read");
+            assert!(answer.tool_selection.is_some());
+        }
+    });
+    assert_eq!(runs(&fake), 4, "one question and three reads");
+}
+
+#[test]
+fn a_choice_or_another_configuration_leaves_no_second_value() {
+    let rig = Rig::new();
+    let _fake = kubectl_with_contexts(&rig, Some(&fixture("kubectl/config_view.json")), &fixture("kubectl/pods.json"));
+    let _gam = FakeCli::new(&rig.bin, "gam").prints(&fixture("gam/showsections.txt"));
+    let service = rig.service();
+    service.open_pane(5, "kube", "pods").expect("a block");
+    let read = |pane| service.run_view("kube", "pods", pane, &args(&[])).expect("a read");
+
+    assert_eq!(read(None).tool_selection, None, "a read for no pane has nothing to show it in");
+    service.select("kube", Some(5), &selecting("kind-test", "payments")).expect("a choice");
+    assert_eq!(read(Some(5)).tool_selection, None, "the pane chose a context");
+    let only_namespace = Selection { namespace: Some("payments".into()), ..Selection::default() };
+    service.select("kube", Some(5), &only_namespace).expect("a namespace alone");
+    let answer = read(Some(5));
+    assert_eq!(answer.selection.selection, only_namespace);
+    let own = answer.tool_selection.expect("the context is still the tool's");
+    assert_eq!(own.selection.context.as_deref(), Some("dev"));
+
+    let mut profile = IntegrationProfile::new(ProfileId::parse("vars").expect("an id"), ToolId::Kube, "Variables");
+    profile.env.insert("HOLZ_REGION".into(), "eu".into());
+    service.save_profile(profile).expect("a profile");
+    let with_variables = Selection { profile: Some("vars".into()), ..Selection::default() };
+    service.select("kube", Some(5), &with_variables).expect("the profile");
+    assert_eq!(read(Some(5)).tool_selection, None, "the tool may read another configuration under the profile");
+
+    // A GAM profile that pins the section `default` passes `select default`, so it is a choice like any other.
+    let mut profile = IntegrationProfile::new(ProfileId::parse("base").expect("an id"), ToolId::Gam, "Base");
+    profile.section = Some(holzwave_core::integrate::args::SectionName::parse("default").expect("a section"));
+    service.save_profile(profile).expect("a profile");
+    service.open_pane(8, "gam", "sections").expect("a block");
+    let base = Selection { profile: Some("base".into()), ..Selection::default() };
+    service.select("gam", Some(8), &base).expect("the profile");
+    let answer = service.run_view("gam", "sections", Some(8), &args(&[])).expect("a read");
+    assert_eq!(answer.selection.selection.section.as_deref(), Some("default"));
+    assert_eq!(answer.tool_selection, None);
+}
+
+#[test]
+fn the_default_verb_answers_the_question_itself_and_a_signed_out_tool_names_nothing() {
+    let rig = Rig::new();
+    let fake = counted(FakeCli::new(&rig.bin, "az").prints(&fixture("az/account_show.json")));
+    let (service, later) = with_moving_clock(rig.service());
+    service.open_pane(5, "azure", "account").expect("a block");
+    let read = || service.run_view("azure", "account", Some(5), &args(&[])).expect("a read");
+
+    let own = read().tool_selection.expect("the subscription in use");
+    assert_eq!(own.selection.subscription.as_deref(), Some("00000000-0000-4000-8000-000000000002"));
+    assert_eq!(runs(&fake), 1, "one run is both the read and the question");
+
+    let _az = FakeCli::new(&rig.bin, "az").prints_stderr(&fixture("az/account_show_signed_out.stderr.txt")).exits(1);
+    later(61);
+    assert_eq!(read().tool_selection, None, "a signed-out tool uses no subscription");
 }

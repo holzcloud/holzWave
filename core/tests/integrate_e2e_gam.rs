@@ -427,9 +427,12 @@ fn case_a_section_is_selected_per_pane(rig: &Rig) {
 
     let mut lists = rig.lists();
     lists.sort();
+    // The pane that chose nothing asks the tool for its own section first, once, so that the block can name it.
+    assert_eq!(lists.iter().filter(|list| *list == &["showsections"]).count(), 1, "one question: {lists:?}");
+    lists.retain(|list| list != &["showsections"]);
     assert_eq!(lists.len(), 3, "one start for each pane: {lists:?}");
     let runs = fs::read_to_string(format!("{}.runs", fake.path().display())).expect("the count of starts");
-    assert_eq!(runs.lines().count(), 3, "and the record holds each of them");
+    assert_eq!(runs.lines().count(), 4, "and the record holds each of them and the question");
     // The lists differ in the leading `select <section>` and in nothing else.
     let mut chosen = Vec::new();
     let mut rest = Vec::new();

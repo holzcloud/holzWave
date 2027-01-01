@@ -26,6 +26,9 @@
 .block-integration button.ig-chip:hover { background: var(--hw-rose-wash); color: var(--hw-ink); }
 .block-integration button.ig-chip[aria-expanded="true"] { background: var(--hw-rose-wash); border-color: var(--hw-rose); }
 .block-integration button.ig-chip:focus-visible { outline: 2px solid var(--hw-ink); outline-offset: 2px; }
+/* The word after the tool's own value: dim, and kept whole when a long name is cut. */
+.ig-chip-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ig-current { flex: none; margin-left: 1ch; color: var(--hw-dim); }
 /* Production is a word with the mark and an underline: the colour is the third cue. */
 .ig-prod { color: var(--hw-warn); text-decoration: underline; white-space: nowrap; }
 .ig-prod::before { content: "! "; font-weight: 700; }
