@@ -62,6 +62,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use holzwave_core::ssh::{HostKeyPolicy, Reconnect, SshAuth, SshTarget, learn_host_key};
+use russh::kex::DH_GEX_SHA256;
+use russh::kex::dh::groups::{DH_GROUP15, DhGroup};
 use russh::keys::ssh_key::private::{KeypairData, RsaKeypair};
 use russh::keys::ssh_key::LineEnding;
 use russh::keys::{Algorithm, PrivateKey, PublicKey};
@@ -119,6 +121,12 @@ pub struct Options {
     pub kbd: Vec<KbdRound>,
     /// Host keys of other kinds the server has beside its Ed25519 key.
     pub more_host_keys: Vec<PrivateKey>,
+    /// The window each channel grants the client, instead of the library's default.
+    pub window: Option<u32>,
+    /// A flooding shell sends back exactly what it is sent, without the `echo:` of the other shells.
+    pub shell_sends_back: bool,
+    /// The server asks for a new key exchange each time about this many bytes went one way.
+    pub rekey_every: Option<usize>,
     /// The algorithms the server offers instead of the library's defaults, to stand in for an old server.
     pub prefer: Option<russh::Preferred>,
 }
@@ -171,6 +179,9 @@ impl Options {
             stale_sockets: false,
             kbd: Vec::new(),
             more_host_keys: Vec::new(),
+            window: None,
+            shell_sends_back: false,
+            rekey_every: None,
             prefer: None,
         }
     }
@@ -199,6 +210,24 @@ impl Options {
     /// connection while it runs) and then the line `flood done`.
     pub fn shell_flood(mut self, bytes: usize) -> Self {
         self.shell_flood = Some(bytes);
+        self
+    }
+
+    /// The same server, and each channel grants the client only `bytes` at a time.
+    pub fn window(mut self, bytes: u32) -> Self {
+        self.window = Some(bytes);
+        self
+    }
+
+    /// The same server, and a flooding shell sends back what it is sent, as it is.
+    pub fn shell_sends_back(mut self) -> Self {
+        self.shell_sends_back = true;
+        self
+    }
+
+    /// The same server, and it asks for a new key exchange after about every `bytes` bytes in either direction.
+    pub fn rekey_every(mut self, bytes: usize) -> Self {
+        self.rekey_every = Some(bytes);
         self
     }
 
@@ -300,6 +329,12 @@ pub struct Seen {
     pub refused_logins: AtomicUsize,
     /// Shell requests.
     pub shells: AtomicUsize,
+    /// Everything a flooding shell was sent, without the line `flood`.
+    pub typed: Mutex<Vec<u8>>,
+    /// Floods that were sent to their end.
+    pub floods_done: AtomicUsize,
+    /// Key exchanges the client took part in, the first one of each connection included, for [`Options::rekey_every`].
+    pub key_exchanges: AtomicUsize,
     /// Pty requests.
     pub ptys: AtomicUsize,
     /// The command line of every exec request, in order.
@@ -403,6 +438,14 @@ pub fn start(options: Options) -> Server {
     config.auth_rejection_time = Duration::from_millis(0);
     config.auth_rejection_time_initial = Some(Duration::from_millis(0));
     config.preferred = options.prefer.clone().unwrap_or_default();
+    if let Some(bytes) = options.window {
+        config.window_size = bytes;
+    }
+    if let Some(bytes) = options.rekey_every {
+        config.limits = russh::Limits::new(bytes, bytes, Duration::from_secs(3600));
+        // The library tells a server nothing about an exchange but the group it is asked for in this method.
+        config.preferred.kex = vec![DH_GEX_SHA256].into();
+    }
     let config = Arc::new(config);
     let seen = Arc::new(Seen::default());
     let mut factory = Factory { seen: seen.clone(), options };
@@ -719,11 +762,15 @@ enum Say {
 }
 
 /// Say what a flooding shell has to say, one thing after the other, as fast as the client's window allows.
-async fn speak(channel: ChannelWriteHalf<Msg>, mut queue: tmpsc::UnboundedReceiver<Say>) {
+async fn speak(channel: ChannelWriteHalf<Msg>, mut queue: tmpsc::UnboundedReceiver<Say>, seen: Arc<Seen>) {
     while let Some(next) = queue.recv().await {
         let sent = match next {
             Say::Bytes(bytes) => channel.data_bytes(bytes).await,
-            Say::Flood(total) => flood(&channel, total).await,
+            Say::Flood(total) => {
+                let sent = flood(&channel, total).await;
+                seen.floods_done.fetch_add(1, Ordering::SeqCst);
+                sent
+            }
         };
         if sent.is_err() {
             return;
@@ -816,6 +863,12 @@ impl server::Handler for Handler {
         self.seen.agent_requests.fetch_add(1, Ordering::SeqCst);
         self.seen.event("agent");
         Ok(false)
+    }
+
+    // Asked once in every group exchange, the method of `Options::rekey_every`. The smallest group the client takes.
+    async fn lookup_dh_gex_group(&mut self, _wanted: &russh::client::GexParams) -> Result<Option<DhGroup>, Self::Error> {
+        self.seen.key_exchanges.fetch_add(1, Ordering::SeqCst);
+        Ok(Some(DH_GROUP15.clone()))
     }
 
     async fn auth_succeeded(&mut self, session: &mut Session) -> Result<(), Self::Error> {
@@ -926,7 +979,7 @@ impl server::Handler for Handler {
             Some(own) => {
                 let (say, queue) = tmpsc::unbounded_channel();
                 let _ = say.send(Say::Bytes(welcome));
-                tokio::spawn(speak(own.split().1, queue));
+                tokio::spawn(speak(own.split().1, queue, self.seen.clone()));
                 self.floods.insert(channel, say);
             }
             None => session.data(channel, welcome)?,
@@ -949,8 +1002,14 @@ impl server::Handler for Handler {
         if let (Some(total), Some(say)) = (self.options.shell_flood, self.floods.get(&channel)) {
             // Said by a task of its own, so the handler returns at once and the connection keeps serving its other channels
             // while the flood runs.
+            if text.trim() == "flood" {
+                let _ = say.send(Say::Flood(total));
+                return Ok(());
+            }
             if text.trim() != "exit" {
-                let _ = say.send(if text.trim() == "flood" { Say::Flood(total) } else { Say::Bytes(format!("echo:{text}").into_bytes()) });
+                self.seen.typed.lock().unwrap().extend_from_slice(data);
+                let back = if self.options.shell_sends_back { data.to_vec() } else { format!("echo:{text}").into_bytes() };
+                let _ = say.send(Say::Bytes(back));
                 return Ok(());
             }
         }

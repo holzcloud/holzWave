@@ -528,6 +528,17 @@ fn read_all(mut reader: Box<dyn Read + Send>, end: &'static [u8], secs: u64) -> 
     rx.recv_timeout(Duration::from_secs(secs)).unwrap_or_else(|_| panic!("the output did not end within {secs} s"))
 }
 
+/// Read raw output in a thread until `len` bytes came, and return them.
+fn read_exactly(mut reader: Box<dyn Read + Send>, len: usize, secs: u64) -> Vec<u8> {
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut all = vec![0u8; len];
+        let read = reader.read_exact(&mut all);
+        let _ = tx.send(read.map(|()| all));
+    });
+    rx.recv_timeout(Duration::from_secs(secs)).unwrap_or_else(|_| panic!("no {len} bytes within {secs} s")).unwrap()
+}
+
 #[test]
 fn the_files_and_commands_go_on_while_a_pane_catches_up_and_the_flood_arrives_whole() {
     const SIZE: usize = 12 * 1024 * 1024;
@@ -593,6 +604,85 @@ fn a_first_file_request_behind_a_paused_pane_is_answered_during_the_pause() {
     assert!(link.backlog_bytes() >= HIGH_WATER, "the pane is still paused");
     assert_eq!(link.state(), ConnState::Connected);
     assert_eq!(w.logins(), 1);
+}
+
+/// `n` bytes of letters and digits that do not repeat with a packet, so a lost or swapped piece shows.
+fn paste_of(n: usize) -> Vec<u8> {
+    (0..n).map(|i| b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxy"[(i + i / 61) % 61]).collect()
+}
+
+/// A person who types into a pane that is paused by a flood that goes on keeps the shell, and every key arrives.
+#[test]
+fn typing_into_a_paused_pane_reaches_the_server_and_never_ends_the_shell() {
+    let w = World::new("flood-typing", |o| o.shell_flood(64 * 1024 * 1024), true, "pw");
+    let (link, _reader, mut input) = paused_by_a_flood(&w);
+    let keys = paste_of(200);
+    for key in &keys {
+        input.write_all(std::slice::from_ref(key)).unwrap();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    wait_until("the typed bytes at the server", 10, || w.server.seen.typed.lock().unwrap().len() >= keys.len());
+    assert!(*w.server.seen.typed.lock().unwrap() == keys, "every key, in order");
+    assert_eq!(link.state(), ConnState::Connected);
+    assert!(link.backlog_bytes() < MAX_BACKLOG / 2, "typing let {} bytes through", link.backlog_bytes());
+    Box::new(link).close().unwrap();
+}
+
+/// Paste 4 MiB into a pane that is paused by a flood of `flood` bytes, at a server that grants 16 KiB at a time and sends
+/// everything back. Every piece that the server takes comes with a notice of its new window, and the paused pane reads none
+/// of them: they must not fill the queue of its channel, because then the whole login stands still.
+fn a_paste_into_a_paused_pane_arrives_whole(tag: &str, flood: usize, ended: bool) {
+    const PASTE: usize = 4 * 1024 * 1024;
+    let w = World::new(tag, |o| o.shell_flood(flood).window(16 * 1024).shell_sends_back(), true, "pw");
+    let (files, exec) = (Arc::new(w.files()), Arc::new(w.exec()));
+    assert_eq!(names(&files, w.root()).len(), 2);
+    let (link, reader, mut input) = paused_by_a_flood(&w);
+    if ended {
+        wait_until("the end of the flood", 10, || w.count(|s| &s.floods_done) == 1);
+    } else {
+        // Long enough for the flood to use up its window.
+        std::thread::sleep(Duration::from_secs(1));
+        assert_eq!(w.count(|s| &s.floods_done), 0, "the flood goes on");
+    }
+
+    let paste = paste_of(PASTE);
+    let pasted = paste.clone();
+    std::thread::spawn(move || {
+        for piece in pasted.chunks(4096) {
+            if input.write_all(piece).is_err() {
+                return;
+            }
+        }
+    });
+    let started = Instant::now();
+    loop {
+        files_and_commands_go_on(&files, &exec, w.root(), 1);
+        let arrived = w.server.seen.typed.lock().unwrap().len();
+        if arrived >= PASTE {
+            break;
+        }
+        assert!(started.elapsed() < STALL_LIMIT, "{arrived} bytes of the paste arrived, the shell is {:?}", link.state());
+    }
+    assert!(*w.server.seen.typed.lock().unwrap() == paste, "every byte of the paste, in order");
+    assert_eq!(link.state(), ConnState::Connected);
+    assert!(link.backlog_bytes() < MAX_BACKLOG / 2, "{} bytes wait", link.backlog_bytes());
+
+    let all = read_exactly(reader, flood_text(flood).len() + PASTE, 60);
+    assert!(all[..flood_text(flood).len()] == flood_text(flood), "the flood arrived whole");
+    assert!(all[flood_text(flood).len()..] == paste, "and what the server sent back after it");
+    assert_eq!(link.state(), ConnState::Connected);
+    assert_eq!(w.logins(), 1);
+    Box::new(link).close().unwrap();
+}
+
+#[test]
+fn a_paste_into_a_pane_paused_by_a_flood_that_has_ended_arrives_whole() {
+    a_paste_into_a_paused_pane_arrives_whole("paste-ended", 4 * 1024 * 1024 + 64 * 1024, true);
+}
+
+#[test]
+fn a_paste_into_a_pane_paused_by_a_flood_that_goes_on_arrives_whole() {
+    a_paste_into_a_paused_pane_arrives_whole("paste-running", 24 * 1024 * 1024, false);
 }
 
 #[test]

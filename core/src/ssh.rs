@@ -15,11 +15,14 @@
 //!
 //! The output of the shell is handed to the pane through a counted queue. When more than [`HIGH_WATER`] bytes wait for
 //! the pane, the shell's channel is no longer read until fewer than [`LOW_WATER`] wait, so the remote program is slowed
-//! down the way a local program is by its terminal and no byte is lost. `russh` grants a channel's window when data
-//! arrives, so the only thing that can slow the server is its session task waiting for this channel to be read: while a
-//! pane catches up, the other channels of the connection wait too. That is bounded: a pause in which the pane takes
-//! nothing for [`STALL_LIMIT`] ends the shell, and the pane says why. What is typed and a new size still leave during a
-//! pause. [`MAX_BACKLOG`] stays as the last resort for a server that does not stop.
+//! down the way a local program is by its terminal and no byte is lost. `russh` gives a channel's window back only as the
+//! channel is read, so what slows the server is the window of this one channel: the files and commands of the same
+//! connection go on while a pane catches up, and what is typed and a new size still leave. A pause in which the pane takes
+//! nothing for [`STALL_LIMIT`] ends the shell, and the pane says why. [`MAX_BACKLOG`] stays as the last resort.
+//!
+//! Two things can still make the other channels wait, at most until the stall limit ends the shell: a server that answers
+//! all channels through one queue (one built on this library can), and a server that sends more than [`CHANNEL_SLOTS`]
+//! window notices and pieces of data in turn into a paused shell, because then the session task waits for a free slot.
 //!
 //! The way in is bounded too. When [`MAX_UNSENT`] bytes wait for the server to take them, the pane's writer thread waits
 //! in its write, as it does for a local program that does not read; nothing is dropped or cut to make room. A write that
@@ -83,8 +86,8 @@ pub const MAX_BUFFERED: usize = 64 * 1024;
 const NOT_KEPT: &str = "Not everything you typed was kept.";
 
 /// The most shell output that may wait for the pane to read it, in bytes: the last resort. The reading pauses at
-/// [`HIGH_WATER`], far below it, so only a server that keeps sending into a paused channel reaches it. Past it the
-/// shell's channel is closed and the pane says that the output piled up faster than it could be shown.
+/// [`HIGH_WATER`], and one message holds at most a window of 2 MiB, so a server that keeps to its window stays far below
+/// it. Past it the shell's channel is closed and the pane says that the output piled up faster than it could be shown.
 pub const MAX_BACKLOG: usize = 16 * 1024 * 1024;
 
 /// With this much shell output waiting for the pane, the shell's channel is no longer read.
@@ -93,22 +96,23 @@ pub const HIGH_WATER: usize = 4 * 1024 * 1024;
 /// A paused shell is read again once less than this waits for the pane.
 pub const LOW_WATER: usize = 1024 * 1024;
 
-/// A pause in which the pane takes not one byte for this long ends the shell, so a stopped pane cannot hold the other
-/// channels of its connection for longer.
+/// A pause in which the pane takes not one byte for this long ends the shell, so a stopped pane does not hold a remote
+/// program and its output for good, nor, where the module comment says it can, the other channels of its connection.
 pub const STALL_LIMIT: Duration = Duration::from_secs(30);
 
-/// How many messages a paused shell still takes after it sent something. `russh` reads and writes in one task, which
-/// waits while the channel is full: what is typed would sit behind the pause. Taking a few messages lets that task go
-/// round and send it. Each time it goes round it sends what waits with a chance of at least one half.
-const LET_THROUGH: u32 = 16;
+/// How many messages wait in one channel's queue before the session task, and with it every channel of the login, waits
+/// for a free slot. Data behind data takes no slot, but every notice of a new window does, and so does the data after it.
+/// A server with a small window sends such a notice for every few KiB it takes, so a paste into a paused shell whose server
+/// echoes it fills the library's 100 slots after some hundred KiB. What comes back into a pause is at most the window of
+/// 2 MiB, which is 256 notices and 256 pieces of data for a server that gives a notice every 8 KiB. The library sizes its
+/// queue of outgoing messages by the same number.
+const CHANNEL_SLOTS: usize = 1024;
 
 /// The most bytes of input that wait for the server before the next write waits too. A single write larger than this (a
 /// paste) is taken whole, and only when nothing else waits.
 pub const MAX_UNSENT: usize = 256 * 1024;
 /// What a small write counts for at least, so that very many tiny ones cannot grow the queue by their bookkeeping.
 const MIN_UNSENT_WEIGHT: usize = 64;
-/// Nothing is let through any more once this much waits, so typing during a pause never reaches [`MAX_BACKLOG`].
-const LET_THROUGH_CEILING: usize = MAX_BACKLOG - 1024 * 1024;
 
 /// What a pane that did not take the output is told.
 const OUTPUT_PILED_UP: &str = "the output arrived faster than the pane could show it";
@@ -1319,6 +1323,8 @@ impl client::Handler for Client {
         Ok(())
     }
 
+    // Only the key exchange of the login asks here. A later one calls `check_server_key_rekey`, which is left to the library
+    // on purpose: it takes only the key that was accepted here and ends the login for any other.
     async fn check_server_key(&mut self, key: &PublicKeyOrCertificate) -> std::result::Result<bool, Self::Error> {
         let refuse = |why: String| {
             *self.refused.lock().unwrap_or_else(PoisonError::into_inner) = Some(why);
@@ -1452,6 +1458,7 @@ pub(crate) async fn open_waiting(
     config.keepalive_interval = Some(Duration::from_secs(15));
     config.keepalive_max = 3;
     config.nodelay = true;
+    config.channel_buffer_size = CHANNEL_SLOTS;
     config.preferred = offered();
     config.preferred.key = known_first(&config.preferred.key, &known_algorithms(target)).into();
     let config = Arc::new(config);
@@ -2075,9 +2082,9 @@ async fn shell(
     state.set(ConnState::Connected);
 
     // Reading and writing are apart, because either may wait for the other: a write waits when the session task is
-    // behind, and the session task waits while this channel is not read. One loop for both could stand still for good.
+    // behind, and the session task waits when the queue of this channel is full. One loop for both could stand still for
+    // good.
     let (mut read, write) = channel.split();
-    let sent = Notify::new();
     let outcome = {
         let (queue, mut queued) = tmpsc::unbounded_channel::<Cmd>();
         // Ahead of anything typed, and through the same queue: a size that changed during the set-up, the startup line,
@@ -2124,7 +2131,6 @@ async fn shell(
                 if let Err(e) = done {
                     return Outcome::Lost(e.to_string());
                 }
-                sent.notify_one();
             }
             Outcome::Closed
         };
@@ -2133,7 +2139,7 @@ async fn shell(
         let outcome = tokio::select! {
             outcome = &mut writes => outcome,
             outcome = commands => outcome,
-            outcome = pump_output(&mut read, out, &sent) => outcome,
+            outcome = pump_output(&mut read, out) => outcome,
         };
         unsent.shell_ended();
         outcome
@@ -2153,13 +2159,11 @@ async fn shell(
 
 /// Hand the shell's output to the pane until the shell ends, no faster than the pane takes it.
 ///
-/// Above [`HIGH_WATER`] the channel is not read until the pane is below [`LOW_WATER`] again; `sent` is signalled after
-/// something was written to the channel, and then [`LET_THROUGH`] more messages are taken so that it can leave. A pause
-/// in which the pane takes nothing for the stall limit ends the shell.
-async fn pump_output(read: &mut ChannelReadHalf, out: &Backlog, sent: &Notify) -> Outcome {
+/// Above [`HIGH_WATER`] the channel is not read until the pane is below [`LOW_WATER`] again. A pause in which the pane
+/// takes nothing for the stall limit ends the shell.
+async fn pump_output(read: &mut ChannelReadHalf, out: &Backlog) -> Outcome {
     let mut exit: Option<u32> = None;
     let mut paused = false;
-    let mut let_through = 0u32;
     let stall = tokio::time::sleep(out.stall);
     tokio::pin!(stall);
     loop {
@@ -2169,26 +2173,21 @@ async fn pump_output(read: &mut ChannelReadHalf, out: &Backlog, sent: &Notify) -
             taken.as_mut().enable();
             if out.waiting() < LOW_WATER {
                 paused = false;
-                let_through = 0;
             }
         }
-        let take = !paused || (let_through > 0 && out.waiting() < LET_THROUGH_CEILING);
         tokio::select! {
             () = taken, if paused => stall.as_mut().reset(tokio::time::Instant::now() + out.stall),
-            () = sent.notified(), if paused => let_through = LET_THROUGH,
             // Trying again would only restart the flood, so the pane fails and waits for Enter.
             () = &mut stall, if paused => return Outcome::Fatal(OUTPUT_PILED_UP.into()),
-            msg = read.wait(), if take => match msg {
+            msg = read.wait(), if !paused => match msg {
                 Some(ChannelMsg::Data { data } | ChannelMsg::ExtendedData { data, .. }) => {
                     match out.push(data.to_vec()) {
                         Pushed::Queued => {}
                         Pushed::Gone => return Outcome::Closed,
-                        // The server kept sending into a paused channel until the last bound.
+                        // More came at once than any window this client grants.
                         Pushed::Full => return Outcome::Fatal(OUTPUT_PILED_UP.into()),
                     }
-                    if paused {
-                        let_through = let_through.saturating_sub(1);
-                    } else if out.waiting() >= HIGH_WATER {
+                    if out.waiting() >= HIGH_WATER {
                         paused = true;
                         stall.as_mut().reset(tokio::time::Instant::now() + out.stall);
                     }

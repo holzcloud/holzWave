@@ -62,6 +62,11 @@ impl Rig {
     }
 
     fn with(tag: &str, auth: SshAuth) -> Self {
+        Self::tuned(tag, auth, |o| o)
+    }
+
+    /// `tune` shapes the server.
+    fn tuned(tag: &str, auth: SshAuth, tune: impl FnOnce(Options) -> Options) -> Self {
         let dir = Scratch::new(tag);
         let root = dir.path().join("root");
         std::fs::create_dir(&root).unwrap();
@@ -69,7 +74,7 @@ impl Rig {
         let root = root.canonicalize().unwrap();
         std::fs::write(root.join("a.txt"), "alpha").unwrap();
         std::fs::write(root.join("b.txt"), "beta").unwrap();
-        let server = ssh_server::start(Options::password().sftp(root.clone()));
+        let server = ssh_server::start(tune(Options::password().sftp(root.clone())));
         let known = dir.path().join("known_hosts");
         server.trust(&known);
         let conn = Connection::standalone("Test host", server.exec_target(auth, &known)).unwrap();
@@ -182,8 +187,25 @@ fn a_channel_the_client_never_asked_for_is_refused() {
     let rig = Rig::new("unasked");
     pollster(rig.conn.session(Open::Interactive)).map(drop).unwrap();
     assert_eq!(rig.server.open_unasked(), Vec::<&str>::new(), "the client takes none of them");
+    // The one kind it can ask for, a forwarded Unix socket, for a path it did not ask for.
+    assert!(rig.server.open_forwarded("/tmp/holzwave-unasked.sock").is_err(), "no socket was asked for");
     assert_eq!(run(&rig.exec(), "echo still"), "ran:echo still", "and the login goes on");
     assert_eq!(rig.logins(), 1);
+}
+
+/// A server may ask for new keys at any time. The login goes on over each exchange with the host key it was made with.
+#[test]
+fn a_login_goes_on_over_new_key_exchanges_with_the_same_host_key() {
+    let rig = Rig::tuned("rekey", SshAuth::Password("pw".into()), |o| o.rekey_every(8 * 1024).exec_reply("r".repeat(6 * 1024)));
+    let (files, exec) = (rig.files(), rig.exec());
+    for round in 0..10 {
+        assert_eq!(names(&files, rig.root()), ["a.txt", "b.txt"], "listing {round}");
+        assert_eq!(run(&exec, "echo on").len(), 6 * 1024, "command {round}");
+    }
+    let exchanges = rig.seen(|s| s.key_exchanges.load(Ordering::SeqCst));
+    assert!(exchanges >= 5, "only {exchanges} key exchanges");
+    assert_eq!(rig.logins(), 1, "one login over all of them");
+    assert_eq!(rig.connections(), 1);
 }
 
 #[test]
