@@ -297,3 +297,107 @@ mod script {
         assert!(!left.iter().any(|f| f.starts_with("runtime-x86_64")), "the refused download stays: {left:?}");
     }
 }
+
+// ---- the bundle script ----------------------------------------------------------------------------------------------
+
+const BUNDLE_SCRIPT: &str = "scripts/linux-container-bundle.sh";
+
+/// The lines of the script that are not empty and not comments, trimmed.
+fn bundle_code() -> Vec<String> {
+    read(BUNDLE_SCRIPT).lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).map(str::to_owned).collect()
+}
+
+/// The index of the first code line that holds `needle`.
+fn line_of(code: &[String], needle: &str) -> usize {
+    code.iter().position(|l| l.contains(needle)).unwrap_or_else(|| panic!("{BUNDLE_SCRIPT} has no line with `{needle}`"))
+}
+
+#[test]
+fn the_bundle_script_downloads_no_appimage_tool_of_its_own() {
+    let script = read(BUNDLE_SCRIPT);
+    for forbidden in ["https://github.com", "releases/download/continuous", "/opt/linuxdeploy-plugin-appimage"] {
+        assert!(!script.contains(forbidden), "{BUNDLE_SCRIPT} names `{forbidden}`");
+    }
+}
+
+#[test]
+fn the_tools_are_fetched_on_the_host_and_seeded_before_the_first_tauri_call() {
+    let code = bundle_code();
+    let fetch = line_of(&code, "sh \"$here/appimage-tools.sh\" fetch ");
+    assert!(fetch < line_of(&code, "engine_container_run "), "the tools are fetched after the container starts");
+    assert!(code[fetch].contains("|| exit"), "a failed fetch does not stop the script: {}", code[fetch]);
+    line_of(&code, ":/appimage-tools:ro");
+    let first_tauri = line_of(&code, "tauri --bundles ");
+    let seed = line_of(&code, "sh /work/scripts/appimage-tools.sh seed ");
+    assert!(code[seed].contains("|| fail"), "a failed seed does not stop the script: {}", code[seed]);
+    // The plugin loses the AppImage mark after it is seeded and checked, and before anything runs it.
+    let mark = line_of(&code, "count=3 seek=8 conv=notrunc");
+    assert!(seed < mark && mark < first_tauri, "seed, then the mark, then the first tauri call");
+    for export in ["export LDAI_RUNTIME_FILE=", "export TAURI_BUNDLER_TOOLS_GITHUB_MIRROR=http://127.0.0.1:9"] {
+        assert!(line_of(&code, export) < first_tauri, "`{export}` comes after the first tauri call");
+    }
+}
+
+#[test]
+fn both_gates_run_whether_or_not_the_appimage_is_required() {
+    let code = bundle_code();
+    let build = line_of(&code, "tauri --bundles appimage");
+    let required = line_of(&code, "REQUIRE_APPIMAGE:-0");
+    let downloads = line_of(&code, "downloaded_nothing /tmp/appimage.log || ");
+    let runtime = line_of(&code, "same_runtime \"$image\" \"$LDAI_RUNTIME_FILE\" || fail ");
+    assert!(build < downloads && downloads < required, "the download gate follows the build and does not wait for the requirement");
+    assert!(build < runtime && runtime < required, "the runtime gate follows the build");
+}
+
+/// Runs one function of the bundle script, cut out of it as it stands, and returns whether it succeeded.
+#[cfg(unix)]
+fn gate(function: &str, args: &[&Path]) -> bool {
+    let script = read(BUNDLE_SCRIPT);
+    let head = format!("\n{function}() {{\n");
+    let start = script.find(&head).unwrap_or_else(|| panic!("{BUNDLE_SCRIPT} has no function {function}")) + 1;
+    let end = start + script[start..].find("\n}\n").expect("a closing brace") + 3;
+    let call = format!("{}\n{function} \"$@\"", &script[start..end]);
+    std::process::Command::new("sh").arg("-c").arg(call).arg("sh").args(args).status().expect("sh runs").success()
+}
+
+#[cfg(unix)]
+#[test]
+fn the_download_gate_refuses_a_log_that_names_a_release_download() {
+    let dir = std::env::temp_dir().join(format!("holzwave-appimage-gates-log-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("a scratch folder");
+    let log = dir.join("appimage.log");
+    std::fs::write(&log, "    Bundling holzWave.AppImage\n").expect("a log");
+    assert!(gate("downloaded_nothing", &[&log]), "a log without a download passes");
+    std::fs::write(&log, "    Bundling x\n Downloading http://127.0.0.1:9/https://github.com/o/r/releases/download/v1/tool\n").expect("a log");
+    assert!(!gate("downloaded_nothing", &[&log]), "a download through the closed mirror is refused");
+    assert!(!gate("downloaded_nothing", &[&dir.join("no-such-log")]), "a log that cannot be read is not a pass");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[cfg(unix)]
+#[test]
+fn the_runtime_gate_allows_sixteen_changed_bytes_and_no_more() {
+    let dir = std::env::temp_dir().join(format!("holzwave-appimage-gates-runtime-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("a scratch folder");
+    let (runtime, image) = (dir.join("runtime"), dir.join("image"));
+    let head: Vec<u8> = (0..4096u32).map(|i| (i % 251) as u8).collect();
+    std::fs::write(&runtime, &head).expect("a runtime");
+    // The AppImage is the runtime and what follows it; `changed` bytes of the runtime part differ.
+    let write_image = |changed: usize| {
+        let mut bytes = head.clone();
+        bytes[100..100 + changed].iter_mut().for_each(|b| *b ^= 0xff);
+        bytes.extend_from_slice(b"the file system that follows");
+        std::fs::write(&image, bytes).expect("an image");
+    };
+    for (changed, passes) in [(0, true), (16, true), (17, false), (2000, false)] {
+        write_image(changed);
+        assert_eq!(gate("same_runtime", &[&image, &runtime]), passes, "{changed} changed bytes");
+    }
+    std::fs::write(&image, &head[..4000]).expect("a short image");
+    assert!(!gate("same_runtime", &[&image, &runtime]), "an image shorter than the runtime is refused");
+    write_image(0);
+    assert!(!gate("same_runtime", &[&image, &dir.join("no-such-runtime")]), "a missing runtime is not a pass");
+    std::fs::write(&runtime, b"").expect("an empty runtime");
+    assert!(!gate("same_runtime", &[&image, &runtime]), "an empty runtime is not a pass");
+    let _ = std::fs::remove_dir_all(&dir);
+}

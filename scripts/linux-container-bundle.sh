@@ -23,8 +23,14 @@
 # (T-2.2-26); the rpm requires the matching libraries, lists the same files and has no script. Both hold `/usr/bin/wsh`,
 # byte-identical to the sidecar that was built, and the two Linux wsh resources. Then the AppImage is
 # tried with APPIMAGE_EXTRACT_AND_RUN=1 (a container has no FUSE) and its result is printed: `appimage: built` or
-# `appimage: not built, <first error line>`. It never fails the script: the AppImage is judged on the owner's
-# machines.
+# `appimage: not built, <first error line>`. A build that fails does not fail the script (unless the AppImage is
+# required, below): the AppImage is judged on the owner's machines.
+#
+# The tools that make the AppImage are pinned (packaging/appimage/pin.txt). scripts/appimage-tools.sh downloads and
+# checks them on the host, the container gets them read-only and places them in the cache of Tauri's bundler before the
+# first `tauri` call, and a mirror address on a closed port stands in for GitHub, so that nothing else can be fetched.
+# Two gates fail the script whether or not the AppImage is required: a release download in the log of the AppImage step,
+# and an AppImage that does not start with the pinned runtime.
 #
 # The image `holzwave-linux-bundle` is the image of scripts/linux-container-test.sh plus the packaging tools and
 # Node (nodejs.org, verified against the sha256 it publishes for the container's architecture). The cargo
@@ -37,8 +43,9 @@
 # checked (see scripts/engine-container.sh); nothing downloads a Zig package, and the engine of the Mac never enters the
 # container. Cargo on the Mac is needed for the check of the archives.
 #
-# Exit status: 0 when every inspection passed (the last line is "bundle-check: ok"), 1 when a build or an
-# inspection failed, 2 when a tool (Docker, npm) is missing. A missing tool is a failed gate, never a skip.
+# Exit status: 0 when every inspection passed (the last line is "bundle-check: ok"), 1 when a build, a download or
+# an inspection failed, 2 when a tool (Docker, npm, curl, sha256sum or shasum) is missing. A missing tool is a failed
+# gate, never a skip.
 
 NODE_VERSION=26.15.0
 
@@ -61,6 +68,18 @@ case "${HOLZWAVE_LINUX_ARCH:-}" in
 esac
 REQUIRE_APPIMAGE=0
 [ "${HOLZWAVE_BUNDLE_APPIMAGE:-}" = required ] && REQUIRE_APPIMAGE=1
+# The architecture of the container, which is the one of the AppImage tools.
+TOOLS_ARCH=x86_64
+if [ -z "$PLATFORM" ]; then
+    case "$(uname -m)" in
+        x86_64 | amd64) ;;
+        arm64 | aarch64) TOOLS_ARCH=aarch64 ;;
+        *)
+            echo "bundle-check: no AppImage tools are pinned for $(uname -m)" >&2
+            exit 2
+            ;;
+    esac
+fi
 BASE_IMAGE=holzwave-linux-test$SUFFIX
 IMAGE=holzwave-linux-bundle$SUFFIX
 
@@ -83,6 +102,11 @@ if ! docker info >/dev/null 2>&1; then
     echo "bundle-check: the Docker daemon does not answer: start Docker Desktop" >&2
     exit 2
 fi
+
+# The AppImage tools, checked against their pins before anything is built.
+tools="$root/target/appimage-tools/$TOOLS_ARCH"
+echo "+ sh scripts/appimage-tools.sh fetch $TOOLS_ARCH target/appimage-tools/$TOOLS_ARCH"
+sh "$here/appimage-tools.sh" fetch "$TOOLS_ARCH" "$tools" || exit $?
 
 # The base image is the one of the test script (build tools, GTK and WebKitGTK headers, rustup, Zig).
 sh "$here/linux-container-test.sh" image || {
@@ -121,20 +145,6 @@ RUN set -eu; \
     ln -s /opt/node/bin/npm /usr/local/bin/npm; \
     ln -s /opt/node/bin/npx /usr/local/bin/npx; \
     test "$(node --version)" = "v${NODE_VERSION}"
-# x86_64 only (where Docker Desktop emulates it with Rosetta): Rosetta cannot start the type-2 runtime of the
-# linuxdeploy AppImage output plugin that the Tauri bundler downloads ("Exec format error", a static-pie file), but it
-# runs what is inside the file. So the plugin is unpacked here once (the squashfs starts where the ELF runtime ends)
-# and INNER puts a one-line stand-in for the downloaded file in the bundler's cache. It is the same unpinned
-# "continuous" download the bundler would make.
-RUN set -eu; \
-    if [ "$(uname -m)" = x86_64 ]; then \
-        curl --proto '=https' --tlsv1.2 -fsSL -o /tmp/plugin.AppImage \
-            https://github.com/linuxdeploy/linuxdeploy-plugin-appimage/releases/download/continuous/linuxdeploy-plugin-appimage-x86_64.AppImage; \
-        off=$(readelf -h /tmp/plugin.AppImage | awk '/Start of section headers/{s=$5} /Size of section headers/{z=$5} /Number of section headers/{n=$5} END{print s+z*n}'); \
-        unsquashfs -o "$off" -d /opt/linuxdeploy-plugin-appimage /tmp/plugin.AppImage >/dev/null; \
-        rm /tmp/plugin.AppImage; \
-        test "$(/opt/linuxdeploy-plugin-appimage/AppRun --plugin-api-version)" = 0; \
-    fi
 DOCKERFILE
 }
 
@@ -171,6 +181,17 @@ fail() {
     exit 1
 }
 have() { printf '%s\n' "$2" | grep -q -- "$1"; }
+# The log of the AppImage step names no release download: a tool the pins do not know was not even asked for.
+downloaded_nothing() {
+    [ -r "$1" ] && ! grep -q 'releases/download/' "$1"
+}
+# The AppImage $1 starts with the runtime $2. The tool that makes it writes only a digest of 16 bytes into that part.
+same_runtime() {
+    size=$(wc -c <"$2" | tr -d '[:space:]') || return 1
+    [ "$size" -gt 0 ] && [ "$(wc -c <"$1" | tr -d '[:space:]')" -ge "$size" ] || return 1
+    differences=$(head -c "$size" "$1" | cmp -l - "$2" | wc -l | tr -d '[:space:]')
+    [ "$differences" -le 16 ]
+}
 
 cd /work/app || exit 1
 npm ci --ignore-scripts --no-audit --no-fund || fail "npm ci"
@@ -197,6 +218,19 @@ sh /work/scripts/wsh-linux.sh all || fail "building the static Linux wsh"
 # The target volume keeps the packages of earlier runs (and of earlier versions): the inspections below read the first
 # file they find, so only what this run builds may be there, or an old package without wsh is inspected and shipped.
 rm -rf /work/target/release/bundle/deb /work/target/release/bundle/rpm /work/target/release/bundle/appimage
+
+# The tools of the AppImage: only the pinned files, checked again here, in the cache where the bundler looks first.
+tools_arch=$(uname -m)
+cache=/root/.cache/tauri
+sh /work/scripts/appimage-tools.sh seed "$tools_arch" /appimage-tools "$cache" || fail "the pinned AppImage tools"
+# Bytes 8 to 10 mark a file as an AppImage, and the emulation of x86_64 does not start a file that carries the mark. The
+# bundler clears them in its copy of linuxdeploy, not in its copy of the output plugin, so the plugin is cleared here.
+plugin="$cache/linuxdeploy-plugin-appimage-$tools_arch/linuxdeploy-plugin-appimage.AppImage"
+dd if=/dev/zero of="$plugin" bs=1 count=3 seek=8 conv=notrunc status=none || fail "clearing the AppImage mark of the plugin"
+# The plugin would download the runtime of the AppImage by itself: it gets the pinned one. And GitHub is replaced by a
+# closed port, so that a tool the pins do not know cannot be fetched.
+export LDAI_RUNTIME_FILE="$cache/runtime-$tools_arch"
+export TAURI_BUNDLER_TOOLS_GITHUB_MIRROR=http://127.0.0.1:9
 
 tauri --bundles deb,rpm || fail "tauri build --bundles deb,rpm"
 
@@ -269,16 +303,13 @@ scripts=$(rpm -qp --scripts "$rpm")
 echo "-- rpm scripts: none"
 
 ls -l /out
-# ---- AppImage (a try; never a gate) ------------------------------------------------------------------------------
+# ---- AppImage (a failed build is only a result; the two gates on the tools are not) ------------------------------
 echo "== AppImage (best effort, APPIMAGE_EXTRACT_AND_RUN=1)"
-if [ -x /opt/linuxdeploy-plugin-appimage/AppRun ]; then
-    # See the Dockerfile: the stand-in for the plugin AppImage that Rosetta cannot start.
-    mkdir -p /root/.cache/tauri
-    printf '#!/bin/sh\nexec /opt/linuxdeploy-plugin-appimage/AppRun "$@"\n' >/root/.cache/tauri/linuxdeploy-plugin-appimage.AppImage
-    chmod +x /root/.cache/tauri/linuxdeploy-plugin-appimage.AppImage
-fi
 if APPIMAGE_EXTRACT_AND_RUN=1 tauri --bundles appimage >/tmp/appimage.log 2>&1; then
     image=$(ls "$bundle"/appimage/*.AppImage 2>/dev/null | head -n 1)
+    if [ -n "$image" ]; then
+        same_runtime "$image" "$LDAI_RUNTIME_FILE" || fail "the AppImage does not start with the pinned runtime"
+    fi
     if [ -n "$image" ] && cp "$image" /out/; then
         echo "appimage: built ($(basename "$image"))"
         # A note, not a gate: does the squashfs behind the ELF runtime hold usr/bin/wsh?
@@ -295,6 +326,10 @@ else
     reason=$(grep -iE 'error|failed' /tmp/appimage.log | head -n 1)
     echo "appimage: not built, ${reason:-$(tail -n 1 /tmp/appimage.log)}"
 fi
+downloaded_nothing /tmp/appimage.log || {
+    grep 'releases/download/' /tmp/appimage.log >&2
+    fail "the bundler tried to download a tool that packaging/appimage/pin.txt does not pin"
+}
 if [ "${REQUIRE_APPIMAGE:-0}" = 1 ] && ! ls /out/*.AppImage >/dev/null 2>&1; then
     fail "the AppImage was required and is missing (see above)"
 fi
@@ -327,6 +362,7 @@ COPYFILE_DISABLE=1 tar -c -C "$root" --exclude target --exclude .git --exclude n
         -v holzwave-linux-target$SUFFIX:/work/target \
         -v holzwave-linux-npm:/root/.npm \
         -v "$out":/out \
+        -v "$tools":/appimage-tools:ro \
         -e CARGO_TERM_COLOR=never \
         ${CARGO_BUILD_JOBS:+-e CARGO_BUILD_JOBS="$CARGO_BUILD_JOBS"} \
         -e REQUIRE_APPIMAGE="$REQUIRE_APPIMAGE" \
