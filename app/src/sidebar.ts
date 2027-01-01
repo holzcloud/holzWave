@@ -5,10 +5,12 @@
 // Every string goes in with `textContent`. The sidebar's fields are text fields of the page: they keep their own keys, and
 // `Escape` gives the keyboard back to the terminal. A command from the history or a widget is put on the prompt of the
 // focused pane and never run; a link is opened by the system.
+import { onActivity } from "./activity.js";
+import { afterOutput } from "./afteroutput.js";
 import { every } from "./wake.js";
 import { registerAction } from "./actions.js";
 import { aiFormShown, columnChanged, initAiSidebar, showSidebarForm } from "./aisidebar.js";
-import { call } from "./bridge.js";
+import { call, listen } from "./bridge.js";
 import { connect, connections } from "./connections.js";
 import { paneConns } from "./connstate.js";
 import { chipParts, el, setText } from "./dom.js";
@@ -217,14 +219,26 @@ function timerWidget(box: HTMLElement, def: Extract<WidgetDef, { kind: "timer" }
     setText(word, phaseWord(s));
     setText(go, s.mode === "idle" ? "Start" : s.paused !== null ? "Resume" : "Pause");
     reset.hidden = s.mode === "idle";
+    clock();
   };
   go.addEventListener("click", () => {
     const s = get();
     set(s.mode === "idle" ? start(def, Date.now()) : s.paused !== null ? resume(s, Date.now()) : pause(s, Date.now()));
   });
   reset.addEventListener("click", () => set(IDLE));
+  /** Stops the clock of this widget; there is one only while its timer runs. */
+  let ticking: (() => void) | null = null;
+  const clock = (): void => {
+    const s = get();
+    const runs = s.mode !== "idle" && s.paused === null;
+    if (runs && !ticking) ticking = every(1000, draw);
+    else if (!runs && ticking) {
+      ticking();
+      ticking = null;
+    }
+  };
   draw();
-  timers.push(every(1000, draw));
+  timers.push(() => ticking?.());
 }
 
 function listWidget(box: HTMLElement, def: Extract<WidgetDef, { kind: "list" }>): void {
@@ -246,8 +260,12 @@ function listWidget(box: HTMLElement, def: Extract<WidgetDef, { kind: "list" }>)
   }
 }
 
+/** Told of every read of the widget files, so that the next one after output is not soon. */
+let reading: () => void = () => {};
+
 async function loadWidgets(): Promise<void> {
   if (!widgetsBox) return;
+  reading();
   let raw: unknown = null;
   try {
     raw = await call<unknown>("widgets_list");
@@ -343,10 +361,16 @@ export async function initSidebar(): Promise<void> {
     info.append(button);
   }
   registerAction({ id: "sidebar.toggle", title: "Show or hide the sidebar", run: toggleSidebar });
-  // The widget files are read again now and then (a hand edit shows up).
-  every(10_000, () => {
+  // The widget files are read again when something may have changed them: a sync run, output in a pane (a hand edit in an
+  // editor there), or the window coming back. Nothing reads them on a clock.
+  const again = (): void => {
     if (shown && !aiFormShown()) void loadWidgets();
+  };
+  reading = afterOutput(30_000, again);
+  onActivity((now) => {
+    if (now.active) again();
   });
+  void listen<null>("sync-changed", again);
   if (remembered()) setSidebar(true);
 }
 

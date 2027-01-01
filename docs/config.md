@@ -1388,8 +1388,9 @@ An item has either a one-line `command` (put on the prompt, never run) or an `ht
 at most 24 widgets are shown, at most 64 files are read (in name order), a file is at most 64 KiB. A file that is not valid is left out and the sidebar shows why.
 `widget_notes.json` holds the texts of the note widgets (at most 64 KiB each). A notes file that is damaged, cannot be
 read or holds an entry that is not a note is moved to `widget_notes.json.bad` before a note is saved over it. Both are synced; a downloaded one is
-applied right after the run that downloaded it, and the sidebar shows it at its next refresh (every 10 seconds while it is
-open).
+applied right after the run that downloaded it, and the sidebar shows it right after that run. A file that was edited by
+hand shows when the window comes to the front, when the sidebar is opened, or after a pane had output (at most once in
+30 seconds).
 
 The files are described by [widget.schema.json](widget.schema.json), a JSON Schema (draft 2020-12) that an editor with a JSON
 Schema setting can map to `widgets/*.json` for completion and checks (in Visual Studio Code, add an entry with the file

@@ -6,7 +6,8 @@
 // `textContent`. It decides nothing about a context and builds no name, argument or program: a choice is a key of a list the
 // core sent, and the reach of a choice (a pane, or the pick that new blocks start from) is read from the core's lists. The
 // status line and the pane headers read the same answer, so the three places cannot disagree.
-import { every } from "./wake.js";
+import { onActivity } from "./activity.js";
+import { afterOutput } from "./afteroutput.js";
 import { registerAction } from "./actions.js";
 import { call } from "./bridge.js";
 import { paneBlocks } from "./blockstate.js";
@@ -122,6 +123,7 @@ async function ask(refresh: boolean): Promise<void> {
     return;
   }
   inflight = true;
+  asking();
   const pane = state.view?.focus ?? null;
   try {
     const next = readContext(await call<unknown>("integration_context", { pane, refresh }));
@@ -144,8 +146,10 @@ async function ask(refresh: boolean): Promise<void> {
 
 /** A burst of changes (an event, a focus change) makes one ask. */
 const DEBOUNCE_MS = 250;
-/** While the window is visible the page asks now and then, so a change made outside holzWave shows up. */
-const TICK_MS = 30_000;
+/** A change made outside holzWave shows up after output in a pane, at most this often, and on focus. */
+const AFTER_OUTPUT_MS = 30_000;
+/** Told of every ask, so that the next one after output is not soon. */
+let asking: () => void = () => {};
 
 let timer: ReturnType<typeof setTimeout> | undefined;
 /** Something changed while the window was hidden: it asks once when it can be seen again. */
@@ -659,8 +663,9 @@ export function initIntegrationContext(handed: ContextDeps): void {
   onHint((h) => {
     if (h.kind === "context" || h.kind === "tools" || h.kind === "held" || h.gap) schedule();
   });
-  every(TICK_MS, () => {
-    if (visible()) schedule(0);
+  asking = afterOutput(AFTER_OUTPUT_MS, () => schedule(0));
+  onActivity((now) => {
+    if (now.active) schedule(0);
   });
   document.addEventListener("visibilitychange", () => {
     if (visible() && owed) {

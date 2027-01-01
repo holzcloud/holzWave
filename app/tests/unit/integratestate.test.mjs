@@ -6,7 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  CAPS, MEMBERS, PICK_VERBS, ageWords, clearIntegrationContext, contextText, cutCell, entryId, entryTitle, integrationContextText, integrationProduction,
+  CAPS, MEMBERS, PICK_VERBS, ageChangesIn, ageWords, clearIntegrationContext, contextText, cutCell, entryId, entryTitle, integrationContextText, integrationProduction,
   nextSelection, pickerEntries, readFault, readLaunchAnswer, readRunAnswer, readTools, readView, refreshDue, setIntegrationContext,
   stateWords, terminalVerbs, viewVerbs,
 } from "../../dist/integratestate.js";
@@ -365,4 +365,13 @@ test("the terminal verbs are the read and exec verbs that open a terminal and ne
   };
   assert.deepEqual(terminalVerbs(tool).map((v) => v.id), ["shell", "dashboard", "login"]);
   assert.deepEqual(viewVerbs(tool).map((v) => v.id), ["pods"]);
+});
+
+test("the next change of the age words is where the words next differ", () => {
+  for (const age of [0, 1.5, 4.9, 5, 30.25, 59.5, 60, 61, 119.9, 3599, 3600, 3700, 86_399, 86_400, 200_000]) {
+    const wait = ageChangesIn(age);
+    assert.ok(wait > 0, `${age}: ${wait}`);
+    assert.equal(ageWords(age + wait - 0.001), ageWords(age), `${age}: not before`);
+    assert.notEqual(ageWords(age + wait), ageWords(age), `${age}: then`);
+  }
 });

@@ -5,7 +5,7 @@
 // drawn from `state.view` and the pane titles; the elements are keyed by position and updated in place, and every
 // name from the core is put in with `textContent`, never parsed as markup. The bar's free space drags the window.
 // Every chip and tab has a × beside it that asks before it closes (confirm.ts).
-import { every } from "./wake.js";
+import { at } from "./wake.js";
 import { registerAction } from "./actions.js";
 import { type Marking, attention } from "./attentionstate.js";
 import { call } from "./bridge.js";
@@ -356,10 +356,26 @@ newTab.addEventListener("click", () => {
 
 // ---- the clock, the host name and the platform ---------------------------------------------------------------
 
-const CLOCK_MS = 30_000;
+/** While a cursor blinks its draws keep the clock; otherwise one timer waits for the next full minute. */
+let blinks = false;
+let minute: { rearm(): void } | null = null;
+let shownMinute = -1;
 
 function tick(): void {
+  shownMinute = Math.floor(Date.now() / 60_000);
   setText(clock, clockText(new Date()));
+}
+
+/** Called with every draw: the clock moves when the minute did. */
+export function showClock(): void {
+  if (Math.floor(Date.now() / 60_000) !== shownMinute) tick();
+}
+
+/** The blink started or stopped (scene.ts). */
+export function clockFollowsBlink(on: boolean): void {
+  if (blinks === on) return;
+  blinks = on;
+  minute?.rearm();
 }
 
 /** A string field of the `app_info` answer, cut to `max` characters; anything else is the empty string. */
@@ -419,7 +435,7 @@ export async function initChrome(): Promise<void> {
     input: focusInput,
   });
   tick();
-  every(CLOCK_MS, tick);
+  minute = at(() => (blinks ? null : 60_000 - (Date.now() % 60_000)), tick);
   await Promise.all([
     loadStyles("./chrome.css").catch(() => {
       // the page stays usable without its chrome styles; the layout tests would notice

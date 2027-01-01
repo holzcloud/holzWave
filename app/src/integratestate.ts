@@ -785,6 +785,14 @@ export function ageWords(seconds: number): string {
   return `Updated ${Math.floor(s / 86400)} d ago`;
 }
 
+/** Seconds until [`ageWords`] says something else about an age of `seconds`. */
+export function ageChangesIn(seconds: number): number {
+  const s = Number.isFinite(seconds) ? Math.max(0, seconds) : 0;
+  if (s < 5) return 5 - s;
+  const step = s < 60 ? 1 : s < 3600 ? 60 : s < 86400 ? 3600 : 86400;
+  return step - (s % step);
+}
+
 /**
  * Whether a view that reads again by itself is due: its verb has an interval, the interval has passed since the last
  * start, the window is visible, the block is shown, no request of this block is on the way, and the block is alive.

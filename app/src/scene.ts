@@ -10,7 +10,7 @@ import { activity, onActivity } from "./activity.js";
 import { every } from "./wake.js";
 import { backend, call, listen } from "./bridge.js";
 import { Canvas2DRenderer } from "./canvas2d.js";
-import { AUTO_TAB, renderBar } from "./chrome.js";
+import { AUTO_TAB, clockFollowsBlink, renderBar, showClock } from "./chrome.js";
 import { BOLD, ITALIC, Metrics, Renderer, font, getFontPx } from "./frame.js";
 import type { Frame, PaneFx } from "./frame.js";
 import { RateMeter, applyFrame, decorationSignature, forgetPane, leavePane, toRenderFrame } from "./frames.js";
@@ -606,6 +606,7 @@ function syncBlink(): void {
     }
   }
   state.blink.running = blinkTimer !== null;
+  clockFollowsBlink(state.blink.running);
 }
 
 /** Output or a key: show the cursor and start the phase over, so it never vanishes under the typist. */
@@ -699,6 +700,7 @@ function draw(): void {
   pending = false;
   const view = state.view;
   if (!view || !renderer) return;
+  showClock();
   const t0 = performance.now();
   const partial = !whole && renderer.beginPartial();
   const wanted = partial ? new Set(only) : null;

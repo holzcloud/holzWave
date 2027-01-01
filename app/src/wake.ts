@@ -10,30 +10,27 @@ export function wakeCount(): number {
   return count;
 }
 
-interface Periodic {
-  ms: number;
-  run: () => void;
+interface Timed {
+  /** Start the timer; nothing when there is nothing to wait for. */
+  arm(): void;
+  disarm(): void;
+  /** Run it once, counted. */
+  fire(): void;
   /** A flow the person started and is waiting for: it goes on while the window is not in front. */
   waiting: boolean;
-  timer: ReturnType<typeof setInterval> | null;
 }
 
-const periodics = new Set<Periodic>();
+const timed = new Set<Timed>();
 /** Whether the window is visible and in focus, as `activity.ts` says. */
 let active = true;
 
-function fire(p: Periodic): void {
-  count += 1;
-  p.run();
-}
-
-function arm(p: Periodic): void {
-  p.timer = setInterval(() => fire(p), p.ms);
-}
-
-function disarm(p: Periodic): void {
-  if (p.timer !== null) clearInterval(p.timer);
-  p.timer = null;
+function start(t: Timed): () => void {
+  timed.add(t);
+  if (active || t.waiting) t.arm();
+  return () => {
+    timed.delete(t);
+    t.disarm();
+  };
 }
 
 /**
@@ -42,12 +39,57 @@ function disarm(p: Periodic): void {
  * approved in a browser, an unlock): it runs on whatever the window does, until it is stopped.
  */
 export function every(ms: number, run: () => void, { waiting = false } = {}): () => void {
-  const p: Periodic = { ms, run, waiting, timer: null };
-  periodics.add(p);
-  if (active || waiting) arm(p);
-  return () => {
-    periodics.delete(p);
-    disarm(p);
+  let timer: ReturnType<typeof setInterval> | null = null;
+  const fire = (): void => {
+    count += 1;
+    run();
+  };
+  return start({
+    waiting,
+    fire,
+    arm: () => {
+      timer = setInterval(fire, ms);
+    },
+    disarm: () => {
+      if (timer !== null) clearInterval(timer);
+      timer = null;
+    },
+  });
+}
+
+/**
+ * For what is due at a moment and not on an interval: run `run` after the milliseconds `next` answers, then ask again;
+ * `null` waits for nothing until `rearm`. It follows the window like [`every`].
+ */
+export function at(next: () => number | null, run: () => void): { rearm(): void; stop(): void } {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let stopped = false;
+  const disarm = (): void => {
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+  };
+  const arm = (): void => {
+    disarm();
+    if (stopped || !active) return;
+    const wait = next();
+    if (wait === null) return;
+    timer = setTimeout(() => {
+      timer = null;
+      fire();
+      arm();
+    }, wait);
+  };
+  const fire = (): void => {
+    count += 1;
+    run();
+  };
+  const stop = start({ waiting: false, fire, arm, disarm });
+  return {
+    rearm: arm,
+    stop: () => {
+      stopped = true;
+      stop();
+    },
   };
 }
 
@@ -55,13 +97,14 @@ export function every(ms: number, run: () => void, { waiting = false } = {}): ()
 export function setActive(on: boolean): void {
   if (on === active) return;
   active = on;
-  // A copy: a callback may start or stop a timer, and one made now is armed by `every` itself.
-  for (const p of [...periodics]) {
-    if (p.waiting || !periodics.has(p)) continue;
-    if (!on) disarm(p);
+  // A copy: a callback may start or stop a timer, and one made now is armed by `start` itself.
+  for (const t of [...timed]) {
+    if (t.waiting || !timed.has(t)) continue;
+    if (!on) t.disarm();
     else {
-      arm(p);
-      fire(p);
+      t.fire();
+      // The callback may have stopped it.
+      if (timed.has(t)) t.arm();
     }
   }
 }

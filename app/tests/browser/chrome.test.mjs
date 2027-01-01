@@ -250,7 +250,7 @@ async function clockCase(page, url) {
   await open(page, url);
   assert.deepEqual(await texts(page, "#bar .clock"), ["10:15"]);
   await page.clock.fastForward(30_000);
-  assert.deepEqual(await texts(page, "#bar .clock"), ["10:16"], "the clock updates every 30 seconds");
+  assert.deepEqual(await texts(page, "#bar .clock"), ["10:16"], "the clock moves at the full minute");
   await page.clock.fastForward(30_000);
   assert.deepEqual(await texts(page, "#bar .clock"), ["10:16"]);
   await page.clock.fastForward(60_000);

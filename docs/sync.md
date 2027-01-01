@@ -110,7 +110,7 @@ you typed it, so enter it again on another one). The three AI settings (`ai_loca
 - **What is applied at once:** after every run the app moves into place what it does not own: the themes, the widgets
   and the texts of the note widgets (`themes/*.json`, `widgets/*.json`, `widget_notes.json`). A theme is announced to
   every window, so the theme list shows it and a selected theme that was replaced is drawn again in the panes; a widget
-  or a note shows on the sidebar at its next refresh (every 10 seconds while the sidebar is open). A note save and the
+  or a note shows on the sidebar right after the run (or when the sidebar is next opened). A note save and the
   replacement of `widget_notes.json` never run together, so a note typed during a download is not lost to a
   half-replaced file. Connection secrets also apply at once.
 - **What waits for a start:** `layout.json`, `settings.json`, `connections.json` and `integrations.json` stay in `sync-incoming/` and are

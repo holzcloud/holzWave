@@ -718,8 +718,9 @@ hidden at first and remembers whether it was shown. Every row and button of the 
     button that is left. A refusal is the core's sentence in the line under the section, and the path stays. A tool found by
     the normal search has no such button.
   - **Asking.** The page asks the core for the rows when it starts, when the core says that a selection, the tools or a held
-    pane changed, when the focus or the layout changes, on `↻` and every 30 seconds while the window is visible; a window that
-    is hidden asks nothing, and nothing asks from a draw. If the core cannot be reached the last rows stay, dimmed.
+    pane changed, when the focus or the layout changes, on `↻`, when the window comes to the front, and after a pane had
+    output, at most once in 30 seconds. A window where nothing happens asks nothing, a window that is hidden asks nothing,
+    and nothing asks from a draw. If the core cannot be reached the last rows stay, dimmed.
 
 The **status line** shows the same fact in two segments, drawn only when the core has a value: `⎈ prod-eu/payments` for
 Kubernetes and `az holz-prod` for Azure. The value is the one the section shows for the focused pane, so the two cannot

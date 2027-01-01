@@ -91,6 +91,7 @@ export default async function ({ page, url, errors }) {
   }
 
   await nothingRunsCase(page, url);
+  await focusedCase(page, url);
   await signInCase(page, url);
   assert.deepEqual(errors, [], "the page reported errors");
 }
@@ -116,8 +117,8 @@ const counts = (page) =>
     return of;
   });
 /**
- * Let time pass. In the browser build the server says at least every 30 s that the session is alive (webtransport.ts
- * `SILENCE_MS`), which the stand-in does not do by itself.
+ * Let time pass. In the browser build the server says every 30 s by default that the session is alive, which the stand-in
+ * does not do by itself; without it the page would ask the stand-in for a sign of life (webtransport.ts `PROBE_MS`).
  */
 async function pass(page, ms) {
   for (let left = ms; left > 0; left -= 30_000) {
@@ -161,7 +162,7 @@ async function nothingRunsCase(page, url) {
     woke = await wakes(page);
     const already = await fired(page);
     await pass(page, 600_000);
-    // The one timer the browser build keeps is the watchdog of its socket, which looks at most once a minute.
+    // The one timer the browser build keeps is the watchdog of its socket, which looks about once a minute.
     const late = (await fired(page)) - already;
     assert.ok(late <= (currentBackend() === "ws" ? 10 : 0), `${late} timers or frames fired in ten minutes ${name}`);
     assert.deepEqual({ wakes: (await wakes(page)) - woke, calls: await counts(page) }, { wakes: 0, calls: before }, `ten minutes ${name}`);
@@ -171,6 +172,101 @@ async function nothingRunsCase(page, url) {
       assert.equal(after[cmd] - before[cmd], 1, `${cmd} once when back from ${name}`);
     }
   }
+}
+
+const clockShown = (page) =>
+  page.evaluate(() => ({ shown: document.querySelector(".clock").textContent, minute: String(new Date().getMinutes()).padStart(2, "0") }));
+
+/** Ten minutes in front with nothing happening: the blink and nothing else; without a blink the clock and nothing else. */
+async function focusedCase(page, url) {
+  await page.addInitScript(() => {
+    window.__MOCK__.on("pane_blocks", () => []);
+    window.__MOCK__.on("integration_context", () => ({ panes: [], rows: [] }));
+  });
+  await page.goto(`${url}index.html?renderer=canvas`);
+  await page.waitForSelector(".divider");
+  await page.waitForSelector(".sb-clock");
+  await page.evaluate(async () => {
+    window.__state = (await import(new URL("state.js", location.href).href)).state;
+  });
+  await setWindow(page, true, false);
+  const ws = currentBackend() === "ws";
+  let seq = 0;
+  const output = async (blinks) => {
+    seq += 1;
+    for (const pane of [1, 2, 3]) await emit(page, "frame", { ...frame(pane, seq), cursor: { x: 3, y: 1, style: "block", blink: blinks } });
+  };
+  /** The clock is right one second after each of the next two full minutes. */
+  const minutes = async (what) => {
+    for (let i = 0; i < 2; i++) {
+      const toNext = await page.evaluate(() => 60_000 - (Date.now() % 60_000));
+      await pass(page, toNext + 1000);
+      const { shown, minute } = await clockShown(page);
+      assert.ok(shown.includes(`:${minute}`), `${what}: the clock says ${shown} a second after minute ${minute}`);
+    }
+  };
+
+  await output(true);
+  await pass(page, 40_000);
+  let before = await counts(page);
+  let woke = await wakes(page);
+  let already = await fired(page);
+  await pass(page, 600_000);
+  const steps = (await wakes(page)) - woke;
+  assert.ok(Math.abs(steps - 600_000 / 530) <= 2, `${steps} wake-ups of the module in ten minutes, the blink alone makes ${Math.floor(600_000 / 530)}`);
+  // A blink is its timer and the one frame it draws.
+  const firings = (await fired(page)) - already;
+  assert.ok(firings <= 2 * steps + (ws ? 12 : 2), `${firings} firings for ${steps} blink steps`);
+  assert.deepEqual(await counts(page), before, "no call to the core");
+  await minutes("blinking");
+
+  await output(false);
+  await pass(page, 40_000);
+  assert.equal((await blink(page)).running, false);
+  before = await counts(page);
+  already = await fired(page);
+  await pass(page, 600_000);
+  const quiet = (await fired(page)) - already;
+  assert.ok(quiet <= (ws ? 21 : 11), `${quiet} firings in ten minutes without a blink`);
+  assert.deepEqual(await counts(page), before, "no call to the core");
+  await minutes("standing");
+
+  // Output: the Context section and the widget files are read once, and again no sooner than 30 seconds later.
+  const asked = async () => {
+    const now = await counts(page);
+    return [now.integration_context ?? 0, now.widgets_list ?? 0];
+  };
+  const plus = (a, n) => a.map((v) => v + n);
+  let at = await asked();
+  await output(false);
+  await pass(page, 1000);
+  assert.deepEqual(await asked(), plus(at, 1), "read after output");
+  await output(false);
+  await pass(page, 27_000);
+  assert.deepEqual(await asked(), plus(at, 1), "not again within 30 s");
+  await pass(page, 4000);
+  assert.deepEqual(await asked(), plus(at, 2), "and once after them");
+  await pass(page, 60_000);
+  assert.deepEqual(await asked(), plus(at, 2), "nothing happens, nothing is read");
+  at = await asked();
+  await setWindow(page, false, false);
+  await setWindow(page, true, false);
+  await pass(page, 1000);
+  assert.deepEqual(await asked(), plus(at, 1), "read on focus");
+  at = await asked();
+  await emit(page, "sync-changed", null);
+  await pass(page, 1000);
+  assert.equal((await asked())[1], at[1] + 1, "the widget files are read after a sync run");
+
+  // A timer widget ticks while it runs, and only then.
+  woke = await wakes(page);
+  await page.getByRole("button", { name: "Start" }).click();
+  await pass(page, 10_000);
+  assert.ok((await wakes(page)) - woke >= 10, "a running timer ticks each second");
+  await page.getByRole("button", { name: "Pause" }).click();
+  woke = await wakes(page);
+  await pass(page, 10_000);
+  assert.ok((await wakes(page)) - woke <= 1, "a paused one does not");
 }
 
 /** A wait the person started goes on while the window is not in front, and ends with its dialog. */

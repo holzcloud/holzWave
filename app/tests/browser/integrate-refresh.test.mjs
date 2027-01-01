@@ -38,20 +38,19 @@ export default async function ({ page, url, errors }) {
   await page.evaluate(() => {
     document.querySelector(".block-integration").style.display = "none";
   });
+  await page.waitForTimeout(200); // real time: the browser notices what is on screen between two rendered frames
   await page.clock.runFor(60000);
   assert.equal(await started(page), 4, "no read while the block is not shown");
-  await page.evaluate(() => {
-    document.querySelector(".block-integration").style.display = "";
-  });
 
-  // A slow answer is never asked twice: the next read starts after it ended.
+  // A slow answer is never asked twice: the next read starts after it ended. Shown again, the block reads what is due at
+  // once (when the browser says it is on screen, which needs no time of the page's clock).
   await page.evaluate(() => {
     window.__IG__.delay = 25000;
     window.__IG__.maxInflight = 0;
+    document.querySelector(".block-integration").style.display = "";
   });
-  await page.clock.runFor(2000);
+  await page.waitForFunction(() => window.__IG__.started === 5);
   const slow = await started(page);
-  assert.equal(slow, 5);
   await page.clock.runFor(20000);
   assert.equal(await started(page), slow, "still waiting for the first slow answer");
   await page.clock.runFor(20000);
@@ -76,6 +75,7 @@ export default async function ({ page, url, errors }) {
   await page.evaluate(
     (layout) => {
       window.__IG__.blocks = [];
+      window.__MOCK__.setView(layout); // a browser page that connects again asks for the layout
       window.__MOCK__.emit("layout", layout);
     },
     { ...LAYOUT, panes: [[1, { x: 0, y: 0, w: 1, h: 1 }]], dividers: [], tabs: [{ title: "pods", active: true, focus: 1, panes: 1 }], workspaces: [{ name: "main", active: true, panes: 1 }] },

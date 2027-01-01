@@ -4,7 +4,7 @@
 // Talos, Azure, GAM) as a table, a list of values or a text. The core runs the tool and cleans what it printed; this
 // module asks for a view, draws the model it gets with `textContent` (integrateview.ts) and says what it is doing in
 // words. It builds no name, no argument list and no program: it sends the facts the core listed.
-import { every } from "./wake.js";
+import { at } from "./wake.js";
 import { registerAction, unregisterAction } from "./actions.js";
 import { call } from "./bridge.js";
 import { el, loadStyles, setAttr, setText } from "./dom.js";
@@ -12,7 +12,7 @@ import type { BlockInfo } from "./blockstate.js";
 import type { Instance } from "./blocks.js";
 import { focusInput } from "./keyboard.js";
 import {
-  ageWords, clearIntegrationContext, contextText, entryId, entryTitle, localVerbFor, nextSelection, readFault, readLaunchAnswer,
+  ageChangesIn, ageWords, clearIntegrationContext, contextText, entryId, entryTitle, localVerbFor, nextSelection, readFault, readLaunchAnswer,
   readRunAnswer, refreshDue, setIntegrationContext, setPaneSelection, stateWords, terminalVerbs, viewVerbs,
 } from "./integratestate.js";
 import type { Fault, RowAction, Sel, SelectKind, ToolEntry, ToolId, ViewModel } from "./integratestate.js";
@@ -231,7 +231,10 @@ export function integrationBlock(info: BlockInfo, root: HTMLElement, deps: Deps)
     });
   };
 
+  /** Armed for the next change of the age words or the next read of its own; made below. */
+  let timer: { rearm(): void; stop(): void } | null = null;
   const draw = (): void => {
+    timer?.rearm();
     const keep = focusedAction();
     drawBar();
     if (unusable()) {
@@ -523,15 +526,30 @@ export function integrationBlock(info: BlockInfo, root: HTMLElement, deps: Deps)
 
   const interval = (): number | null => toolOf(current.source)?.verbs.find((v) => v.id === current.path)?.refresh_secs ?? null;
 
-  const stopTimer = every(1000, () => {
+  const due = (): boolean =>
+    refreshDue({ secs: interval(), last: lastStart, now: Date.now(), hidden: document.hidden, shown: root.offsetParent !== null, busy, alive }) && !unusable();
+  const tick = (): void => {
     if (!alive) return;
     if (phase === "ready" && fault === null && refusal === null) setText(status, ageWords((Date.now() - received) / 1000));
     // Only a block that is on screen, in a visible window, with no request of its own on the way, reads by itself.
-    const due = refreshDue({
-      secs: interval(), last: lastStart, now: Date.now(), hidden: document.hidden, shown: root.offsetParent !== null, busy, alive,
-    });
-    if (due && !unusable()) void run();
+    if (due()) void run();
+  };
+  /** Milliseconds until the age says something else or a read is due, whichever is first; null when neither can happen. */
+  const next = (): number | null => {
+    if (!alive || root.offsetParent === null) return null;
+    let wait = Infinity;
+    if (phase === "ready" && fault === null && refusal === null) wait = ageChangesIn((Date.now() - received) / 1000) * 1000;
+    const secs = interval();
+    if (secs !== null && secs > 0 && !busy && !unusable()) wait = Math.min(wait, lastStart + secs * 1000 - Date.now());
+    return Number.isFinite(wait) ? Math.max(50, Math.ceil(wait)) : null;
+  };
+  timer = at(next, tick);
+  // A block that comes on screen (its tab is chosen) shows its age now and arms itself again.
+  const seen = new IntersectionObserver(() => {
+    tick();
+    timer?.rearm();
   });
+  seen.observe(root);
 
   const hint = (h: Hint): void => {
     if (!alive) return;
@@ -595,7 +613,8 @@ export function integrationBlock(info: BlockInfo, root: HTMLElement, deps: Deps)
     },
     dispose() {
       alive = false;
-      stopTimer();
+      timer?.stop();
+      seen.disconnect();
       unhint();
       closePicker("none");
       untools();

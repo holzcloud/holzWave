@@ -4,7 +4,7 @@
 import test from "node:test";
 import { readdirSync, readFileSync } from "node:fs";
 import assert from "node:assert/strict";
-import { after, every, setActive, singleFlight, wakeCount } from "../../dist/wake.js";
+import { after, at, every, setActive, singleFlight, wakeCount } from "../../dist/wake.js";
 
 test("a callback run by a timer is counted, a stopped timer is not", (t) => {
   t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
@@ -82,4 +82,35 @@ test("no page module but wake.ts runs a periodic timer of its own", () => {
   const src = new URL("../../src/", import.meta.url);
   const own = readdirSync(src).filter((name) => name.endsWith(".ts") && readFileSync(new URL(name, src), "utf8").includes("setInterval("));
   assert.deepEqual(own, ["wake.ts"]);
+});
+
+test("a one-shot that is armed again waits what it is told, stops on null and follows the window", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let ran = 0;
+  let wait = 100;
+  const timer = at(() => wait, () => (ran += 1));
+  t.mock.timers.tick(100);
+  t.mock.timers.tick(100);
+  assert.equal(ran, 2, "armed again after each run");
+  wait = null;
+  t.mock.timers.tick(100);
+  assert.equal(ran, 3, "what was armed still runs");
+  const woke = wakeCount();
+  t.mock.timers.tick(1000);
+  assert.deepEqual([ran, wakeCount()], [3, woke], "and nothing is armed for never");
+  wait = 50;
+  timer.rearm();
+  t.mock.timers.tick(50);
+  assert.equal(ran, 4);
+  setActive(false);
+  t.mock.timers.tick(1000);
+  assert.equal(ran, 4, "not while the window is not in front");
+  setActive(true);
+  assert.equal(ran, 5, "once on return");
+  t.mock.timers.tick(50);
+  assert.equal(ran, 6);
+  timer.stop();
+  timer.rearm();
+  t.mock.timers.tick(1000);
+  assert.equal(ran, 6, "a stopped one stays stopped");
 });
