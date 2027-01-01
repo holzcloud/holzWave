@@ -1900,6 +1900,8 @@
       "pane": 3
     },
     "drag-end": null,
+    "sync-changed": null,
+    "connections-changed": null,
     "drag-hover": [
       {
         "kind": "pane",

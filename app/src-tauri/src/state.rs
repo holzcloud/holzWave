@@ -619,6 +619,8 @@ mod protocol {
                     to_value(&Out::DragHover { kind: DropKind::Tab, pane: 4, x: 40.0, y: 12.0 }),
                 ],
                 "drag-end": payload(8),
+                "sync-changed": to_value(&Out::SyncChanged),
+                "connections-changed": to_value(&Out::ConnectionsChanged),
                 "ai": payload(9),
                 "ai-ask": payload(10),
                 "history-open": payload(11),

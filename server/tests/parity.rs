@@ -796,6 +796,9 @@ async fn provoke_events(probed: &Probed) -> Provoked {
     line.ok("integration_tools", &json!({})).await;
     line.ok("integration_context", &json!({"refresh": false})).await;
     line.ok("rename_pane", &json!({"pane": pane, "name": "renamed"})).await;
+    // A saved connection changes what `pane_connections` answers, which is announced to the page.
+    let profile = json!({"id": "box", "name": "Box", "kind": "ssh", "host": "example.invalid", "user": "me", "auth": "agent"});
+    line.ok("connection_save", &json!({"profile": profile, "secret": {"kind": "keep"}})).await;
     let program = "printf '\\033]0;hw-title\\007'; printf '\\033]7;file://localhost/tmp\\007'; printf '\\033]133;D;3\\007'; printf '\\007'; echo hw-printed\r";
     line.ok("text", &json!({"pane": pane, "text": program})).await;
     let shown = line.until(Duration::from_secs(15), |events| {
@@ -833,7 +836,7 @@ async fn events_every_name_seen_is_in_the_golden_or_is_one_of_the_three_of_the_w
     let seen: BTreeSet<String> = provoked.line.events.iter().filter_map(|e| e["event"].as_str()).map(str::to_owned).collect();
     let unknown: Vec<&String> = seen.iter().filter(|n| !accepted.contains(*n)).collect();
     assert!(unknown.is_empty(), "events the desktop does not have: {unknown:?}");
-    for must in ["frame", "layout", "hw-session"] {
+    for must in ["frame", "layout", "hw-session", "connections-changed"] {
         assert!(seen.contains(must), "{must} was not seen");
     }
     let listed = golden_at("events.names").and_then(Value::as_array).expect("the golden lists the names");
@@ -922,6 +925,7 @@ async fn events_the_names_that_were_not_provoked_are_listed_with_the_reason() {
         ("login-prompt-end", "a login prompt of a remote shell"),
         ("host-key-prompt", "a first contact with an SSH host"),
         ("host-key-prompt-end", "a first contact with an SSH host"),
+        ("sync-changed", "a sync that is set up, which needs a target"),
         ("names", "the golden lists the names; it is not an event"),
     ]);
     let mut missing = Vec::new();
