@@ -15,9 +15,11 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
-use interprocess::local_socket::traits::{RecvHalf as _, Stream as _};
+#[cfg(not(windows))]
+use interprocess::local_socket::traits::RecvHalf as _;
+use interprocess::local_socket::traits::Stream as _;
 use interprocess::local_socket::{RecvHalf, SendHalf};
 use serde::{Deserialize, Serialize};
 
@@ -40,8 +42,9 @@ const HANDLER_FAILED: &str = "holzWave failed while answering";
 const INPUT_LATE: &str = "the input did not arrive in time";
 const INPUT_EXTRA: &str = "unexpected data after the input";
 const OUTPUT_LIMIT: &str = "the answer is longer than the limit";
-/// How often the watcher looks whether the handler has returned.
-const WATCH_POLL: Duration = Duration::from_millis(200);
+/// How often the watcher looks whether the handler has returned. On Windows the wait for the pipe has a shorter step.
+#[cfg(not(windows))]
+const WATCH_POLL: std::time::Duration = std::time::Duration::from_millis(200);
 /// The members of an `ai` request.
 const AI_MEMBERS: [&str; 5] = ["token", "pane", "cmd", "prompt", "stdin_bytes"];
 
@@ -227,10 +230,21 @@ impl<W: Write> Sink for WireSink<'_, W> {
 }
 
 /// Watch the receive half while the handler runs: the client must send nothing after the body, so end of file, any byte or
-/// an error means it left. Ends when the handler has returned.
+/// an error means it left. Ends when the handler has returned (`done`), also when the client stays connected and silent.
 fn watch(mut reader: BufReader<RecvHalf>, gone: &Gone, done: &AtomicBool) {
+    // The read below ends every `WATCH_POLL`, so that `done` is seen.
+    #[cfg(not(windows))]
+    let _ = reader.get_ref().set_timeout(Some(WATCH_POLL));
     let mut byte = [0u8; 64];
     loop {
+        // A read of a pipe does not end by itself: it comes only after the pipe said that it has something to tell. When the
+        // pipe cannot be asked, the read says what is wrong with it.
+        #[cfg(windows)]
+        if let Ok(crate::winpipe::Waited::Stopped) =
+            crate::winpipe::wait_for_data(reader.get_ref(), None, &|| done.load(Ordering::SeqCst))
+        {
+            return;
+        }
         match reader.read(&mut byte) {
             Ok(_) => {
                 if !done.load(Ordering::SeqCst) {
@@ -289,9 +303,6 @@ pub(crate) fn serve(
     };
     let gone = Arc::new(Gone::new());
     let done = Arc::new(AtomicBool::new(false));
-    // The watcher polls: its read times out every 200 ms so that it sees `done` (the result is ignored; named pipes have no
-    // timeouts and there the watcher ends when the client closes, which it does as soon as it has read `end`).
-    let _ = reader.get_ref().set_timeout(Some(WATCH_POLL));
     let watcher = {
         let (gone, done) = (gone.clone(), done.clone());
         thread::Builder::new().name("holzwave-ipc-watch".into()).spawn(move || watch(reader, &gone, &done))
@@ -313,6 +324,7 @@ pub(crate) fn serve(
         Err(_) => end(&mut send, false, HANDLER_FAILED),
     }
     drop(slot);
+    // Soon over: the watcher sees `done` within one step of its wait.
     let _ = watcher.join();
 }
 
@@ -397,6 +409,7 @@ mod tests {
     use super::*;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
 
     #[test]
     fn gone_runs_each_hook_once_and_never_after_finish() {

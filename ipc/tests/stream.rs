@@ -297,7 +297,6 @@ fn bytes_after_the_announced_input_refuse_the_request() {
     assert!(rig.probe.seen().is_empty(), "the handler never ran");
 }
 
-#[cfg(unix)]
 #[test]
 fn a_short_input_ends_the_stream_with_an_error_after_the_timeout() {
     let rig = rig("short", limits(1, 1, 300), Probe::quiet());
@@ -314,7 +313,6 @@ fn a_short_input_ends_the_stream_with_an_error_after_the_timeout() {
     eventually(|| ping_answered(&rig.at));
 }
 
-#[cfg(unix)]
 #[test]
 fn a_silent_connection_frees_its_slot_after_the_timeout() {
     let rig = rig("silent", limits(1, 1, 300), Probe::quiet());
@@ -323,6 +321,48 @@ fn a_silent_connection_frees_its_slot_after_the_timeout() {
     eventually(|| ping_answered(&rig.at));
     let answer = idle.value().expect("the silent connection was told");
     assert_eq!(answer["message"], "no request arrived in time");
+}
+
+#[test]
+fn eight_silent_clients_lose_their_places_and_the_next_client_is_answered() {
+    let every_place = Limits::default().clients;
+    assert_eq!(every_place, 8);
+    let rig = rig("eight", limits(every_place, 2, 600), Probe::quiet());
+    let started = Instant::now();
+    let silent: Vec<Raw> = (0..every_place).map(|_| Raw::open(&rig.at)).collect();
+    let refused = eventually(|| {
+        let ping = Request { token: TOKEN.into(), pane: None, cmd: Cmd::Ping };
+        request_at(&rig.at, &ping).ok().filter(|answer| !answer.ok)
+    });
+    assert_eq!(refused.message, "busy", "the silent clients hold every place at first");
+
+    eventually(|| ping_answered(&rig.at));
+    assert!(started.elapsed() >= Duration::from_millis(600), "a silent client is not dropped before its time");
+    for mut client in silent {
+        assert_eq!(client.value().expect("it is told")["message"], "no request arrived in time");
+    }
+}
+
+#[test]
+fn a_finished_stream_gives_its_place_back_while_its_client_stays_connected() {
+    let rig = rig("stays", limits(1, 1, 10_000), Probe::quiet());
+    let mut staying = Vec::new();
+    for _ in 0..3 {
+        // One place in all, so each of these starts only when the one before has given it back. Until then the server says
+        // that it is busy and closes, perhaps before the request is written.
+        let raw = eventually(|| {
+            let mut raw = Raw::open(&rig.at);
+            raw.send.write_all(&raw_header(TOKEN, "q", 0)).ok()?;
+            let mut line = String::new();
+            raw.reader.read_line(&mut line).ok()?;
+            line.contains("ready").then_some(raw)
+        });
+        staying.push(raw);
+        let lines = staying.last_mut().expect("the newest one").until_end();
+        assert_eq!(end_of(&lines)["ok"], true, "{lines:?}");
+    }
+    eventually(|| ping_answered(&rig.at));
+    assert_eq!(rig.probe.seen().len(), 3);
 }
 
 /// Write `bytes` one at a time, 100 ms apart, until a line arrives from the server; returns that line and how many bytes
@@ -348,7 +388,6 @@ fn trickle(mut raw: Raw, bytes: usize) -> (serde_json::Value, usize) {
     (serde_json::from_str(&line).expect("a line of JSON"), at)
 }
 
-#[cfg(unix)]
 #[test]
 fn a_request_line_sent_a_byte_at_a_time_is_dropped_after_the_timeout() {
     let r = rig("trickle", limits(8, 2, 500), Probe::quiet());
@@ -357,7 +396,6 @@ fn a_request_line_sent_a_byte_at_a_time_is_dropped_after_the_timeout() {
     assert!(at < 40, "the answer came only after the client stopped writing");
 }
 
-#[cfg(unix)]
 #[test]
 fn an_input_sent_a_byte_at_a_time_ends_the_stream_after_the_timeout() {
     let r = rig("trickle-input", limits(8, 2, 500), Probe::quiet());

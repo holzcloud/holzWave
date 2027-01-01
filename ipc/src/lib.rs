@@ -47,6 +47,17 @@
 //! 5. The client keeps its end open until `end`. Closing it earlier, or sending anything after the body, cancels the request:
 //!    the handler is told through [`Gone`] and its next write fails.
 //!
+//! # Places and time
+//!
+//! The server works on a few requests at once ([`Limits`]), and a client that says nothing must not keep a place. A request
+//! line, and after it a body, has to be there in time as a whole; sending a little now and then does not help. A stream gives
+//! its place back when its handler is done, also when the client stays connected. On a Unix socket the limits are the
+//! receive timeout of the system. A named pipe has none, so there the server asks the pipe whether something has arrived
+//! before it reads, every few milliseconds until the time is over.
+//!
+//! Writing has no limit of time: a client that does not read its answer holds its own place until it leaves, and no other.
+//! The long answers are those of the streams, and fewer streams run at once than there are places.
+//!
 //! This crate has no command that confirms, approves or decides anything on the user's behalf: those exist only as commands
 //! of the webview, because every process in a pane holds its token and the token cannot prove what a person agreed to.
 //!
@@ -67,7 +78,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use interprocess::local_socket::traits::{ListenerExt as _, RecvHalf as _, Stream as _};
+#[cfg(not(windows))]
+use interprocess::local_socket::traits::RecvHalf as _;
+use interprocess::local_socket::traits::{ListenerExt as _, Stream as _};
 use interprocess::local_socket::{GenericFilePath, GenericNamespaced, ListenerOptions, RecvHalf, Stream, ToFsName, ToNsName};
 use serde::{Deserialize, Serialize};
 
@@ -95,8 +108,7 @@ pub const MAX_STDIN: usize = 1024 * 1024;
 const MAX_CLIENTS: usize = 8;
 /// How many streams run at once. They count against [`MAX_CLIENTS`] too, so the rest stays free for the shell hooks.
 const MAX_STREAMS: usize = 2;
-/// How long a request line, and after it an input, may take to arrive before the connection is dropped. On Windows a
-/// silent client is not dropped (named pipes have no timeouts); one that sends a little at a time is.
+/// How long a request line, and after it an input, may take to arrive before the connection is dropped.
 const READ_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// What a remote pane is refused with when it asks for a command outside its scope.
@@ -367,19 +379,36 @@ fn read_bounded_line(reader: &mut impl BufRead) -> io::Result<String> {
     Ok(line)
 }
 
+/// Let the next read of `recv` end by `until`: the receive timeout of the socket is set to what is left. A time under a
+/// millisecond could mean none at all.
+#[cfg(not(windows))]
+fn allow_until(recv: &RecvHalf, until: Instant) -> io::Result<()> {
+    let left = until.saturating_duration_since(Instant::now());
+    let _ = recv.set_timeout(Some(left.max(Duration::from_millis(1))));
+    Ok(())
+}
+
+/// Let the next read of `recv` end by `until`: a read of a pipe cannot be given a time, so the wait comes before it. The
+/// server is the only reader of its end, so a read after this returns at once.
+#[cfg(windows)]
+fn allow_until(recv: &RecvHalf, until: Instant) -> io::Result<()> {
+    match winpipe::wait_for_data(recv, Some(until), &|| false)? {
+        winpipe::Waited::Data | winpipe::Waited::End => Ok(()),
+        winpipe::Waited::TimedOut | winpipe::Waited::Stopped => Err(io::ErrorKind::TimedOut.into()),
+    }
+}
+
 /// Read at most `limit` bytes through `reader`, all of them by `until`: the timeout of a receive starts again with every
-/// byte, so before each one the stream is given only what is left. Stops at the end of the stream, at `limit`, or after
+/// byte, so before each one the stream is given only what is left ([`allow_until`]). Stops at the end of the stream, at `limit`, or after
 /// the byte `stop`, which is kept; what follows it stays in `reader`. An error of kind `TimedOut` says that `until` passed.
 fn read_by(reader: &mut BufReader<RecvHalf>, limit: usize, stop: Option<u8>, until: Instant) -> io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
     while bytes.len() < limit {
         if reader.buffer().is_empty() {
-            let left = until.saturating_duration_since(Instant::now());
-            if left.is_zero() {
+            if Instant::now() >= until {
                 return Err(io::ErrorKind::TimedOut.into());
             }
-            // Named pipes have no timeouts: the result is ignored. A time under a millisecond could mean none at all.
-            let _ = reader.get_ref().set_timeout(Some(left.max(Duration::from_millis(1))));
+            allow_until(reader.get_ref(), until)?;
         }
         let available = match reader.fill_buf() {
             Ok(available) => available,
@@ -577,7 +606,7 @@ pub struct Limits {
     pub clients: usize,
     /// Streams that run at once; they are part of `clients`, so `clients - streams` slots stay for the others.
     pub streams: usize,
-    /// How long a connection may say nothing (Unix only; a named pipe has no timeouts).
+    /// How long a request line, and after it an input, may take to arrive.
     pub read_timeout: Duration,
 }
 
