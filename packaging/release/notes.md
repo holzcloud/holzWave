@@ -27,7 +27,7 @@ No release has been signed yet.
 
 - A `.sha256` file says that the download is whole. It does not say who made the file.
 - The attestation names the workflow run and the commit that built a file. Check it with `gh attestation verify <file> --repo holzcloud/holzWave`, and for the server image with `gh attestation verify oci://@IMAGE@ --repo holzcloud/holzWave`.
-- Neither check says that the code is safe. An attestation also does not say that everything the build downloaded was clean: the AppImage tools, for example, are not pinned.
+- Neither check says that the code is safe. An attestation also does not say that everything the build downloaded was clean: the Ubuntu packages that the Linux build image installs, for example, have no hash pin (the base images are pinned by digest). Up to `0.0.2` the tools that build the AppImage were downloaded without a checksum; from the release after `0.0.2` on they are checked against SHA-256 pins in the repository.
 
 @TEXT@
 

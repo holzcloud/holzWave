@@ -37,8 +37,10 @@ the repository, the workflow, the run and the commit that built the file. `gh at
 checks it; for the image, `gh attestation verify oci://ghcr.io/holzcloud/holzwave-server:<version> --repo holzcloud/holzWave`.
 
 It says that the file is the one that run produced. It does not say that the code is safe, and it does not say that everything the
-build downloaded was clean: the AppImage tools, for example, are not pinned. No key of the author stands behind it, so it
-replaces no signature: Windows and macOS do not trust a file because it has one, and a Linux package is not minisign-signed by it.
+build downloaded was clean: the Ubuntu packages that the Linux build image installs, for example, have no hash pin (the
+base images are pinned by digest). Up to `0.0.2` the tools that build the AppImage were downloaded without a checksum; from the
+release after `0.0.2` on they are checked against SHA-256 pins in the repository. No key of the author stands behind the
+attestation, so it replaces no signature: Windows and macOS do not trust a file because it has one, and a Linux package is not minisign-signed by it.
 The workflow checks the attestations of the files itself, offline, before it makes the draft; it does not check the one of the
 image, which the owner checks by hand after the run (see [the release checklist](release-checklist.md#5-read-the-draft)). On 2026-12-11 the author read
 the attestations of `0.0.1-beta4` with `gh attestation verify`: the disk image, the Windows installer and the amd64 `.deb` online,

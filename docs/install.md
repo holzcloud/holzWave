@@ -162,8 +162,10 @@ gh attestation verify oci://ghcr.io/holzcloud/holzwave-server:0.0.2 --repo holzc
 
 The release also carries `holzWave_0.0.2_attestation.jsonl`, the attestation of the files, so that a file can be checked
 against it without asking GitHub (`--bundle`). An attestation does not say that the code is safe, and not that everything the
-build downloaded was clean: the AppImage tools, for example, are not pinned. No file of any release has a signature of the author's
-own key ([signing.md](signing.md)).
+build downloaded was clean: the Ubuntu packages that the Linux build image installs, for example, have no hash pin (the
+base images are pinned by digest). Up to `0.0.2` the tools that build the AppImage were downloaded without a checksum; from the
+release after `0.0.2` on they are checked against SHA-256 pins in the repository. No file of any release has a signature of the
+author's own key ([signing.md](signing.md)).
 
 ## Other ways to get holzWave
 

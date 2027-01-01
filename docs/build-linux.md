@@ -168,8 +168,22 @@ file after the file's name up to the first dot (so `holzWave_0.0.2_aarch64.rpm` 
 package of this kind; the summary, the description, the homepage and the licence it reads from the headers. None of that
 was looked at on a Fedora KDE screen after the change.
 
-What the bundler downloads at build time: the AppImage tools (linuxdeploy and its plugins). That is a network step of
-`tauri build`. If the AppImage step fails with a FUSE message, build again with
+The AppImage is made with four files from elsewhere: `AppRun`, linuxdeploy and its AppImage output plugin, which the bundler
+downloads without a checksum when `${XDG_CACHE_HOME:-$HOME/.cache}/tauri` does not hold them, and the AppImage runtime, which
+the plugin downloads by itself. (The GTK and GStreamer plugins of linuxdeploy are part of the bundler.) Each of the four is
+pinned with size and SHA-256 per architecture in `packaging/appimage/pin.txt`. To build with the pinned files only, run this
+in the same shell before the build command (not yet tried on a Linux machine):
+
+```sh
+arch=$(uname -m)                                  # x86_64 or aarch64
+cache="${XDG_CACHE_HOME:-$HOME/.cache}/tauri"
+sh scripts/appimage-tools.sh fetch "$arch" "target/appimage-tools/$arch"
+sh scripts/appimage-tools.sh seed "$arch" "target/appimage-tools/$arch" "$cache"
+export LDAI_RUNTIME_FILE="$cache/runtime-$arch"   # otherwise the plugin downloads a runtime
+export TAURI_BUNDLER_TOOLS_GITHUB_MIRROR=http://127.0.0.1:9   # no other tool can be fetched from GitHub
+```
+
+If the AppImage step fails with a FUSE message, build again with
 `APPIMAGE_EXTRACT_AND_RUN=1 npm --prefix app run tauri -- build --bundles appimage` (that is what the container run did).
 Tauri users report that newer distributions can also fail in linuxdeploy's `strip` step; `NO_STRIP=true` in front of the
 command is the reported workaround (unverified here).
@@ -279,10 +293,14 @@ What the script does, and why:
 - **The base is Ubuntu 24.04, not 26.04.** The glibc 2.43 of Ubuntu 26.04 fails to create files under Rosetta (GNU
   `tar`: "Cannot open: Function not implemented"), so the amd64 image cannot even unpack Zig; 24.04 works, and its older
   glibc lets the packages run on more distributions.
-- **The AppImage tool is unpacked once.** Rosetta cannot start the downloaded AppImage output plugin of linuxdeploy
-  ("Exec format error": its type-2 runtime is a static-pie file), but it runs the plugin's contents. The image unpacks
-  the plugin (the same unpinned "continuous" download the Tauri bundler makes) and the build puts a one-line stand-in
-  for the downloaded file in the bundler's cache.
+- **The AppImage tools are pinned.** The script downloads the four files of the container's architecture on the host and
+  checks them against `packaging/appimage/pin.txt`; the container places them in the bundler's cache before the first `tauri`
+  call (`scripts/appimage-tools.sh`). Nothing else can be fetched: GitHub is replaced by a closed port, a release download
+  in the log of the AppImage step fails the script, and so does an AppImage that does not start with the pinned runtime. No
+  release has been built with the pins yet, and no container build has run with them.
+- **The AppImage mark of the output plugin is cleared.** Bytes 8 to 10 of a file mark it as an AppImage, and the emulation
+  of x86_64 does not recognise a file with the mark ("Exec format error"). The bundler clears them in its copy of
+  linuxdeploy, not of the output plugin, so the script clears them in the pinned plugin after it is placed.
 - The script then reads each package back: the deb is `amd64`, the rpm `x86_64`, the AppImage an x86-64 ELF file whose
   `AppRun`, program and bundled WebKitGTK are there (the AppImage is opened without being run).
 
