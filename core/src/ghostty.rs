@@ -3,6 +3,7 @@
 
 use std::cell::{Cell as StdCell, RefCell};
 use std::rc::Rc;
+use std::time::Instant;
 
 use libghostty_vt::alloc::{Allocator, Bytes};
 use libghostty_vt::color::{Palette, PaletteIndex, Rgb as RgbColor};
@@ -1268,6 +1269,10 @@ pub struct GhosttyEngine {
     image_bytes: u64,
     /// How many refusals the allocator had counted at the last drop of the stored pictures (or at the start).
     refused_seen: usize,
+    /// How long the last slices of input took while pictures were stored.
+    image_time: images::ImageTime,
+    /// Whether `image_time` is asked at all; only tests turn it off.
+    image_time_on: bool,
     /// A drop of the stored pictures could not put the limit back (or could not lower it): the pane keeps pictures off
     /// by holding the limit at 0, and never leaves it at the default.
     images_off: bool,
@@ -1401,6 +1406,8 @@ impl GhosttyEngine {
             pressure_nudge: None,
             image_bytes,
             refused_seen: 0,
+            image_time: images::ImageTime::default(),
+            image_time_on: true,
             images_off: false,
             animation: true,
             process_refused_seen: images::process_image_memory().refused,
@@ -1435,9 +1442,11 @@ impl GhosttyEngine {
     ///
     /// The engine does this by itself between two slices of `feed` when the pane's allocator has refused a request since
     /// the last drop (a flood of tiny pictures, frames or placements, which the byte limit does not see, has filled the
-    /// pane's cap), when the small allocations pass [`images::image_small_budget`], or when the process is full and the
-    /// pane holds more than its share ([`images::needs_process_relief`]); it is public so that tests can measure it. Nothing is written into the stream, so it cannot corrupt a sequence that is half fed: a transmission that is
-    /// still open stays open. It never panics. When the limit cannot be lowered or put back the pane keeps pictures off
+    /// pane's cap), when the small allocations pass [`images::image_small_budget`], when the process is full and the pane
+    /// holds more than its share ([`images::needs_process_relief`]), or when slices that arrive while pictures are stored
+    /// keep the engine busy for too long ([`images::ImageTime`]); it is public so that tests can measure it. Nothing is
+    /// written into the stream, so it cannot corrupt a sequence that is half fed: a transmission that is still open stays
+    /// open. It never panics. When the limit cannot be lowered or put back the pane keeps pictures off
     /// (the limit stays at 0 and every later transmission is refused), and [`ImageMemory::relief_failed`] says so.
     pub fn relieve_images(&mut self) {
         let lowered = self.terminal.set_kitty_image_storage_limit(Some(0)).is_ok();
@@ -1449,6 +1458,13 @@ impl GhosttyEngine {
         }
         self.image_alloc.note_relief(!restored);
         self.refused_seen = self.image_alloc.memory().refused;
+    }
+
+    /// Turn the time budget of the pictures ([`images::ImageTime`]) off or on again. It is public for the tests of the memory
+    /// bounds: they store tens of thousands of pictures, which reaches the time budget first. Nothing else calls it.
+    pub fn set_image_time_budget(&mut self, on: bool) {
+        self.image_time_on = on;
+        self.image_time = images::ImageTime::default();
     }
 
     /// Whether a failed drop of the pictures has turned the pane's pictures off (see [`GhosttyEngine::relieve_images`]).
@@ -2181,17 +2197,23 @@ impl TerminalEngine for GhosttyEngine {
             let size = if images::process_is_nearly_full() { FULL_FEED_SLICE_BYTES } else { FEED_SLICE_BYTES };
             let (slice, tail) = rest.split_at(size.min(rest.len()));
             rest = tail;
+            let started = Instant::now();
             self.terminal.vt_write(slice);
+            let took = started.elapsed();
             // The byte limit does not see the records of tiny pictures, frames and placements. They fill the pane's cap
             // (the allocator refuses what would pass it) or, if they are small allocations, pass the budget for those;
             // either way the pane drops its pictures, between slices and never inside one. A pane that holds more than
-            // its share does the same when the panes of the process together have filled the process cap.
+            // its share does the same when the panes of the process together have filled the process cap. And a pane whose
+            // pictures make one slice after the other slow does it long before any of these bounds: the placements that
+            // are stored are what makes the next one expensive.
             if !self.images_off {
                 let own = self.image_alloc.memory();
                 let process = images::process_image_memory();
                 let refused_since = process.refused != self.process_refused_seen;
                 self.process_refused_seen = process.refused;
-                if images::needs_relief(&own, budget, self.refused_seen)
+                let too_slow = self.image_time_on && self.image_time.slice(took, own.live >= images::REFUSE_FROM_BYTES);
+                if too_slow
+                    || images::needs_relief(&own, budget, self.refused_seen)
                     || images::needs_process_relief(own.live, &process, images::largest_pane_bound(), refused_since)
                 {
                     self.relieve_images();

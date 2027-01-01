@@ -12,6 +12,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
+use std::time::Duration;
 
 use std::alloc::{AllocError, Allocator as RustAllocator, Global, Layout};
 
@@ -82,6 +83,48 @@ pub fn image_small_budget(image_bytes: u64) -> usize {
 /// refusals it had counted then), which means the records and pictures of the pane have filled its cap.
 pub fn needs_relief(memory: &ImageMemory, small_budget: usize, refused_seen: usize) -> bool {
     memory.small > small_budget || memory.refused > refused_seen
+}
+
+/// A slice of input that took longer than this to read is slow and counts against the time budget ([`ImageTime`]).
+///
+/// The library looks through the placements that are stored for every new one, so a slice of a flood gets slower with each
+/// slice before it. Measured on the pinned engine in a release build: 5 000 shown pictures take 0.2 s in all, 20 000 take
+/// 2 s and 100 000 take 98 s, at a size (331 bytes each) that no memory bound sees. 64 KiB of ordinary text take about a
+/// millisecond there.
+pub const SLOW_SLICE: Duration = Duration::from_millis(50);
+
+/// What the slow slices in a row may take together before the pane drops its stored pictures.
+pub const SLOW_SLICES_BUDGET: Duration = Duration::from_millis(400);
+
+/// How long a program may keep the engine busy while it stores pictures: the slow slices in a row are added up, and the
+/// pane drops its pictures when two or more of them reach [`SLOW_SLICES_BUDGET`]. A fast slice starts the sum again, and a
+/// single slow one never counts alone: that is one large picture being decoded.
+///
+/// It belongs to the engine and not to one call of `feed`, because a reader often hands over less than one slice.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ImageTime {
+    /// What the slow slices in a row took.
+    busy: Duration,
+    /// How many there were.
+    slices: u32,
+}
+
+impl ImageTime {
+    /// Note a slice that took `took`. `stored` says whether the pane holds pictures worth dropping. Returns whether it has
+    /// to drop them now; the sum then starts again.
+    pub fn slice(&mut self, took: Duration, stored: bool) -> bool {
+        if !stored || took <= SLOW_SLICE {
+            *self = Self::default();
+            return false;
+        }
+        self.busy = self.busy.saturating_add(took);
+        self.slices = self.slices.saturating_add(1);
+        let over = self.slices >= 2 && self.busy >= SLOW_SLICES_BUDGET;
+        if over {
+            *self = Self::default();
+        }
+        over
+    }
 }
 
 /// The process cap (see [`image_process_cap`]) as a multiple of the largest image limit of the process: the pictures of
@@ -341,7 +384,7 @@ pub struct ImageMemory {
     /// Live bytes in allocations under [`REFUSE_FROM_BYTES`]: the records of pictures, frames and placements, and the
     /// pixels of small pictures. These are never refused, so their total is what [`image_small_budget`] watches.
     pub small: usize,
-    /// How many times the pane dropped its stored pictures because `small` passed its budget.
+    /// How many times the pane dropped its stored pictures, for whatever reason.
     pub relieved: usize,
     /// How many times a drop or the restore of the limit afterwards failed, which leaves the pane with pictures off.
     pub relief_failed: usize,
@@ -487,6 +530,54 @@ mod tests {
         out.extend_from_slice(&width.to_be_bytes());
         out.extend_from_slice(&height.to_be_bytes());
         out
+    }
+
+    fn ms(ms: u64) -> Duration {
+        Duration::from_millis(ms)
+    }
+
+    #[test]
+    fn two_slow_slices_in_a_row_that_reach_the_budget_drop_the_pictures() {
+        let mut time = ImageTime::default();
+        assert!(!time.slice(ms(200), true));
+        assert!(time.slice(ms(200), true), "400 ms in two slices");
+        // The sum starts again after a drop.
+        assert!(!time.slice(ms(399), true));
+        assert!(time.slice(ms(51), true));
+        // Many slow slices add up as well: seven of 51 ms are 357 ms, the eighth makes 408.
+        let mut time = ImageTime::default();
+        assert!((0..7).all(|_| !time.slice(ms(51), true)));
+        assert!(time.slice(ms(51), true));
+    }
+
+    #[test]
+    fn less_than_the_budget_and_fast_slices_drop_nothing() {
+        let mut time = ImageTime::default();
+        assert!(!time.slice(ms(399), true), "one slice of 399 ms");
+        let mut time = ImageTime::default();
+        assert!(!time.slice(ms(200), true) && !time.slice(ms(199), true), "two slices of 399 ms together");
+        let mut time = ImageTime::default();
+        assert!((0..10_000).all(|_| !time.slice(SLOW_SLICE, true)), "50 ms is not slow");
+    }
+
+    #[test]
+    fn one_slow_slice_alone_never_drops_anything() {
+        let mut time = ImageTime::default();
+        assert!(!time.slice(ms(10_000), true));
+        // A fast slice between two slow ones starts the sum again.
+        assert!(!time.slice(ms(1), true));
+        assert!(!time.slice(ms(10_000), true));
+        assert!(!ImageTime::default().slice(Duration::MAX, true));
+        let mut time = ImageTime::default();
+        assert!(!time.slice(Duration::MAX, true) && time.slice(Duration::MAX, true), "the sum cannot overflow");
+    }
+
+    #[test]
+    fn a_pane_without_pictures_is_never_asked_to_drop_them() {
+        let mut time = ImageTime::default();
+        assert!((0..100).all(|_| !time.slice(ms(10_000), false)));
+        // And that time is not held against the pictures that come later.
+        assert!(!time.slice(ms(10_000), true));
     }
 
     #[test]

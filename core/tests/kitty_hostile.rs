@@ -62,6 +62,14 @@ impl Case {
         Self { name, engine, sampler: Sampler::start(), replies: 0, text: String::new(), _serial: serial }
     }
 
+    /// The case without the time budget of the pictures. The tests that store tens of thousands of pictures or placements
+    /// and count them measure the memory bounds; the time budget would drop the pictures first. It has a test of its own
+    /// (`hostile_a_flood_of_shown_pictures_is_dropped_when_it_keeps_the_engine_busy`).
+    fn for_memory(mut self) -> Self {
+        self.engine.set_image_time_budget(false);
+        self
+    }
+
     /// Feed in slices of 64 KiB, as a pty delivers, and keep what the engine wrote back for the program.
     fn feed(&mut self, bytes: &[u8]) {
         for slice in bytes.chunks(64 * 1024) {
@@ -411,7 +419,7 @@ fn hostile_a_png_whose_ihdr_length_is_wrong_is_refused() {
 
 #[test]
 fn hostile_twenty_thousand_one_pixel_images() {
-    let mut case = Case::new("many_images");
+    let mut case = Case::new("many_images").for_memory();
     let mut stream = Vec::new();
     for id in 1..=20_000u32 {
         stream.extend_from_slice(&transmit_rgba(1, 1, &format!("i={id},q=2"), &[1, 2, 3, 4]));
@@ -426,7 +434,7 @@ fn hostile_twenty_thousand_one_pixel_images() {
     assert_eq!(out.stored, 20_000);
 
     // With a limit that 20 000 images pass, the oldest go and the newest stay.
-    let mut case = Case::with_limit("many_images_evicting", 64 * 1024);
+    let mut case = Case::with_limit("many_images_evicting", 64 * 1024).for_memory();
     let mut stream = Vec::new();
     for id in 1..=20_000u32 {
         stream.extend_from_slice(&transmit_rgba(1, 1, &format!("i={id},q=2"), &[1, 2, 3, 4]));
@@ -547,7 +555,7 @@ fn timed_relief(case: &mut Case) -> Duration {
 #[test]
 fn probe_the_limit_call_frees_the_store() {
     // Pictures: 20 000 of one pixel, then the drop, then one more picture.
-    let mut case = Case::new("probe_pictures");
+    let mut case = Case::new("probe_pictures").for_memory();
     assert!(case.engine.image_memory().live <= PROBE_EMPTY_LIVE + 1024, "{}", counts(&case));
     flood(&mut case, 1..=PROBE_PICTURES, tiny_picture);
     let full = counts(&case);
@@ -567,7 +575,7 @@ fn probe_the_limit_call_frees_the_store() {
     case.finish(1..=2, 9);
 
     // The cost of the drop at 100 000 pictures.
-    let mut case = Case::new("probe_pictures_100k");
+    let mut case = Case::new("probe_pictures_100k").for_memory();
     flood(&mut case, 1..=100_000, tiny_picture);
     let took = timed_relief(&mut case);
     println!("PROBE pictures_100k: relief={took:?} after[{}]", counts(&case));
@@ -576,7 +584,7 @@ fn probe_the_limit_call_frees_the_store() {
     case.finish(1..=2, 24);
 
     // Frames: one picture with 100 000 animation frames; the frames go with the picture.
-    let mut case = Case::new("probe_frames");
+    let mut case = Case::new("probe_frames").for_memory();
     case.feed(&tiny_picture(1));
     flood(&mut case, 0..PROBE_FRAMES, |_| tiny_frame(1));
     let live = case.engine.image_memory().live;
@@ -589,7 +597,7 @@ fn probe_the_limit_call_frees_the_store() {
     case.finish(1..=2, 4);
 
     // Virtual placements: 20 000 of one picture.
-    let mut case = Case::new("probe_placements");
+    let mut case = Case::new("probe_placements").for_memory();
     case.feed(&tiny_picture(1));
     flood(&mut case, 1..=PROBE_PLACEMENTS, |p| virtual_placement(1, p, 1, 1));
     let live = case.engine.image_memory().live;
@@ -601,7 +609,7 @@ fn probe_the_limit_call_frees_the_store() {
     case.finish(1..=2, 4);
 
     // Both screens: pictures on the main and on the alternate screen; one drop frees both.
-    let mut case = Case::new("probe_screens");
+    let mut case = Case::new("probe_screens").for_memory();
     flood(&mut case, 1..=5_000, tiny_picture);
     case.feed(ALTERNATE_SCREEN);
     flood(&mut case, 5_001..=10_000, tiny_picture);
@@ -620,7 +628,7 @@ fn probe_a_drop_of_shown_pictures() {
     // A shown picture is a picture and a placement that the terminal ties to a cell. The drop frees the picture and the
     // placement, and the terminal keeps its record of the cell. Measured: 5 000 shown pictures hold 1 656 088 bytes,
     // 210 632 stay after the drop (empty: 6 648).
-    let mut case = Case::new("probe_shown");
+    let mut case = Case::new("probe_shown").for_memory();
     flood(&mut case, 1..=5_000, shown_picture);
     case.engine.relieve_images();
     let live = case.engine.image_memory().live;
@@ -634,7 +642,7 @@ fn probe_a_drop_of_shown_pictures() {
 fn hostile_hundred_thousand_one_pixel_images() {
     // 100 000 pictures cost 11.5 MiB of the pane's 96 MiB cap (limit 16 MiB): the byte limit does not see them and the
     // cap does, so all of them are stored, nothing is refused and nothing is dropped.
-    let mut case = Case::new("hundred_thousand_images");
+    let mut case = Case::new("hundred_thousand_images").for_memory();
     flood(&mut case, 1..=100_000, tiny_picture);
     let memory = case.engine.image_memory();
     assert_eq!((memory.refused, memory.relieved), (0, 0), "{memory:?}");
@@ -693,7 +701,7 @@ fn hostile_millions_of_animation_frames_fill_the_cap_and_the_pane_drops_them() {
 fn hostile_virtual_placements_are_bounded_and_the_pane_answers() {
     // 20 000 virtual placements of one picture and 20 000 over 1 000 pictures (about 6 seconds in a debug build, which is
     // why the count is not higher here; 200 000 are the ignored test below). The bound is the cap and the time.
-    let mut case = Case::new("virtual_placements");
+    let mut case = Case::new("virtual_placements").for_memory();
     case.feed(&tiny_picture(1));
     let started = Instant::now();
     flood(&mut case, 1..=20_000, |p| virtual_placement(1, p, 1, 1));
@@ -715,7 +723,7 @@ fn hostile_virtual_placements_are_bounded_and_the_pane_answers() {
 #[test]
 #[ignore = "takes about two and a half minutes"]
 fn hostile_two_hundred_thousand_virtual_placements() {
-    let mut case = Case::new("two_hundred_thousand_placements");
+    let mut case = Case::new("two_hundred_thousand_placements").for_memory();
     case.feed(&tiny_picture(1));
     flood(&mut case, 1..=200_000, |p| virtual_placement(1, p, 1, 1));
     println!("HOSTILE two_hundred_thousand_placements: {}", counts(&case));
@@ -725,13 +733,51 @@ fn hostile_two_hundred_thousand_virtual_placements() {
 #[test]
 fn hostile_ten_thousand_shown_pictures_stay_under_the_cap() {
     // 10 000 shown pictures, about one second in a debug build; the bound is the cap.
-    let mut case = Case::new("shown_pictures");
+    let mut case = Case::new("shown_pictures").for_memory();
     let started = Instant::now();
     flood(&mut case, 1..=10_000, shown_picture);
     println!("HOSTILE shown_pictures: {:?} {}", started.elapsed(), counts(&case));
     assert!(started.elapsed() < Duration::from_secs(60));
     let out = case.finish(1..=10_000, 12);
     assert_eq!(out.stored, 10_000);
+}
+
+/// Shown pictures in slices until the pane drops its pictures, at most `most` of them. Returns how many were sent and the
+/// longest time that one slice took.
+fn flood_until_relief(case: &mut Case, most: u32) -> (u32, Duration) {
+    let before = case.engine.image_memory().relieved;
+    let (mut sent, mut longest) = (0, Duration::ZERO);
+    while sent < most && case.engine.image_memory().relieved == before {
+        let started = Instant::now();
+        flood(case, sent + 1..=sent + 500, shown_picture);
+        longest = longest.max(started.elapsed());
+        sent += 500;
+    }
+    (sent, longest)
+}
+
+#[test]
+fn hostile_a_flood_of_shown_pictures_is_dropped_when_it_keeps_the_engine_busy() {
+    // The cost of one more shown picture grows with those that are there, long before any memory bound is near. The time
+    // budget drops them, and the pane goes on.
+    let mut case = Case::new("shown_flood");
+    let started = Instant::now();
+    let (sent, longest) = flood_until_relief(&mut case, 60_000);
+    let memory = case.engine.image_memory();
+    println!("HOSTILE shown_flood: dropped after {sent} in {:?}, longest slice {longest:?}, {memory:?}", started.elapsed());
+    assert!(memory.relieved >= 1, "the pane dropped its pictures after {sent}: {memory:?}");
+    assert_eq!((memory.refused, memory.relief_failed), (0, 0), "no memory bound was reached: {memory:?}");
+    assert!(!case.engine.images_are_off());
+    // The pane answers a query, and the next picture is stored and listed.
+    let _ = case.replies_text();
+    case.feed(b"\x1b[5n");
+    assert!(case.replies_text().contains("[0n"), "the pane answers");
+    case.feed(&shown_picture(4_000_000));
+    assert!(case.engine.image_generation(4_000_000).is_some(), "a picture arrives after the drop");
+    let listed = case.engine.update().expect("update").images.expect("the list changed");
+    assert!(listed.iter().any(|p| p.image_id == 4_000_000), "and is on the page's list");
+    let out = case.finish([4_000_000u32].into_iter(), 32);
+    assert_eq!(out.stored, 1);
 }
 
 #[test]
