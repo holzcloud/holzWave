@@ -212,11 +212,11 @@ export function rawViewNow(): View | null {
 
 /**
  * The view with every name in it cleaned, so that nothing that draws a name has to. A name of which nothing is left reads as the
- * automatic one, as in the core's rename.
+ * automatic one, as in the core's rename. A program can name its pane, so a pane name that shows nothing reads `untitled`.
  */
 function cleanNames(v: View): View {
   const named = v.pane_names?.flatMap(([id, name]): [number, string][] => {
-    const clean = cleanText(name);
+    const clean = shownTitle(name);
     return clean === "" ? [] : [[id, clean]];
   });
   return {

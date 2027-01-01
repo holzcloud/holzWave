@@ -4,7 +4,7 @@
 // names are fed the way the core feeds them and read back from the real DOM, in both engines.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { cleanLine, invisible } from "../../dist/safetext.js";
+import { cleanLine, drawsNothing, invisible, UNTITLED } from "../../dist/safetext.js";
 import { callsOf, emit } from "./lib.mjs";
 import { open as openServer, openDialog, sessionTitles, ROWS, SIGNED_IN } from "./serversessions-lib.mjs";
 
@@ -93,9 +93,11 @@ async function fixtureCase(page, url) {
     // A notice keeps a blank where a control character stood; elsewhere the control character is removed.
     const said = /\p{Cc}/u.test(input) ? cleanLine(input) : expected;
     const shown = expected || "shell";
+    // What a program names, its title and its pane, is never blank; a name that a person gave is shown as it is.
+    const named = drawsNothing(expected) ? UNTITLED : shown;
     assert.deepEqual(await texts(page, "#bar .ws-chip"), [expected || "ws 1"], `${name}: the workspace chip`);
-    assert.deepEqual(await texts(page, "#bar .tab"), [`1 ${shown}`, `2 ${shown}`], `${name}: a program's title and a tab's name`);
-    assert.deepEqual(await texts(page, ".panehead .ph-title"), [shown], `${name}: the pane header`);
+    assert.deepEqual(await texts(page, "#bar .tab"), [`1 ${named}`, `2 ${shown}`], `${name}: a program's title and a tab's name`);
+    assert.deepEqual(await texts(page, ".panehead .ph-title"), [named], `${name}: the pane header`);
     assert.deepEqual(await texts(page, ".panehead .ph-ctx"), [expected], `${name}: the directory`);
     assert.equal(await page.locator("#status [role=status]").textContent(), said, `${name}: the notice`);
     const kept = new Set(Array.from(expected + said, (c) => c.codePointAt(0)));

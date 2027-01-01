@@ -261,7 +261,7 @@ These are fixed in the source and are not in a release yet. 0.0.2 and earlier do
   follows each slow picture with at least as much time of quick output, or of silence in pauses of a second or more, keeps
   them. Measured on a Mac only: 30 000 pictures of one pixel took 11 s before and take 2 s now.
 - The lines a pane keeps for scrolling back had no bound in bytes, so rows packed with combining marks could use up memory.
-- A title made only of characters that show nothing left a tab or a pane without a name.
+- A title, or a pane name set by a program, made only of characters that show nothing left a tab or a pane without a name.
 - A save in the editor through a symbolic link put a plain file in the place of the link. Such a save is now refused.
 - A save or a paste over the server's limit closed the connection of the browser build without saying why.
 - Windows: a key path on a network share made Windows sign in to that computer, whoever had written the path. Not yet

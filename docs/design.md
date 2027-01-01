@@ -246,7 +246,7 @@ the sidebar and the status line.
 **Titles.** A tab, a pane header and the close question show the title the program set, cleaned of characters that hide or reorder text.
 A title made only of characters that draw nothing or a blank (a Hangul filler, an empty Braille cell, spaces) reads `untitled`, because a
 tab without a name cannot be told from its neighbour; such a character inside a title that also shows something stays. An
-empty title is no title: the tab keeps its own name.
+empty title is no title: the tab keeps its own name. A pane name follows the same rule, because a program can set it (`wsh setmeta title`).
 
 A workspace is shown once, as a pill in the title bar; the status line does not repeat it. The attention marks of 6.23 sit inside
 the pill and the tab and change neither shape: the pill stays round with its diamond and the tab stays square and numbered.

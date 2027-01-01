@@ -201,6 +201,13 @@ async function titleCase(page, url) {
     await emit(page, "title", { pane: 2, title: blank });
     assert.deepEqual(await texts(page, "#bar .tab"), ["1 vim README.md", "2 untitled", "3 three"]);
   }
+  // A program can name its pane too (`wsh setmeta title`): such a name is no blank header. One that cleans to nothing is no name.
+  const program = await page.locator(".ph-title").first().textContent();
+  for (const [name, shown] of [["\u3164", "untitled"], ["\u2800 \u2800", "untitled"], ["\u200b", program], ["api", "api"]]) {
+    await showView(page, { ...auto, pane_names: [[1, name]] });
+    assert.equal(await page.locator(".ph-title").first().textContent(), shown);
+  }
+  await showView(page, auto);
   await emit(page, "title", { pane: 2, title: "" });
   assert.deepEqual(await texts(page, "#bar .tab"), ["1 vim README.md", "2 shell", "3 three"]);
   await emit(page, "title", { pane: 2, title: "htop" });
