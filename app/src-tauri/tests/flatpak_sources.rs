@@ -201,16 +201,16 @@ const PACKAGE_LOCK: &str = include_str!("../../package-lock.json");
 const APPROVED_COMMIT: &str = "9d86d336a39b9af38b86f114b6ce5820fe260f91";
 const APPROVED_PACKAGES: [&str; 12] = [
     "aiohttp==3.14.5",
-    "PyYAML==6.0.3",
-    "tomlkit==0.15.2",
+    "PyYAML==6.0.5",
+    "tomlkit==0.15.3",
     "aiohappyeyeballs==2.7.1",
     "aiosignal==1.4.0",
     "attrs==26.1.0",
     "frozenlist==1.8.0",
-    "multidict==7.2.1",
+    "multidict==7.3.0",
     "propcache==0.5.4",
     "yarl==1.25.1",
-    "idna==3.20",
+    "idna==3.22",
     "typing-extensions==4.16.0",
 ];
 
