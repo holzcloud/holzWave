@@ -1278,7 +1278,9 @@ applies to the whole file before anything is used:
   (`PS0`, `PS1`, `PS2`, `PS3`, `PS4`, `PROMPT`, `PROMPT2`, `PROMPT3`, `PROMPT4`, `RPROMPT`, `RPS1`, `RPROMPT2`, `RPS2`,
   `SPROMPT`, `PROMPT_EOL_MARK`, `MAIL`, `MAILPATH`, `FCEDIT`, `NULLCMD`, `READNULLCMD`, `INPUTRC`,
   `BASH_LOADABLES_PATH`, `FPATH`: a prompt or a mail text can hold a command, also in an octal spelling that a check of
-  the value would miss), not `PSMODULEPATH`, from whose folders PowerShell loads modules, and not one that switches the
+  the value would miss), not `PSMODULEPATH`, from whose folders PowerShell loads modules, not one that a pager, an editor, `sudo` or `ssh` runs
+  as a command or reads commands from (`LESSOPEN`, `LESSCLOSE`, `MANPAGER`, `AWS_PAGER`, `VIMINIT`, `EXINIT`,
+  `SUDO_ASKPASS`, `SSH_ASKPASS`), and not one that switches the
   check of a TLS certificate off (`AZURE_CLI_DISABLE_CONNECTION_VERIFICATION`, `ADAL_PYTHON_SSL_NO_VERIFY`); names are
   compared without regard to case, because Windows does, so the file is valid on every platform or on none. Set in your
   own environment, these variables still reach a tool;

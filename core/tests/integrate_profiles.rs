@@ -374,6 +374,14 @@ const SHELL_EXPANDED: &[&str] = &[
     "BASH_LOADABLES_PATH",
     "FPATH",
     "PSMODULEPATH",
+    "LESSOPEN",
+    "LESSCLOSE",
+    "MANPAGER",
+    "AWS_PAGER",
+    "VIMINIT",
+    "EXINIT",
+    "SUDO_ASKPASS",
+    "SSH_ASKPASS",
 ];
 
 /// The names of the plan's rule, every one of them refused in a synced profile.
@@ -453,6 +461,14 @@ const DENIED: &[&str] = &[
     "BASH_LOADABLES_PATH",
     "FPATH",
     "PSMODULEPATH",
+    "LESSOPEN",
+    "LESSCLOSE",
+    "MANPAGER",
+    "AWS_PAGER",
+    "VIMINIT",
+    "EXINIT",
+    "SUDO_ASKPASS",
+    "SSH_ASKPASS",
 ];
 
 #[test]

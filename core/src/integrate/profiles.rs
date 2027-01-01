@@ -73,7 +73,7 @@ pub const MAX_SECRET: usize = 1024;
 /// PowerShell loads modules from the folders of `PSMODULEPATH`. They are refused in the values and the
 /// secret names of a synced profile only: the runner's own deny rule ([`EnvPolicy::is_denied`]) leaves them alone, so
 /// the person's own `EDITOR` or `HOME` still reaches the child from the inherited environment.
-pub const PROGRAM_NAMES: [&str; 60] = [
+pub const PROGRAM_NAMES: [&str; 68] = [
     "BROWSER",
     "EDITOR",
     "VISUAL",
@@ -134,6 +134,14 @@ pub const PROGRAM_NAMES: [&str; 60] = [
     "BASH_LOADABLES_PATH",
     "FPATH",
     "PSMODULEPATH",
+    "LESSOPEN",
+    "LESSCLOSE",
+    "MANPAGER",
+    "AWS_PAGER",
+    "VIMINIT",
+    "EXINIT",
+    "SUDO_ASKPASS",
+    "SSH_ASKPASS",
 ];
 
 /// The names the app sets itself from its own state (the isolation of a pane, the pinned selection). The runner refuses
