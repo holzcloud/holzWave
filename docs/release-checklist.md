@@ -73,9 +73,8 @@ The rehearsal is not the workflow. The Windows installer it builds is the GNU on
 
 ## 2. The pull request
 
-Open the pull request to `main`. The rules of `main` allow only a squash merge. Four checks are required: `REUSE`,
-`DCO sign-off`, `Licences of the dependencies` and `Page build and unit tests`. `checks.yml` also runs `Project policy`,
-which has to be green too.
+Open the pull request to `main`. The rules of `main` allow only a squash merge. Five checks are required: `REUSE`,
+`DCO sign-off`, `Licences of the dependencies`, `Page build and unit tests` and `Project policy`.
 
 Merge nothing into `main` from this merge until the macOS job of the release run has finished. The run builds the commit
 `main` holds when it starts, and `scripts/release-macos.sh`, which that job runs, requires `HEAD` to equal `origin/main`. A
