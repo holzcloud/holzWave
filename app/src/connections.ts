@@ -6,6 +6,7 @@
 import { registerAction, unregisterAction } from "./actions.js";
 import { openBlock } from "./blocks.js";
 import { call, listen } from "./bridge.js";
+import { armIntent, disarmIntent } from "./connectintent.js";
 import { focusInput } from "./keyboard.js";
 import { onViewApplied } from "./scene.js";
 import { state } from "./state.js";
@@ -80,11 +81,13 @@ export async function refreshConnections(): Promise<readonly Connection[]> {
  * dialog says the code's sentences, and `secrets_locked` is its quiet line (6.6). The host's own text is not passed on.
  */
 export async function connect(id: string): Promise<ReasonCode | null> {
+  armIntent(); // a login prompt that follows answers this act
   try {
     applyView(await call<View>("connect", { id }));
     focusInput();
     return null;
   } catch (e) {
+    disarmIntent();
     return reasonOf(e);
   }
 }

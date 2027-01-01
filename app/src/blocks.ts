@@ -10,6 +10,7 @@
 import { every } from "./wake.js";
 import { registerAction } from "./actions.js";
 import { call } from "./bridge.js";
+import { armIntent } from "./connectintent.js";
 import { chatClosed, mountChat } from "./chat.js";
 import { linkKind } from "./chatview.js";
 import { el, loadStyles, setText } from "./dom.js";
@@ -149,6 +150,8 @@ async function openBlockReason(
   path: string,
   placement: "tab" | "right" | "down",
 ): Promise<ReasonCode | null> {
+  // The files of a connection may make its server ask for a login: that prompt answers this act.
+  if ((kind === "files" || kind === "preview") && source !== "local") armIntent();
   try {
     const view = await call<View>("block_open", { kind, source, path, placement });
     applyView(view);

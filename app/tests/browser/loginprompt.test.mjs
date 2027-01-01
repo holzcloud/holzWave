@@ -38,16 +38,24 @@ export default async function ({ page, url, errors }) {
   await queueCase(page);
   await badPayloads(page);
   await presentation(page);
+  await strayCase(page);
+  await actCase(page);
   assert.deepEqual(errors, [], "the page reported errors");
 }
 
 const emit = (page, name, payload) => page.evaluate(([n, p]) => window.__MOCK__.emit(n, p), [name, payload]);
+/** A prompt that answers an act of the person, so that its first field has the focus: most cases are about what follows. */
+const ask = async (page, payload) => {
+  await page.evaluate(async () => (await import(new URL("connectintent.js", location.href).href)).armIntent());
+  await emit(page, "login-prompt", payload);
+};
+const focused = (page) => page.evaluate(() => (document.activeElement?.matches(".dlg.loginprompt") ? "dialog" : document.activeElement?.id || document.activeElement?.textContent));
 const calls = (page, cmd) => page.evaluate((c) => window.__MOCK__.callsOf(c), cmd);
 const dialog = (page) => page.locator(".dlg.loginprompt");
 const frames = (page) => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true)))));
 
 async function openAndAnswer(page) {
-  await emit(page, "login-prompt", prompt());
+  await ask(page, prompt());
   await page.waitForSelector(".dlg.loginprompt");
   const box = dialog(page);
   assert.equal(await box.getAttribute("role"), "dialog");
@@ -86,7 +94,7 @@ async function openAndAnswer(page) {
   assert.equal(await page.evaluate(() => document.body.innerText.includes("hunter2") || document.body.innerHTML.includes("hunter2")), false, "no answer stays in the page");
 
   // Send by the button.
-  await emit(page, "login-prompt", prompt({ id: ID2, prompts: [{ text: "Code:", echo: false }] }));
+  await ask(page, prompt({ id: ID2, prompts: [{ text: "Code:", echo: false }] }));
   await page.waitForSelector(".dlg.loginprompt");
   await page.keyboard.type("999");
   await dialog(page).getByRole("button", { name: "Send" }).click();
@@ -96,14 +104,14 @@ async function openAndAnswer(page) {
 
 async function cancelCases(page) {
   const before = (await calls(page, "login_prompt_cancel")).length;
-  await emit(page, "login-prompt", prompt());
+  await ask(page, prompt());
   await page.waitForSelector(".dlg.loginprompt");
   await page.keyboard.type("typed but not sent");
   await page.keyboard.press("Escape");
   await page.waitForSelector(".dlg.loginprompt", { state: "detached" });
   assert.deepEqual((await calls(page, "login_prompt_cancel")).slice(before), [{ id: ID }], "Escape cancels");
 
-  await emit(page, "login-prompt", prompt());
+  await ask(page, prompt());
   await page.waitForSelector(".dlg.loginprompt");
   await dialog(page).getByRole("button", { name: "Cancel" }).click();
   await page.waitForSelector(".dlg.loginprompt", { state: "detached" });
@@ -111,7 +119,7 @@ async function cancelCases(page) {
   assert.equal((await calls(page, "login_prompt_answer")).length, 2, "a cancel sends no answer");
 
   // The keyboard stays in the dialog: Tab walks the fields and the buttons and wraps.
-  await emit(page, "login-prompt", prompt());
+  await ask(page, prompt());
   await page.waitForSelector(".dlg.loginprompt");
   const order = [];
   for (let i = 0; i < 5; i += 1) {
@@ -136,7 +144,7 @@ async function endCase(page) {
   const answers = (await calls(page, "login_prompt_answer")).length;
   const cancels = (await calls(page, "login_prompt_cancel")).length;
   for (const outcome of ["timed_out", "answered", "cancelled"]) {
-    await emit(page, "login-prompt", prompt());
+    await ask(page, prompt());
     await page.waitForSelector(".dlg.loginprompt");
     await page.keyboard.type("half typed");
     await emit(page, "login-prompt-end", { id: ID, outcome });
@@ -146,7 +154,7 @@ async function endCase(page) {
   assert.equal((await calls(page, "login_prompt_answer")).length, answers, "an end closes without a call");
   assert.equal((await calls(page, "login_prompt_cancel")).length, cancels);
   // An end for another id leaves the dialog alone.
-  await emit(page, "login-prompt", prompt());
+  await ask(page, prompt());
   await page.waitForSelector(".dlg.loginprompt");
   await emit(page, "login-prompt-end", { id: ID2, outcome: "timed_out" });
   await emit(page, "login-prompt-end", { id: "nope", outcome: "timed_out" });
@@ -185,7 +193,7 @@ async function forgeryCase(page) {
 }
 
 async function queueCase(page) {
-  await emit(page, "login-prompt", prompt());
+  await ask(page, prompt());
   await page.waitForSelector(".dlg.loginprompt");
   await emit(page, "login-prompt", prompt({ id: ID2, connection: "Bastion", host: "bastion.example", prompts: [{ text: "Token:", echo: true }] }));
   await frames(page);
@@ -197,6 +205,9 @@ async function queueCase(page) {
   assert.equal(await page.locator(".lp-host").textContent(), "Host: bastion.example");
   assert.equal(await page.locator("#lp-field-0").getAttribute("type"), "text");
   assert.equal(await dialog(page).count(), 1);
+  // The act was for the first question, so the second one gives its field no focus by itself.
+  assert.equal(await focused(page), "dialog");
+  await page.keyboard.press("Tab");
   // Answering the second shows nothing more and sends its own id.
   await page.keyboard.type("77");
   await page.keyboard.press("Enter");
@@ -243,4 +254,116 @@ async function presentation(page) {
   assert.ok(fits);
   await page.keyboard.press("Escape");
   await page.waitForSelector(".dlg.loginprompt", { state: "detached" });
+}
+
+const gone = (page) => page.waitForSelector(".dlg.loginprompt", { state: "detached" });
+/** What went to the terminal as input. */
+const input = (page) => page.evaluate(() => window.__MOCK__.calls.filter(([c]) => ["key", "text", "paste", "send_edit"].includes(c)).map(([c, a]) => [c, a.key ?? a.text]));
+/** Forget the calls so far. */
+const fresh = (page) =>
+  page.evaluate(() => {
+    window.__MOCK__.calls.length = 0;
+  });
+
+/** A prompt nobody asked for takes no typed character, into no field and into no pane. */
+async function strayCase(page) {
+  // The person types into the terminal; a connection that came back by itself asks for a password.
+  await page.evaluate(async () => (await import(new URL("connectintent.js", location.href).href)).disarmIntent());
+  await page.keyboard.type("ls");
+  await fresh(page);
+  await emit(page, "login-prompt", prompt());
+  await page.waitForSelector(".dlg.loginprompt");
+  assert.equal(await focused(page), "dialog", "no field has the focus");
+  assert.equal(await dialog(page).evaluate((n) => getComputedStyle(n).outlineWidth), "2px", "the ring says who has the keyboard");
+  await page.keyboard.type("a");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Space");
+  await page.evaluate(() => {
+    const data = new DataTransfer();
+    data.setData("text/plain", "pasted");
+    document.activeElement.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+  });
+  await frames(page);
+  assert.equal(await dialog(page).count(), 1, "Enter sends nothing");
+  assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll(".loginprompt input")].map((n) => n.value)), ["", ""], "nothing in a field");
+  assert.deepEqual(await input(page), [], "nothing in the pane");
+  assert.equal((await calls(page, "login_prompt_answer")).length, 0);
+
+  await page.keyboard.press("Tab");
+  assert.equal(await focused(page), "lp-field-0", "Tab goes to the first field");
+  await page.keyboard.press("Escape");
+  await gone(page);
+  assert.equal((await calls(page, "login_prompt_cancel")).length, 1, "Escape cancels");
+
+  await emit(page, "login-prompt", prompt());
+  await page.waitForSelector(".dlg.loginprompt");
+  await dialog(page).locator(".lp-source").click();
+  assert.equal(await focused(page), "lp-field-0", "a click in the dialog goes to the first field");
+  await page.keyboard.press("Escape");
+  await gone(page);
+  await emit(page, "login-prompt", prompt());
+  await page.waitForSelector(".dlg.loginprompt");
+  await page.keyboard.press("Escape");
+  await gone(page);
+}
+
+/** Each act of the person gives the next prompt's field the focus, and a key for the terminal takes it back. */
+async function actCase(page) {
+  const showsField = async (want, what) => {
+    await emit(page, "login-prompt", prompt());
+    await page.waitForSelector(".dlg.loginprompt");
+    assert.equal(await focused(page), want ? "lp-field-0" : "dialog", what);
+  };
+  const cancel = async () => {
+    await page.keyboard.press("Escape");
+    await gone(page);
+  };
+  const connect = () =>
+    page.evaluate(async () => {
+      const { state } = await import(new URL("state.js", location.href).href);
+      const view = state.view;
+      window.__MOCK__.on("connect", () => view);
+      return (await import(new URL("connections.js", location.href).href)).connect("talos");
+    });
+
+  assert.equal(await connect(), null);
+  await showsField(true, "after a connection was opened");
+  // The answer to this question is the act for the next one.
+  await page.keyboard.type("x");
+  await page.locator("#lp-field-1").focus();
+  await page.keyboard.press("Enter");
+  await gone(page);
+  await showsField(true, "after the answer to the question before");
+  await cancel();
+  await showsField(false, "after a cancel");
+  await cancel();
+
+  assert.equal(await connect(), null);
+  await page.keyboard.press("a");
+  await showsField(false, "after a key for the terminal");
+  await cancel();
+
+  // Opening the files of a connection; the files of this computer are no such act.
+  for (const [source, want] of [["talos", true], ["local", false]]) {
+    await page.evaluate(async (from) => {
+      const { state } = await import(new URL("state.js", location.href).href);
+      const view = state.view;
+      window.__MOCK__.on("block_open", () => view);
+      await (await import(new URL("blocks.js", location.href).href)).openBlock("files", from, "", "tab");
+    }, source);
+    await showsField(want, `after opening the files of ${source}`);
+    await cancel();
+  }
+
+  // Enter on a pane whose connection failed retries it; on any other pane it is a key like every other.
+  for (const [name, want] of [["failed", true], ["connected", false]]) {
+    await page.evaluate(async (st) => {
+      const { paneConns } = await import(new URL("connstate.js", location.href).href);
+      const { state } = await import(new URL("state.js", location.href).href);
+      paneConns.set(state.view.focus, { pane: state.view.focus, profile: "talos", name: "Talos", state: st, attempt: 0, of: 0, secs: 0 });
+    }, name);
+    await page.keyboard.press("Enter");
+    await showsField(want, `after Enter on a pane that is ${name}`);
+    await cancel();
+  }
 }

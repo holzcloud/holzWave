@@ -12,6 +12,8 @@ import { keepsDefault, registerAction, runAction } from "./actions.js";
 import { call, listen } from "./bridge.js";
 import { actionIdFor, setBindingTable, setOs } from "./chords.js";
 import { isConfirmingClose } from "./confirm.js";
+import { armIntent, disarmIntent } from "./connectintent.js";
+import { paneConns } from "./connstate.js";
 import { gridRect } from "./geometry.js";
 import { chordsOf, isComposingKey, isDeadKeyChord, isModifierKey, type KeyPayload, keyPayload } from "./keymap.js";
 import { CONTROL_SELECTOR, isControlKey, isFunctionKeyChord } from "./keyroute.js";
@@ -172,6 +174,7 @@ function sendText(text: string): void {
     void pasteText(pane, text); // it has its own place in the order of the pane's input
     return;
   }
+  disarmIntent();
   inOrder(pane, () => void call("text", { pane, text }).catch(() => {}));
 }
 
@@ -243,9 +246,14 @@ const pressed = new Set<string>();
 /**
  * Send one key event for `pane`: the one path of the keyboard, the key row and a soft keyboard's keys, so the core sees one kind of
  * key event. A command that fails is the core's to report, not an error here. While a paste into the pane is on its way the
- * event waits for it.
+ * event waits for it. A key for the terminal ends the act a login prompt would answer; the Enter that retries a failed connection
+ * is such an act itself.
  */
 export function sendKeyPayload(pane: number, p: KeyPayload): void {
+  if (!p.release) {
+    disarmIntent();
+    if (p.key === "Enter" && paneConns.get(pane)?.state === "failed") armIntent();
+  }
   const args = {
     pane,
     code: p.code,
@@ -543,6 +551,7 @@ async function sendPaste(pane: number, text: string): Promise<void> {
  * waits for this one. The queue is taken before this returns, so a key handled after it waits.
  */
 function pasteInto(pane: number, paste: () => Promise<void>): Promise<void> {
+  disarmIntent(); // the person went on with a terminal: a login prompt answers no act now
   const waiting = pasteQueue.get(pane);
   if (waiting) {
     return new Promise((done) => {
@@ -824,6 +833,7 @@ function registerEditActions(): void {
           sendKeyPayload(pane, { ...press, release: true });
           return;
         }
+        disarmIntent();
         inOrder(pane, () => void call("send_edit", { pane, action: step }).catch(() => {}));
       },
     });

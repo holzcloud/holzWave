@@ -68,6 +68,9 @@ export default async function ({ page, url, errors }) {
   await step("login prompt", async () => {
     await emit(page, "login-prompt", LOGIN);
     await page.waitForSelector(".dlg.loginprompt");
+    // No act asked for this prompt, so the dialog itself has the keyboard: a paste goes nowhere until a field is chosen.
+    await nothingReaches(page, "the login prompt without a field");
+    await page.keyboard.press("Tab");
     assert.equal(await page.evaluate(() => document.activeElement?.id), "lp-field-0");
     await page.keyboard.press("Meta+v");
     assert.equal(await page.inputValue("#lp-field-0"), CLIP, "the field of the dialog keeps its own paste");

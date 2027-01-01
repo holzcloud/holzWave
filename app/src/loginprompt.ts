@@ -7,8 +7,10 @@
 // comes from; the title and the host line are the person's own saved connection (the core looks them up by id). An
 // answer is read from its field once, sent, and the fields are emptied and removed: nothing keeps it, and no field is
 // ever filled in. While it is open the dialog consumes the keys (the key handler stack). A question that arrives while one
-// is open waits for its turn.
+// is open waits for its turn. The first field gets the focus only when the prompt answers an act of the person (connectintent.ts);
+// otherwise the dialog itself does, so that what is typed for the terminal never lands in a field.
 import { call, listen } from "./bridge.js";
+import { armIntent, takeIntent } from "./connectintent.js";
 import { el, loadStyles } from "./dom.js";
 import { pushKeyHandler } from "./keystack.js";
 import { PromptQueue, readEnd, readPrompt, serverTextLine } from "./loginpromptstate.js";
@@ -53,6 +55,7 @@ async function show(prompt: LoginPrompt): Promise<void> {
   box.setAttribute("role", "dialog");
   box.setAttribute("aria-modal", "true");
   box.setAttribute("aria-labelledby", "lp-title");
+  box.tabIndex = -1; // it takes the keyboard itself when no act of the person asked for the prompt
 
   // The person's own connection: the title and the host line.
   const title = el("h2", "set-title", box);
@@ -116,6 +119,7 @@ async function show(prompt: LoginPrompt): Promise<void> {
     close();
     // An answer the core refuses (the question is over) needs nothing more: the dialog is gone either way.
     void call<boolean>("login_prompt_answer", { id: prompt.id, answers }).catch(() => false);
+    armIntent(); // the server's next question answers this one
     leave();
   };
   const doCancel = (): void => {
@@ -127,6 +131,10 @@ async function show(prompt: LoginPrompt): Promise<void> {
   send.addEventListener("click", doSend);
   cancel.addEventListener("click", doCancel);
   // A press on the backdrop does nothing: a stray click must not throw an answer away.
+  // A click on the dialog beside its controls goes to the first field; one that selected text leaves it selected.
+  box.addEventListener("click", () => {
+    if (document.activeElement === box && document.getSelection()?.isCollapsed !== false) inputs[0]?.focus();
+  });
 
   const stops = (): HTMLElement[] => Array.from(box.querySelectorAll<HTMLElement>("input, button"));
   pop = pushKeyHandler((e) => {
@@ -147,5 +155,6 @@ async function show(prompt: LoginPrompt): Promise<void> {
     }
     return true;
   });
-  inputs[0]?.focus();
+  if (takeIntent()) inputs[0]?.focus();
+  else box.focus();
 }

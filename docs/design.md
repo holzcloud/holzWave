@@ -1827,7 +1827,12 @@ person answers once.
 secret in this dialog: a text that says it is a holzWave question is the server's, and the fixed sentence above it says so.
 The dialog never remembers an answer, offers no `remember` choice and never fills a field in.
 
-**Keys.** The first field has the focus when the dialog opens. `Tab` and `Shift+Tab` move through the fields and the
+**Keys.** The first field has the focus when the dialog opens only if the prompt answers an act of the person: opening a
+connection, `Enter` on a pane whose connection failed, opening files or a preview of a connection, or the answer to the question before.
+The act counts for one prompt and for two minutes, and it ends as soon as the person sends a key, text or a paste to a terminal. A prompt that comes
+without one (a connection that came back by itself) gives the focus, with the 2 px ring, to the dialog itself and to no field: what is typed then goes
+neither into a field nor into the pane, `Enter` sends nothing, a paste goes nowhere, and `Tab` or a click in the dialog goes to the first field. So what a
+person types for the terminal never lands in a password field. `Tab` and `Shift+Tab` move through the fields and the
 buttons and stay in the dialog. `Enter` in the last field sends, in an earlier field it moves on to the next. `Escape`
 cancels, and so does `Cancel`. The dialog has `role="dialog"`, `aria-modal`, a label that names the title and fields whose
 labels are tied to them. When the dialog closes, the focus returns to where it was.
