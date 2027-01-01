@@ -1068,6 +1068,12 @@ pub struct AppCore {
     connections: Connections,
     /// The panes that show a file browser or a preview instead of a terminal.
     blocks: Blocks,
+    /// The preview that `wsh view` and `wsh edit` of each pane show their files in, by the pane that asked. In memory only.
+    /// A leaf lock: nothing else is taken while it is held.
+    wsh_previews: Mutex<HashMap<PaneId, PaneId>>,
+    /// Held while a request of `wsh` looks for its preview or makes it, so that two at the same time cannot make two. Taken
+    /// before `windows` and by nothing else.
+    wsh_preview_gate: Mutex<()>,
     /// The terminal launches registered for panes that have not started yet: `start_pane` takes the entry of its pane
     /// and starts that tool in place of the shell. The entry holds secrets, so it is dropped as soon as it is applied.
     launches: Mutex<HashMap<PaneId, PaneLaunch>>,
@@ -1475,6 +1481,8 @@ impl AppCore {
                 shell,
                 connections,
                 blocks,
+                wsh_previews: Mutex::new(HashMap::new()),
+                wsh_preview_gate: Mutex::new(()),
                 launches: Mutex::new(HashMap::new()),
                 launching: Launching::default(),
                 launch_marks: Mutex::new(launch_marks),
@@ -2028,17 +2036,25 @@ impl AppCore {
         self.preview_beside(pane, LOCAL, path, edit)
     }
 
-    /// Opens a preview of `path` of `source` beside `pane`, in the window that has the pane now, and answers that window's
-    /// label and view. The pane is looked up and split under one lock, so it cannot close or move in between and no other
-    /// pane can take its place: what asked may have waited for a host, so nothing read before is trusted. The preview gets
-    /// the keyboard only when `pane` has it; otherwise the focused pane, the shown tab and the shown workspace stay, so
-    /// that what the person types does not go into a preview a program or a far host opened. A refusal changes nothing.
+    /// Shows `path` of `source` in the one preview that the requests of `pane` have, and answers the label and the view of the
+    /// window that shows it. The first request opens the preview beside `pane`; a later one shows its file in that same
+    /// preview, wherever the person moved it, so that a program or a far host cannot fill a tab. A preview that was closed
+    /// or became something else is not used again, and one that the person opened in another way never is.
+    ///
+    /// The focused pane, the shown tab and the shown workspace stay in every case, also when `pane` has the keyboard: what the
+    /// person types does not go into a preview a program or a far host opened. The pane is looked up and split under one
+    /// lock, so it cannot close or move in between and no other pane can take its place: what asked may have waited for a
+    /// host, so nothing read before is trusted. A refusal changes nothing.
     fn preview_beside(&self, pane: PaneId, source: &str, path: &str, edit: bool) -> Result<(String, View), String> {
         let block = Block { kind: BlockKind::Preview, source: source.to_owned(), path: path.to_owned(), edit };
         // Checked before the pane is made (see `block_open_edit_in`).
         self.blocks.assign(0, block.clone()).map_err(|e| e.to_string())?;
         self.blocks.forget(0);
+        let _one_at_a_time = lock(&self.wsh_preview_gate);
         let label = self.pane_window(pane).ok_or(WSH_PANE_GONE)?;
+        if let Some(shown) = self.reuse_preview(pane, &block)? {
+            return Ok(shown);
+        }
         let mut there = false;
         let add = |set: &mut WindowSet| {
             there = set.window_of(pane) == Some(label.as_str());
@@ -2046,21 +2062,22 @@ impl AppCore {
                 return None;
             }
             let layout = set.layout(&label)?;
-            let keyboard = layout.tab().focus;
             // What is shown now: the workspace, the tab of every workspace and the focus inside the asking pane's tab.
             let workspace = layout.active;
             let tabs: Vec<usize> = layout.workspaces.iter().map(|w| w.active).collect();
             let beside = layout.workspaces.iter().flat_map(|w| &w.tabs).find(|t| t.panes().contains(&pane))?.focus;
             set.edit(&label, |layout| layout.focus_pane(pane));
             let made = set.split_focused(&label, Axis::Row);
-            if made.is_none() || keyboard != pane {
-                set.edit(&label, |layout| {
-                    layout.focus_pane(beside);
-                    for (w, tab) in layout.workspaces.iter_mut().zip(tabs) {
-                        w.active = tab;
-                    }
-                    layout.active = workspace;
-                });
+            set.edit(&label, |layout| {
+                layout.focus_pane(beside);
+                for (w, tab) in layout.workspaces.iter_mut().zip(tabs) {
+                    w.active = tab;
+                }
+                layout.active = workspace;
+            });
+            if let Some(made) = made {
+                // Under the windows lock: a pane that closes is forgotten after it left the layout, so no entry outlives it.
+                lock(&self.wsh_previews).insert(pane, made);
             }
             made
         };
@@ -2068,6 +2085,25 @@ impl AppCore {
             Some((view, _)) => Ok((label, view)),
             None => Err(if there { NO_ROOM_FOR_A_PANE } else { WSH_PANE_GONE }.to_owned()),
         }
+    }
+
+    /// Shows `block` in the preview that an earlier request of `pane` made, and answers the label and the view of the window
+    /// that has it now. `None` when there is no such preview any more.
+    fn reuse_preview(&self, pane: PaneId, block: &Block) -> Result<Option<(String, View)>, String> {
+        let Some(preview) = lock(&self.wsh_previews).get(&pane).copied() else { return Ok(None) };
+        if self.blocks.block_of(preview).is_none_or(|now| now.kind != BlockKind::Preview) {
+            lock(&self.wsh_previews).remove(&pane);
+            return Ok(None);
+        }
+        self.blocks.assign(preview, block.clone()).map_err(|e| e.to_string())?;
+        let set = lock(&self.windows);
+        if let Some(label) = set.window_of(preview) {
+            return Ok(Some((label.to_owned(), self.view_in_set(&set, label)?)));
+        }
+        drop(set);
+        // It closed in between, and its record may have been dropped before the new one was written.
+        self.blocks.forget(preview);
+        Ok(None)
     }
 
     /// Tell the app where the resource folder of the package is, which holds the static `wsh` builds for Linux hosts
@@ -3375,6 +3411,7 @@ impl AppCore {
         lock(&self.starts).remove(&pane);
         lock(&self.pane_targets).remove(&pane);
         lock(&self.pane_places).remove(&pane);
+        lock(&self.wsh_previews).retain(|asker, preview| *asker != pane && *preview != pane);
         let listed = self.is_listed(pane);
         self.connections.forget(pane);
         self.remote_panes.forget(pane);
@@ -12542,6 +12579,27 @@ mod tests {
         rec.all().into_iter().rev().find_map(|out| if let Out::Layout(view) = out { Some(view) } else { None })
     }
 
+    /// The panes that show a preview, in the order they were made, with what each shows.
+    fn previews(core: &AppCore) -> Vec<(PaneId, Block)> {
+        let views = core.blocks.views(&core.connections);
+        views.into_iter().filter(|v| v.block.kind == BlockKind::Preview).map(|v| (v.pane, v.block)).collect()
+    }
+
+    /// The one preview there is.
+    fn only_preview(core: &AppCore) -> (PaneId, Block) {
+        let mut all = previews(core);
+        assert_eq!(all.len(), 1, "one preview: {all:?}");
+        all.remove(0)
+    }
+
+    /// What the main window shows: the workspace, the tab of every workspace, the pane with the keyboard and the focus that
+    /// every tab keeps.
+    fn shown(core: &AppCore) -> (usize, Vec<usize>, PaneId, Vec<PaneId>) {
+        let layout = lock(&core.windows).layout(MAIN_WINDOW).unwrap().clone();
+        let focuses = layout.workspaces.iter().flat_map(|w| &w.tabs).map(|t| t.focus).collect();
+        (layout.active, layout.workspaces.iter().map(|w| w.active).collect(), layout.tab().focus, focuses)
+    }
+
     #[test]
     fn a_ticked_ssh_pane_gets_a_tunnel_and_nothing_else_does() {
         use holzwave_core::pool::valid_forward_path;
@@ -12613,8 +12671,8 @@ mod tests {
         assert_eq!(answer, json!({"ok": true, "message": ""}));
         let view = last_layout(&t.rec).expect("the window is told the new layout");
         assert_eq!(view.panes.len(), before + 1, "a pane was added beside the pane");
-        let block = t.core.blocks.block_of(view.focus).expect("the new pane shows a block");
-        assert_eq!(block.kind, BlockKind::Preview);
+        assert_eq!(view.focus, t.remote, "the keyboard stays in the pane that asked");
+        let (_, block) = only_preview(&t.core);
         assert_eq!((block.source.as_str(), block.path.as_str()), ("web-1", "/srv/notes.md"));
         assert_eq!(t.host.seen(), ["/srv/notes.md"], "the host's own source was asked, once");
         assert!(t.core.blocks.block_of(t.remote).is_none() && t.core.blocks.block_of(99).is_none());
@@ -12777,85 +12835,245 @@ mod tests {
         std::fs::write(&file, "# notes\n").unwrap();
         let path = file.to_string_lossy().into_owned();
         let pane = only_pane(&core);
-        let opened = |core: &AppCore| core.blocks.block_of(core.view().focus).expect("the new pane shows a block");
 
         assert_eq!(core.ipc_command(Some(pane), Cmd::Edit { path: path.clone() }), Ok(String::new()));
-        let edit = opened(&core);
-        assert_eq!((edit.kind, edit.source.as_str(), edit.path.as_str(), edit.edit), (BlockKind::Preview, LOCAL, path.as_str(), true));
-        assert_ne!(core.view().focus, pane, "beside the pane, as before");
+        let (made, edit) = only_preview(&core);
+        assert_eq!((edit.source.as_str(), edit.path.as_str(), edit.edit), (LOCAL, path.as_str(), true));
+        assert_ne!(made, pane, "beside the pane");
+        assert_eq!(core.view().focus, pane, "the keyboard stays in the pane");
 
-        core.focus_pane_in(MAIN_WINDOW, pane).unwrap();
         assert_eq!(core.ipc_command(Some(pane), Cmd::View { path: path.clone() }), Ok(String::new()));
-        assert!(!opened(&core).edit, "wsh view shows the page");
+        let (again, view) = only_preview(&core);
+        assert!(!view.edit, "wsh view shows the page");
+        assert_eq!(again, made, "in the same preview");
 
         // A host over a tunnel: the same two commands through the forwarded socket.
         let t = ticked(&[("/srv/notes.md", "# notes\n")]);
         let tunnel = crate::wsh_tunnel::tunnel_for(&t.core, t.remote).unwrap();
-        t.core.focus_pane_in(MAIN_WINDOW, t.remote).unwrap();
-        let answer = through(&tunnel, json!({"cmd": "edit", "path": "/srv/notes.md"}));
-        assert_eq!(answer["ok"], json!(true), "{answer}");
-        let block = t.core.blocks.block_of(t.core.view().focus).unwrap();
-        assert_eq!((block.source.as_str(), block.path.as_str(), block.edit), ("web-1", "/srv/notes.md", true));
-        t.core.focus_pane_in(MAIN_WINDOW, t.remote).unwrap();
-        let answer = through(&tunnel, json!({"cmd": "view", "path": "/srv/notes.md"}));
-        assert_eq!(answer["ok"], json!(true), "{answer}");
-        let block = t.core.blocks.block_of(t.core.view().focus).unwrap();
-        assert_eq!((block.source.as_str(), block.edit), ("web-1", false));
-        // Written down for a restart: the first preview keeps the flag, the second does not write it.
-        let file = std::fs::read_to_string(t._dir.0.join(holzwave_core::blocks::BLOCKS_FILE)).unwrap();
-        assert_eq!(file.matches("\"edit\"").count(), 1, "{file}");
+        let saved = || std::fs::read_to_string(t._dir.0.join(holzwave_core::blocks::BLOCKS_FILE)).unwrap();
+        for (cmd, edit) in [("edit", true), ("view", false)] {
+            let answer = through(&tunnel, json!({"cmd": cmd, "path": "/srv/notes.md"}));
+            assert_eq!(answer["ok"], json!(true), "{answer}");
+            let (_, block) = only_preview(&t.core);
+            assert_eq!((block.source.as_str(), block.path.as_str(), block.edit), ("web-1", "/srv/notes.md", edit));
+            // Written down for a restart; a page that is only shown does not write the flag.
+            assert_eq!(saved().matches("\"edit\"").count(), usize::from(edit), "{}", saved());
+        }
     }
 
     #[test]
-    fn wsh_view_from_a_pane_out_of_focus_leaves_the_keyboard_and_the_shown_tab() {
+    fn a_hundred_wsh_requests_of_one_pane_leave_one_preview() {
+        use holzwave_ipc::Cmd;
+        let (core, rec, dir) = core("/bin/cat", &[]);
+        let asker = only_pane(&core);
+        let paths: Vec<String> = (0..4)
+            .map(|n| {
+                let file = dir.0.join(format!("{n}.md"));
+                std::fs::write(&file, "# notes\n").unwrap();
+                file.to_string_lossy().into_owned()
+            })
+            .collect();
+        let layouts = || rec.all().into_iter().filter(|o| matches!(o, Out::Layout(_))).count();
+        let panes = core.view().panes.len();
+        let mut made = None;
+        for n in 0..100 {
+            let path = paths[n % 4].clone();
+            let edit = n % 4 == 3;
+            let before = (shown(&core), layouts());
+            let cmd = if edit { Cmd::Edit { path: path.clone() } } else { Cmd::View { path: path.clone() } };
+            assert_eq!(core.ipc_command(Some(asker), cmd), Ok(String::new()));
+            let (pane, block) = only_preview(&core);
+            assert_eq!(*made.get_or_insert(pane), pane, "request {n}");
+            assert_eq!((block.path, block.edit), (path, edit), "the last file asked for");
+            assert_eq!((shown(&core), layouts()), (before.0, before.1 + 1), "nothing moved and the window is told");
+        }
+        assert_eq!(core.view().panes.len(), panes + 1);
+
+        // Another pane has a preview of its own, and the first one keeps its file.
+        let other = core.split_in(MAIN_WINDOW, true).unwrap().focus;
+        for path in &paths[..2] {
+            assert_eq!(core.ipc_command(Some(other), Cmd::View { path: path.clone() }), Ok(String::new()));
+        }
+        let all: Vec<(PaneId, String)> = previews(&core).into_iter().map(|(pane, block)| (pane, block.path)).collect();
+        assert_eq!(all.len(), 2, "{all:?}");
+        assert_eq!(all[0], (made.unwrap(), paths[3].clone()));
+        assert_eq!(all[1].1, paths[1]);
+        assert_eq!(core.view().focus, other);
+    }
+
+    #[test]
+    fn a_preview_is_reused_when_its_pane_now_runs_a_connection() {
+        use holzwave_ipc::Cmd;
+        let t = ticked(&[("/srv/a.txt", "a")]);
+        let file = t._dir.0.join("here.txt");
+        std::fs::write(&file, "local").unwrap();
+        t.core.ipc_command(Some(t.local), Cmd::Edit { path: file.to_string_lossy().into_owned() }).unwrap();
+        let (made, block) = only_preview(&t.core);
+        assert_eq!((block.source.as_str(), block.edit), (LOCAL, true));
+
+        t.core.connections.assign(t.local, "web-1").unwrap();
+        t.core.wsh_remote(t.local, &t.target(), Cmd::View { path: "/srv/a.txt".into() }).unwrap();
+
+        let (pane, block) = only_preview(&t.core);
+        assert_eq!(pane, made);
+        assert_eq!((block.source.as_str(), block.path.as_str(), block.edit), ("web-1", "/srv/a.txt", false));
+    }
+
+    #[test]
+    fn a_preview_that_is_gone_or_is_something_else_is_not_reused() {
+        let t = ticked(&[("/srv/a.txt", "a"), ("/srv/b.txt", "b")]);
+        let view = |path: &str| t.core.wsh_remote(t.remote, &t.target(), holzwave_ipc::Cmd::View { path: path.into() });
+        let remembered = || lock(&t.core.wsh_previews).clone();
+
+        // Closed by the person: the next request makes a new one.
+        view("/srv/a.txt").unwrap();
+        let (first, _) = only_preview(&t.core);
+        assert_eq!(remembered(), HashMap::from([(t.remote, first)]));
+        t.core.close_pane_in(MAIN_WINDOW, first).unwrap();
+        assert!(remembered().is_empty(), "no entry is left behind");
+        view("/srv/a.txt").unwrap();
+        let (second, _) = only_preview(&t.core);
+        assert_ne!(second, first);
+
+        // Turned into a file browser: it stays one, and the next request makes a new preview.
+        let files = Block { kind: BlockKind::Files, source: "web-1".into(), path: "/srv".into(), edit: false };
+        t.core.blocks.assign(second, files.clone()).unwrap();
+        view("/srv/b.txt").unwrap();
+        let (third, block) = only_preview(&t.core);
+        assert_eq!(block.path, "/srv/b.txt");
+        assert_eq!(t.core.blocks.block_of(second), Some(files));
+        assert_eq!(remembered(), HashMap::from([(t.remote, third)]));
+
+        // A preview the person opened is never taken over, also not one that stands beside the pane that asks.
+        t.core.close_pane_in(MAIN_WINDOW, third).unwrap();
+        t.core.focus_pane_in(MAIN_WINDOW, t.remote).unwrap();
+        let own = t.core.block_open_in(MAIN_WINDOW, "right", BlockKind::Preview, "web-1", "/srv/a.txt").unwrap().focus;
+        view("/srv/b.txt").unwrap();
+        assert_eq!(t.core.blocks.block_of(own).unwrap().path, "/srv/a.txt");
+        assert_eq!(previews(&t.core).len(), 2);
+
+        // The pane that asked closes: its preview stays open and nothing is remembered.
+        t.core.close_pane_in(MAIN_WINDOW, t.remote).unwrap();
+        assert!(remembered().is_empty());
+        assert_eq!(previews(&t.core).len(), 2);
+    }
+
+    #[test]
+    fn a_preview_that_was_moved_is_reused_where_it_is() {
+        let t = ticked(&[("/srv/a.txt", "a"), ("/srv/b.txt", "b")]);
+        let view = |path: &str| t.core.wsh_remote(t.remote, &t.target(), holzwave_ipc::Cmd::View { path: path.into() });
+        view("/srv/a.txt").unwrap();
+        let (made, _) = only_preview(&t.core);
+        t.core.tear_off_pane_in(MAIN_WINDOW, made, false).unwrap();
+        let window = t.core.pane_window(made).unwrap();
+        assert_ne!(window, MAIN_WINDOW);
+        let (before, sent) = (shown(&t.core), t.rec.log.lock().unwrap().len());
+
+        view("/srv/b.txt").unwrap();
+
+        let (pane, block) = only_preview(&t.core);
+        assert_eq!((pane, block.path.as_str()), (made, "/srv/b.txt"));
+        assert_eq!(shown(&t.core), before);
+        let told: Vec<Target> = t.rec.log.lock().unwrap()[sent..]
+            .iter()
+            .filter(|(_, out)| matches!(out, Out::Layout(_)))
+            .map(|(target, _)| target.clone())
+            .collect();
+        assert_eq!(told, [Target::window(&window)], "the window that has the preview is told");
+    }
+
+    #[test]
+    fn a_preview_is_reused_at_the_pane_limit_and_a_new_one_is_refused() {
+        use holzwave_ipc::Cmd;
+        let (core, _rec, dir) = core("/bin/cat", &[]);
+        let paths = ["a.md", "b.md"].map(|name| {
+            std::fs::write(dir.0.join(name), "# notes\n").unwrap();
+            dir.0.join(name).to_string_lossy().into_owned()
+        });
+        let asker = only_pane(&core);
+        core.ipc_command(Some(asker), Cmd::View { path: paths[0].clone() }).unwrap();
+        // New tabs until the layout holds as many panes as it may.
+        loop {
+            let before = lock(&core.windows).all_panes().len();
+            core.new_tab_in(MAIN_WINDOW).unwrap();
+            if lock(&core.windows).all_panes().len() == before {
+                break;
+            }
+        }
+        let panes = || lock(&core.windows).all_panes().len();
+        let (full, before) = (panes(), shown(&core));
+
+        assert_eq!(core.ipc_command(Some(asker), Cmd::View { path: paths[1].clone() }), Ok(String::new()));
+        assert_eq!(only_preview(&core).1.path, paths[1]);
+        let refused = core.ipc_command(Some(before.2), Cmd::View { path: paths[0].clone() });
+        assert_eq!(refused, Err(NO_ROOM_FOR_A_PANE.to_owned()));
+
+        assert_eq!(only_preview(&core).1.path, paths[1]);
+        assert_eq!((panes(), shown(&core)), (full, before));
+        assert_eq!(lock(&core.wsh_previews).len(), 1, "a refusal is not remembered");
+    }
+
+    #[test]
+    fn wsh_requests_at_the_same_time_make_one_preview() {
         use holzwave_ipc::Cmd;
         let (core, _rec, dir) = core("/bin/cat", &[]);
         let file = dir.0.join("notes.md");
         std::fs::write(&file, "# notes\n").unwrap();
         let path = file.to_string_lossy().into_owned();
         let asker = only_pane(&core);
-        let previews = |core: &AppCore| {
-            let all = lock(&core.windows).layout(MAIN_WINDOW).unwrap().all_panes();
-            all.into_iter().filter(|p| core.blocks.block_of(*p).is_some()).count()
-        };
-        let shown = |core: &AppCore| {
-            let layout = lock(&core.windows).layout(MAIN_WINDOW).unwrap().clone();
-            (layout.active, layout.workspaces.iter().map(|w| w.active).collect::<Vec<_>>(), layout.tab().focus)
+        let start = std::sync::Barrier::new(8);
+        std::thread::scope(|scope| {
+            for _ in 0..8 {
+                scope.spawn(|| {
+                    start.wait();
+                    core.ipc_command(Some(asker), Cmd::View { path: path.clone() }).unwrap();
+                });
+            }
+        });
+        only_preview(&core);
+        assert_eq!(core.view().panes.len(), 2);
+    }
+
+    #[test]
+    fn a_preview_asked_by_wsh_never_takes_the_keyboard_or_the_shown_tab() {
+        use holzwave_ipc::Cmd;
+        let (core, _rec, dir) = core("/bin/cat", &[]);
+        let file = dir.0.join("notes.md");
+        std::fs::write(&file, "# notes\n").unwrap();
+        let path = file.to_string_lossy().into_owned();
+        let asker = only_pane(&core);
+        // A request that makes the preview, one that reuses it, and the preview closed again.
+        let ask = |place: &str| {
+            let before = shown(&core);
+            for cmd in [Cmd::View { path: path.clone() }, Cmd::Edit { path: path.clone() }] {
+                assert_eq!(core.ipc_command(Some(asker), cmd), Ok(String::new()));
+                only_preview(&core);
+                assert_eq!(shown(&core), before, "{place}");
+            }
+            core.close_pane_in(MAIN_WINDOW, only_preview(&core).0).unwrap();
         };
 
-        // Another pane of the shown tab has the keyboard: the preview opens beside the asking pane, the keyboard stays.
-        let typing = core.split_in(MAIN_WINDOW, true).unwrap().focus;
-        let before = shown(&core);
-        for (n, cmd) in [Cmd::View { path: path.clone() }, Cmd::Edit { path: path.clone() }].into_iter().enumerate() {
-            assert_eq!(core.ipc_command(Some(asker), cmd), Ok(String::new()));
-            assert_eq!((previews(&core), shown(&core)), (n + 1, before.clone()));
-        }
-
-        // A tab that is not shown, then a workspace that is not shown: neither is switched to, and each keeps its focus.
+        ask("the pane that asks has the keyboard");
+        core.split_in(MAIN_WINDOW, true).unwrap();
+        ask("another pane of the shown tab has it");
         core.new_tab_in(MAIN_WINDOW).unwrap();
-        let before = shown(&core);
-        assert_eq!(core.ipc_command(Some(asker), Cmd::View { path: path.clone() }), Ok(String::new()));
-        assert_eq!((previews(&core), shown(&core)), (3, before));
-        assert_eq!(core.select_tab_in(MAIN_WINDOW, 0).unwrap().focus, typing, "the hidden tab kept its focus");
+        ask("another tab is shown");
         core.new_workspace_in(MAIN_WINDOW, "other").unwrap();
-        let before = shown(&core);
-        assert_eq!(core.ipc_command(Some(asker), Cmd::Edit { path: path.clone() }), Ok(String::new()));
-        assert_eq!((previews(&core), shown(&core)), (4, before));
+        ask("another workspace is shown");
 
-        // From the pane that has the keyboard: the preview opens beside it and gets the keyboard, as before.
-        core.select_workspace_in(MAIN_WINDOW, 0).unwrap();
-        core.focus_pane_in(MAIN_WINDOW, asker).unwrap();
-        assert_eq!(core.ipc_command(Some(asker), Cmd::View { path }), Ok(String::new()));
-        assert!(core.blocks.block_of(core.view().focus).is_some());
-
-        // The same through a tunnel.
+        // The same through a tunnel, from the pane that has the keyboard and from one that has not.
         let t = ticked(&[("/srv/notes.md", "# notes\n")]);
         let tunnel = crate::wsh_tunnel::tunnel_for(&t.core, t.remote).unwrap();
-        t.core.focus_pane_in(MAIN_WINDOW, t.local).unwrap();
-        let before = shown(&t.core);
-        let answer = through(&tunnel, json!({"cmd": "view", "path": "/srv/notes.md"}));
-        assert_eq!(answer["ok"], json!(true), "{answer}");
-        assert_eq!((previews(&t.core), shown(&t.core)), (1, before));
+        for keyboard in [t.remote, t.local] {
+            t.core.focus_pane_in(MAIN_WINDOW, keyboard).unwrap();
+            let before = shown(&t.core);
+            for cmd in ["view", "edit"] {
+                assert_eq!(through(&tunnel, json!({"cmd": cmd, "path": "/srv/notes.md"}))["ok"], json!(true));
+                only_preview(&t.core);
+                assert_eq!(shown(&t.core), before);
+            }
+            t.core.close_pane_in(MAIN_WINDOW, only_preview(&t.core).0).unwrap();
+        }
     }
 
     /// The sentence of the protocol crate for a command that a remote process may not ask.
@@ -13044,6 +13262,14 @@ mod tests {
         }
         assert_eq!(state_of(&t), before, "nothing was opened");
         assert_eq!(t.host.seen(), ["/srv", "/srv", "/dev/null", "/dev/null"], "only the two that could be asked were asked");
+
+        // With a preview open, a refusal leaves it as it is.
+        assert_eq!(through(&tunnel, json!({"cmd": "edit", "path": "/srv/a.txt"}))["ok"], json!(true));
+        let (before, remembered) = (state_of(&t), lock(&t.core.wsh_previews).clone());
+        for path in ["/srv", "/dev/null", "/missing", huge.as_str()] {
+            assert_eq!(through(&tunnel, json!({"cmd": "view", "path": path}))["ok"], json!(false), "{path:?}");
+        }
+        assert_eq!((state_of(&t), lock(&t.core.wsh_previews).clone()), (before, remembered));
     }
 
     /// Fails on any use: the files of this computer.
@@ -13087,8 +13313,7 @@ mod tests {
         for cmd in ["view", "edit"] {
             assert_eq!(through(&tunnel, json!({"cmd": cmd, "path": "/srv/a.txt"}))["ok"], json!(true), "{cmd}");
         }
-        let block = t.core.blocks.block_of(t.core.view().focus).unwrap();
-        assert_eq!(block.source, "web-1");
+        assert_eq!(only_preview(&t.core).1.source, "web-1");
         // The double is really the local source: a local pane's request reaches it.
         let asked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| t.core.blocks.stat(&t.core.connections, "local", "/x")));
         assert!(asked.is_err(), "the double stands in for this computer");
