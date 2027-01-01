@@ -12,8 +12,9 @@
 #   cargo    the tests of the whole workspace and the doc tests, then the server tests that only exist behind its
 #            `in-process-workers` feature (without the feature 27 of the 29 server test files compile empty and pass without
 #            running a test). The test programs run several at a time (scripts/cargo-parallel.mjs): cargo itself runs them one
-#            after the other, which left the machine idle for most of twenty minutes.
-#   unit     npm test, in app/ (builds the page, then the unit tests)
+#            after the other, which left the machine idle for most of twenty minutes. Last, the project policy test of the core
+#            without its default features: a pull request check builds the core this way.
+#   unit    npm test, in app/ (builds the page, then the unit tests)
 #   browser  npm run test:browser, in app/ (builds the page, then every browser test file in Chromium and WebKit)
 #   perf     sh scripts/perf-check.sh all (core, server and web against the baseline recorded on this machine)
 #
@@ -104,15 +105,19 @@ gate_cargo() {
     first=0
     second=0
     third=0
+    fourth=0
     echo "all-gates: node scripts/cargo-parallel.mjs -- --workspace"
     node scripts/cargo-parallel.mjs -- --workspace || first=$?
     echo "all-gates: cargo test --doc --workspace --locked --offline --no-fail-fast"
     cargo test --doc --workspace --locked --offline --no-fail-fast || second=$?
     echo "all-gates: node scripts/cargo-parallel.mjs -- -p holzwave-server --features in-process-workers"
     node scripts/cargo-parallel.mjs -- -p holzwave-server --features in-process-workers || third=$?
+    echo "all-gates: cargo test --locked -p holzwave-core --no-default-features --test project_policy --offline --no-fail-fast"
+    cargo test --locked -p holzwave-core --no-default-features --test project_policy --offline --no-fail-fast || fourth=$?
     [ "$first" -eq 0 ] || return "$first"
     [ "$second" -eq 0 ] || return "$second"
-    return "$third"
+    [ "$third" -eq 0 ] || return "$third"
+    return "$fourth"
 }
 
 gate_unit() {

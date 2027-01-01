@@ -4604,6 +4604,21 @@ fn the_gate_script_runs_the_four_gates_in_the_fixed_order() {
         .find("    node scripts/cargo-parallel.mjs -- -p holzwave-server --features in-process-workers || third=$?\n")
         .expect("the server run with its feature: without it 27 of the 29 server test files run no test");
     assert!(workspace < docs && docs < server, "the workspace run comes first, then the doc tests, then the server run");
+    // A pull request check builds the core without its default features; nothing else here does, so the gate runs the same
+    // command. Its arguments are read from the workflow, so the two cannot drift apart.
+    let workflow = read(".github/workflows/checks.yml");
+    let checked = workflow
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("run: cargo +"))
+        .filter_map(|line| line.split_once(" test ").map(|(_, arguments)| arguments))
+        .find(|arguments| arguments.contains("--no-default-features"))
+        .expect("the workflow check that builds the core without its default features");
+    let bare = cargo
+        .find(&format!("    cargo test {checked} --offline --no-fail-fast || fourth=$?\n"))
+        .unwrap_or_else(|| panic!("the gate does not run what the workflow check runs: cargo test {checked}"));
+    assert!(server < bare, "the run without default features comes after the server run");
+    let returns = "    [ \"$third\" -eq 0 ] || return \"$third\"\n    return \"$fourth\"";
+    assert!(cargo.ends_with(returns), "the gate returns the status of the fourth run when the others passed");
     assert!(cargo.contains(". scripts/env.sh"), "cargo runs with the pinned toolchain");
     assert_eq!(gate_function(&script, "gate_unit"), "    cd app\n    npm test");
     assert_eq!(gate_function(&script, "gate_browser"), "    cd app\n    npm run test:browser");
