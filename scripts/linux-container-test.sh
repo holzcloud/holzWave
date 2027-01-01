@@ -119,17 +119,36 @@ zig_pinned() {
     printf '%s\n' "$sha"
 }
 
+# The SHA-256 of rustup-init or of a Node archive, from packaging/toolchain/pin.txt (the image build has no copy of the tree). A
+# missing or malformed value stops the reader; the image build refuses an empty one too.
+toolchain_pinned() {
+    sha=$(sed -n "s/^$1=//p" "$root/packaging/toolchain/pin.txt")
+    case "$sha" in
+        *[!0-9a-f]* | "")
+            echo "linux-container-test: packaging/toolchain/pin.txt has no plain checksum for $1: '$sha'" >&2
+            return 1
+            ;;
+    esac
+    [ "${#sha}" -eq 64 ] || {
+        echo "linux-container-test: packaging/toolchain/pin.txt has a checksum of the wrong length for $1" >&2
+        return 1
+    }
+    printf '%s\n' "$sha"
+}
+
 # The image of the Linux runs, built once. Plan 06 builds on the same image.
 #
-# The Zig tarball is checked against the sha256 of packaging/engine/zig-pin.txt (reviewed with the code, not read from the
-# server that also serves the archive) before it is unpacked, and rustup-init is
-# the one of a pinned rustup, checked against the sha256 that rust-lang.org publishes next to it before it runs (never an
-# installer script piped into a shell, which nothing checks). Nothing downloaded here enters the repository.
+# The Zig tarball is checked against the sha256 of packaging/engine/zig-pin.txt before it is unpacked, and the rustup-init of a
+# pinned rustup against the sha256 of packaging/toolchain/pin.txt before it runs (never an installer script piped into a shell,
+# which nothing checks). Both files are reviewed with the code: no checksum is read from the server that serves the file.
+# Nothing downloaded here enters the repository.
 build_image() {
     echo "+ docker build -t $IMAGE (Dockerfile from stdin)"
     docker build ${PLATFORM:+--platform "$PLATFORM"} -t "$IMAGE" --build-arg "BASE_IMAGE=$BASE_IMAGE" --build-arg "ZIG_VERSION=$ZIG_VERSION" \
         --build-arg "RUST_VERSION=$RUST_VERSION" --build-arg "RUSTUP_VERSION=$RUSTUP_VERSION" \
         --build-arg "ZIG_SHA256_X86_64_LINUX=$(zig_pinned x86_64-linux)" --build-arg "ZIG_SHA256_AARCH64_LINUX=$(zig_pinned aarch64-linux)" \
+        --build-arg "RUSTUP_SHA256_X86_64=$(toolchain_pinned rustup-x86_64-unknown-linux-gnu)" \
+        --build-arg "RUSTUP_SHA256_AARCH64=$(toolchain_pinned rustup-aarch64-unknown-linux-gnu)" \
         - <<'DOCKERFILE'
 ARG BASE_IMAGE
 FROM ${BASE_IMAGE}
@@ -137,6 +156,8 @@ ARG ZIG_VERSION
 ARG ZIG_SHA256_X86_64_LINUX
 ARG ZIG_SHA256_AARCH64_LINUX
 ARG RUSTUP_VERSION
+ARG RUSTUP_SHA256_X86_64
+ARG RUSTUP_SHA256_AARCH64
 ARG RUST_VERSION
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
@@ -158,10 +179,11 @@ RUN set -eu; \
     test "$(zig version)" = "$ZIG_VERSION"
 RUN set -eu; \
     triple="$(uname -m)-unknown-linux-gnu"; \
+    case "$(uname -m)" in aarch64) sha="$RUSTUP_SHA256_AARCH64" ;; x86_64) sha="$RUSTUP_SHA256_X86_64" ;; esac; \
+    case "$sha" in *[!0-9a-f]* | "") echo "no plain rustup-init checksum for $triple: $sha" >&2; exit 1 ;; esac; \
+    test "${#sha}" -eq 64; \
     base="https://static.rust-lang.org/rustup/archive/${RUSTUP_VERSION}/${triple}"; \
     curl --proto '=https' --tlsv1.2 -fsSL -o /tmp/rustup-init "${base}/rustup-init"; \
-    sha=$(curl --proto '=https' --tlsv1.2 -fsSL "${base}/rustup-init.sha256" | cut -d ' ' -f 1); \
-    case "$sha" in *[!0-9a-f]* | "") echo "unexpected rustup checksum: $sha" >&2; exit 1 ;; esac; \
     echo "$sha  /tmp/rustup-init" | sha256sum -c -; \
     chmod 0755 /tmp/rustup-init; \
     /tmp/rustup-init -y --no-modify-path --profile minimal --default-toolchain "${RUST_VERSION}"; \

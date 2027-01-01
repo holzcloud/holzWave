@@ -8,12 +8,16 @@
 //! places and both values in the message. The files are read as text; nothing is built and no network is used.
 //!
 //! The Rust version has no pin file: the two Linux container paths and the release workflow set it, and the Flatpak brings the
-//! same compiler as archives, so those places are compared with each other. Node has none either: the server image, the two
-//! Linux package and Flatpak scripts and the workflows that build or check the page are compared with each other. The Node of
-//! the Flatpak manifest is the SDK extension of Flathub, which names a major version only.
+//! same compiler as archives, so those places are compared with each other. The Node version is compared between the server
+//! image, the two Linux package and Flatpak scripts and the workflows that build or check the page. The Node of the Flatpak
+//! manifest is the SDK extension of Flathub, which names a major version only.
+//!
+//! `packaging/toolchain/pin.txt` holds the SHA-256 of the two programs the Linux images download, rustup-init and the Node
+//! archive. No build may read a checksum from the server that serves the file.
 
 const PIN: &str = include_str!("../../../packaging/engine/pin.txt");
 const ZIG_PIN: &str = include_str!("../../../packaging/engine/zig-pin.txt");
+const TOOLCHAIN_PIN: &str = include_str!("../../../packaging/toolchain/pin.txt");
 const DOCKERIGNORE: &str = include_str!("../../../packaging/docker/Dockerfile.dockerignore");
 const DOCKERFILE: &str = include_str!("../../../packaging/docker/Dockerfile");
 const LINUX_CONTAINER: &str = include_str!("../../../scripts/linux-container-test.sh");
@@ -277,22 +281,132 @@ fn the_zig_archives_are_pinned_by_checksum_in_the_repository_and_nothing_reads_t
     }
 }
 
-#[test]
-fn the_rustup_of_the_two_linux_images_is_one_pinned_version_and_its_installer_is_checked() {
+/// The value of `key=` in a toolchain pin, comment lines skipped.
+fn toolchain(text: &str, key: &str) -> Option<String> {
+    text.lines().filter(|l| !l.starts_with('#')).find_map(|l| l.strip_prefix(&format!("{key}="))).map(str::to_owned)
+}
+
+/// The archives that the toolchain pin holds a SHA-256 for.
+const TOOLCHAIN_SUMS: [&str; 4] = ["rustup-x86_64-unknown-linux-gnu", "rustup-aarch64-unknown-linux-gnu", "node-linux-x64", "node-linux-arm64"];
+
+/// What is wrong with a toolchain pin: it names the two versions the build files name and one SHA-256 for each of the four
+/// archives, and nothing else.
+fn toolchain_pin_problems(text: &str, rustup: &str, node: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    for (key, want) in [("rustup", rustup), ("node", node)] {
+        match toolchain(text, key) {
+            Some(value) if value == want => {}
+            value => found.push(format!("{key}= is {value:?}, the build files say {want}")),
+        }
+    }
+    for key in TOOLCHAIN_SUMS {
+        match toolchain(text, key) {
+            Some(sha) if sha.len() == 64 && sha.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) => {}
+            Some(sha) => found.push(format!("the checksum of {key} is not 64 lower-case hex digits: {sha}")),
+            None => found.push(format!("{key} is not pinned")),
+        }
+    }
+    for line in text.lines().filter(|l| !l.is_empty() && !l.starts_with('#')) {
+        let key = line.split('=').next().unwrap_or("");
+        let known = key == "rustup" || key == "node" || TOOLCHAIN_SUMS.contains(&key);
+        if !known || text.lines().filter(|l| l.split('=').next() == Some(key)).count() != 1 {
+            found.push(format!("an unknown or repeated line: {line}"));
+        }
+    }
+    found
+}
+
+/// The rustup and Node versions that the build files name.
+fn toolchain_versions() -> (String, String) {
     let rustup = after(DOCKERFILE, "\nARG RUSTUP_VERSION=").expect("RUSTUP_VERSION in packaging/docker/Dockerfile");
-    assert!(rustup.split('.').count() == 3 && rustup.split('.').all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit())), "{rustup}");
+    let node = after(LINUX_BUNDLE, "\nNODE_VERSION=").expect("NODE_VERSION in scripts/linux-container-bundle.sh");
+    (rustup, node)
+}
+
+#[test]
+fn the_toolchain_pin_has_a_sha256_for_every_download_of_the_versions_the_build_files_name() {
+    let (rustup, node) = toolchain_versions();
+    for version in [&rustup, &node] {
+        assert!(version.split('.').count() == 3 && version.split('.').all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit())), "{version}");
+    }
+    assert_eq!(toolchain_pin_problems(TOOLCHAIN_PIN, &rustup, &node), Vec::<String>::new(), "packaging/toolchain/pin.txt");
     let places = [Place { name: "scripts/linux-container-test.sh (RUSTUP_VERSION)", text: LINUX_CONTAINER, marker: "\nRUSTUP_VERSION=" }];
     let found = disagreements("the rustup version", "packaging/docker/Dockerfile (RUSTUP_VERSION)", &rustup, &places);
     assert!(found.is_empty(), "{found:#?}");
     assert!(BUILDING.contains(&format!("rustup {rustup}")), "docs/building.md does not name rustup {rustup}");
-    // The release image of the Linux packages never runs an installer that nothing checks: no `sh.rustup.rs` pipe, and the
-    // pinned rustup-init is compared with the checksum published next to it before it runs.
-    assert!(!LINUX_CONTAINER.contains("sh.rustup.rs"), "scripts/linux-container-test.sh pipes the unchecked rustup installer into a shell");
+}
+
+#[test]
+fn a_toolchain_pin_with_a_short_hash_a_missing_architecture_or_another_version_is_reported() {
+    let sha = "a".repeat(64);
+    let good = format!(
+        "# c\nrustup=1.2.3\nrustup-x86_64-unknown-linux-gnu={sha}\nrustup-aarch64-unknown-linux-gnu={sha}\nnode=4.5.6\nnode-linux-x64={sha}\nnode-linux-arm64={sha}\n"
+    );
+    assert_eq!(toolchain_pin_problems(&good, "1.2.3", "4.5.6"), Vec::<String>::new());
+    let reported = |text: String| !toolchain_pin_problems(&text, "1.2.3", "4.5.6").is_empty();
+    assert!(reported(good.replacen(&sha, &sha[1..], 1)), "a short hash");
+    assert!(reported(good.replacen(&sha, &"A".repeat(64), 1)), "an upper-case hash");
+    assert!(reported(good.replace(&format!("node-linux-arm64={sha}\n"), "")), "a missing architecture");
+    assert!(reported(good.replace("rustup=1.2.3", "rustup=1.2.4")), "another rustup version");
+    assert!(reported(good.replace("node=4.5.6", "node=4.5.7")), "another Node version");
+    assert!(reported(format!("{good}node-linux-x64={}\n", "b".repeat(64))), "a second line for one archive");
+}
+
+/// A script or Dockerfile without its comment lines.
+fn without_comments(text: &str) -> String {
+    text.lines().filter(|l| !l.trim_start().starts_with('#')).collect::<Vec<_>>().join("\n")
+}
+
+/// Whether the three steps stand in `text` in this order: the download, the comparison with the pin, the first use.
+fn checked_before_use(text: &str, download: &str, compare: &str, used: &str) -> bool {
+    let Some(downloaded) = text.find(download) else { return false };
+    let Some(compared) = text[downloaded..].find(compare).map(|at| at + downloaded) else { return false };
+    // Nothing uses the file between the download and the comparison.
+    !text[..compared].contains(used) && text[compared..].contains(used)
+}
+
+#[test]
+fn no_download_of_rustup_init_or_node_is_checked_against_a_checksum_from_its_own_server() {
+    let rustup = ["-o /tmp/rustup-init ", "\"$sha  /tmp/rustup-init\" | sha256sum -c -", "/tmp/rustup-init -y"];
+    let node = ["-o \"/tmp/$name\" ", "\"$sha  /tmp/$name\" | sha256sum -c -", "tar -xJf \"/tmp/$name\""];
+    let places = [
+        ("packaging/docker/Dockerfile", DOCKERFILE, rustup),
+        ("scripts/linux-container-test.sh", LINUX_CONTAINER, rustup),
+        ("scripts/linux-container-bundle.sh", LINUX_BUNDLE, node),
+        ("scripts/build-flatpak.sh", FLATPAK_BUILD, node),
+    ];
+    for (name, text, [download, compare, used]) in places {
+        let code = without_comments(text);
+        assert!(code.contains("packaging/toolchain/pin.txt"), "{name} does not read packaging/toolchain/pin.txt");
+        for list in ["SHASUMS", ".sha256\"", "sh.rustup.rs"] {
+            assert!(!code.contains(list), "{name} reads a checksum or an installer from the network: {list}");
+        }
+        assert!(checked_before_use(&code, download, compare, used), "{name} does not compare the download with the pin before it uses it");
+    }
+    // The scripts feed their Dockerfile from stdin, so the sums go in as build arguments read from the pin.
+    for (name, text, keys) in [
+        ("scripts/linux-container-test.sh", LINUX_CONTAINER, &TOOLCHAIN_SUMS[..2]),
+        ("scripts/linux-container-bundle.sh", LINUX_BUNDLE, &TOOLCHAIN_SUMS[2..]),
+        ("scripts/build-flatpak.sh", FLATPAK_BUILD, &TOOLCHAIN_SUMS[2..]),
+    ] {
+        for key in keys {
+            assert!(text.contains(&format!("$(toolchain_pinned {key})")), "{name} does not pass the checksum of {key}");
+        }
+    }
     assert!(LINUX_CONTAINER.contains("static.rust-lang.org/rustup/archive/${RUSTUP_VERSION}/"), "the image does not fetch the pinned rustup-init");
-    let check = LINUX_CONTAINER.find("rustup-init.sha256").expect("the image reads the published checksum of rustup-init");
-    let verify = LINUX_CONTAINER[check..].find("sha256sum -c -").expect("the image compares the checksum") + check;
-    let run = LINUX_CONTAINER[verify..].find("/tmp/rustup-init -y").expect("the image runs rustup-init") + verify;
-    assert!(check < verify && verify < run, "rustup-init runs before its checksum is compared");
+    // The server image has the tree as its context: it copies the pin and holds its build argument against it.
+    assert!(DOCKERFILE.contains("COPY packaging/toolchain/pin.txt "), "the Dockerfile does not bring the toolchain pin into the image build");
+    assert!(DOCKERFILE.contains("test \"$(sed -n 's/^rustup=//p' /tmp/toolchain-pin.txt)\" = \"$RUSTUP_VERSION\""), "the Dockerfile does not compare RUSTUP_VERSION with the pin");
+    assert!(DOCKERIGNORE.lines().any(|l| l == "!packaging/toolchain/pin.txt"), "Dockerfile.dockerignore keeps the toolchain pin out of the build context");
+}
+
+#[test]
+fn a_download_that_is_used_before_or_without_the_comparison_is_reported() {
+    let ok = "get -o f; compare f; run f";
+    assert!(checked_before_use(ok, "-o f", "compare f", "run f"));
+    assert!(!checked_before_use("get -o f; run f", "-o f", "compare f", "run f"), "no comparison");
+    assert!(!checked_before_use("get -o f; run f; compare f; run f", "-o f", "compare f", "run f"), "used before the comparison");
+    assert!(!checked_before_use("compare f; get -o f; run f", "-o f", "compare f", "run f"), "compared before the download");
 }
 
 #[test]

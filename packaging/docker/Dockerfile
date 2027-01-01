@@ -19,8 +19,8 @@
 # "git vim-tiny curl"), PERSON_UID_MIN and PERSON_UID_MAX (the first and the last user id that get a name in the image; the same
 # two numbers as workers.uid_min and workers.uid_max, 20000 and 29999 by default), VERSION and REVISION (the labels).
 #
-# Every base image is named by tag and digest. Zig and rustup are checked against a published checksum before they are used,
-# the engine's source against its pin and signature, the crates and the npm packages come from the lock files
+# Every base image is named by tag and digest. Zig and rustup are checked against a checksum of the repository before they are
+# used, the engine's source against its pin and signature, the crates and the npm packages come from the lock files
 # (`cargo --locked`, `npm ci`), and the Debian packages come from the repository of the pinned base image's release.
 
 # ---- the page ---------------------------------------------------------------------------------------------------
@@ -68,17 +68,22 @@ RUN set -eu; \
     ln -s /opt/zig/zig /usr/local/bin/zig; \
     test "$(zig version)" = "$ZIG_VERSION"
 
-# Rust: rustup-init of a pinned rustup, checked against the checksum rust-lang.org publishes next to it, then a pinned toolchain.
+# Rust: rustup-init of a pinned rustup, checked before it runs against the checksum of packaging/toolchain/pin.txt (reviewed
+# with the code), not against one from the server that also serves the file. The build argument has to be the version that the
+# pin was written for. Then a pinned toolchain.
+COPY packaging/toolchain/pin.txt /tmp/toolchain-pin.txt
 RUN set -eu; \
     triple="$(uname -m)-unknown-linux-gnu"; \
+    test "$(sed -n 's/^rustup=//p' /tmp/toolchain-pin.txt)" = "$RUSTUP_VERSION"; \
+    sha=$(sed -n "s/^rustup-${triple}=//p" /tmp/toolchain-pin.txt); \
+    case "$sha" in *[!0-9a-f]* | "") echo "no plain rustup-init checksum for $triple in packaging/toolchain/pin.txt: $sha" >&2; exit 1 ;; esac; \
+    test "${#sha}" -eq 64; \
     base="https://static.rust-lang.org/rustup/archive/${RUSTUP_VERSION}/${triple}"; \
     curl --proto '=https' --tlsv1.2 -fsSL -o /tmp/rustup-init "${base}/rustup-init"; \
-    sha=$(curl --proto '=https' --tlsv1.2 -fsSL "${base}/rustup-init.sha256" | cut -d ' ' -f 1); \
-    case "$sha" in *[!0-9a-f]* | "") echo "unexpected rustup checksum: $sha" >&2; exit 1 ;; esac; \
     echo "$sha  /tmp/rustup-init" | sha256sum -c -; \
     chmod 0755 /tmp/rustup-init; \
     /tmp/rustup-init -y --no-modify-path --profile minimal --default-toolchain "${RUST_VERSION}"; \
-    rm /tmp/rustup-init; \
+    rm /tmp/rustup-init /tmp/toolchain-pin.txt; \
     test "$(rustc --version | cut -d ' ' -f 2)" = "${RUST_VERSION}"
 
 WORKDIR /src

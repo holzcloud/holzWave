@@ -67,8 +67,8 @@
 # --app-cli-free answers a question of the Flatpak build: whether the app can be compiled with plain cargo, without the
 # Tauri CLI (a prebuilt native npm package), and still be the real app with its page embedded and not a development build
 # that waits for a dev server. It needs the engine prefix that --engine-offline leaves (run that first) and mounts it read-only
-# as GHOSTTY_DIR. In one container (image `holzwave-flatpak-app`: the image of scripts/linux-container-test.sh plus Node from nodejs.org, checked against its published
-# sha256) it builds the app twice into separate target folders of the volume `holzwave-flatpak-app-target`, with the network
+# as GHOSTTY_DIR. In one container (image `holzwave-flatpak-app`: the image of scripts/linux-container-test.sh plus Node from nodejs.org, checked against the sha256 of
+# packaging/toolchain/pin.txt) it builds the app twice into separate target folders of the volume `holzwave-flatpak-app-target`, with the network
 # on: once through the CLI the way the release scripts do it (`tauri build --no-bundle -v -- --locked`, whose verbose output
 # prints the cargo command it runs and the page step it runs first) and once with the page built without the CLI
 # (`npm run build`) and plain cargo with the flags of that printed command, plus `--offline` and `-p holzwave-app`, with the
@@ -514,28 +514,47 @@ EOF
 APP_IMAGE=holzwave-flatpak-app
 NODE_VERSION=26.15.1
 
-# The image of the engine build plus Node (nodejs.org, checked against the sha256 it publishes for the container's
-# architecture), for the page build and the Tauri CLI. Nothing downloaded here enters the repository.
+# The SHA-256 of rustup-init or of a Node archive, from packaging/toolchain/pin.txt (the image build has no copy of the tree). A
+# missing or malformed value stops the reader; the image build refuses an empty one too.
+toolchain_pinned() {
+    sha=$(sed -n "s/^$1=//p" "$root/packaging/toolchain/pin.txt")
+    case "$sha" in
+        *[!0-9a-f]* | "")
+            echo "app-cli-free: packaging/toolchain/pin.txt has no plain checksum for $1: '$sha'" >&2
+            return 1
+            ;;
+    esac
+    [ "${#sha}" -eq 64 ] || {
+        echo "app-cli-free: packaging/toolchain/pin.txt has a checksum of the wrong length for $1" >&2
+        return 1
+    }
+    printf '%s\n' "$sha"
+}
+
+# The image of the engine build plus Node (nodejs.org, checked against the sha256 of packaging/toolchain/pin.txt for the
+# container's architecture), for the page build and the Tauri CLI. Nothing downloaded here enters the repository.
 build_app_image() {
     echo "+ docker build -t $APP_IMAGE (Dockerfile from stdin)"
-    docker build -t "$APP_IMAGE" --build-arg "BASE_IMAGE=$ENGINE_IMAGE" --build-arg "NODE_VERSION=$NODE_VERSION" - <<'DOCKERFILE'
+    docker build -t "$APP_IMAGE" --build-arg "BASE_IMAGE=$ENGINE_IMAGE" --build-arg "NODE_VERSION=$NODE_VERSION" \
+        --build-arg "NODE_SHA256_X64=$(toolchain_pinned node-linux-x64)" --build-arg "NODE_SHA256_ARM64=$(toolchain_pinned node-linux-arm64)" - <<'DOCKERFILE'
 ARG BASE_IMAGE
 FROM ${BASE_IMAGE}
 ARG NODE_VERSION
+ARG NODE_SHA256_X64
+ARG NODE_SHA256_ARM64
 RUN set -eu; \
     case "$(uname -m)" in aarch64) arch=arm64 ;; x86_64) arch=x64 ;; \
         *) echo "unsupported architecture $(uname -m)" >&2; exit 1 ;; esac; \
+    case "$arch" in arm64) sha="$NODE_SHA256_ARM64" ;; x64) sha="$NODE_SHA256_X64" ;; esac; \
+    case "$sha" in *[!0-9a-f]* | "") echo "no plain Node checksum for $arch: $sha" >&2; exit 1 ;; esac; \
+    test "${#sha}" -eq 64; \
     name="node-v${NODE_VERSION}-linux-${arch}.tar.xz"; \
     base="https://nodejs.org/dist/v${NODE_VERSION}"; \
     curl --proto '=https' --tlsv1.2 -fsSL -o "/tmp/$name" "$base/$name"; \
-    curl --proto '=https' --tlsv1.2 -fsSL -o /tmp/SHASUMS256.txt "$base/SHASUMS256.txt"; \
-    sha=$(grep "  $name\$" /tmp/SHASUMS256.txt | cut -d' ' -f1); \
-    case "$sha" in *[!0-9a-f]* | "") echo "no checksum for $name" >&2; exit 1 ;; esac; \
-    [ ${#sha} = 64 ] || { echo "unexpected checksum: $sha" >&2; exit 1; }; \
     echo "$sha  /tmp/$name" | sha256sum -c -; \
     mkdir /opt/node; \
     tar -xJf "/tmp/$name" -C /opt/node --strip-components=1; \
-    rm "/tmp/$name" /tmp/SHASUMS256.txt; \
+    rm "/tmp/$name"; \
     ln -s /opt/node/bin/node /usr/local/bin/node; \
     ln -s /opt/node/bin/npm /usr/local/bin/npm; \
     test "$(node --version)" = "v${NODE_VERSION}"

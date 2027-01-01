@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: 2026 holzcloud.ch
+# SPDX-License-Identifier: GPL-3.0-only
+#
+# The pin of the two programs that the Linux images download: rustup-init (which installs Rust) and the Node archive (which
+# builds the page in the package and Flatpak images). Each is compared with the SHA-256 written here before it runs or is
+# unpacked, and no build reads a checksum from the server that serves the file. packaging/docker/Dockerfile,
+# scripts/linux-container-test.sh, scripts/linux-container-bundle.sh and scripts/build-flatpak.sh read it, and
+# app/src-tauri/tests/engine_pin.rs checks it and them.
+#
+# Hand-maintained. `rustup=` and `node=` are the versions; every other line is `<program>-<platform>=<sha256 of the file>`, one
+# for each architecture an image is built for. Values checked 2027-01-01: the four files were downloaded over https and hashed,
+# and the two Node values equal the lines of the SHASUMS256.txt of that release (its signature was not checked). A new version
+# changes its version line and every sum of that program in the same commit.
+rustup=1.29.4
+rustup-x86_64-unknown-linux-gnu=dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13
+rustup-aarch64-unknown-linux-gnu=62688ed6e38d7331725d3d7d6029811188350be85d74f07f6edf22929a8a9125
+node=26.15.1
+node-linux-x64=382e7f8a496c242fcfa2063d23d7904cb5b0629a6cb059e26548f047511e41ae
+node-linux-arm64=47740c479c839dec174bfffccda8207540211c4d33031759fa168472f2fa6420

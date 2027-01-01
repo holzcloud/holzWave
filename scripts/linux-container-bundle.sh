@@ -33,7 +33,7 @@
 # and an AppImage that does not start with the pinned runtime.
 #
 # The image `holzwave-linux-bundle` is the image of scripts/linux-container-test.sh plus the packaging tools and
-# Node (nodejs.org, verified against the sha256 it publishes for the container's architecture). The cargo
+# Node (nodejs.org, verified against the sha256 of packaging/toolchain/pin.txt for the container's architecture). The cargo
 # volumes of that script are reused, so a second run does not start from nothing; `docker volume rm
 # holzwave-linux-npm` forgets the npm cache. The container is arm64 on an Apple Silicon Mac: a proxy for x86_64
 # (package structure and dependencies, not the CPU). The packages are copied to target/linux-bundle/ (target is
@@ -114,14 +114,34 @@ sh "$here/linux-container-test.sh" image || {
     exit 1
 }
 
-# On top of it: what the bundlers and the inspections need, and Node. The tarball is checked against the line of
-# SHASUMS256.txt that nodejs.org publishes for it before it is unpacked; nothing downloaded here enters the repository.
+# The SHA-256 of rustup-init or of a Node archive, from packaging/toolchain/pin.txt (the image build has no copy of the tree). A
+# missing or malformed value stops the reader; the image build refuses an empty one too.
+toolchain_pinned() {
+    sha=$(sed -n "s/^$1=//p" "$root/packaging/toolchain/pin.txt")
+    case "$sha" in
+        *[!0-9a-f]* | "")
+            echo "bundle-check: packaging/toolchain/pin.txt has no plain checksum for $1: '$sha'" >&2
+            return 1
+            ;;
+    esac
+    [ "${#sha}" -eq 64 ] || {
+        echo "bundle-check: packaging/toolchain/pin.txt has a checksum of the wrong length for $1" >&2
+        return 1
+    }
+    printf '%s\n' "$sha"
+}
+
+# On top of it: what the bundlers and the inspections need, and Node. The tarball is checked against the sha256 of
+# packaging/toolchain/pin.txt before it is unpacked; nothing downloaded here enters the repository.
 build_image() {
     echo "+ docker build -t $IMAGE (Dockerfile from stdin)"
-    docker build ${PLATFORM:+--platform "$PLATFORM"} -t "$IMAGE" --build-arg "BASE_IMAGE=$BASE_IMAGE" --build-arg "NODE_VERSION=$NODE_VERSION" - <<'DOCKERFILE'
+    docker build ${PLATFORM:+--platform "$PLATFORM"} -t "$IMAGE" --build-arg "BASE_IMAGE=$BASE_IMAGE" --build-arg "NODE_VERSION=$NODE_VERSION" \
+        --build-arg "NODE_SHA256_X64=$(toolchain_pinned node-linux-x64)" --build-arg "NODE_SHA256_ARM64=$(toolchain_pinned node-linux-arm64)" - <<'DOCKERFILE'
 ARG BASE_IMAGE
 FROM ${BASE_IMAGE}
 ARG NODE_VERSION
+ARG NODE_SHA256_X64
+ARG NODE_SHA256_ARM64
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
     && apt-get install -y --no-install-recommends cpio desktop-file-utils dpkg-dev file patchelf rpm squashfs-tools \
@@ -130,17 +150,16 @@ RUN apt-get update \
 RUN set -eu; \
     case "$(uname -m)" in aarch64) arch=arm64 ;; x86_64) arch=x64 ;; \
         *) echo "unsupported architecture $(uname -m)" >&2; exit 1 ;; esac; \
+    case "$arch" in arm64) sha="$NODE_SHA256_ARM64" ;; x64) sha="$NODE_SHA256_X64" ;; esac; \
+    case "$sha" in *[!0-9a-f]* | "") echo "no plain Node checksum for $arch: $sha" >&2; exit 1 ;; esac; \
+    test "${#sha}" -eq 64; \
     name="node-v${NODE_VERSION}-linux-${arch}.tar.xz"; \
     base="https://nodejs.org/dist/v${NODE_VERSION}"; \
     curl --proto '=https' --tlsv1.2 -fsSL -o "/tmp/$name" "$base/$name"; \
-    curl --proto '=https' --tlsv1.2 -fsSL -o /tmp/SHASUMS256.txt "$base/SHASUMS256.txt"; \
-    sha=$(grep "  $name\$" /tmp/SHASUMS256.txt | cut -d' ' -f1); \
-    case "$sha" in *[!0-9a-f]* | "") echo "no checksum for $name" >&2; exit 1 ;; esac; \
-    [ ${#sha} = 64 ] || { echo "unexpected checksum: $sha" >&2; exit 1; }; \
     echo "$sha  /tmp/$name" | sha256sum -c -; \
     mkdir /opt/node; \
     tar -xJf "/tmp/$name" -C /opt/node --strip-components=1; \
-    rm "/tmp/$name" /tmp/SHASUMS256.txt; \
+    rm "/tmp/$name"; \
     ln -s /opt/node/bin/node /usr/local/bin/node; \
     ln -s /opt/node/bin/npm /usr/local/bin/npm; \
     ln -s /opt/node/bin/npx /usr/local/bin/npx; \

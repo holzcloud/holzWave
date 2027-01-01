@@ -664,7 +664,8 @@ fn item_is_pinned_by_sha256(url: &str, text: &str) -> bool {
 }
 
 /// Whether `url` in a file with this `text` is allowed. The rustup-init address counts only when the same file pins the
-/// rustup version (`ARG RUSTUP_VERSION=` with a plain x.y.z) and checks the download against a sha256 with `sha256sum -c`. A
+/// rustup version (`ARG RUSTUP_VERSION=` with a plain x.y.z), brings in `packaging/toolchain/pin.txt` and checks the download
+/// against a sha256 with `sha256sum -c`. A
 /// file of the engine release folder of the pin, and a Rust compiler archive of the official release folder (`.tar.xz`), count
 /// only as an item of a manifest that has a 64-hex `sha256:` of its own.
 fn allowed_source(url: &str, text: &str) -> bool {
@@ -685,7 +686,7 @@ fn allowed_source(url: &str, text: &str) -> bool {
             parts.len() == 3 && parts.iter().all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()))
         })
     });
-    pinned && text.contains("sha256sum -c")
+    pinned && text.contains("COPY packaging/toolchain/pin.txt ") && text.contains("sha256sum -c")
 }
 
 /// Whether `file` is a JSON file below `packaging/flatpak/generated/` whose `text` is an array in which every entry is either a
@@ -927,14 +928,16 @@ fn a_git_source_of_the_manifest_is_allowed_only_when_a_full_commit_pins_it() {
 
 #[test]
 fn the_source_check_rejects_an_unlisted_host_and_an_unpinned_rustup_init() {
-    let pinned = "ARG RUSTUP_VERSION=1.29.2\nsha256sum -c -\n";
-    assert!(allowed_source(RUSTUP_INIT_URL, pinned));
-    assert!(!allowed_source("https://example.com/rustup-init", pinned), "an unlisted host");
-    assert!(!allowed_source("https://static.rust-lang.org/rustup/dist/x/rustup-init", pinned), "another path on the same host");
-    assert!(!allowed_source("https://sh.rustup.rs", pinned), "the installer script");
-    assert!(!allowed_source(RUSTUP_INIT_URL, "sha256sum -c -\n"), "no version pin");
-    assert!(!allowed_source(RUSTUP_INIT_URL, "ARG RUSTUP_VERSION=stable\nsha256sum -c -\n"), "a floating version");
-    assert!(!allowed_source(RUSTUP_INIT_URL, "ARG RUSTUP_VERSION=1.29.2\n"), "no checksum check");
+    let copy = "COPY packaging/toolchain/pin.txt /tmp/toolchain-pin.txt\n";
+    let pinned = format!("ARG RUSTUP_VERSION=1.29.2\n{copy}sha256sum -c -\n");
+    assert!(allowed_source(RUSTUP_INIT_URL, &pinned));
+    assert!(!allowed_source("https://example.com/rustup-init", &pinned), "an unlisted host");
+    assert!(!allowed_source("https://static.rust-lang.org/rustup/dist/x/rustup-init", &pinned), "another path on the same host");
+    assert!(!allowed_source("https://sh.rustup.rs", &pinned), "the installer script");
+    assert!(!allowed_source(RUSTUP_INIT_URL, &format!("{copy}sha256sum -c -\n")), "no version pin");
+    assert!(!allowed_source(RUSTUP_INIT_URL, &format!("ARG RUSTUP_VERSION=stable\n{copy}sha256sum -c -\n")), "a floating version");
+    assert!(!allowed_source(RUSTUP_INIT_URL, &format!("ARG RUSTUP_VERSION=1.29.2\n{copy}")), "no checksum check");
+    assert!(!allowed_source(RUSTUP_INIT_URL, "ARG RUSTUP_VERSION=1.29.2\nsha256sum -c -\n"), "no pin of the repository");
 }
 
 #[test]
