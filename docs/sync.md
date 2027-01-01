@@ -50,6 +50,38 @@ as a file you wrote yourself: a file that breaks any rule (for example one that 
 loads code) is kept as `integrations.json.bad` and holzWave starts without profiles. A device without this version ignores
 the file, because its list of names does not have it.
 
+### The payload of the secrets
+
+The plain text of `secrets.json` before it is encrypted, with made-up values (one line in the file, accounts sorted):
+
+```json
+{"version":2,"secrets":{
+  "int:prod:API_TOKEN":{"value":"an example, not a token"},
+  "ssh:web":{"value":"an example, not a password","target":{"login":"password","route":[
+    {"id":"web","host":"web.example.org","port":22,"user":"anna"}]}}}}
+```
+
+`target` says what a connection's secret was saved for: `login` is `password` or `key`, and `route` is the connection
+itself first and then its jump hosts, at most four in all. It is the record of the computer that sends the secret, and it
+is absent when that computer has none.
+
+- An entry **with** a target sets the secret and records that target, also when the value is the one already here and when
+  the connection is not in the list yet.
+- An entry **without** a target leaves the record of an unchanged value alone. A new or changed value has no record then, so
+  the connection asks for its password or passphrase once; saving it in the connection records where it goes.
+- Everything is checked before anything is applied. A member the format does not have, a target on an `int:` account, a
+  target for another connection, a host, user, port or id that the connection list would refuse, or more than 256
+  connections refuse the whole payload.
+
+**Every computer needs this version.** An earlier one cannot read the new form: its sync reports that the synced secrets are
+damaged, applies nothing of them and keeps its own, and everything else goes on syncing. The form of an earlier version (a flat
+map of account to value) is still read, each entry as one without a target. After the update the first run sends the secrets
+once in the new form if nobody changed them in between; that is no conflict, and nobody is asked for a password because of
+it. A payload of a version newer than this one is refused with `the synced secrets were written by a newer holzWave; update
+this computer`.
+
+### What stays here
+
 Not synced: the machine-local integration files (`integration_local.json` with the paths of the tools on this
 computer, `pane_integrations.json` and `pane_launches.json`), the private files holzWave writes for a running pane (the
 overlay configuration under `run/`), and the tools' own credential files and configurations (the kubeconfig, the
@@ -158,10 +190,12 @@ you typed it, so enter it again on another one). The three AI settings (`ai_loca
   a corrupt or hostile file never wipes the keychain. Until that start the secrets a run carries follow the staged list
   and not the live one, so a profile another computer removed does not have its secret uploaded again in between.
 - **A secret stays with its target:** a saved password or passphrase is used only for the host, port, user, jump hosts
-  and login method it was saved for, which each computer keeps in `secret_targets.json`. A password or passphrase that
-  arrives new or changed is recorded against the connection list that came with it. So a connection changed on another
-  computer asks for its secret again, unless a new secret was saved there too. A computer that never held the secret has
-  nothing to compare with and takes the list as it arrives.
+  and login method it was saved for, which each computer keeps in `secret_targets.json`. That target travels beside the
+  secret in the encrypted `secrets.json` (see "The payload of the secrets" below), and a computer that receives a secret
+  records the target the sender wrote. It never takes one from `connections.json`: that is another file, and a server can
+  serve an old version of it beside the newest secrets. So a connection changed on another computer asks for its secret
+  again, unless the secret was saved there too for the new target, and a secret whose connection is not in the list yet
+  works as soon as the list names it with that target.
 - **The history stays local:** `history.db` is a database, not a file per item, so it cannot be synced entry by entry
   without a tombstone for every command, and a command you forgot must not come back on another computer. That is a
   decision, not a gap, and it can be reopened: syncing the history would be opt-in and would need those per-entry
