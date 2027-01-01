@@ -2224,14 +2224,14 @@ impl TerminalEngine for GhosttyEngine {
             // (the allocator refuses what would pass it) or, if they are small allocations, pass the budget for those;
             // either way the pane drops its pictures, between slices and never inside one. A pane that holds more than
             // its share does the same when the panes of the process together have filled the process cap. And a pane whose
-            // pictures keep making slices slow does it long before any of these bounds: the placements that
-            // are stored are what makes the next one expensive.
+            // pictures keep making the input slow does it long before any of these bounds: the placements that
+            // are stored are what makes the next one expensive. That time is added up over the calls of this function.
             if !self.images_off {
                 let own = self.image_alloc.memory();
                 let process = images::process_image_memory();
                 let refused_since = process.refused != self.process_refused_seen;
                 self.process_refused_seen = process.refused;
-                let too_slow = self.image_time_on && self.image_time.slice(took, own.live >= images::REFUSE_FROM_BYTES);
+                let too_slow = self.image_time_on && self.image_time.input(slice.len(), took, own.live >= images::REFUSE_FROM_BYTES);
                 if too_slow
                     || images::needs_relief(&own, budget, self.refused_seen)
                     || images::needs_process_relief(own.live, &process, images::largest_pane_bound(), refused_since)

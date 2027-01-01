@@ -85,6 +85,10 @@ pub fn needs_relief(memory: &ImageMemory, small_budget: usize, refused_seen: usi
     memory.small > small_budget || memory.refused > refused_seen
 }
 
+/// How much input the time budget ([`ImageTime`]) judges at once. What the engine is handed in one call says nothing about
+/// it: a read of a pty gives at most 1 024 bytes on macOS, and 64 KiB of a flood are then 64 calls that are quick alone.
+pub const TIMED_SLICE_BYTES: usize = 64 * 1024;
+
 /// A slice of input that took longer than this to read is slow and counts against the time budget ([`ImageTime`]).
 ///
 /// The library looks through the placements that are stored for every new one, so a slice of a flood gets slower with each
@@ -106,9 +110,14 @@ pub const QUIET_PAUSE: Duration = Duration::from_secs(1);
 /// large picture being decoded). A time without input of [`QUIET_PAUSE`] or more comes off the sum too, so pictures that a
 /// person looks at now and then never add up.
 ///
-/// It belongs to the engine and not to one call of `feed`, because a reader often hands over less than one slice.
+/// A slice is [`TIMED_SLICE_BYTES`] of input, added up over the calls of `feed` ([`Self::input`]). It ends before that when
+/// it is slow already, so that a few bytes that cost much are not waited out. This belongs to the engine for that reason.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ImageTime {
+    /// The bytes of the slice that is not full yet.
+    open_bytes: usize,
+    /// What they took.
+    open_took: Duration,
     /// What the slow slices took, less the fast ones and the quiet times since.
     busy: Duration,
     /// How many slow slices the sum holds.
@@ -116,13 +125,25 @@ pub struct ImageTime {
 }
 
 impl ImageTime {
-    /// Note a slice that took `took`. `stored` says whether the pane holds pictures worth dropping. Returns whether it has
-    /// to drop them now; the sum then starts again.
-    pub fn slice(&mut self, took: Duration, stored: bool) -> bool {
+    /// Note `bytes` of input, of any size, that took `took`. `stored` says whether the pane holds pictures worth dropping.
+    /// Returns whether it has to drop them now; the sum then starts again.
+    pub fn input(&mut self, bytes: usize, took: Duration, stored: bool) -> bool {
         if !stored {
             *self = Self::default();
             return false;
         }
+        self.open_bytes = self.open_bytes.saturating_add(bytes);
+        self.open_took = self.open_took.saturating_add(took);
+        if self.open_bytes < TIMED_SLICE_BYTES && self.open_took <= SLOW_SLICE {
+            return false;
+        }
+        self.open_bytes = 0;
+        let took = std::mem::take(&mut self.open_took);
+        self.slice(took)
+    }
+
+    /// Judge a whole slice that took `took`.
+    fn slice(&mut self, took: Duration) -> bool {
         if took <= SLOW_SLICE {
             self.take_off(took);
             return false;
@@ -139,7 +160,10 @@ impl ImageTime {
     /// Note that no input arrived for `idle` before the next slice.
     pub fn pause(&mut self, idle: Duration) {
         if idle >= QUIET_PAUSE {
-            self.take_off(idle);
+            // The open slice is the newest time, so it goes first.
+            let left = idle.saturating_sub(self.open_took);
+            self.open_took = self.open_took.saturating_sub(idle);
+            self.take_off(left);
         }
     }
 
@@ -564,48 +588,48 @@ mod tests {
     #[test]
     fn two_slow_slices_in_a_row_that_reach_the_budget_drop_the_pictures() {
         let mut time = ImageTime::default();
-        assert!(!time.slice(ms(200), true));
-        assert!(time.slice(ms(200), true), "400 ms in two slices");
+        assert!(!time.slice(ms(200)));
+        assert!(time.slice(ms(200)), "400 ms in two slices");
         // The sum starts again after a drop.
-        assert!(!time.slice(ms(399), true));
-        assert!(time.slice(ms(51), true));
+        assert!(!time.slice(ms(399)));
+        assert!(time.slice(ms(51)));
         // Many slow slices add up as well: seven of 51 ms are 357 ms, the eighth makes 408.
         let mut time = ImageTime::default();
-        assert!((0..7).all(|_| !time.slice(ms(51), true)));
-        assert!(time.slice(ms(51), true));
+        assert!((0..7).all(|_| !time.slice(ms(51))));
+        assert!(time.slice(ms(51)));
     }
 
     #[test]
     fn less_than_the_budget_and_fast_slices_drop_nothing() {
         let mut time = ImageTime::default();
-        assert!(!time.slice(ms(399), true), "one slice of 399 ms");
+        assert!(!time.slice(ms(399)), "one slice of 399 ms");
         let mut time = ImageTime::default();
-        assert!(!time.slice(ms(200), true) && !time.slice(ms(199), true), "two slices of 399 ms together");
+        assert!(!time.slice(ms(200)) && !time.slice(ms(199)), "two slices of 399 ms together");
         let mut time = ImageTime::default();
-        assert!((0..10_000).all(|_| !time.slice(SLOW_SLICE, true)), "50 ms is not slow");
+        assert!((0..10_000).all(|_| !time.slice(SLOW_SLICE)), "50 ms is not slow");
     }
 
     #[test]
     fn one_slow_slice_alone_never_drops_anything() {
         let mut time = ImageTime::default();
-        assert!(!time.slice(ms(10_000), true));
-        assert!(!ImageTime::default().slice(Duration::MAX, true));
+        assert!(!time.slice(ms(10_000)));
+        assert!(!ImageTime::default().slice(Duration::MAX));
         let mut time = ImageTime::default();
-        assert!(!time.slice(Duration::MAX, true) && time.slice(Duration::MAX, true), "the sum cannot overflow");
+        assert!(!time.slice(Duration::MAX) && time.slice(Duration::MAX), "the sum cannot overflow");
     }
 
     #[test]
     fn a_fast_slice_takes_only_its_own_time_off_the_sum() {
         // A flood with a little text between its slices: 300 ms stay, less 1 ms, and 100 ms more reach the budget.
         let mut time = ImageTime::default();
-        assert!(!time.slice(ms(300), true));
-        assert!(!time.slice(ms(1), true));
-        assert!(time.slice(ms(101), true));
+        assert!(!time.slice(ms(300)));
+        assert!(!time.slice(ms(1)));
+        assert!(time.slice(ms(101)));
         // As much fast time as was slow clears the sum, and the count of slow slices with it.
         let mut time = ImageTime::default();
-        assert!(!time.slice(ms(300), true));
-        assert!((0..300).all(|_| !time.slice(ms(1), true)));
-        assert!(!time.slice(ms(399), true), "one slow slice again, not two");
+        assert!(!time.slice(ms(300)));
+        assert!((0..300).all(|_| !time.slice(ms(1))));
+        assert!(!time.slice(ms(399)), "one slow slice again, not two");
     }
 
     #[test]
@@ -613,8 +637,8 @@ mod tests {
         // Each picture takes one slow slice to decode; the output after it takes longer than that.
         let mut time = ImageTime::default();
         for _ in 0..100 {
-            assert!(!time.slice(ms(200), true));
-            assert!((0..250).all(|_| !time.slice(ms(1), true)));
+            assert!(!time.slice(ms(200)));
+            assert!((0..250).all(|_| !time.slice(ms(1))));
         }
     }
 
@@ -623,27 +647,66 @@ mod tests {
         // A person looks at one large picture after the other, with hardly any output between them.
         let mut time = ImageTime::default();
         for _ in 0..100 {
-            assert!(!time.slice(ms(300), true));
+            assert!(!time.slice(ms(300)));
             time.pause(QUIET_PAUSE);
         }
         // A shorter gap is the one between two reads of a flood and changes nothing.
         let mut time = ImageTime::default();
-        assert!(!time.slice(ms(200), true));
+        assert!(!time.slice(ms(200)));
         time.pause(QUIET_PAUSE - ms(1));
-        assert!(time.slice(ms(200), true));
+        assert!(time.slice(ms(200)));
         // A pause shorter than the slow time leaves the rest of it: a flood that waits between its slices is stopped.
         let mut time = ImageTime::default();
-        assert!(!time.slice(ms(3_000), true));
+        assert!(!time.slice(ms(3_000)));
         time.pause(QUIET_PAUSE);
-        assert!(time.slice(ms(51), true));
+        assert!(time.slice(ms(51)));
     }
 
     #[test]
     fn a_pane_without_pictures_is_never_asked_to_drop_them() {
         let mut time = ImageTime::default();
-        assert!((0..100).all(|_| !time.slice(ms(10_000), false)));
-        // And that time is not held against the pictures that come later.
-        assert!(!time.slice(ms(10_000), true));
+        assert!((0..100).all(|_| !time.input(TIMED_SLICE_BYTES, ms(10_000), false)));
+        // And that time is not held against the pictures that come later, nor is the slice that was open.
+        assert!(!time.input(1, ms(50), true));
+        assert!(!time.input(1, ms(50), false));
+        assert!(!time.input(TIMED_SLICE_BYTES, ms(10_000), true));
+        assert!(!time.input(TIMED_SLICE_BYTES, ms(50), true), "one slow slice, not two");
+    }
+
+    #[test]
+    fn small_reads_are_judged_together_as_one_slice() {
+        // 64 KiB that take 64 ms are slow, whether they come in one call or in 64: seven slices are 448 ms.
+        let drops_after = |bytes: usize, took: Duration| {
+            let mut time = ImageTime::default();
+            (1..=100_000).find(|_| time.input(bytes, took, true)).map(|calls| calls * bytes)
+        };
+        let whole = drops_after(TIMED_SLICE_BYTES, ms(64)).expect("a drop");
+        for (bytes, took) in [(4096, ms(4)), (1024, ms(1)), (128, Duration::from_micros(125))] {
+            let small = drops_after(bytes, took).expect("a drop");
+            assert!(small <= whole + TIMED_SLICE_BYTES, "calls of {bytes}: {small} bytes, whole slices {whole}");
+        }
+        // Half of that speed is under the limit of a slice at every size.
+        assert_eq!(drops_after(TIMED_SLICE_BYTES, ms(32)), None);
+        assert_eq!(drops_after(1024, Duration::from_micros(500)), None);
+    }
+
+    #[test]
+    fn a_few_bytes_that_cost_much_end_the_slice_early() {
+        // Commands of 32 bytes that take 10 ms each: 64 KiB of them would be 20 s.
+        let mut time = ImageTime::default();
+        let calls = (1..=2048).find(|_| time.input(32, ms(10), true));
+        assert_eq!(calls, Some(42), "seven slices of 60 ms");
+    }
+
+    #[test]
+    fn a_pause_takes_its_time_off_the_open_slice_first() {
+        // Pictures that take 40 ms each, looked at one by one: no slice is ever full, and none gets slow.
+        let mut time = ImageTime::default();
+        for _ in 0..1_000 {
+            assert!(!time.input(1024, ms(40), true));
+            time.pause(QUIET_PAUSE);
+        }
+        assert_eq!((time.busy, time.slices), (Duration::ZERO, 0));
     }
 
     #[test]

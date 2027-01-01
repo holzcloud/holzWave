@@ -255,9 +255,11 @@ These are fixed in the source and are not in a release yet. 0.0.2 and earlier do
   into its field.
 - A link to a host name with letters that look like those of another opened without a question.
 - A link in an AI reply opened without a question when its text named another address.
-- A program that showed picture after picture could keep a pane busy for minutes. Such a pane now drops its pictures, also
-  when it writes short text between them. A program that follows each slow picture with at least as much time of quick
-  output, or of silence in pauses of a second or more, is not stopped.
+- A program that showed picture after picture could keep a pane busy for minutes. Such a pane now drops its pictures after
+  about half a second of slow work, however small the pieces are that the program writes, and also when it writes short text
+  between them. It is not closed, so a program that goes on is slowed down and its pictures are dropped again. A program that
+  follows each slow picture with at least as much time of quick output, or of silence in pauses of a second or more, keeps
+  them. Measured on a Mac only: 30 000 pictures of one pixel took 11 s before and take 2 s now.
 - The lines a pane keeps for scrolling back had no bound in bytes, so rows packed with combining marks could use up memory.
 - A title made only of characters that show nothing left a tab or a pane without a name.
 - A save in the editor through a symbolic link put a plain file in the place of the link. Such a save is now refused.

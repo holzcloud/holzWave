@@ -70,7 +70,7 @@ impl Case {
         self
     }
 
-    /// Feed in slices of 64 KiB, as a pty delivers, and keep what the engine wrote back for the program.
+    /// Feed in calls of 64 KiB, the most a reader hands over at once, and keep what the engine wrote back for the program.
     fn feed(&mut self, bytes: &[u8]) {
         for slice in bytes.chunks(64 * 1024) {
             self.feed_slice(slice);
@@ -780,28 +780,59 @@ fn hostile_a_flood_of_shown_pictures_is_dropped_when_it_keeps_the_engine_busy() 
     assert_eq!(out.stored, 1);
 }
 
+/// The sizes of one call of `feed` that the tests of the time budget use: the most a reader hands over at once, what one
+/// read of a pty gives on macOS (never more than 1 024 bytes, however much is waiting), and a program that writes less.
+const CALL_SIZES: [usize; 3] = [64 * 1024, 1024, 100];
+
+#[test]
+fn hostile_a_flood_of_shown_pictures_is_dropped_whatever_the_size_of_a_read() {
+    // No single call is slow when a read is small. The time has to add up over them, or the pane is busy for tens of
+    // seconds before the first drop.
+    for size in CALL_SIZES {
+        let mut case = Case::new("shown_flood_in_small_reads");
+        let started = Instant::now();
+        let mut stream = Vec::new();
+        let mut sent = 0;
+        while sent < 60_000 && case.engine.image_memory().relieved == 0 && started.elapsed() < Duration::from_secs(5) {
+            stream.clear();
+            for _ in 0..500 {
+                sent += 1;
+                stream.extend_from_slice(&shown_picture(sent));
+            }
+            stream.chunks(size).for_each(|call| case.feed_slice(call));
+        }
+        let memory = case.engine.image_memory();
+        println!("HOSTILE shown_flood in calls of {size}: {sent} sent in {:?}, {memory:?}", started.elapsed());
+        assert!(memory.relieved >= 1, "calls of {size}: no drop after {sent} in {:?}", started.elapsed());
+        assert_eq!((memory.refused, memory.relief_failed), (0, 0), "no memory bound was reached: {memory:?}");
+        case.finish([sent].into_iter(), 32);
+    }
+}
+
 #[test]
 fn hostile_a_flood_of_shown_pictures_with_text_between_is_dropped_too() {
     // 1 000 letters after every 60 KiB of pictures: the quick slices of the text take only their own time off the sum of
     // the slow ones, so they do not hide the flood.
-    let mut case = Case::new("mixed_flood");
-    let started = Instant::now();
-    let letters = [b'a'; 1_000];
-    let mut stream = Vec::new();
-    let mut sent = 0;
-    while sent < 30_000 && case.engine.image_memory().relieved == 0 {
-        sent += 1;
-        stream.extend_from_slice(&shown_picture(sent));
-        if stream.len() >= 60 * 1024 {
-            case.feed_slice(&std::mem::take(&mut stream));
-            case.feed_slice(&letters);
+    for size in CALL_SIZES {
+        let mut case = Case::new("mixed_flood");
+        let started = Instant::now();
+        let letters = [b'a'; 1_000];
+        let mut stream = Vec::new();
+        let mut sent = 0;
+        while sent < 30_000 && case.engine.image_memory().relieved == 0 && started.elapsed() < Duration::from_secs(5) {
+            sent += 1;
+            stream.extend_from_slice(&shown_picture(sent));
+            if stream.len() >= 60 * 1024 {
+                std::mem::take(&mut stream).chunks(size).for_each(|call| case.feed_slice(call));
+                letters.chunks(size).for_each(|call| case.feed_slice(call));
+            }
         }
+        let memory = case.engine.image_memory();
+        println!("HOSTILE mixed_flood in calls of {size}: {sent} sent in {:?}, {memory:?}", started.elapsed());
+        assert!(memory.relieved >= 1, "calls of {size}: no drop after {sent} in {:?}", started.elapsed());
+        assert_eq!((memory.refused, memory.relief_failed), (0, 0), "no memory bound was reached: {memory:?}");
+        case.finish([sent].into_iter(), 32);
     }
-    let memory = case.engine.image_memory();
-    println!("HOSTILE mixed_flood: dropped after {sent} in {:?}, {memory:?}", started.elapsed());
-    assert!(memory.relieved >= 1, "the pane dropped its pictures after {sent}: {memory:?}");
-    assert_eq!((memory.refused, memory.relief_failed), (0, 0), "no memory bound was reached: {memory:?}");
-    case.finish([sent].into_iter(), 32);
 }
 
 #[test]
@@ -809,19 +840,21 @@ fn occasional_pictures_between_ordinary_output_are_kept() {
     // Twenty pictures of 80 KB each, shown, with 256 KiB of text after each: the time budget is asked (the pictures are
     // over its size) and never used up. The text rewrites one line, as a progress bar does, so that no picture leaves the
     // scrollback.
-    let mut case = Case::new("occasional_pictures");
     let pixels = seeded_pixels(4, 200 * 100, 4);
     let line = b"an ordinary line of output, as a progress bar rewrites it, up to the margin\r";
     let text = line.repeat(256 * 1024 / line.len());
-    for id in 1..=20 {
-        case.feed(&transmit_rgba(200, 100, &format!("i={id},q=2"), &pixels));
-        case.feed(&place(id, "c=2,r=1,q=2"));
-        case.feed(&text);
+    for size in CALL_SIZES {
+        let mut case = Case::new("occasional_pictures");
+        for id in 1..=20 {
+            for part in [&transmit_rgba(200, 100, &format!("i={id},q=2"), &pixels), &place(id, "c=2,r=1,q=2"), &text] {
+                part.chunks(size).for_each(|call| case.feed_slice(call));
+            }
+        }
+        let memory = case.engine.image_memory();
+        assert_eq!((memory.relieved, memory.refused), (0, 0), "calls of {size}: {memory:?}");
+        let out = case.finish(1..=20, 32);
+        assert_eq!(out.stored, 20, "calls of {size}: every picture is still stored");
     }
-    let memory = case.engine.image_memory();
-    assert_eq!((memory.relieved, memory.refused), (0, 0), "{memory:?}");
-    let out = case.finish(1..=20, 32);
-    assert_eq!(out.stored, 20, "every picture is still stored");
 }
 
 #[test]
