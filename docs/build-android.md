@@ -36,7 +36,8 @@ here costs money. The toolchain, the SDK, the NDK, the emulator and the system i
 
 Contents: [What to install](#what-to-install-all-free) · [arm64 only](#arm64-only-and-why) · [The WebView floor](#the-webview-floor) ·
 [Check it](#check-it) ·
-[Compile the Rust code](#compile-the-rust-code-for-android) · [Build the APK](#build-the-debug-apk) · [The emulator](#the-emulator) ·
+[Compile the Rust code](#compile-the-rust-code-for-android) · [Build the APK](#build-the-debug-apk) ·
+[Dependency checksums](#dependency-checksums) · [The emulator](#the-emulator) ·
 [The end to end check](#the-end-to-end-check) · [The whole set](#the-whole-set-on-three-images) ·
 [The committed project](#the-committed-project) · [The version code](#the-version-code) · [The manifest](#what-the-manifest-decides) ·
 [Permissions](#one-list-of-permissions) · [The service](#the-service-that-keeps-sessions-alive) · [The secret store](#the-secret-store) ·
@@ -198,6 +199,38 @@ never creates a key and never calls `keytool` or `apksigner`, and no key belongs
 The first build downloads the Android Gradle plugin, Kotlin and the AndroidX libraries that the generated project names from
 Google's and Maven Central's repositories. That is Gradle's own job. The script itself installs and downloads nothing, and the
 build runs the page's own `npm run build` first, which clears and rewrites `app/dist`.
+
+## Dependency checksums
+
+Gradle verifies every plugin and library of the Android build against the SHA-256 in
+`app/src-tauri/gen/android/gradle/verification-metadata.xml`, the metadata files included; nothing is trusted without one. The
+wrapper compares the Gradle distribution with `distributionSha256Sum` in `gradle/wrapper/gradle-wrapper.properties` before it
+runs it (a new Gradle version changes that line too, with the value Gradle publishes). A file with another sum stops the build
+with `Dependency verification failed`.
+
+After an update of a dependency (a Gradle plugin, an AndroidX library, Tauri or a Tauri plugin) the sums are written again:
+
+1. Gradle needs the files that a Tauri Android build generates (`tauri.settings.gradle`, `app/tauri.build.gradle.kts`), so run
+   `sh scripts/android-build.sh debug` once. Until the engine is built for Android (see the warning at the top) an APK from
+   this build is not usable: its native library is left without the engine.
+2. Write the sums with an empty Gradle home, so that every file comes fresh from its repository:
+
+   ```sh
+   . scripts/android-env.sh
+   cd app/src-tauri/gen/android
+   GRADLE_USER_HOME="$(mktemp -d)" ./gradlew --write-verification-metadata sha256 assembleDebug assembleRelease \
+       -x rustBuildUniversalDebug -x rustBuildArm64Debug -x rustBuildUniversalRelease -x rustBuildArm64Release --no-daemon
+   ```
+
+3. Read the diff before it is committed. A sum written at first use proves that a file does not change afterwards, not who
+   made it. A new sum, or an `also-trust` line, for a file of a version that had a sum before is a reason to stop.
+4. Gradle on one system records only that system's build of `aapt2`. After an update of the Android Gradle plugin, add the
+   `linux` and `windows` files of the new `aapt2` version by hand from `https://dl.google.com/android/maven2`, each with an
+   `origin` that says so.
+5. Remove `app/src-tauri/gen/android/app/src/main/assets/`, which the build leaves behind.
+
+The two entries of the certificate verifier (`org.rustls`, see [HTTPS and certificates](#https-and-certificates)) keep their
+own `origin` notes.
 
 ## The emulator
 
@@ -561,8 +594,8 @@ chain is judged by the system trust store through the platform's own trust manag
   It is outside Maven Central and Google's repository, so **the Gradle build needs network access to that repository**. The Gradle
   project asks that repository for its own group only; the version of the artifact is read from the entry of the Rust crate
   `rustls-platform-verifier-android` in `Cargo.lock`, so the Kotlin and the Rust half cannot drift apart; and the SHA-256 of the
-  artifact and its metadata file are pinned in `app/src-tauri/gen/android/gradle/verification-metadata.xml`, so Gradle refuses a
-  file that does not match (every other artifact is trusted as before). When the crate is updated the pinned sums are updated in
+  artifact and its metadata file are pinned in `app/src-tauri/gen/android/gradle/verification-metadata.xml`, as for every other
+  artifact ([dependency checksums](#dependency-checksums)). When the crate is updated the pinned sums are updated in
   the same commit, and a text test compares the version there with the lock file. The call that hands over the context is one
   native function (`init_tls` in `src/android/tls.rs`) that the app's Kotlin plugin class calls when it is made, before any network
   code can run.
@@ -926,8 +959,8 @@ anywhere: no package has been signed for use and no channel exists.
   (`org.rustls:rustls-platform-verifier`) is a **prebuilt artifact** that Gradle downloads from the verifier project's own Maven
   archive on GitHub (`https://github.com/rustls/rustls-platform-verifier/raw/maven-archive/android-release-support/maven/`), which is
   neither Maven Central nor Google's repository. Its version is read from `Cargo.lock` and its SHA-256 is pinned in
-  `app/src-tauri/gen/android/gradle/verification-metadata.xml`, which protects what is downloaded and does not change where it comes
-  from. A build that must be made from source only may refuse it; the Rust workspace of the crate holds the Kotlin sources, so the
+  `app/src-tauri/gen/android/gradle/verification-metadata.xml`, like that of every other artifact of the build, which protects
+  what is downloaded and does not change where it comes from. A build that must be made from source only may refuse it; the Rust workspace of the crate holds the Kotlin sources, so the
   component can be built from source at the pinned version.
 - **The self-test:** the debug build holds a self-test that the emulator scripts drive; it is compiled out of the release build, and
   the APK check fails a release APK that holds its trigger.

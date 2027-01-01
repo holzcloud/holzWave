@@ -2221,6 +2221,64 @@ const CORE_CARGO_TOML: &str = include_str!("../../../core/Cargo.toml");
 const HOST_CARGO_TOML: &str = include_str!("../../../host/Cargo.toml");
 const CARGO_LOCK: &str = include_str!("../../../Cargo.lock");
 const VERIFICATION_METADATA: &str = include_str!("../gen/android/gradle/verification-metadata.xml");
+const WRAPPER_PROPERTIES: &str = include_str!("../gen/android/gradle/wrapper/gradle-wrapper.properties");
+
+/// The text without its XML comments.
+fn without_xml_comments(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find("<!--") {
+        out.push_str(&rest[..at]);
+        rest = rest[at..].find("-->").map_or("", |end| &rest[at + end + 3..]);
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Whether `value` is a SHA-256 in lower-case hex.
+fn is_sha256(value: &str) -> bool {
+    value.len() == 64 && value.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// What is wrong with the dependency verification of Gradle: nothing is trusted without its sum, the metadata files are
+/// verified too, and every artifact has a SHA-256.
+fn verification_problems(verification: &str) -> Vec<String> {
+    let text = without_xml_comments(verification);
+    let mut problems = Vec::new();
+    if text.contains("<trust") {
+        problems.push("the verification metadata has a trust rule: an artifact or a key is accepted without a checksum".into());
+    }
+    if !text.contains("<verify-metadata>true</verify-metadata>") {
+        problems.push("the verification metadata does not verify the pom".into());
+    }
+    let artifacts: Vec<&str> = text.split("<artifact name=\"").skip(1).collect();
+    if artifacts.is_empty() {
+        problems.push("the verification metadata lists no artifact".into());
+    }
+    for artifact in artifacts {
+        let name = artifact.split('"').next().unwrap_or("");
+        let empty = artifact.find('>').is_some_and(|end| artifact[..end].ends_with('/'));
+        let body = if empty { "" } else { &artifact[..artifact.find("</artifact>").unwrap_or(0)] };
+        if !quoted_after(body, "<sha256 value=").is_some_and(is_sha256) {
+            problems.push(format!("the verification metadata has no SHA-256 of 64 hex digits for {name}"));
+        }
+    }
+    problems
+}
+
+/// What is wrong with the pin of the Gradle distribution itself: the wrapper downloads it over https from Gradle and compares
+/// it with the SHA-256 written here before it runs it.
+fn wrapper_problems(properties: &str) -> Vec<String> {
+    let value = |key: &str| properties.lines().find_map(|l| l.strip_prefix(key).and_then(|rest| rest.strip_prefix('=')));
+    let mut problems = Vec::new();
+    if !value("distributionUrl").is_some_and(|url| url.starts_with("https\\://services.gradle.org/distributions/gradle-") && url.ends_with("-bin.zip")) {
+        problems.push("the wrapper does not take a Gradle distribution from services.gradle.org over https".into());
+    }
+    if !value("distributionSha256Sum").is_some_and(is_sha256) {
+        problems.push("the wrapper properties hold no SHA-256 of 64 hex digits for the distribution".into());
+    }
+    problems
+}
 
 /// The place the verifier project publishes the Kotlin component, as a Maven repository.
 const VERIFIER_REPOSITORY: &str =
@@ -2357,12 +2415,7 @@ fn tls_problems(
         }
         other => problems.push(format!("Cargo.lock holds {} versions of rustls-platform-verifier-android, not one: {other:?}", other.len())),
     }
-    if verification.matches("<trust ").count() != 1 || !verification.contains("<trust group=\"^(?!org\\.rustls$).*\" regex=\"true\"/>") {
-        problems.push("the verification metadata does not trust every group but org.rustls, and nothing else".into());
-    }
-    if !verification.contains("<verify-metadata>true</verify-metadata>") {
-        problems.push("the verification metadata does not verify the pom".into());
-    }
+    problems.extend(verification_problems(verification));
     // The Kotlin side: one native method, called when the plugin is made, whose failure is not fatal.
     let plugin = source_code(plugin_kt);
     if !plugin.contains("private external fun initTls(context: Context)") {
@@ -2534,6 +2587,15 @@ fn https_on_android_is_the_platform_verifier_with_its_kotlin_component_set_up_on
 }
 
 #[test]
+fn the_gradle_wrapper_pins_its_distribution_by_sha256() {
+    assert_eq!(wrapper_problems(WRAPPER_PROPERTIES), Vec::<String>::new());
+    let line = WRAPPER_PROPERTIES.lines().find(|l| l.starts_with("distributionSha256Sum=")).expect("the sum");
+    assert!(!wrapper_problems(&WRAPPER_PROPERTIES.replace(line, "")).is_empty(), "a wrapper without a sum passed");
+    assert!(!wrapper_problems(&WRAPPER_PROPERTIES.replace(line, &line[..line.len() - 1])).is_empty(), "a short sum passed");
+    assert!(!wrapper_problems(&WRAPPER_PROPERTIES.replace("services.gradle.org", "example.invalid")).is_empty(), "another host passed");
+}
+
+#[test]
 fn the_sources_searched_for_a_trust_bypass_are_the_real_ones() {
     let sources = tls_sources();
     assert!(sources.len() > 50, "the sources were found: {}", sources.len());
@@ -2564,7 +2626,23 @@ fn the_tls_check_fails_on_bad_input() {
         ("a lock without the crate", Box::new(|i| i.lock = i.lock.replace("name = \"rustls-platform-verifier-android\"", "name = \"other\""))),
         ("another version in the metadata", Box::new(move |i| i.verification = i.verification.replace(&format!("version=\"{version}\""), "version=\"9.9.9\""))),
         ("a short checksum", Box::new(|i| i.verification = i.verification.replace("aa021794230fbc2f", "aa02179"))),
-        ("everything trusted", Box::new(|i| i.verification = i.verification.replace("^(?!org\\.rustls$).*", ".*"))),
+        (
+            "a trust rule put back",
+            Box::new(|i| i.verification = i.verification.replace("</configuration>", "<trusted-artifacts><trust group=\".*\" regex=\"true\"/></trusted-artifacts></configuration>")),
+        ),
+        (
+            "an artifact without a sum",
+            Box::new(|i| i.verification = i.verification.replace("</components>", "<component group=\"a\" name=\"b\" version=\"1\"><artifact name=\"b-1.jar\"></artifact></component></components>")),
+        ),
+        (
+            "an empty artifact element",
+            Box::new(|i| i.verification = i.verification.replace("</components>", "<component group=\"a\" name=\"b\" version=\"1\"><artifact name=\"b-1.jar\"/></component></components>")),
+        ),
+        (
+            "a short sum of another artifact",
+            Box::new(|i| i.verification = i.verification.replace("</components>", "<component group=\"a\" name=\"b\" version=\"1\"><artifact name=\"b-1.jar\"><sha256 value=\"00\"/></artifact></component></components>")),
+        ),
+        ("the pom not verified", Box::new(|i| i.verification = i.verification.replace("<verify-metadata>true</verify-metadata>", "<verify-metadata>false</verify-metadata>"))),
         ("no call of initTls", Box::new(|i| i.plugin_kt = i.plugin_kt.replace("initTls(app)", "Unit"))),
         ("no native declaration", Box::new(|i| i.plugin_kt = i.plugin_kt.replace("private external fun initTls(context: Context)", ""))),
         ("an unguarded call", Box::new(|i| i.plugin_kt = i.plugin_kt.replace("catch (e: Throwable)", "catch (e: IllegalStateException)"))),
