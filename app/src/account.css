@@ -67,7 +67,7 @@
 .dlg.account :is(.lg-chk input, .acc-main, .acc-danger, .acc-save):focus-visible { outline: 2px solid var(--hw-rose); outline-offset: 2px; }
 
 @media (forced-colors: active) {
-  .dlg.account .lg-secret, .dlg.account .lg-in, X
+  .dlg.account .lg-secret, .dlg.account .lg-in,
   .dlg.account .acc-save { outline: 1px solid ButtonText; }
   .dlg.account .acc-danger[data-armed="true"] { outline: 2px solid Mark; }
   .dlg.account :is(button, input):focus-visible { outline-color: Highlight; }
