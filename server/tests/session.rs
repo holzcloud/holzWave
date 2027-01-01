@@ -337,12 +337,15 @@ fn fixation() {
     assert_ne!(made, planted);
     assert_eq!(f.manager.lookup(&planted, NOW).expect_err("still unknown"), SessionError::Unknown);
 
-    // In the source: one public function makes a session, and its inputs hold no cookie value.
+    // In the source: two public functions make a session, for a sign-in of now and for one of an earlier time, and the inputs
+    // of neither hold a cookie value.
     let source = include_str!("../src/auth/session.rs");
-    assert_eq!(source.matches("pub fn create").count(), 1);
-    let start = source.find("pub fn create(").expect("create");
-    let signature = &source[start..source[start..].find(") -> ").map(|i| start + i).expect("end of signature")];
-    assert!(!signature.contains("value") && !signature.contains("token") && !signature.contains("cookie"), "{signature}");
+    assert_eq!(source.matches("pub fn create").count(), 2);
+    for name in ["pub fn create(", "pub fn create_signed_in_at("] {
+        let start = source.find(name).expect(name);
+        let signature = &source[start..source[start..].find(") -> ").map(|i| start + i).expect("end of signature")];
+        assert!(!signature.contains("value") && !signature.contains("token") && !signature.contains("cookie"), "{signature}");
+    }
     for forbidden in ["fn adopt", "fn create_from", "fn with_value", "fn from_value", "fn resume"] {
         assert!(!source.contains(forbidden), "{forbidden}");
     }
