@@ -159,39 +159,16 @@ impl Profile {
 
     /// Why this profile cannot be used, or `None`. Does not look at other profiles (see [`Profiles::validate`]).
     pub fn problem(&self) -> Option<String> {
-        let text = |label: &str, value: &str, required: bool| -> Option<String> {
-            if required && value.trim().is_empty() {
-                return Some(format!("{label} is empty"));
-            }
-            if value.len() > MAX_TEXT || value.chars().any(char::is_control) {
-                return Some(format!("{label} is longer than {MAX_TEXT} bytes or holds a control character"));
-            }
-            None
-        };
-        if self.id.is_empty()
-            || self.id.len() > 64
-            || !self.id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
+        if let Some(p) = id_problem(&self.id)
+            .or_else(|| text_problem("the name", &self.name, true))
+            .or_else(|| host_problem(&self.host))
+            .or_else(|| user_problem(&self.user))
         {
-            return Some("the id must be 1 to 64 characters of a-z, 0-9, - and _".into());
-        }
-        if let Some(p) = text("the name", &self.name, true) {
             return Some(p);
         }
-        if let Some(p) = text("the host", &self.host, true) {
-            return Some(p);
-        }
-        if self.host.chars().any(char::is_whitespace) || self.host.starts_with('-') {
-            return Some("the host has a blank or starts with a dash".into());
-        }
-        for (label, value) in [("the user", &self.user), ("the key path", &self.key_path), ("the startup line", &self.startup), ("the shell", &self.shell)] {
-            if let Some(p) = text(label, value, false) {
+        for (label, value) in [("the key path", &self.key_path), ("the startup line", &self.startup), ("the shell", &self.shell)] {
+            if let Some(p) = text_problem(label, value, false) {
                 return Some(p);
-            }
-        }
-        // The person is asked about the host and the user by these very words, so they must read as what they are.
-        for (label, value) in [("the host", &self.host), ("the user", &self.user)] {
-            if sanitize_program_text(value) != *value {
-                return Some(format!("{label} holds a character that hides or reorders text"));
             }
         }
         for (label, value) in [("the startup line", &self.startup), ("the shell", &self.shell), ("the key path", &self.key_path)] {
@@ -208,11 +185,8 @@ impl Profile {
         }
         match self.kind {
             Kind::Ssh => {
-                if self.port == 0 {
-                    return Some("the port is 0".into());
-                }
-                if self.user.trim().is_empty() {
-                    return Some("the user is empty".into());
+                if let Some(p) = login_problem(self.port, &self.user) {
+                    return Some(p);
                 }
                 if self.auth == Auth::Key && self.key_path.trim().is_empty() {
                     return Some("a login with a key needs the key file".into());
@@ -229,6 +203,52 @@ impl Profile {
         }
         None
     }
+}
+
+fn text_problem(label: &str, value: &str, required: bool) -> Option<String> {
+    if required && value.trim().is_empty() {
+        return Some(format!("{label} is empty"));
+    }
+    if value.len() > MAX_TEXT || value.chars().any(char::is_control) {
+        return Some(format!("{label} is longer than {MAX_TEXT} bytes or holds a control character"));
+    }
+    None
+}
+
+fn id_problem(id: &str) -> Option<String> {
+    let usable = (1..=64).contains(&id.len()) && id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_');
+    (!usable).then(|| "the id must be 1 to 64 characters of a-z, 0-9, - and _".into())
+}
+
+/// The person is asked about the host and the user by these very words, so they must read as what they are.
+fn hides(label: &str, value: &str) -> Option<String> {
+    (sanitize_program_text(value) != value).then(|| format!("{label} holds a character that hides or reorders text"))
+}
+
+fn host_problem(host: &str) -> Option<String> {
+    text_problem("the host", host, true)
+        .or_else(|| {
+            (host.chars().any(char::is_whitespace) || host.starts_with('-')).then(|| "the host has a blank or starts with a dash".into())
+        })
+        .or_else(|| hides("the host", host))
+}
+
+fn user_problem(user: &str) -> Option<String> {
+    text_problem("the user", user, false).or_else(|| hides("the user", user))
+}
+
+/// What an SSH login needs besides the host.
+fn login_problem(port: u16, user: &str) -> Option<String> {
+    if port == 0 {
+        return Some("the port is 0".into());
+    }
+    user.trim().is_empty().then(|| "the user is empty".into())
+}
+
+/// Whether a list of connections could hold an SSH connection with this id, host, port and user: the same rules as
+/// [`Profile::problem`], for a place that names a connection and is not one.
+pub(crate) fn is_ssh_place(id: &str, host: &str, port: u16, user: &str) -> bool {
+    id_problem(id).or_else(|| host_problem(host)).or_else(|| user_problem(user)).or_else(|| login_problem(port, user)).is_none()
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

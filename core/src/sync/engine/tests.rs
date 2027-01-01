@@ -2055,8 +2055,7 @@ fn an_over_limit_file_error_names_the_file_and_not_the_local_path() {
 /// The accounts the secrets file of the server holds, opened with the folder's key.
 fn secret_accounts(srv: &Server, d: &Device) -> Vec<String> {
     let plain = server_plain(srv, d, SECRETS);
-    let map: BTreeMap<String, String> = serde_json::from_slice(&plain).unwrap();
-    map.into_keys().collect()
+    parse_secrets(&plain).unwrap().into_keys().collect()
 }
 
 #[test]
@@ -2217,10 +2216,35 @@ fn only_the_profile_file_of_the_integrations_is_an_allowed_name() {
 /// A value that must never show up in a message, a blob or a file.
 const CANARY: &str = "canary-Zq81-vT4w-never-printed";
 
-/// A `secrets.json` payload of these account and value pairs.
+/// The accounts and values that the source reads for the sync.
+fn secret_values(source: &ConfigSource) -> BTreeMap<String, String> {
+    parse_secrets(&source.read(SECRETS).unwrap().unwrap()).unwrap().into_iter().map(|(account, synced)| (account, synced.value)).collect()
+}
+
+/// A `secrets.json` payload of these account and value pairs, in the flat form of an earlier build.
 fn payload(pairs: &[(&str, &str)]) -> Vec<u8> {
     let map: BTreeMap<&str, &str> = pairs.iter().copied().collect();
     serde_json::to_vec(&map).unwrap()
+}
+
+/// The same in today's form, each entry with the target beside it (`null` for none).
+fn payload_to(entries: &[(&str, &str, serde_json::Value)]) -> Vec<u8> {
+    let secrets: serde_json::Map<String, serde_json::Value> = entries
+        .iter()
+        .map(|(account, value, target)| {
+            let mut entry = serde_json::json!({ "value": value });
+            if !target.is_null() {
+                entry["target"] = target.clone();
+            }
+            ((*account).to_owned(), entry)
+        })
+        .collect();
+    serde_json::to_vec(&serde_json::json!({ "version": 2, "secrets": secrets })).unwrap()
+}
+
+/// The target of a password connection `id` of the user `u` at `host`.
+fn target_at(id: &str, host: &str) -> serde_json::Value {
+    serde_json::json!({ "login": "password", "route": [{ "id": id, "host": host, "port": 22, "user": "u" }] })
 }
 
 /// Whether a device holds a value for the account.
@@ -2240,7 +2264,7 @@ fn a_profile_and_its_secret_travel_between_two_devices() {
     // The source lists and reads the virtual file with both kinds of account; a declared name without a value adds nothing.
     let source = ConfigSource::new(&a.dir, a.secrets.clone());
     assert!(source.names().unwrap().contains(&SECRETS.to_owned()));
-    let read: BTreeMap<String, String> = serde_json::from_slice(&source.read(SECRETS).unwrap().unwrap()).unwrap();
+    let read = secret_values(&source);
     assert_eq!(read.keys().map(String::as_str).collect::<Vec<_>>(), vec![account.as_str(), "ssh:web"]);
     assert_eq!(read[&account], CANARY);
 
@@ -2296,7 +2320,7 @@ fn the_integration_accounts_come_from_the_profile_file_and_never_from_the_keycha
         d.secrets.set(&account, CANARY).unwrap();
     }
     let source = ConfigSource::new(&d.dir, d.secrets.clone());
-    let read: BTreeMap<String, String> = serde_json::from_slice(&source.read(SECRETS).unwrap().unwrap()).unwrap();
+    let read = secret_values(&source);
     assert_eq!(read.keys().cloned().collect::<Vec<_>>(), vec![int_account("prod", "LISTED_ONE")]);
     // A damaged profile file lists nothing, and reading it for the sync writes nothing (no `.bad` copy).
     fs::write(d.dir.join("integrations.json"), br#"{"version":1,"profiles":[{"id":"x","tool":"azure","name":"x","env":{"LD_PRELOAD":"x"}}]}"#).unwrap();
@@ -2305,10 +2329,12 @@ fn the_integration_accounts_come_from_the_profile_file_and_never_from_the_keycha
     assert!(!d.dir.join("integrations.json.bad").exists(), "the sync only reads the profile file");
 }
 
-/// The error text of a payload that must be refused; the whole payload applies nothing.
+/// The error text of a payload that must be refused, in either form; the whole payload applies nothing.
 fn refused(d: &Device, label: &str, pairs: &[(&str, &str)]) -> String {
     let source = ConfigSource::new(&d.dir, d.secrets.clone());
     let e = source.write(SECRETS, &payload(pairs)).expect_err(label).to_string();
+    let entries: Vec<_> = pairs.iter().map(|(account, value)| (*account, *value, serde_json::Value::Null)).collect();
+    assert_eq!(source.write(SECRETS, &payload_to(&entries)).expect_err(label).to_string(), e, "{label}: both forms are checked alike");
     for (account, _) in pairs {
         assert!(!holds(d, account), "{label}: {account} was set");
     }
@@ -2542,7 +2568,7 @@ fn a_hostile_profile_file_is_quarantined_after_promotion() {
     let report = connect(&srv, &b, "pw").unwrap().sync_once().unwrap();
     assert!(report.downloaded.contains(&"integrations.json".to_owned()), "{report:?}");
     let source = ConfigSource::new(&b.dir, b.secrets.clone());
-    let read: BTreeMap<String, String> = serde_json::from_slice(&source.read(SECRETS).unwrap().unwrap()).unwrap();
+    let read = secret_values(&source);
     assert_eq!(read.keys().cloned().collect::<Vec<_>>(), vec![int_account("dev", "DEV_TOKEN")], "the live file still decides");
     assert_eq!(promote_incoming(&b.dir), vec!["integrations.json"]);
     let (loaded, notes) = IntegrationProfiles::load(&b.dir);
@@ -2706,20 +2732,270 @@ fn web_secret_goes(d: &Device) -> bool {
     list.ssh_target("web", d.secrets.as_ref(), &records, None, &d.dir.join("known_hosts")).is_ok()
 }
 
+/// What a person does who saves `web` with the password `secret` on `d`: the list, the keychain entry and its record.
+fn save_web(d: &Device, host: &str, secret: &str) {
+    web_list(host).save(&d.dir).unwrap();
+    d.secrets.set("ssh:web", secret).unwrap();
+    SecretTargets::new(&d.dir).record(&web_list(host), &["web"], d.secrets.as_ref()).unwrap();
+}
+
+/// One run of `d`, which must go without an error, and the start of the app after it.
+fn run_and_start(srv: &Server, d: &Device) -> Report {
+    let report = connect(srv, d, "pw").unwrap().sync_once().unwrap();
+    assert!(report.errors.is_empty(), "{report:?}");
+    promote_incoming(&d.dir);
+    SecretTargets::new(&d.dir).record_earlier(&Profiles::load(&d.dir).0, d.secrets.as_ref());
+    report
+}
+
 #[test]
-fn a_synced_secret_is_recorded_against_the_list_that_came_with_it() {
+fn a_secret_saved_on_one_computer_goes_only_to_its_target_on_the_other() {
+    let srv = server();
+    let (a, b) = (device("travel-a"), device("travel-b"));
+    save_web(&a, "new.example", "the-new-password");
+    run_and_start(&srv, &a);
+    // The other computer has a list of its own that still names the old host.
+    save_web(&b, "old.example", "the-old-password");
+    let list = fs::read(a.dir.join(CONNECTIONS)).unwrap();
+    let secrets = ConfigSource::new(&a.dir, a.secrets.clone()).read(SECRETS).unwrap().unwrap();
+    let source = ConfigSource::new(&b.dir, b.secrets.clone());
+    source.write(SECRETS, &secrets).unwrap();
+    assert_eq!(b.secrets.get("ssh:web").unwrap().as_deref(), Some("the-new-password"));
+    assert!(!web_secret_goes(&b), "the new password does not go to the old host");
+    source.write(CONNECTIONS, &list).unwrap();
+    promote_incoming(&b.dir);
+    assert!(web_secret_goes(&b), "with the new list it goes where it was saved for");
+}
+
+#[test]
+fn an_old_connection_list_beside_the_newest_secrets_never_gets_the_new_password() {
+    let srv = server();
+    let a = device("replay-a");
+    save_web(&a, "old.example", "the-old-password");
+    run_and_start(&srv, &a);
+    let old_list = blob_of(&srv, CONNECTIONS);
+    save_web(&a, "new.example", "the-new-password");
+    run_and_start(&srv, &a);
+    let new_list = blob_of(&srv, CONNECTIONS);
+    // The server goes back to the old list. This computer never saw either.
+    serve_again(&srv, CONNECTIONS, old_list);
+    let b = device("replay-b");
+    run_and_start(&srv, &b);
+    assert!(text(&b, CONNECTIONS).unwrap().contains("old.example"), "the old list is what the server serves");
+    assert_eq!(b.secrets.get("ssh:web").unwrap().as_deref(), Some("the-new-password"));
+    assert!(!web_secret_goes(&b), "the new password does not go to the old host");
+    serve_again(&srv, CONNECTIONS, new_list);
+    run_and_start(&srv, &b);
+    assert!(web_secret_goes(&b), "with the list it belongs to it goes");
+}
+
+#[test]
+fn a_synced_secret_is_recorded_for_the_target_that_came_with_it() {
     let d = device("targets-staged");
     web_list("old.example").save(&d.dir).unwrap();
     let source = ConfigSource::new(&d.dir, d.secrets.clone());
-    source.write(SECRETS, br#"{"ssh:web":"first-secret"}"#).unwrap();
-    assert!(web_secret_goes(&d), "a device that had no secret records it against its list");
+    let send = |value: &str, target: serde_json::Value| source.write(SECRETS, &payload_to(&[("ssh:web", value, target)])).unwrap();
+    send("first-secret", target_at("web", "old.example"));
+    assert!(web_secret_goes(&d));
 
-    // The list from the other computer waits for the start; the new secret belongs to it, not to the live one.
+    // A new value without a target is asked for again; the same value without one then changes nothing.
+    send("second-secret", serde_json::Value::Null);
+    assert_eq!(d.secrets.get("ssh:web").unwrap().as_deref(), Some("second-secret"));
+    assert!(!web_secret_goes(&d), "nothing says what the new value was saved for");
+    send("second-secret", serde_json::Value::Null);
+    assert!(!web_secret_goes(&d));
+
+    // The same value with a target sets the record, and without one leaves it.
+    send("second-secret", target_at("web", "old.example"));
+    assert!(web_secret_goes(&d));
+    send("second-secret", serde_json::Value::Null);
+    assert!(web_secret_goes(&d), "an unchanged value keeps its record");
+    send("second-secret", target_at("web", "new.example"));
+    assert!(!web_secret_goes(&d));
+    web_list("new.example").save(&d.dir).unwrap();
+    assert!(web_secret_goes(&d));
+}
+
+#[test]
+fn a_synced_secret_works_once_the_list_names_its_connection() {
+    let d = device("targets-later");
+    let source = ConfigSource::new(&d.dir, d.secrets.clone());
+    source.write(SECRETS, &payload_to(&[("ssh:web", "first-secret", target_at("web", "new.example"))])).unwrap();
     source.write(CONNECTIONS, web_list("new.example").to_json().as_bytes()).unwrap();
-    source.write(SECRETS, br#"{"ssh:web":"second-secret"}"#).unwrap();
-    assert!(!web_secret_goes(&d), "the new secret does not go where the old list points");
     promote_incoming(&d.dir);
-    assert!(web_secret_goes(&d), "after the start it goes where it came with");
+    assert!(web_secret_goes(&d));
+}
+
+#[test]
+fn nothing_of_the_flat_form_is_recorded_against_a_list() {
+    let d = device("targets-flat");
+    let source = ConfigSource::new(&d.dir, d.secrets.clone());
+    let start = || {
+        promote_incoming(&d.dir);
+        SecretTargets::new(&d.dir).record_earlier(&Profiles::load(&d.dir).0, d.secrets.as_ref());
+    };
+    // A new computer: the list of the server waits for the start, and the secret says nothing about where it goes.
+    source.write(CONNECTIONS, web_list("old.example").to_json().as_bytes()).unwrap();
+    source.write(SECRETS, br#"{"ssh:web":"first-secret"}"#).unwrap();
+    assert_eq!(d.secrets.get("ssh:web").unwrap().as_deref(), Some("first-secret"), "the earlier form is read");
+    start();
+    assert!(!web_secret_goes(&d), "neither the run nor the start after it believes the list");
+    // A computer with a saved secret: the same value stays usable, a new one is asked for again.
+    save_web(&d, "old.example", "own-secret");
+    source.write(SECRETS, br#"{"ssh:web":"own-secret"}"#).unwrap();
+    assert!(web_secret_goes(&d));
+    source.write(SECRETS, br#"{"ssh:web":"changed-elsewhere"}"#).unwrap();
+    start();
+    assert!(!web_secret_goes(&d));
+}
+
+#[test]
+fn a_secrets_payload_that_is_not_right_applies_nothing_and_says_no_value_and_no_host() {
+    const HOST: &str = "canary-host.example";
+    let d = device("targets-refused");
+    save_web(&d, "old.example", "own-secret");
+    let source = ConfigSource::new(&d.dir, d.secrets.clone());
+    let record = d.dir.join(crate::secret_targets::FILE);
+    let before = (fs::read(&record).unwrap(), d.secrets.get("ssh:web").unwrap());
+    let good = target_at("web", HOST);
+    let with = |path: &str, value: serde_json::Value| {
+        let mut target = good.clone();
+        *target.pointer_mut(path).unwrap() = value;
+        target
+    };
+    let hop = |id: &str| serde_json::json!({ "id": id, "host": HOST, "port": 22, "user": "u" });
+    let extra = |path: &str| {
+        let mut target = good.clone();
+        target.pointer_mut(path).unwrap()["more"] = serde_json::json!(CANARY);
+        target
+    };
+    let long = "h".repeat(257);
+    let mut cases: Vec<(&str, Vec<u8>)> = [
+        ("an unknown member of a target", extra("")),
+        ("an unknown member of a hop", extra("/route/0")),
+        ("no hop", with("/route", serde_json::json!([]))),
+        ("five hops", with("/route", serde_json::json!([hop("web"), hop("a"), hop("b"), hop("c"), hop("d")]))),
+        ("a first hop with another id", with("/route/0/id", serde_json::json!("other"))),
+        ("an invalid id behind the first", with("/route", serde_json::json!([hop("web"), hop("../x")]))),
+        ("an empty host", with("/route/0/host", serde_json::json!(""))),
+        ("a host with a dash", with("/route/0/host", serde_json::json!("-oProxyCommand=x"))),
+        ("a host with a blank", with("/route/0/host", serde_json::json!("a b"))),
+        ("a long host", with("/route/0/host", serde_json::json!(long))),
+        ("a host that reorders text", with("/route/0/host", serde_json::json!("a\u{202e}b"))),
+        ("an empty user", with("/route/0/user", serde_json::json!(""))),
+        ("a user with a control character", with("/route/0/user", serde_json::json!("a\nb"))),
+        ("port 0", with("/route/0/port", serde_json::json!(0))),
+        ("a port over the range", with("/route/0/port", serde_json::json!(65_536))),
+        ("the agent", with("/login", serde_json::json!("agent"))),
+        ("an interactive login", with("/login", serde_json::json!("interactive"))),
+        ("a login that does not exist", with("/login", serde_json::json!("none"))),
+    ]
+    .into_iter()
+    .map(|(label, target)| (label, payload_to(&[("ssh:aaa", CANARY, serde_json::Value::Null), ("ssh:web", CANARY, target)])))
+    .collect();
+    let too_long = "x".repeat(crate::secrets::MAX_LEN + 1);
+    cases.extend([
+        ("a target of an integration value", payload_to(&[("int:prod:NAME", CANARY, good.clone())])),
+        ("an account of another kind", payload_to(&[("kube:web", CANARY, good.clone())])),
+        ("a value over the limit", payload_to(&[("ssh:web", too_long.as_str(), good.clone())])),
+    ]);
+    let text = |value: serde_json::Value| value.to_string().into_bytes();
+    let entry = serde_json::json!({ "value": CANARY });
+    cases.extend([
+        ("an unknown member", text(serde_json::json!({ "version": 2, "secrets": { "ssh:web": entry }, "more": CANARY }))),
+        ("an unknown member of an entry", text(serde_json::json!({ "version": 2, "secrets": { "ssh:web": { "value": CANARY, "more": 1 } } }))),
+        ("an entry without a value", text(serde_json::json!({ "version": 2, "secrets": { "ssh:web": {} } }))),
+        ("no secrets", text(serde_json::json!({ "version": 2 }))),
+        ("version 0", text(serde_json::json!({ "version": 0, "secrets": { "ssh:web": entry } }))),
+        ("version 1", text(serde_json::json!({ "version": 1, "secrets": { "ssh:web": entry } }))),
+        ("a version that is a text", text(serde_json::json!({ "version": "2", "secrets": { "ssh:web": entry } }))),
+        ("a flat map with a version", text(serde_json::json!({ "version": "x", "ssh:web": CANARY }))),
+    ]);
+    for (label, bytes) in &cases {
+        let e = source.write(SECRETS, bytes).expect_err(label).to_string();
+        assert!(e.contains("synced secrets"), "{label}: {e}");
+        assert!(![CANARY, HOST, "ProxyCommand"].iter().any(|secret| e.contains(secret)), "{label}: {e}");
+        assert!(!holds(&d, "ssh:aaa") && !holds(&d, "int:prod:NAME"), "{label}");
+        assert_eq!((fs::read(&record).unwrap(), d.secrets.get("ssh:web").unwrap()), before, "{label}");
+    }
+    let newer = source.write(SECRETS, &text(serde_json::json!({ "version": 3, "other": [CANARY] }))).unwrap_err().to_string();
+    assert!(newer.ends_with("the synced secrets were written by a newer holzWave; update this computer"), "{newer}");
+    // Four hops are the most a list allows, and the good target is one.
+    let chain = with("/route", serde_json::json!([hop("web"), hop("a"), hop("b"), hop("c")]));
+    source.write(SECRETS, &payload_to(&[("ssh:web", CANARY, chain)])).unwrap();
+}
+
+#[test]
+fn the_secrets_are_read_with_their_targets_and_always_as_the_same_bytes() {
+    let d = device("targets-bytes");
+    save_web(&d, "new.example", "the-password");
+    save_integrations(&d, &[("prod", &["A_TOKEN"])]);
+    d.secrets.set(&int_account("prod", "A_TOKEN"), "token").unwrap();
+    let source = ConfigSource::new(&d.dir, d.secrets.clone());
+    let bytes = source.read(SECRETS).unwrap().unwrap();
+    assert_eq!(
+        String::from_utf8(bytes.clone()).unwrap(),
+        concat!(
+            r#"{"version":2,"secrets":{"int:prod:A_TOKEN":{"value":"token"},"ssh:web":{"value":"the-password","#,
+            r#""target":{"login":"password","route":[{"id":"web","host":"new.example","port":22,"user":"u"}]}}}}"#
+        )
+    );
+    assert_eq!(source.read(SECRETS).unwrap().unwrap(), bytes);
+    // A secret without a record goes without a target.
+    SecretTargets::new(&d.dir).remove(&["web"]).unwrap();
+    assert!(!String::from_utf8(source.read(SECRETS).unwrap().unwrap()).unwrap().contains("target"));
+}
+
+/// A store that refuses to write one account.
+struct RefusesOne {
+    inner: Arc<MemoryStore>,
+    account: &'static str,
+}
+
+impl SecretStore for RefusesOne {
+    fn get(&self, account: &str) -> Result<Option<String>> {
+        self.inner.get(account)
+    }
+
+    fn set(&self, account: &str, secret: &str) -> Result<()> {
+        if account == self.account { Err(err("the store said no")) } else { self.inner.set(account, secret) }
+    }
+
+    fn delete(&self, account: &str) -> Result<()> {
+        self.inner.delete(account)
+    }
+}
+
+#[test]
+fn a_store_that_fails_half_way_leaves_every_secret_with_the_record_it_belongs_to() {
+    let d = device("targets-half");
+    let ids = ["a", "b", "c"];
+    let list = |host: &str| {
+        let mut list = Profiles::default();
+        for id in ids {
+            let mut p = web_list(host).items.remove(0);
+            p.id = id.into();
+            list.upsert(p).unwrap();
+        }
+        list
+    };
+    list("old.example").save(&d.dir).unwrap();
+    for id in ids {
+        d.secrets.set(&format!("ssh:{id}"), "old-password").unwrap();
+    }
+    SecretTargets::new(&d.dir).record(&list("old.example"), &ids, d.secrets.as_ref()).unwrap();
+    let goes = |host: &str, id: &str| SecretTargets::new(&d.dir).matches(&list(host), id);
+    let store = Arc::new(RefusesOne { inner: d.secrets.clone(), account: "ssh:b" });
+    let accounts = ids.map(|id| format!("ssh:{id}"));
+    let entries: Vec<_> = ids.iter().zip(&accounts).map(|(id, account)| (account.as_str(), "new-password", target_at(id, "new.example"))).collect();
+    let failed = ConfigSource::new(&d.dir, store).write(SECRETS, &payload_to(&entries)).unwrap_err().to_string();
+    assert!(failed.contains("the store said no"), "{failed}");
+    assert!(goes("new.example", "a"), "what reached the keychain has its new record");
+    assert!(!goes("old.example", "b") && !goes("new.example", "b"), "what the store holds for the refused one is not known");
+    assert!(goes("old.example", "c"), "what was not tried keeps its record");
+    // The next run finishes it.
+    ConfigSource::new(&d.dir, d.secrets.clone()).write(SECRETS, &payload_to(&entries)).unwrap();
+    assert!(ids.iter().all(|id| goes("new.example", id)));
 }
 
 #[test]

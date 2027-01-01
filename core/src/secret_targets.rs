@@ -8,7 +8,9 @@
 //! id, host, port and user of the connection and of every jump host on the way), and [`Profiles::ssh_target`] gives a
 //! stored secret only to exactly that target.
 //!
-//! The record is `secret_targets.json` in the data folder. It holds no secret and is never synced. It is made once from
+//! The record is `secret_targets.json` in the data folder. It holds no secret and the file is never synced; the sync sends
+//! the target of a secret beside the secret, inside the encrypted file, and the other computer records that target and
+//! never one it reads from a connection list. It is made once from
 //! the connections an earlier version saved; the keychain entry [`RECORDED_ACCOUNT`] says that this has happened, so
 //! that removing the file does not make it again from a connection list that may have changed.
 
@@ -21,7 +23,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use serde::{Deserialize, Serialize};
 
 use crate::persist::{backup_bad, read_limited, write_atomic_private};
-use crate::profiles::{Auth, Kind, MAX_JUMPS, Profiles};
+use crate::profiles::{Auth, Kind, MAX_JUMPS, Profiles, is_ssh_place};
 use crate::secrets::SecretStore;
 
 pub const FILE: &str = "secret_targets.json";
@@ -46,7 +48,9 @@ fn lock() -> MutexGuard<'static, ()> {
     LOCK.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-#[derive(PartialEq, Eq, Serialize, Deserialize)]
+/// One machine on the way. No `Debug`, here and below: a host has no place in a log.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Hop {
     id: String,
     host: String,
@@ -55,8 +59,9 @@ struct Hop {
 }
 
 /// Where a secret goes: the login method and the connection itself first, then each jump host in order.
-#[derive(PartialEq, Eq, Serialize, Deserialize)]
-struct Target {
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Target {
     login: Auth,
     route: Vec<Hop>,
 }
@@ -81,12 +86,27 @@ impl Target {
         }
         Some(Self { login: first.auth, route })
     }
+
+    /// Whether this is a target that a secret of connection `id` can have: a login that uses a saved secret, the connection
+    /// itself first, no more jump hosts than a list allows, and every place one that a list accepts. A target that comes
+    /// from another computer is asked this before it is used.
+    pub(crate) fn is_for(&self, id: &str) -> bool {
+        matches!(self.login, Auth::Key | Auth::Password)
+            && (1..=MAX_JUMPS + 1).contains(&self.route.len())
+            && self.route[0].id == id
+            && self.route.iter().all(|hop| is_ssh_place(&hop.id, &hop.host, hop.port, &hop.user))
+    }
 }
 
 #[derive(Serialize, Deserialize)]
 struct Document {
     version: u32,
     targets: BTreeMap<String, Target>,
+}
+
+/// Whether the file is so large that what is not needed has to go, well before it would be too large to be read back.
+fn outgrown(targets: &BTreeMap<String, Target>) -> bool {
+    serde_json::to_vec_pretty(targets).map_or(true, |b| b.len() as u64 > MAX_BYTES / 2)
 }
 
 /// The record of one data folder. It is read from the file at each question, so what the sync writes counts at once.
@@ -169,16 +189,53 @@ impl SecretTargets {
                 None => targets.remove(id),
             };
         }
-        // Connections that went without a word (a list edited by hand) are dropped once the file would outgrow what is
-        // read back.
-        if serde_json::to_vec_pretty(&targets).map_or(true, |b| b.len() as u64 > MAX_BYTES / 2) {
+        // Connections that went without a word (a list edited by hand) are dropped.
+        if outgrown(&targets) {
             targets.retain(|id, _| list.get(id).is_some());
         }
         self.write(targets)?;
+        self.mark(secrets);
+        Ok(())
+    }
+
+    /// What is recorded, by connection id.
+    pub(crate) fn targets(&self) -> io::Result<BTreeMap<String, Target>> {
+        self.read()
+    }
+
+    /// Record the given target of each connection of `given`, and remove the record of one that is given without a target,
+    /// all in one write. The records of other connections stay. Afterwards there is a file, also when nothing is recorded:
+    /// without one, the next start would make the record from the connection list ([`Self::record_earlier`]), which is not
+    /// what these secrets were saved for.
+    pub(crate) fn replace(&self, given: &BTreeMap<&str, Option<&Target>>, secrets: &dyn SecretStore) -> io::Result<()> {
+        let _guard = lock();
+        let mut targets = self.read()?;
+        let mut changed = fs::symlink_metadata(self.path()).is_err();
+        for (&id, &target) in given {
+            if targets.get(id) == target {
+                continue;
+            }
+            changed = true;
+            match target {
+                Some(target) => targets.insert(id.to_owned(), target.clone()),
+                None => targets.remove(id),
+            };
+        }
+        if changed {
+            if outgrown(&targets) {
+                targets.retain(|id, _| given.contains_key(id.as_str()));
+            }
+            self.write(targets)?;
+        }
+        self.mark(secrets);
+        Ok(())
+    }
+
+    /// Say in the keychain that there is a record.
+    fn mark(&self, secrets: &dyn SecretStore) {
         if matches!(secrets.get(RECORDED_ACCOUNT), Ok(None)) {
             let _ = secrets.set(RECORDED_ACCOUNT, "1");
         }
-        Ok(())
     }
 
     /// Forget the records of `ids`: their secrets are gone.

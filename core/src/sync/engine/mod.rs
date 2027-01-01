@@ -44,7 +44,7 @@ use crate::integrate::profiles::{self, IntegrationProfiles};
 use crate::layout::{LoadStatus, PaneId};
 use crate::persist::{backup_bad, read_limited, write_atomic, write_atomic_private};
 use crate::profiles::Profiles;
-use crate::secret_targets::SecretTargets;
+use crate::secret_targets::{SecretTargets, Target};
 use crate::secrets::SecretStore;
 use crate::settings::MAX_SETTINGS_BYTES;
 use crate::{Error, Result};
@@ -789,29 +789,56 @@ impl ConfigSource {
         staged.unwrap_or_else(|| Profiles::load(&self.dir).0)
     }
 
-    /// Put checked synced secrets into the keychain. A password or passphrase that is new or different was saved for
-    /// where the list that came with it points, so that is recorded; an unchanged one stays with the target it has, and a
-    /// connection that was moved on another computer asks for it again ([`crate::secret_targets`]).
-    fn apply_secrets(&self, map: &BTreeMap<String, String>) -> Result<()> {
+    /// Put checked synced secrets into the keychain. A password or passphrase goes where the computer that sent it says it
+    /// was saved for, and that is what is recorded ([`crate::secret_targets`]). The connection list is not asked: it is
+    /// another file, and a server can serve an old one beside the newest secrets. One that comes without a target keeps its
+    /// record when the value is the one this computer has; a new value has none then, so the connection asks for it again.
+    fn apply_secrets(&self, map: &BTreeMap<String, Synced>) -> Result<()> {
         let records = SecretTargets::new(&self.dir);
         let (live, status) = Profiles::load(&self.dir);
         if !matches!(status, LoadStatus::Reset(_)) {
             records.record_earlier(&live, self.secrets.as_ref());
         }
-        let list = self.connection_list();
-        let mut moved: Vec<&str> = Vec::new();
-        let applied = map.iter().try_for_each(|(account, secret)| {
-            let id = account.strip_prefix("ssh:");
-            let new = id.is_some() && self.secrets.get(account)?.as_ref() != Some(secret);
-            self.secrets.set(account, secret)?;
-            moved.extend(id.filter(|id| new || list.get(id).is_none()));
-            Ok::<(), Error>(())
-        });
-        // Also after a failure: what did reach the keychain has its record.
-        if !moved.is_empty() {
-            records.record(&list, &moved, self.secrets.as_ref())?;
+        let known = records.targets()?;
+        let mut targets: BTreeMap<&str, Option<&Target>> = BTreeMap::new();
+        for (account, synced) in map {
+            let Some(id) = account.strip_prefix("ssh:") else { continue };
+            let target = match &synced.target {
+                Some(target) => Some(target),
+                None if self.secrets.get(account)?.as_ref() == Some(&synced.value) => known.get(id),
+                None => None,
+            };
+            targets.insert(id, target);
         }
-        applied
+        // A record that will not hold goes before the new value comes: whatever fails below, no new value stands beside an
+        // old target.
+        let stale: BTreeMap<&str, Option<&Target>> =
+            targets.iter().filter(|(id, target)| known.contains_key(**id) && known.get(**id) != **target).map(|(id, _)| (*id, None)).collect();
+        if !stale.is_empty() {
+            records.replace(&stale, self.secrets.as_ref())?;
+        }
+        let mut failed = None;
+        for (account, synced) in map {
+            if let Err(e) = self.secrets.set(account, &synced.value) {
+                failed = Some((account, e));
+                break;
+            }
+        }
+        // Also after a failure: what did reach the keychain has its record, and what was not tried keeps the one it had.
+        if let Some((account, _)) = &failed {
+            for (id, target) in &mut targets {
+                let own = format!("ssh:{id}");
+                if own == **account {
+                    *target = known.get(*id).filter(|_| !stale.contains_key(id));
+                } else if own > **account {
+                    *target = known.get(*id);
+                }
+            }
+        }
+        if !targets.is_empty() {
+            records.replace(&targets, self.secrets.as_ref())?;
+        }
+        failed.map_or(Ok(()), |(_, e)| Err(e))
     }
 
     /// The keychain accounts (`int:<profile id>:<NAME>`) of the secret variables that the integration profiles declare.
@@ -838,25 +865,80 @@ fn usable_profiles(bytes: &[u8]) -> Option<IntegrationProfiles> {
     IntegrationProfiles::parse(std::str::from_utf8(bytes).ok()?).ok()
 }
 
+// ---- the secrets as they travel --------------------------------------------------------------------------------
+
+/// The version of the secrets payload that is written. The flat map of account to value that earlier builds wrote has no
+/// version member.
+const SECRETS_VERSION: u64 = 2;
+
+/// One synced secret: the value, and for a connection what it was saved for, as the computer that sent it has it recorded.
+/// No `Debug`: nothing of it belongs in a log.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Synced {
+    value: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    target: Option<Target>,
+}
+
+/// The plain text of the synced secrets. The accounts are sorted, so the same secrets give the same bytes.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SecretsPayload {
+    version: u64,
+    secrets: BTreeMap<String, Synced>,
+}
+
+/// The version member of a payload, whatever else it holds. No account is called `version`, so a flat map has none.
+#[derive(Deserialize)]
+struct SecretsVersion {
+    version: Option<serde_json::Value>,
+}
+
+/// Read the synced secrets of this or an earlier version, each entry of the earlier one without a target. Nothing is
+/// checked beyond the shape. An error says where, never what: serde's own text may quote a value.
+fn parse_secrets(bytes: &[u8]) -> Result<BTreeMap<String, Synced>> {
+    let damaged = |e: serde_json::Error| err(format!("the synced secrets are damaged (line {}, column {})", e.line(), e.column()));
+    let Some(version) = serde_json::from_slice::<SecretsVersion>(bytes).map_err(damaged)?.version else {
+        let flat: BTreeMap<String, String> = serde_json::from_slice(bytes).map_err(damaged)?;
+        return Ok(flat.into_iter().map(|(account, value)| (account, Synced { value, target: None })).collect());
+    };
+    match version.as_u64() {
+        Some(SECRETS_VERSION) => Ok(serde_json::from_slice::<SecretsPayload>(bytes).map_err(damaged)?.secrets),
+        Some(newer) if newer > SECRETS_VERSION => Err(err("the synced secrets were written by a newer holzWave; update this computer")),
+        _ => Err(err("the synced secrets are damaged (their version is not one)")),
+    }
+}
+
 /// What a refused account says. The sentences name no account and no value.
 const NOT_AN_ACCOUNT: &str = "the synced secrets name an account that is not a connection";
 const BAD_VALUE: &str = "the synced secrets hold an integration value that is empty, larger than 1024 bytes or not text";
 const TOO_LONG: &str = "the synced secrets hold a value that is longer than the keychain takes";
 const TOO_MANY: &str = "the synced secrets name more integration variables than the profiles can declare";
+const TOO_MANY_CONNECTIONS: &str = "the synced secrets name more connections than a list can hold";
+const BAD_TARGET: &str = "the synced secrets name a target that no connection can have";
 /// The most `int:` accounts one payload may hold: 64 profiles of 8 secret names, the most a profile file can declare.
 const MAX_INT_ACCOUNTS: usize = profiles::MAX_PROFILES * profiles::MAX_SECRET_NAMES;
 
 /// Whether every entry of a payload from another device is one this device accepts, before any of them is applied. Exactly
 /// two account shapes exist: `ssh:<safe segment>` (a saved connection) and `int:<profile id>:<ENV NAME>` (a secret variable
 /// of an integration profile, parsed by the validators of the integrate module), the latter with a value of 1 to 1024
-/// bytes without a NUL and at most [`MAX_INT_ACCOUNTS`] of them. Anything else refuses the whole payload, so a mixed one
+/// bytes without a NUL and at most [`MAX_INT_ACCOUNTS`] of them. Only the first shape can have a target, and it must be one
+/// for that connection ([`Target::is_for`]). Anything else refuses the whole payload, so a mixed one
 /// applies nothing and no other keychain entry (a provider key, a kubeconfig token) can be reached from a synced file.
-fn check_secrets(map: &BTreeMap<String, String>) -> Result<()> {
-    let mut integration = 0usize;
-    for (account, value) in map {
+fn check_secrets(map: &BTreeMap<String, Synced>) -> Result<()> {
+    let (mut integration, mut connections) = (0usize, 0usize);
+    for (account, Synced { value, target }) in map {
         if let Some(id) = account.strip_prefix("ssh:") {
             if !safe_segment(id) {
                 return Err(err(NOT_AN_ACCOUNT));
+            }
+            connections += 1;
+            if connections > crate::profiles::MAX_PROFILES {
+                return Err(err(TOO_MANY_CONNECTIONS));
+            }
+            if target.as_ref().is_some_and(|target| !target.is_for(id)) {
+                return Err(err(BAD_TARGET));
             }
             // The keychain would refuse it after the entries before it were written.
             if value.len() > crate::secrets::MAX_LEN {
@@ -865,6 +947,9 @@ fn check_secrets(map: &BTreeMap<String, String>) -> Result<()> {
         } else if let Some((profile, name)) = account.strip_prefix("int:").and_then(|rest| rest.split_once(':')) {
             if ProfileId::parse(profile).is_err() || EnvName::parse(name).is_err() {
                 return Err(err(NOT_AN_ACCOUNT));
+            }
+            if target.is_some() {
+                return Err(err(BAD_TARGET));
             }
             integration += 1;
             if integration > MAX_INT_ACCOUNTS {
@@ -931,13 +1016,23 @@ impl Source for ConfigSource {
             return Err(err("not a synced file"));
         }
         if name == SECRETS {
-            let mut map = BTreeMap::new();
+            let mut secrets = BTreeMap::new();
             for account in self.accounts() {
-                if let Some(secret) = self.secrets.get(&account)? {
-                    map.insert(account, secret);
+                if let Some(value) = self.secrets.get(&account)? {
+                    secrets.insert(account, Synced { value, target: None });
                 }
             }
-            return Ok((!map.is_empty()).then(|| serde_json::to_vec(&map).unwrap_or_default()));
+            if secrets.is_empty() {
+                return Ok(None);
+            }
+            // A record that cannot be read for now is an error: sent without it, every other computer would ask again. One
+            // that the other computers would refuse is not sent.
+            let mut targets = SecretTargets::new(&self.dir).targets()?;
+            for (account, synced) in &mut secrets {
+                let own = account.strip_prefix("ssh:").and_then(|id| targets.remove(id).filter(|target| target.is_for(id)));
+                synced.target = own;
+            }
+            return Ok(Some(serde_json::to_vec(&SecretsPayload { version: SECRETS_VERSION, secrets }).unwrap_or_default()));
         }
         if let Some(staged) = read_local(&self.dir.join(INCOMING).join(name), name)? {
             return Ok(Some(staged));
@@ -953,9 +1048,7 @@ impl Source for ConfigSource {
             return Err(err("not a synced file"));
         }
         if name == SECRETS {
-            // The error says where, never what: serde's own text may quote a value.
-            let map: BTreeMap<String, String> = serde_json::from_slice(bytes)
-                .map_err(|e| err(format!("the synced secrets are damaged (line {}, column {})", e.line(), e.column())))?;
+            let map = parse_secrets(bytes)?;
             // Everything is checked before anything is applied: a hostile payload cannot reach any other entry, and a
             // payload with one bad entry applies none of them.
             check_secrets(&map)?;
