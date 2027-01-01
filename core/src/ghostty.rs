@@ -56,6 +56,19 @@ use crate::{Error, Result};
 /// fast as the program can write. User-controlled bytes (a paste) are not subject to it.
 const REPLY_CAP: usize = 64 * 1024;
 
+/// What the history of a pane may take for each line of the setting `scrollback_lines`, on average. A row of 80 cells of
+/// ordinary text takes well under 1 KiB and one of 500 cells about 4; a row of 80 cells with 64 combining marks each
+/// takes about 74.
+const SCROLLBACK_BYTES_PER_LINE: usize = 8 * 1024;
+
+/// The least the history may take, so that a small number of lines still keeps its whole pages.
+const SCROLLBACK_BYTES_MIN: usize = 8 * 1024 * 1024;
+
+/// The bytes the history of a pane may take when the setting asks for `lines` lines.
+fn scrollback_byte_budget(lines: usize) -> usize {
+    lines.saturating_mul(SCROLLBACK_BYTES_PER_LINE).max(SCROLLBACK_BYTES_MIN)
+}
+
 /// The most events (titles, working directories) that wait for `take_events` at once. A program can change its title
 /// as fast as it can write; only the latest few matter, so the oldest are dropped.
 const MAX_PENDING_EVENTS: usize = 64;
@@ -1347,10 +1360,11 @@ impl GhosttyEngine {
         terminal.set_apc_max_bytes_kitty(Some(KITTY_APC_MAX_BYTES)).map_err(eng)?;
         // libghostty-vt has two scrollback limits, lines and bytes, and the first one reached wins. A fresh terminal has
         // a byte limit of only 10 000 bytes (about 1 000 rows at 80 columns), which cut every pane to that whatever
-        // `max_scrollback` said. The byte limit is set to the largest value, so the line limit is the bound:
-        // libghostty-vt prunes whole pages and a page holds a fixed amount of memory, so the memory of the history
-        // stays bounded by the lines. `None` is not "no limit": it restores the 10 000-byte default.
-        terminal.set_scrollback_max_bytes(Some(usize::MAX)).map_err(eng)?;
+        // `max_scrollback` said. The line limit is the promise to the person and what bounds ordinary text. The byte
+        // limit is the bound for rows that a program packs with combining marks, styles and links: such a row takes many
+        // times the memory of a plain one, and the lines alone do not see it. `None` is not "no limit": it restores the
+        // 10 000-byte default.
+        terminal.set_scrollback_max_bytes(Some(scrollback_byte_budget(max_scrollback))).map_err(eng)?;
         terminal.set_scrollback_max_lines(Some(max_scrollback)).map_err(eng)?;
         // Grapheme clustering (mode 2027) is off in a fresh libghostty terminal: every code point of a ZWJ family or a
         // flag gets a cell of its own, so the layout disagrees with Unicode. It is on from the start here, as the
@@ -2795,6 +2809,17 @@ mod tests {
 
     fn steps() -> usize {
         SEARCH_STEPS.with(StdCell::get)
+    }
+
+    #[test]
+    fn the_byte_budget_of_the_scrollback_follows_the_lines_and_cannot_overflow() {
+        const MIB: usize = 1024 * 1024;
+        assert_eq!(scrollback_byte_budget(0), 8 * MIB);
+        assert_eq!(scrollback_byte_budget(100), 8 * MIB, "never under 8 MiB");
+        assert_eq!(scrollback_byte_budget(1_024), 8 * MIB);
+        assert_eq!(scrollback_byte_budget(10_000), 10_000 * 8 * 1024);
+        assert_eq!(scrollback_byte_budget(100_000), 100_000 * 8 * 1024);
+        assert_eq!(scrollback_byte_budget(usize::MAX), usize::MAX);
     }
 
     fn searching(cols: u16, rows: u16, output: &[u8]) -> GhosttyEngine {
