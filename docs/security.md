@@ -243,3 +243,22 @@ These are fixed in the source and are not in a release yet. 0.0.2 and earlier do
   another.
 - Windows: a program of the same account that connected to the `wsh` pipe and sent nothing kept its place, and eight of them
   stopped `wsh`. Not yet run on Windows.
+- A program or a host could fill a tab with previews through `wsh view` and `wsh edit`, and one asked from the pane in focus
+  took the keyboard.
+- The question before a paste started on the button that pastes, so one press of `Enter` too many answered it.
+- Text from an input method went to the program without the question of a paste when it held control characters.
+- A login question that came after a connection was lost took the keyboard, so what was being typed for a pane could go
+  into its field.
+- A link to a host name with letters that look like those of another opened without a question.
+- A link in an AI reply opened without a question when its text named another address.
+- A program that showed picture after picture could keep a pane busy for minutes. Such a pane now drops its pictures. A
+  program that mixes short text into the pictures is not stopped yet.
+- The lines a pane keeps for scrolling back had no bound in bytes, so rows packed with combining marks could use up memory.
+- A title made only of characters that show nothing left a tab or a pane without a name.
+- A save in the editor through a symbolic link put a plain file in the place of the link. Such a save is now refused.
+- A save or a paste over the server's limit closed the connection of the browser build without saying why.
+- Windows: a key path on a network share made Windows sign in to that computer, whoever had written the path. Not yet
+  tried on Windows.
+- A sync server that served an old list of connections beside the newest secrets could have a password sent to an
+  earlier host. Every computer needs the new version; an older one refuses the new form of the synced secrets.
+- A saved password or passphrase that the system keychain did not remove with its connection stayed there without a word.
