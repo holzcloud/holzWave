@@ -175,6 +175,15 @@ Exit status 0: every budget holds. 1: at least one is broken. 2: it cannot judge
 a quick run, budgets that are not approved). A budgets file whose `approved` is `null` is judged only with `--proposed`.
 The approved budgets are in `perf/budgets/approved.json`: hold limits, approved by the owner on 2026-12-25.
 
+**The verdict.** `perf-verdict.mjs` runs the gate with the budgets that stand and says their standing first:
+
+```sh
+node scripts/perf-verdict.mjs [--approved FILE] [--proposal FILE] [--metrics app.idle_] <record.json>...
+```
+
+`Budgets: approved` (the approved file) binds; `Budgets: proposed, not approved` judges a proposal; `Budgets: none` judges
+nothing (exit 2), as does a `--metrics` prefix with no budget.
+
 **Energy by hand.** `powermetrics` shows per-process wake-ups and an energy impact figure, but needs `sudo`, so no script
 runs it. With the app running and idle:
 
