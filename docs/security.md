@@ -50,6 +50,9 @@ These are fixed in the source and are not in a release yet. 0.0.2 and earlier do
 - Server: anyone who reaches the port could make it hold unfinished request bodies without bound, until memory ran out.
 - Server: sign-in, unlock and device code limits could be passed by sending many attempts at the same moment.
 - Server: anyone could fill the data volume with audit lines of failed passkey and single sign-on requests.
+- Server: anyone could fill the data volume with audit lines of failed password sign-ins for names that do not exist.
+- Server: a change in a session made with a password could be confirmed with the password alone, without the authenticator's code.
+- Server chart: a person's program that filled `/tmp` got the whole pod evicted, and the Compose file gave `/tmp` no size.
 - Server: a half-finished password sign-in survived a change of the password.
 - Server: a device named with blanks made the device lists unreadable, so no device could be revoked there.
 - Server: a new recovery code on screen could be thrown away by another button, and a failed replacement removed the old one.

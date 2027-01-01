@@ -306,7 +306,9 @@ coming; a fifth is answered busy. The upload of a file and the write of the sync
 
 What has ended (sessions, device requests, invitations, devices and failure counts) is removed from the database at start and
 hourly. A session ends after 30 minutes without input or a day in total, and changing a credential asks for a sign-in within the last
-5 minutes; the keys `sessions.idle`, `sessions.absolute` and `sessions.step_up` change these. A person has at most eight
+5 minutes; the keys `sessions.idle`, `sessions.absolute` and `sessions.step_up` change these. When the sign-in is older, the page
+asks the person to confirm it: someone who signed in with a password gives the password and a new code of the authenticator app,
+or uses a passkey. Either of the two wrong gives the same answer and counts as one failed attempt below. A person has at most eight
 sockets, 64 panes (the default), two uploads and eight downloads at a time; the socket of an app that shows remote sessions
 counts as one of the eight, and a remote session as one of the 64 panes. Every size, rate and time of the server has a name, a
 default and a bound in the `limits` section of [config.md](config.md#the-server-configuration); the server refuses a value
@@ -665,7 +667,10 @@ device features (`device_access.change`, with the switch and its new value). The
 line per request. A line holds the time, the action, the result, the actor and the target
 as account numbers, the address and a few typed details. Nothing a person types can enter a line. Failed passkey and single
 sign-on requests need no account, so their lines are bounded: in ten minutes one address writes at most 50 and all addresses
-together 500, then one `signin.locked` line, then nothing until the ten minutes are over. The server does not rotate or
+together 500, then one `signin.locked` line, then nothing until the ten minutes are over. Failed password sign-ins for names
+that do not exist are bounded in the same way with a room of their own, so neither kind uses up the lines of the other. A
+failed password or code for an account that exists always has its line, and the limits count every failure, with a line or
+without. The server does not rotate or
 delete the files: move or remove the files of earlier days yourself, and copy them to where you keep logs.
 
 ## The data volume: back up and restore
@@ -737,7 +742,11 @@ A reverse proxy in front of the server may compress the page files; the WebSocke
 - A person is bounded in the number of processes and of open files, and in nothing else: no limit per person exists for CPU
   time or for disk space, and homes, database and audit files are on one data volume, so a person who fills it stops writes for
   everybody. An operator sets a CPU limit on the container (`--cpus` of Docker, `resources.limits.cpu` of Kubernetes), gives
-  the data volume a size of its own that is watched, and gives a tmpfs `/tmp` a size.
+  the data volume a size of its own that is watched.
+- `/tmp` holds at most 256 MiB for all people together, and the run directory 16 MiB, in the Compose file and in the chart. Both
+  are in memory: a write beyond the size fails with `No space left on device` for the program that writes, and the server goes on. What they
+  hold counts for the memory of the container, so a memory limit has to leave room for it. A container you start in another way
+  needs a tmpfs with a size of its own for `/tmp`.
 - The image has a name for every user id of the default person range: `u20000` to `u29999` (group and user id are the same
   number, the home is `/data/homes/<id>`), so the prompt, `id` and `whoami` agree. The entries are written into the image when
   it is built, so nothing is written or run at start and a read-only root file system and any orchestrator work. They hold no
