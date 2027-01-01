@@ -107,6 +107,51 @@ export default async function ({ page, url, errors }) {
     assert.deepEqual(server.foreign, []);
   }
 
+  // ---- `Sign out everywhere` with the box: both presses are still asked for, and the choice is the query of the request --------------------------
+  {
+    const state = { me: fixture() };
+    const server = await openAccountDialog(page, url, state, [
+      homeStub,
+      { method: "DELETE", path: "/api/me/sessions", answers: [{ status: 400, body: { code: "bad_request" } }, STEP, { status: 204 }] },
+      stepUpRoute,
+    ]);
+    const queries = [];
+    page.on("request", (request) => {
+      if (request.method() === "DELETE") queries.push(new URL(request.url()).search);
+    });
+    const row = page.locator(".account .acc-end");
+    const tick = row.getByRole("checkbox", { name: "Also remove devices", exact: true });
+    const everywhere = row.locator(".acc-danger");
+    assert.equal(await tick.isChecked(), false, "not ticked when drawn");
+    assert.equal(await page.locator('.account [data-group="sessions"] > .acc-hint').textContent(), "Your devices stay signed in unless you tick this.");
+    // Left of the button, in one row; under it where the window is narrow, and both stay inside the dialog.
+    const places = () =>
+      page.evaluate(() => {
+        const [box, button, dialog] = [".acc-end .acc-also", ".acc-end .acc-danger", ".dlg.account"].map((s) => document.querySelector(`.account ${s}, ${s}`).getBoundingClientRect());
+        return { left: box.right <= button.left, same: Math.abs(box.top + box.height / 2 - button.top - button.height / 2) < 2, under: button.top >= box.bottom - 1, inside: button.right <= dialog.right && box.left >= dialog.left };
+      });
+    assert.deepEqual(await places(), { left: true, same: true, under: false, inside: true });
+    const size = page.viewportSize();
+    await page.setViewportSize({ width: 400, height: 700 });
+    assert.deepEqual(await places().then(({ under, inside }) => ({ under, inside })), { under: true, inside: true });
+    await page.setViewportSize(size);
+
+    await tick.check();
+    await everywhere.click();
+    assert.equal(await shown(everywhere), "Press again to sign out everywhere", "it asks twice with the box ticked");
+    assert.equal(server.count("DELETE", "/api/me/sessions"), 0);
+    await everywhere.click();
+    await page.waitForFunction(() => document.querySelector(".account .set-status")?.textContent !== "");
+    assert.equal(await statusLine(page), "That change was not made. Try again.");
+    assert.equal(await tick.isChecked(), false, "a refusal forgets the tick");
+    await tick.check();
+    await everywhere.click();
+    await everywhere.click();
+    await confirmWith(page, STEP_PW);
+    await atRoot();
+    assert.deepEqual(queries, ["?devices=true", "?devices=true", "?devices=true"], "the same choice after the confirmation");
+  }
+
   // ---- `Sign out everywhere` refused: the plain label is back, the button works again, the dialog says why ------------------------------------
   {
     const state = { me: fixture() };

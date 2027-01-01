@@ -11,6 +11,8 @@ import {
   SAVED,
   SAVED_OTHERS,
   savedText,
+  devicesMember,
+  signOutPath,
   SECTION_LEGENDS,
   agoText,
   changeMessage,
@@ -216,6 +218,13 @@ test("savedText_says_that_other_sessions_ended_only_when_there_was_one", () => {
   assert.equal(savedText(me({ sessions: ME.sessions.filter((s) => s.current) })), SAVED);
   assert.equal(savedText(me({ sessions: [] })), SAVED);
   assert.equal(savedText(null), SAVED, "an account that was not read says nothing it does not know");
+});
+
+test("the_choice_to_remove_devices_is_in_a_request_only_when_it_is_ticked", () => {
+  assert.deepEqual(devicesMember(true), { devices: true });
+  assert.deepEqual(devicesMember(false), {});
+  assert.equal(signOutPath(true), "/api/me/sessions?devices=true");
+  assert.equal(signOutPath(false), "/api/me/sessions");
 });
 
 test("changeMessage_chooses_the_words_for_each_refusal", () => {

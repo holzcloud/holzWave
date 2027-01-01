@@ -3,7 +3,8 @@
 // The account dialog (docs/design.md 6.29): a person changes their own password, authenticator, passkeys, unlock passphrase and
 // recovery code, and ends their sessions. Every change goes through `withStepUp`, so a refusal that asks for a recent sign-in
 // shows `Confirm it is you` once and the change is repeated once. A new password, a replaced authenticator and a removed passkey
-// end the other sessions of the person on the server; the dialog says so before and after.
+// end the other sessions of the person on the server; the dialog says so before and after. Devices are no sessions: the box `Also
+// remove devices` takes them along, and it is never ticked when it is drawn.
 //
 // Nothing secret outlives its step. A secret that a person types is read from its field once and the field is emptied at
 // once; nothing is ever put back. A secret the server sends (the authenticator key, the new recovery code) is shown by the
@@ -11,7 +12,25 @@
 // name) is put in with `textContent` in an element of its own, so none of it is ever markup. The only request function is
 // `http` of the bridge; the dialog makes no `call` of the core.
 import { http } from "./bridge.js";
-import { agoText, changeMessage, CHANGE_FAILED, groupStates, readMe, REMOVAL_SIGNS_OUT, REPLACES_OLD, SAVED, savedText, SECTION_LEGENDS, sessionRows, SIGNS_OUT_OTHERS, usedText } from "./accountstate.js";
+import {
+  agoText,
+  ALSO_DEVICES,
+  changeMessage,
+  CHANGE_FAILED,
+  DEVICES_STAY,
+  devicesMember,
+  groupStates,
+  readMe,
+  REMOVAL_SIGNS_OUT,
+  REPLACES_OLD,
+  SAVED,
+  savedText,
+  SECTION_LEGENDS,
+  sessionRows,
+  signOutPath,
+  SIGNS_OUT_OTHERS,
+  usedText,
+} from "./accountstate.js";
 import type { Group, Me, Section } from "./accountstate.js";
 import { buildDevicesGroup } from "./devices.js";
 import { armed, armedWords, el } from "./dom.js";
@@ -209,6 +228,29 @@ export async function openAccount(): Promise<void> {
     form.body.insertBefore(el("p", "acc-hint"), form.err).textContent = text;
   };
 
+  /**
+   * The box `Also remove devices` with its label, and the dim line that says what happens without it, which is the description of the
+   * box. The caller puts both in place. Never ticked when it is drawn.
+   */
+  function alsoDevices(): { label: HTMLElement; line: HTMLElement; tick: HTMLInputElement } {
+    const label = el("label", "lg-chk acc-also");
+    const tick = el("input", "", label);
+    tick.type = "checkbox";
+    el("span", "", label).textContent = ALSO_DEVICES;
+    const line = el("p", "acc-hint");
+    line.id = `acc-d-${++sequence}`;
+    line.textContent = DEVICES_STAY;
+    tick.setAttribute("aria-describedby", line.id);
+    return { label, line, tick };
+  }
+
+  /** The box in a form, over its buttons and before its error line. */
+  const formDevices = (form: Form): HTMLInputElement => {
+    const { label, line, tick } = alsoDevices();
+    form.err.before(label, line);
+    return tick;
+  };
+
   const working = (form: Form, on: boolean, label: string): void => {
     busy = on;
     if (on) box.setAttribute("aria-busy", "true");
@@ -236,11 +278,12 @@ export async function openAccount(): Promise<void> {
     }
   };
 
-  /** A change was made: say so, close the form, read the account again and put the focus back. */
-  async function made(id: string, text = SAVED): Promise<void> {
+  /** A change was made: say so, close the form, read the account again (and the devices, when they went with it) and put the focus back. */
+  async function made(id: string, text = SAVED, devicesWent = false): Promise<void> {
     current?.close(false);
     say(text);
     await reload();
+    if (devicesWent) await devices.load();
     focusGroup(id);
   }
 
@@ -314,9 +357,11 @@ export async function openAccount(): Promise<void> {
       newPassword.value = "";
       working(form, true, "Save");
       clearError(form);
-      const r = await change(() => http("POST", "/api/me/password", { current: old, new: next }));
+      const also = tick.checked;
+      const r = await change(() => http("POST", "/api/me/password", { current: old, new: next, ...devicesMember(also) }));
       working(form, false, "Save");
-      if (r.ok) return made("password", savedText(me));
+      if (r.ok) return made("password", savedText(me), also);
+      tick.checked = false;
       if (r.cancelled) return void currentPassword.focus();
       const m = changeMessage("password", r.status, r.body);
       refuse(form, m.text, m.field === "new" ? newPassword : currentPassword);
@@ -325,6 +370,7 @@ export async function openAccount(): Promise<void> {
     const currentPassword = field(form, "Current password", { type: "password", autocomplete: "current-password" });
     const newPassword = field(form, "New password", { type: "password", autocomplete: "new-password" });
     hint(form, SIGNS_OUT_OTHERS);
+    const tick = formDevices(form);
     currentPassword.focus();
   }
 
@@ -353,9 +399,11 @@ export async function openAccount(): Promise<void> {
       codeInput.value = "";
       working(form, true, "Save");
       clearError(form);
-      const r = await change(() => http("POST", "/api/me/totp", { step: "finish", code }));
+      const also = tick.checked;
+      const r = await change(() => http("POST", "/api/me/totp", { step: "finish", code, ...devicesMember(also) }));
       working(form, false, "Save");
-      if (r.ok) return made("totp", savedText(me));
+      if (r.ok) return made("totp", savedText(me), also);
+      tick.checked = false;
       if (r.cancelled) return void codeInput.focus();
       const m = changeMessage("totp", r.status, r.body);
       refuse(form, m.text, codeInput);
@@ -371,6 +419,7 @@ export async function openAccount(): Promise<void> {
     };
     const codeInput = field(form, "Code", { type: "text", autocomplete: "one-time-code", inputmode: "numeric", maxLength: 12 });
     hint(form, SIGNS_OUT_OTHERS);
+    const tick = formDevices(form);
   }
 
   // ---- passkeys -----------------------------------------------------------------------------------------------------------
@@ -551,13 +600,18 @@ export async function openAccount(): Promise<void> {
       box,
       drawn.signal,
       async () => {
-        const r = await change(() => http("DELETE", "/api/me/sessions"));
+        const path = signOutPath(tick.checked);
+        const r = await change(() => http("DELETE", path));
         // Every session of the account is over, this one too: the window shows the sign-in page.
-        if (r.ok) location.replace("/");
-        else if (!r.cancelled) say(changeMessage("session", r.status, r.body).text);
+        if (r.ok) return location.replace("/");
+        tick.checked = false;
+        if (!r.cancelled) say(changeMessage("session", r.status, r.body).text);
       },
       { onError: () => say(CHANGE_FAILED) },
     );
+    const { label, line, tick } = alsoDevices();
+    everywhere.prepend(label);
+    everywhere.after(line);
   }
 
   await reload();

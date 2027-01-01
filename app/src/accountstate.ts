@@ -15,6 +15,10 @@ export const SAVED_OTHERS = "Saved. Your other sessions were signed out.";
 export const SIGNS_OUT_OTHERS = "Saving signs out your other sessions.";
 /** The same above the rows of the passkeys. */
 export const REMOVAL_SIGNS_OUT = "Removing a passkey signs out your other sessions.";
+/** The words of the box that removes the devices together with a change. */
+export const ALSO_DEVICES = "Also remove devices";
+/** What happens without it, said under the box. */
+export const DEVICES_STAY = "Your devices stay signed in unless you tick this.";
 /** The refusal that a person must hear in these words: the last way to sign in cannot go. */
 export const LAST_WAY = "This is your last way to sign in. Add another first.";
 /** A change that the server refused for a reason this page has no better words for. */
@@ -230,6 +234,11 @@ export function sessionRows(me: Me): SessionRow[] {
 
 /** The line after a change that ends the other sessions, from the account as it was read before the change. */
 export const savedText = (before: Me | null): string => (before?.sessions.some((s) => !s.current) ? SAVED_OTHERS : SAVED);
+
+/** What the choice adds to the body of a change: the member only when the box is ticked. */
+export const devicesMember = (ticked: boolean): { devices?: true } => (ticked ? { devices: true } : {});
+/** The address of `Sign out everywhere`: the same choice as a query, because the request has no body. */
+export const signOutPath = (ticked: boolean): string => `/api/me/sessions${ticked ? "?devices=true" : ""}`;
 
 /** Which change a refusal belongs to. */
 export type ChangeKind = "password" | "totp" | "passkey-add" | "passkey-remove" | "passphrase" | "recovery" | "session";

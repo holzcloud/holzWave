@@ -614,6 +614,41 @@ fn the_other_sessions_of_an_account_end_and_the_named_one_and_every_device_stay(
 }
 
 #[test]
+fn ending_every_session_takes_the_devices_only_when_it_is_asked_to() {
+    use holzwave_server::store::NewDevice;
+    let (f, alice) = fixture("session-all-devices");
+    let bob = account(&f.store, "bob");
+    let device = |owner: AccountId, tag: u8| {
+        f.store
+            .write(|tx| {
+                tx.device_create(&NewDevice {
+                    account_id: owner,
+                    name: "Phone",
+                    platform: "linux",
+                    token_hash: [tag; 32],
+                    install_hash: None,
+                    now: NOW,
+                    expires_at: NOW + 1_000,
+                    addr: ADDR,
+                })
+            })
+            .expect("a device")
+            .id
+    };
+    let (one, two, other) = (device(alice, 1), device(alice, 2), device(bob, 3));
+    make(&f, alice, NOW);
+    let mut listener = f.manager.subscribe_ended();
+    assert_eq!(f.manager.end_all_and_devices(alice, false).expect("end"), (1, vec![]));
+    assert_eq!(listener.try_recv().expect("announced"), Ended::Account(alice));
+    make(&f, alice, NOW);
+    make(&f, alice, NOW);
+    assert_eq!(f.manager.end_all_and_devices(alice, true).expect("end"), (2, vec![one, two]));
+    assert_eq!(listener.try_recv().expect("announced"), Ended::Account(alice));
+    let left = f.store.read(|tx| tx.devices_of(bob, NOW)).expect("devices");
+    assert_eq!(left.iter().map(|d| d.id).collect::<Vec<_>>(), [other]);
+}
+
+#[test]
 fn a_session_that_runs_out_when_it_is_looked_up_is_announced() {
     let (f, alice) = fixture("session-ended-expired");
     let mut listener = f.manager.subscribe_ended();

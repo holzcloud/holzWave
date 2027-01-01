@@ -28,9 +28,11 @@ use auth_env::PASSWORD;
 use axum::http::Method;
 use device_env::{
     ALL_DEVICES, ME, MY_DEVICES, account_of, approve, bearer, bearer_get, code, device_rows,
-    devices_of, grant_flow, lookup, native, open, shape, start, turn_on,
+    devices_of, grant_flow, lookup, native, open, poll, shape, start, turn_on,
 };
+use edge::{Resp, Signed};
 use holzwave_server::auth::session::Ended;
+use holzwave_server::auth::totp::code_at;
 use holzwave_server::clock::Clock as _;
 use holzwave_server::device::{DEVICE_IDLE_DEFAULT, DeviceToken, TOUCH_INTERVAL};
 use holzwave_server::http::features::Feature;
@@ -159,6 +161,180 @@ async fn a_new_password_ends_the_other_sessions_and_no_device() {
     assert!(!told.ends_device(device.device_id, alice.account));
     assert!(ended.try_recv().is_err());
     assert!(revoke_lines(&env).is_empty());
+}
+
+/// The three places where a person can also remove their devices.
+const PLACES: [&str; 3] = ["the password", "the authenticator", "sign out everywhere"];
+
+/// The change at `place` by `who`, with `devices` as the member or the query, or without it.
+async fn change_at(env: &ApiEnv, place: &str, who: &Signed, devices: Option<&Value>) -> Resp {
+    let with = |mut body: Value| {
+        if let Some(devices) = devices {
+            body["devices"] = devices.clone();
+        }
+        body
+    };
+    match place {
+        "the password" => {
+            let body = with(json!({ "current": PASSWORD, "new": "a different horse battery" }));
+            env.send(env.post_json("/api/me/password", &body, who)).await
+        }
+        "the authenticator" => {
+            let begin = env.send(env.post_json("/api/me/totp", &json!({ "step": "begin" }), who)).await;
+            assert_eq!(begin.status, 200, "{}", begin.text());
+            let text = begin.json()["secret"].as_str().expect("a secret").to_owned();
+            let secret = totp_rs::Secret::try_from_base32(text).expect("base32").as_bytes().to_vec();
+            let code = code_at(&secret, env.clock.unix()).expect("a code").to_string();
+            let body = with(json!({ "step": "finish", "code": code }));
+            env.send(env.post_json("/api/me/totp", &body, who)).await
+        }
+        _ => {
+            let path = match devices {
+                Some(devices) => format!("/api/me/sessions?devices={devices}"),
+                None => "/api/me/sessions".to_owned(),
+            };
+            env.send(env.delete_as(&path, who)).await
+        }
+    }
+}
+
+/// The action of the line that the change at `place` writes.
+fn action_at(place: &str) -> &'static str {
+    match place {
+        "the password" => "auth.password.change",
+        "the authenticator" => "auth.totp.enrol",
+        _ => "signout",
+    }
+}
+
+#[tokio::test]
+async fn without_the_choice_every_device_stays_and_an_approved_app_gets_its_token() {
+    for place in PLACES {
+        for devices in [None, Some(json!(false))] {
+            let env = env();
+            open(&env);
+            let alice = env.member_with_password("alice").await;
+            let device = grant_flow(&env, &alice, "Phone").await;
+            let waiting = start(&env, "Tablet", "linux").await;
+            assert_eq!(approve(&env, &alice, &waiting.user_code).await.status, 204);
+            let resp = change_at(&env, place, &alice, devices.as_ref()).await;
+            assert_eq!(resp.status, 204, "{place}: {}", resp.text());
+            assert_eq!(env.send(bearer_get(ME, &device.token)).await.status, 200, "{place}: the device stays");
+            assert_eq!(poll(&env, &waiting.device_code).await.json()["state"], "approved", "{place}");
+            assert!(revoke_lines(&env).is_empty(), "{place}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn with_the_choice_every_device_ends_and_an_approved_app_gets_no_token() {
+    for place in PLACES {
+        let env = env();
+        open(&env);
+        let alice = env.member_with_password("alice").await;
+        let bob = env.member("bob");
+        let one = grant_flow(&env, &alice, "Phone").await;
+        let two = grant_flow(&env, &alice, "Laptop").await;
+        let theirs = grant_flow(&env, &bob, "Bob's").await;
+        let waiting = start(&env, "Tablet", "linux").await;
+        assert_eq!(approve(&env, &alice, &waiting.user_code).await.status, 204);
+        let bobs = start(&env, "Bob's tablet", "linux").await;
+        assert_eq!(approve(&env, &bob, &bobs.user_code).await.status, 204);
+        let mut ended = env.app.session_manager.subscribe_ended();
+        let before = env.audit_lines().len();
+
+        let resp = change_at(&env, place, &alice, Some(&json!(true))).await;
+        assert_eq!(resp.status, 204, "{place}: {}", resp.text());
+        for device in [&one, &two] {
+            assert_eq!(env.send(bearer_get(ME, &device.token)).await.status, 401, "{place}: no device is left");
+        }
+        let polled = poll(&env, &waiting.device_code).await;
+        assert!(polled.json().get("token").is_none(), "{place}: a request approved before gives no token: {}", polled.text());
+        assert!(devices_of(&env, alice.account).is_empty(), "{place}");
+        assert_eq!(env.send(bearer_get(ME, &theirs.token)).await.status, 200, "{place}: another person's device stays");
+        assert_eq!(poll(&env, &bobs.device_code).await.json()["state"], "approved", "{place}: and their request");
+
+        // The line of the change comes first, then one for each device that went.
+        let lines = env.audit_lines().split_off(before);
+        let of_change: Vec<&Value> = lines.iter().filter(|l| l["action"] != "device.approve").collect();
+        assert_eq!(of_change[0]["action"], action_at(place));
+        let gone = revoke_lines(&env);
+        assert_eq!(gone.len(), 2, "{place}: {gone:?}");
+        for (line, device) in gone.iter().zip([&one, &two]) {
+            assert_eq!(line["actor"], alice.account.to_string());
+            assert_eq!(line["target"], alice.account.to_string());
+            assert_eq!(line["detail"], json!({ "device": device.device_id }));
+        }
+        // Every open socket of the two is told, and none of the third.
+        let mut told = Vec::new();
+        while let Ok(word) = ended.try_recv() {
+            told.push(word);
+        }
+        for device in [&one, &two] {
+            assert!(told.contains(&Ended::Device(device.device_id)), "{place}: {told:?}");
+        }
+        assert!(!told.iter().any(|w| w.ends_device(theirs.device_id, bob.account)), "{place}");
+    }
+}
+
+#[tokio::test]
+async fn a_choice_that_is_no_boolean_is_refused_and_changes_nothing() {
+    let env = env();
+    open(&env);
+    let alice = env.member_with_password("alice").await;
+    let device = grant_flow(&env, &alice, "Phone").await;
+    let lines = env.audit_lines().len();
+    let refused = |resp: &Resp, what: &str| {
+        assert_eq!(resp.status, 400, "{what}: {}", resp.text());
+        assert_eq!(resp.json()["code"], "bad_request", "{what}");
+    };
+    for wrong in [json!("true"), json!(1), Value::Null, json!([true]), json!({ "all": true })] {
+        for place in ["the password", "the authenticator"] {
+            let resp = change_at(&env, place, &alice, Some(&wrong)).await;
+            refused(&resp, &format!("{place} {wrong}"));
+            assert_eq!(resp.json()["field"], "devices", "{place} {wrong}");
+        }
+    }
+    let begin = json!({ "step": "begin", "devices": true });
+    refused(&env.send(env.post_json("/api/me/totp", &begin, &alice)).await, "the choice at the first step");
+    for query in [
+        "", "devices", "devices=", "devices=1", "devices=TRUE", "devices=true&devices=false", "devices=true&x=1", "x=1", "Devices=true",
+        "devices=%74rue", "devices=true ", "devices=true%00",
+    ] {
+        let path = format!("/api/me/sessions?{}", query.replace(' ', "+"));
+        refused(&env.send(env.delete_as(&path, &alice)).await, &path);
+    }
+    assert_eq!(env.me_of(&alice).await.status, 200);
+    assert_eq!(env.send(bearer_get(ME, &device.token)).await.status, 200);
+    assert_eq!(env.audit_lines().len(), lines, "nothing was written down");
+}
+
+#[tokio::test]
+async fn a_change_that_is_refused_or_cannot_be_stored_removes_no_device() {
+    let env = env();
+    open(&env);
+    let alice = env.member_with_password("alice").await;
+    let device = grant_flow(&env, &alice, "Phone").await;
+    let mut ended = env.app.session_manager.subscribe_ended();
+    let wrong = json!({ "current": "not the password at all", "new": "a different horse battery", "devices": true });
+    assert_eq!(env.send(env.post_json("/api/me/password", &wrong, &alice)).await.status, 401);
+    // No attempt is open, so any code is a wrong one.
+    let code = json!({ "step": "finish", "code": "123456", "devices": true });
+    assert_eq!(env.send(env.post_json("/api/me/totp", &code, &alice)).await.status, 401);
+    for place in PLACES {
+        for table in ["devices", "sessions"] {
+            // Another session, so that there is a row of a session to delete at every place.
+            env.another_session("alice");
+            env.break_writes("hw_broken", "DELETE", table, "");
+            let resp = change_at(&env, place, &alice, Some(&json!(true))).await;
+            env.repair("hw_broken");
+            assert_eq!(resp.status, 503, "{place}, {table}: {}", resp.text());
+            assert_eq!(env.me_of(&alice).await.status, 200, "{place}, {table}");
+        }
+    }
+    assert_eq!(env.send(bearer_get(ME, &device.token)).await.status, 200);
+    assert!(revoke_lines(&env).is_empty());
+    assert!(ended.try_recv().is_err(), "nothing is announced");
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

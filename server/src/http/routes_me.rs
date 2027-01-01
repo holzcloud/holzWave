@@ -15,6 +15,8 @@
 //! - **A changed credential ends the other sessions.** A new password, a replaced authenticator and a removed passkey end every
 //!   other session of the person in the transaction of the change, so whoever came in with the old one is out. The session that
 //!   made the change goes on.
+//! - **Devices stay unless the person says otherwise.** A device is no session. The password, the authenticator and the sign-out
+//!   everywhere take the choice `devices`; with it every device of the person goes in the same transaction.
 //! - **Half-finished steps are bounded.** An authenticator or a passkey enrolment waits for its second step in memory, one per
 //!   person and kind, for five minutes, at most [`MAX_PENDING`] together; it is wiped when it goes.
 //! - **A session is named by a handle.** The id of a session in an answer is the first 12 bytes of its stored hash, which is not
@@ -27,7 +29,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use axum::Router;
 use axum::extract::rejection::PathRejection;
 use axum::extract::{Path, State};
-use axum::http::{HeaderValue, StatusCode, header};
+use axum::http::{HeaderValue, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post, put};
 use serde::Deserialize;
@@ -47,7 +49,7 @@ use crate::http::router::{Access, ApiError, ApiJson, Authed, Part};
 use crate::http::routes_unlock::{GateFuture, ProvisionKey};
 use crate::log::{self, Level};
 use crate::sealed::Sealer;
-use crate::store::{AccountId, Store, StoreError, UnlockKind};
+use crate::store::{AccountId, Store, StoreError, Tx, UnlockKind};
 use crate::unlock::{SALT_BYTES, generate_recovery_code, kek_from_prf, kek_from_recovery, random};
 
 use super::cookies;
@@ -256,17 +258,24 @@ impl MeServices {
     }
 
     /// What follows a credential that was changed, after its transaction: the one line of the change with the number of
-    /// sessions that ended with it, and the word to their open sockets.
-    fn changed(&self, action: Action, authed: &Authed, ended: usize) {
+    /// sessions that ended with it, the word to their open sockets, and what [`MeServices::ended`] does for the devices.
+    fn changed(&self, action: Action, authed: &Authed, (sessions, devices): (usize, Vec<i64>)) {
         let account = authed.account.id;
-        let count = i64::try_from(ended).unwrap_or(i64::MAX);
-        self.record(
-            &Event::new(action, Outcome::Ok, Actor::Account(account), Some(authed.client))
-                .target(account)
-                .detail(DetailKey::Count, DetailValue::Number(count)),
-            "me.audit_failed",
-        );
-        self.tell_others(authed, ended);
+        let line = Event::new(action, Outcome::Ok, Actor::Account(account), Some(authed.client)).target(account);
+        self.ended(line, "me.audit_failed", authed, sessions, &devices);
+        self.tell_others(authed, sessions);
+    }
+
+    /// The lines of a change that ended `sessions` and removed `devices`, and the word to the open sockets of the devices. The
+    /// line of the change comes first and says how many sessions ended; each removed device has a line of its own.
+    fn ended(&self, line: Event, what: &'static str, authed: &Authed, sessions: usize, devices: &[i64]) {
+        let account = authed.account.id;
+        let count = i64::try_from(sessions).unwrap_or(i64::MAX);
+        self.record(&line.detail(DetailKey::Count, DetailValue::Number(count)), what);
+        for device in devices {
+            self.record(&Event::device_revoke(account, account, *device, Some(authed.client)), "device_revoke.audit_failed");
+            self.app.session_manager.announce_device(*device);
+        }
     }
 }
 
@@ -299,6 +308,29 @@ fn text_member(value: Option<Value>, field: &'static str) -> Result<Zeroizing<St
         Some(Value::String(text)) => Ok(Zeroizing::new(text)),
         _ => Err(bad(field)),
     }
+}
+
+/// The choice `devices` of a body: whether the devices go too. An absent member is no; anything but a boolean names itself.
+fn devices_member(value: Option<Value>) -> Result<bool, Refusal> {
+    match value {
+        None => Ok(false),
+        Some(Value::Bool(devices)) => Ok(devices),
+        Some(_) => Err(bad("devices")),
+    }
+}
+
+/// The same choice as the query of a request without a body: no query, `devices=true` or `devices=false`, and nothing else.
+fn devices_query(query: Option<&str>) -> Result<bool, Refusal> {
+    match query {
+        None | Some("devices=false") => Ok(false),
+        Some("devices=true") => Ok(true),
+        Some(_) => Err(bad("devices")),
+    }
+}
+
+/// Ends every device of the account when the person asked for it, in the transaction of the change; answers their ids.
+fn end_devices(tx: &Tx<'_>, account: AccountId, asked: bool) -> Result<Vec<i64>, StoreError> {
+    if asked { tx.devices_end_all(account) } else { Ok(Vec::new()) }
 }
 
 /// A 204 with `no-store`.
@@ -436,11 +468,13 @@ struct PasswordBody {
     current: Option<Value>,
     #[serde(default, deserialize_with = "present")]
     new: Option<Value>,
+    #[serde(default, deserialize_with = "present")]
+    devices: Option<Value>,
 }
 
 /// `POST /api/me/password`: in order, the current password is checked (the sign-in's own gate and lock), the new one is held to
 /// the policy and derived, the seam sets the slot of the new password opened by the old key, and the database takes the new
-/// credential and its unlock row and ends the other sessions in one transaction. A database that fails sets the seam back with
+/// credential and its unlock row and ends the other sessions, and with `devices` every device, in one transaction. A database that fails sets the seam back with
 /// the keys exchanged.
 async fn password_route(
     State(services): State<Shared>,
@@ -449,6 +483,7 @@ async fn password_route(
 ) -> Result<Response, Refusal> {
     let current = text_member(body.current, "current")?;
     let new = text_member(body.new, "new")?;
+    let devices = devices_member(body.devices)?;
     let account = authed.account.id;
     let addr = authed.client;
     require_password(&services, account).await?;
@@ -474,7 +509,7 @@ async fn password_route(
         store.write(|tx| {
             store_prepared(tx, account, &kept, now).map_err(store_error)?;
             tx.unlock_replace(account, UnlockKind::Password, kept.salt(), kept.params(), None)?;
-            tx.session_delete_others(account, &own)
+            Ok((tx.session_delete_others(account, &own)?, end_devices(tx, account, devices)?))
         })
     })
     .await?;
@@ -500,6 +535,8 @@ struct TotpBody {
     step: Option<Value>,
     #[serde(default, deserialize_with = "present")]
     code: Option<Value>,
+    #[serde(default, deserialize_with = "present")]
+    devices: Option<Value>,
 }
 
 /// The issuer an authenticator app shows: the host of the public address, or the product name when the host cannot be a label.
@@ -508,7 +545,7 @@ fn issuer(host: &str) -> &str {
 }
 
 /// `POST /api/me/totp`: `begin` shows a new secret and keeps it; `finish` with a code from the app that holds it replaces the
-/// authenticator and ends the other sessions. The old authenticator stays until the finish succeeds, and the confirmed step is
+/// authenticator and ends the other sessions, and with `devices` every device. The old authenticator stays until the finish succeeds, and the confirmed step is
 /// spent.
 async fn totp_route(
     State(services): State<Shared>,
@@ -522,7 +559,7 @@ async fn totp_route(
         _ => return Err(bad("step")),
     };
     if step == "begin" {
-        if body.code.is_some() {
+        if body.code.is_some() || body.devices.is_some() {
             return Err(Refusal(ApiError::BadRequest { field: None }));
         }
         require_password(&services, account).await?;
@@ -536,6 +573,7 @@ async fn totp_route(
     }
 
     let code = text_member(body.code, "code")?;
+    let devices = devices_member(body.devices)?;
     require_password(&services, account).await?;
     let Some(taken) = services.take(account, StepKind::Totp, now) else {
         return Err(Refusal(ApiError::Invalid));
@@ -561,7 +599,7 @@ async fn totp_route(
         store.write(|tx| {
             totp::store_secret(tx, &sealer, account, &secret_copy[..], confirmed)
                 .map_err(|_| StoreError::Invalid("the authenticator could not be stored"))?;
-            tx.session_delete_others(account, &own)
+            Ok((tx.session_delete_others(account, &own)?, end_devices(tx, account, devices)?))
         })
     })
     .await?;
@@ -877,14 +915,14 @@ async fn session_end_route(
 }
 
 /// `DELETE /api/me/sessions`: ends every session of the account, this one included, and deletes the cookie. One `signout`
-/// line says how many.
-async fn sessions_end_all_route(State(services): State<Shared>, authed: Authed) -> Result<Response, Refusal> {
+/// line says how many. With `?devices=true` every device of the account goes in the same transaction.
+async fn sessions_end_all_route(State(services): State<Shared>, authed: Authed, uri: Uri) -> Result<Response, Refusal> {
+    let devices = devices_query(uri.query())?;
     let account = authed.account.id;
-    let addr = authed.client;
     let worker = services.clone();
-    let ended = blocking(move || worker.app.session_manager.end_all(account)).await?.map_err(|_| busy())?;
-    let count = i64::try_from(ended).unwrap_or(i64::MAX);
-    services.record(&signout_event(account, addr).detail(DetailKey::Count, DetailValue::Number(count)), "signout.audit_failed");
+    let (sessions, gone) =
+        blocking(move || worker.app.session_manager.end_all_and_devices(account, devices)).await?.map_err(|_| busy())?;
+    services.ended(signout_event(account, authed.client), "signout.audit_failed", &authed, sessions, &gone);
     Ok(no_content(vec![cookies::delete_session()]))
 }
 

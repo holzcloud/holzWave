@@ -17,13 +17,15 @@ const NEW = "a brand new password";
 const STEP_PW = "step up password";
 const SAVED_OTHERS = "Saved. Your other sessions were signed out.";
 const SIGNS_OUT = "Saving signs out your other sessions.";
+const ALSO = "Also remove devices";
+const STAY = "Your devices stay signed in unless you tick this.";
 const RULE = "Use at least 12 characters. Not your username, not one repeated character.";
 
 /** The labels of the fields, the dim lines and the first button of an open form, from top to bottom. */
 const formOrder = (page, id) =>
   page.evaluate((g) => {
     const form = document.querySelector(`.account [data-group="${g}"] .acc-form`);
-    return Array.from(form.querySelectorAll(".web-field > label, .acc-hint, .acc-save")).map((e) => e.textContent);
+    return Array.from(form.querySelectorAll(".web-field > label, .acc-hint, .acc-also, .acc-save")).map((e) => e.textContent);
   }, id);
 
 export default async function ({ page, url, errors }) {
@@ -101,11 +103,11 @@ export default async function ({ page, url, errors }) {
     assert.equal(await focusedName(page), "Change", "the first control has the focus");
     // Tab goes through every control in reading order, and round.
     const order = [];
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < 13; i++) {
       order.push(await focusedName(page));
       await page.keyboard.press("Tab");
     }
-    assert.deepEqual(order, ["Change", "Replace", "Add passkey", "Remove MacBook", "Remove Phone", "Set", "Make a new code", "Sign out", "Sign out", "Sign out everywhere", "Close account", "Change"]);
+    assert.deepEqual(order, ["Change", "Replace", "Add passkey", "Remove MacBook", "Remove Phone", "Set", "Make a new code", "Sign out", "Sign out", "Also remove devices", "Sign out everywhere", "Close account", "Change"]);
     await page.keyboard.press("Shift+Tab"); // from `Replace` back to `Change`
     await page.keyboard.press("Shift+Tab"); // and round to the last control
     assert.equal(await focusedName(page), "Close account");
@@ -164,10 +166,10 @@ export default async function ({ page, url, errors }) {
     assert.equal(await focusedName(page), "Current password");
     assert.equal(await page.getByLabel("Current password").getAttribute("autocomplete"), "current-password");
     assert.equal(await page.getByLabel("New password").getAttribute("autocomplete"), "new-password");
-    assert.equal(await page.locator('.account [data-group="password"] input').count(), 2, "two fields, as the design asks");
+    assert.equal(await page.locator('.account [data-group="password"] input.web-input').count(), 2, "two fields, as the design asks");
     assert.equal(await page.getByLabel("Current password").getAttribute("type"), "password");
     // The form says before the change what it ends, under its fields and over its buttons.
-    assert.deepEqual(await formOrder(page, "password"), ["Current password", "New password", SIGNS_OUT, "Save"]);
+    assert.deepEqual(await formOrder(page, "password"), ["Current password", "New password", SIGNS_OUT, ALSO, STAY, "Save"]);
     // A wrong current password: the sentence at its field, both fields empty, nothing put back.
     await page.getByLabel("Current password").fill(OLD);
     await page.getByLabel("New password").fill(NEW);
@@ -268,7 +270,7 @@ export default async function ({ page, url, errors }) {
     ]);
     await page.getByRole("button", { name: "Replace" }).click();
     await page.waitForSelector(".account .lg-secret");
-    assert.deepEqual(await formOrder(page, "totp"), ["Code", SIGNS_OUT, "Save"]);
+    assert.deepEqual(await formOrder(page, "totp"), ["Code", SIGNS_OUT, ALSO, STAY, "Save"]);
     await page.getByLabel("Code").fill("654321");
     await page.getByRole("button", { name: "Save" }).click();
     // This account has no other session, so nothing is said about one.
@@ -280,6 +282,102 @@ export default async function ({ page, url, errors }) {
     await page.keyboard.press("Escape");
     await dialog(page).waitFor({ state: "detached" });
     await clean(page, server, [SECRET, LINK, "654321"], "authenticator replaced");
+  }
+
+  // ---- `Also remove devices` in the password form: never ticked when drawn, one member when ticked, the list read again -------------
+  {
+    const state = { me: fixture(), devices: [{ id: 7, name: "Holz MacBook", platform: "macos", created_at: new Date().toISOString(), last_seen: new Date().toISOString(), expires_at: new Date(Date.now() + 1e9).toISOString() }] };
+    const server = await openAccountDialog(page, url, state, [
+      {
+        method: "POST",
+        path: "/api/me/password",
+        reply: (request, n) => {
+          if (n === 0) return { status: 401, body: { code: "invalid" } };
+          if (n === 1) return STEP;
+          state.devices = [];
+          return { status: 204 };
+        },
+      },
+      stepUpRoute,
+    ]);
+    await page.waitForSelector('.account [data-group="devices"] .dev-item');
+    const reads = server.count("GET", "/api/me/devices");
+    const form = page.locator('.account [data-group="password"]');
+    const tick = form.getByRole("checkbox", { name: ALSO, exact: true });
+    const change = form.getByRole("button", { name: "Change" });
+    const fill = async () => {
+      await page.getByLabel("Current password").fill(OLD);
+      await page.getByLabel("New password").fill(NEW);
+    };
+    await change.click();
+    assert.equal(await tick.isChecked(), false, "not ticked when drawn");
+    assert.equal(await tick.evaluate((t) => document.getElementById(t.getAttribute("aria-describedby")).textContent), STAY, "the dim line is its description");
+    // The browser draws the box, so its tick is a shape and not a colour, also with the colours of the system.
+    await page.emulateMedia({ forcedColors: "active" });
+    assert.notEqual(await tick.evaluate((t) => getComputedStyle(t).appearance), "none");
+    await page.emulateMedia({ forcedColors: null });
+    // The label is the target: a press on the words ticks the box. Enter on it sends nothing.
+    await form.getByText(ALSO, { exact: true }).click();
+    assert.equal(await tick.isChecked(), true);
+    await tick.focus();
+    await page.keyboard.press("Enter");
+    assert.equal(server.count("POST", "/api/me/password"), 0, "Enter on the box sends nothing");
+    assert.equal(await tick.isChecked(), true, "and does not change it");
+    // Cancel forgets the tick.
+    await form.getByRole("button", { name: "Cancel" }).click();
+    await change.click();
+    assert.equal(await tick.isChecked(), false, "Cancel forgets the tick");
+    // So does a refusal.
+    await tick.check();
+    await fill();
+    await form.getByRole("button", { name: "Save" }).click();
+    await page.waitForFunction(() => document.querySelector(".acc-form .web-err")?.textContent !== "");
+    assert.equal(await tick.isChecked(), false, "a refusal forgets the tick");
+    // A change with the tick, repeated after the confirmation with the same choice.
+    await tick.check();
+    await fill();
+    await form.getByRole("button", { name: "Save" }).click();
+    await confirmWith(page, STEP_PW);
+    await page.waitForSelector('.account [data-group="devices"] .dev-empty');
+    assert.equal(await statusLine(page), SAVED_OTHERS);
+    assert.equal(server.count("GET", "/api/me/devices"), reads + 1, "the devices are read again, once");
+    assert.deepEqual(
+      server.requests("POST", "/api/me/password").map((r) => r.json),
+      [1, 2, 3].map(() => ({ current: OLD, new: NEW, devices: true })),
+    );
+    await page.waitForFunction(() => document.activeElement?.closest("[data-group]")?.dataset.group === "password");
+    await change.click();
+    assert.equal(await tick.isChecked(), false, "nor is it ticked when the form opens again");
+    await clean(page, server, [OLD, NEW, STEP_PW], "devices with the password");
+  }
+  {
+    const state = { me: fixture() };
+    const server = await openAccountDialog(page, url, state, [
+      {
+        method: "POST",
+        path: "/api/me/totp",
+        reply: (request, n) => (request.json.step === "begin" ? { status: 200, body: { secret: SECRET, otpauth: LINK } } : n === 1 ? { status: 401, body: { code: "invalid" } } : { status: 204 }),
+      },
+    ]);
+    await page.getByRole("button", { name: "Replace" }).click();
+    await page.waitForSelector(".account .lg-secret");
+    const tick = page.locator('.account [data-group="totp"]').getByRole("checkbox", { name: ALSO, exact: true });
+    assert.equal(await tick.isChecked(), false);
+    await tick.check();
+    await page.getByLabel("Code").fill("123456");
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => document.querySelector(".acc-form .web-err")?.textContent !== "");
+    assert.equal(await tick.isChecked(), false, "a wrong code forgets the tick");
+    await tick.check();
+    await page.getByLabel("Code").fill("654321");
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => document.querySelector(".account .set-status")?.textContent.startsWith("Saved."));
+    assert.deepEqual(server.requests("POST", "/api/me/totp").map((r) => r.json), [
+      { step: "begin" },
+      { step: "finish", code: "123456", devices: true },
+      { step: "finish", code: "654321", devices: true },
+    ]);
+    await clean(page, server, [SECRET, LINK, "123456", "654321"], "devices with the authenticator");
   }
 
   assert.deepEqual(errors, [], "the page reported errors");

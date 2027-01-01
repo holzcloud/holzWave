@@ -397,9 +397,19 @@ impl SessionManager {
 
     /// Ends every session of an account; answers how many there were.
     pub fn end_all(&self, account: AccountId) -> Result<usize, SessionError> {
-        let count = self.store.write(|tx| tx.session_delete_all(account))?;
+        Ok(self.end_all_and_devices(account, false)?.0)
+    }
+
+    /// [`SessionManager::end_all`] that with `devices` also removes every device of the account and the device requests it
+    /// approved, all in one transaction; answers how many sessions there were and the ids of the devices that went. Without
+    /// it the sockets of the devices close too, but their rows stay and the apps connect again.
+    pub fn end_all_and_devices(&self, account: AccountId, devices: bool) -> Result<(usize, Vec<i64>), SessionError> {
+        let gone = self.store.write(|tx| {
+            let sessions = tx.session_delete_all(account)?;
+            Ok((sessions, if devices { tx.devices_end_all(account)? } else { Vec::new() }))
+        })?;
         self.announce(Ended::Account(account));
-        Ok(count)
+        Ok(gone)
     }
 
     /// Removes sessions that are past their idle or absolute time at `now`, at most `max_rows` of them; answers how many it
