@@ -263,6 +263,15 @@ impl Default for Profiles {
     }
 }
 
+/// What a target needs to know of the computer it is made on.
+#[derive(Clone, Copy)]
+struct Computer<'a> {
+    home: Option<&'a Path>,
+    known_hosts: &'a Path,
+    /// Whether a path is read by the rules of Windows.
+    windows: bool,
+}
+
 /// The program and arguments that open a WSL or Docker profile in a local PTY, or `None` for SSH.
 pub struct LocalCommand {
     pub program: String,
@@ -361,6 +370,9 @@ impl Profiles {
     ///
     /// A stored password or passphrase is used only when `records` says that it was saved for exactly this target; a jump
     /// host's against the jump host's own.
+    ///
+    /// On Windows a key file on a network share is refused here, before anything has touched it (see
+    /// [`on_a_network_share`]).
     pub fn ssh_target(
         &self,
         id: &str,
@@ -369,7 +381,7 @@ impl Profiles {
         home: Option<&Path>,
         known_hosts: &Path,
     ) -> Result<SshTarget> {
-        self.target_behind(0, id, secrets, records, home, known_hosts)
+        self.target_behind(0, id, secrets, records, Computer { home, known_hosts, windows: cfg!(windows) })
     }
 
     /// [`Profiles::ssh_target`] with `behind` connections before this one on the way. It counts them itself, so no list
@@ -380,9 +392,9 @@ impl Profiles {
         id: &str,
         secrets: &dyn SecretStore,
         records: &SecretTargets,
-        home: Option<&Path>,
-        known_hosts: &Path,
+        computer: Computer,
     ) -> Result<SshTarget> {
+        let Computer { home, known_hosts, windows } = computer;
         let profile = self.get(id).ok_or_else(|| no_connection(id))?;
         if profile.kind != Kind::Ssh {
             return Err(Error::Unsupported(format!("{} is not an SSH connection", profile.name)));
@@ -391,11 +403,20 @@ impl Profiles {
             true => Ok(()),
             false => Err(Error::Unsupported(format!("{}: {MOVED_SECRET}", profile.name))),
         };
+        // The key file, which nothing has looked at yet: on Windows looking is enough to sign in to the share it is on.
+        let key_file = || {
+            let path = expand_home(&profile.key_path, home);
+            if on_a_network_share(&path.to_string_lossy(), home.map(Path::to_string_lossy).as_deref(), windows) {
+                return Err(Error::Unsupported(format!("{}: {SHARED_KEY}", profile.name)));
+            }
+            Ok(path)
+        };
         let auth = match profile.auth {
-            // The agent signs: nothing is stored for the connection, so the keychain is not asked.
+            // The agent signs: nothing is stored for the connection, so the keychain is not asked. A public key file that is
+            // refused refuses the login: without it every key of the agent would be offered.
             Auth::Agent => SshAuth::Agent {
                 socket: None,
-                identity: (!profile.key_path.trim().is_empty()).then(|| expand_home(&profile.key_path, home)),
+                identity: if profile.key_path.trim().is_empty() { None } else { Some(key_file()?) },
             },
             // The person answers every time: nothing is stored, the keychain is not asked, and the program that owns the
             // profiles puts the prompter in (`Connections::set_prompter`).
@@ -408,11 +429,12 @@ impl Profiles {
                 SshAuth::Password(password)
             }
             Auth::Key => {
+                let path = key_file()?;
                 let passphrase = secrets.get(&profile.secret_account())?;
                 if passphrase.is_some() {
                     saved_for_this_target()?;
                 }
-                SshAuth::Key { path: expand_home(&profile.key_path, home), passphrase }
+                SshAuth::Key { path, passphrase }
             }
         };
         let mut target = SshTarget::new(profile.host.clone(), profile.user.clone(), auth, known_hosts);
@@ -431,7 +453,7 @@ impl Profiles {
             if behind == MAX_JUMPS {
                 return Err(Error::Unsupported(format!("{}: more than {MAX_JUMPS} jump hosts, or a loop", profile.name)));
             }
-            target.jump = Some(Box::new(self.target_behind(behind + 1, jump, secrets, records, home, known_hosts)?));
+            target.jump = Some(Box::new(self.target_behind(behind + 1, jump, secrets, records, computer)?));
         }
         Ok(target)
     }
@@ -571,6 +593,49 @@ fn expand_home(path: &str, home: Option<&Path>) -> PathBuf {
     }
 }
 
+/// Said, after the connection's name, when its key file is refused for where it is.
+const SHARED_KEY: &str = "the key file is on a network share, so it was not read; copy it to this computer";
+
+/// Whether the key file `path` is on a network share, decided by the text alone. Windows signs the person in to a share at
+/// the first call that touches a file there, so a connection that came from elsewhere could have that sign-in sent to
+/// any machine. On other systems there is no such path. What is not clearly a path of this computer is a share here.
+///
+/// The one exception is a home folder (`home`) that is itself on a share, as in some companies: Windows is signed in there
+/// already. A path counts as under it only with the same text, apart from ASCII letter case and the kind of slash.
+///
+/// A drive letter that the person mapped to a share cannot be told from its text and is not refused.
+fn on_a_network_share(path: &str, home: Option<&str>, windows: bool) -> bool {
+    let (path, home) = (windows_text(path), windows_text(home.unwrap_or_default()));
+    if !windows || !names_a_share(&path) {
+        return false;
+    }
+    let home = home.trim_end_matches('\\');
+    let below = path.strip_prefix(home).is_some_and(|rest| rest.starts_with('\\'));
+    !(names_a_share(home) && below && !climbs(&path))
+}
+
+/// `path` with one kind of slash and small ASCII letters, without blanks in front.
+fn windows_text(path: &str) -> String {
+    path.trim_start().replace('/', "\\").to_ascii_lowercase()
+}
+
+/// Whether a path in the form of [`windows_text`] leads to another machine, or may.
+fn names_a_share(path: &str) -> bool {
+    let bytes = |s: &str| [0, 1, 2].map(|i| s.as_bytes().get(i).copied().unwrap_or(0));
+    // `\\?\`, `\\.\` and `\??\` lead to every device there is, `UNC` and `GLOBALROOT` among them; a drive is the one that is
+    // known to be here. The system takes a `..` behind them past the drive, so that is none.
+    if let Some(device) = [r"\\?\", r"\\.\", r"\??\"].iter().find_map(|prefix| path.strip_prefix(prefix)) {
+        let [letter, colon, slash] = bytes(device);
+        return !(letter.is_ascii_alphabetic() && colon == b':' && slash == b'\\') || climbs(device);
+    }
+    path.starts_with(r"\\")
+}
+
+/// Whether a part of the path leads up: `..`, also with the dots and blanks behind it that Windows drops.
+fn climbs(path: &str) -> bool {
+    path.split('\\').any(|part| part.starts_with("..") && part.chars().all(|c| matches!(c, '.' | ' ')))
+}
+
 /// The refusal of an id that is no connection. The id is the caller's, so only its start is named.
 pub(crate) fn no_connection(id: &str) -> Error {
     Error::Unsupported(format!("no connection {}", id.chars().take(40).collect::<String>()))
@@ -694,6 +759,126 @@ mod tests {
             other => panic!("{other:?}"),
         }
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_key_file_on_a_network_share_is_told_by_its_text() {
+        let local = Some(r"C:\Users\u");
+        let refused = [
+            r"\\host\share\k",
+            "//host/share/k",
+            r"\/host\share\k",
+            r"/\host\share\k",
+            r"\\\host\share\k",
+            r" \\host\share\k",
+            r"\\?\UNC\host\share\k",
+            r"\\.\UNC\host\share\k",
+            r"\??\UNC\host\share\k",
+            r"\\?\unc\host\share\k",
+            r"\\.\unc\host\share\k",
+            r"\??\unc\host\share\k",
+            "//?/UNC/host/share/k",
+            r"\\?\\UNC\host\share\k",
+            r"\\?\GLOBALROOT\Device\Mup\host\share\k",
+            r"\\?\globalroot\device\mup\host\share\k",
+            r"\\.\C:\..\UNC\host\share\k",
+            r"//./C:/x/.. /../UNC/host/share/k",
+            r"\\?\Volume{0}\k",
+            r"\\.\pipe\k",
+            r"\\?\C:",
+            r"\\?",
+            r"\\wsl$\d\k",
+            r"\\wsl.localhost\d\k",
+            r"\\host@SSL\dav\k",
+            r"\\localhost\c$\k",
+        ];
+        for path in refused {
+            assert!(on_a_network_share(path, local, true), "{path}");
+            assert!(on_a_network_share(path, None, true), "{path} without a home folder");
+            assert!(!on_a_network_share(path, local, false), "{path} is a local path on another system");
+        }
+        for path in [
+            r"C:\Users\u\.ssh\k", "c:/keys/k", r"C:\Users\u\..\..\keys\k", r"\\?\C:\keys\k", r"\\.\c:\keys\k", r"\??\C:\keys\k", r"\keys\k", r"keys\k", "k", "",
+        ] {
+            assert!(!on_a_network_share(path, local, true), "{path}");
+        }
+    }
+
+    #[test]
+    fn a_home_folder_on_a_share_is_the_one_place_there_that_a_key_is_read_from() {
+        for home in [r"\\Files\home\u", "//files/home/u/", r"\\?\UNC\files\home\u"] {
+            let windows = |path: &str| on_a_network_share(path, Some(home), true);
+            let root = home.trim_end_matches('/');
+            assert!(!windows(&format!(r"{root}\.ssh\k")), "{home}");
+            assert!(!windows(&format!("{}/.ssh/k", root.to_ascii_uppercase())), "{home}: letter case and slashes");
+            assert!(!windows(&expand_home("~/.ssh/k", Some(Path::new(home))).to_string_lossy()), "{home}: ~/");
+            for (rest, why) in [
+                (r"\..\other\k", "a part that leads up"),
+                (r"\.ssh\..\..\other\k", "a later one"),
+                (r"\.. \other\k", "one with a blank"),
+                (r"2\.ssh\k", "a name that only starts like it"),
+                ("", "the folder itself"),
+            ] {
+                assert!(windows(&format!("{root}{rest}")), "{home}: {why}");
+            }
+            assert!(windows(r"\\other\home\u\.ssh\k"), "{home}: another machine");
+        }
+        // An empty home folder, or one that is a drive, opens nothing.
+        for home in ["", r"\", r"\\", "C:", "."] {
+            assert!(on_a_network_share(r"\\host\share\k", Some(home), true), "{home:?}");
+        }
+    }
+
+    /// A keychain that nobody may ask.
+    struct Untouched;
+
+    impl SecretStore for Untouched {
+        fn get(&self, account: &str) -> Result<Option<String>> {
+            panic!("{account} was asked for")
+        }
+
+        fn set(&self, account: &str, _: &str) -> Result<()> {
+            panic!("{account} was set")
+        }
+
+        fn delete(&self, account: &str) -> Result<()> {
+            panic!("{account} was deleted")
+        }
+    }
+
+    #[test]
+    fn a_connection_whose_key_is_on_a_network_share_makes_no_target_on_windows() {
+        let share = r"\\host\share\id";
+        let mut list = Profiles::default();
+        let mut add = |id: &str, auth: Auth, key: &str, jump: Option<&str>| {
+            let mut p = ssh(id);
+            (p.auth, p.key_path, p.jump) = (auth, key.into(), jump.map(Into::into));
+            list.upsert(p).unwrap();
+        };
+        add("key", Auth::Key, share, None);
+        add("agent", Auth::Agent, share, None);
+        add("behind", Auth::Agent, "", Some("key"));
+        // Joined to the home folder, the rest of this one is a path of its own.
+        add("tilde", Auth::Key, r"~/\\host\share\id", None);
+        add("fine", Auth::Agent, r"C:\keys\id.pub", None);
+        let records = SecretTargets::new(Path::new("/nonexistent/holzwave-none"));
+        let target = |id: &str, windows: bool| {
+            let computer = Computer { home: None, known_hosts: Path::new("/tmp/known"), windows };
+            list.target_behind(0, id, &Untouched, &records, computer)
+        };
+        for (id, name) in [("key", "KEY"), ("agent", "AGENT"), ("behind", "KEY")] {
+            let text = target(id, true).unwrap_err().to_string();
+            assert!(text.ends_with(&format!("{name}: the key file is on a network share, so it was not read; copy it to this computer")), "{text}");
+            assert!(!text.contains("share\\id"), "the path is not repeated: {text}");
+        }
+        assert!(target("fine", true).is_ok());
+        let SshAuth::Agent { identity, .. } = target("agent", false).unwrap().auth else { panic!("not an agent login") };
+        assert_eq!(identity.as_deref(), Some(Path::new(share)), "on another system it is a file name like any other");
+        #[cfg(windows)]
+        {
+            let computer = Computer { home: Some(Path::new(r"C:\Users\u")), known_hosts: Path::new("known"), windows: true };
+            assert!(list.target_behind(0, "tilde", &Untouched, &records, computer).is_err());
+        }
     }
 
     #[test]
