@@ -424,9 +424,11 @@ test("the markdown command takes only the text", () => {
   const render = sites.filter((s) => s.command === "markdown_render");
   assert.ok(render.length >= 1, "the chat renders a finished reply through the command");
   for (const site of render) assert.deepEqual(site.keys, ["text"], `${site.file}:${site.line}`);
-  const open = sites.filter((s) => s.command === "open_url" && s.file === "chat.ts");
-  assert.ok(open.length >= 1, "a link of a reply is opened through open_url");
-  for (const site of open) assert.deepEqual(site.keys, ["url"], `${site.file}:${site.line}`);
+  // A link of a reply goes through the one way out of a document (links.ts), which asks where it must and names no pane.
+  assert.equal(sites.filter((s) => s.command === "open_url" && s.file === "chat.ts").length, 0, "the chat opens nothing itself");
+  assert.match(readFileSync(join(srcDir, "chat.ts"), "utf8"), /openDocumentLink\(/);
+  const open = sites.filter((s) => s.command === "open_url" && s.file === "links.ts");
+  assert.ok(open.some((s) => s.keys.length === 1 && s.keys[0] === "url"), "a link of a document is opened with its address alone");
 });
 
 test("the answers and inputs of the ai commands are pinned", () => {
