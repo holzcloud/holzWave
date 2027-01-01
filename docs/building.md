@@ -184,6 +184,8 @@ node scripts/perf-verdict.mjs [--approved FILE] [--proposal FILE] [--metrics app
 `Budgets: approved` (the approved file) binds; `Budgets: proposed, not approved` judges a proposal; `Budgets: none` judges
 nothing (exit 2), as does a `--metrics` prefix with no budget.
 
+**Idle figures.** [perf/idle.md](../perf/idle.md) holds the figures per window state and what is not measured yet.
+
 **Energy by hand.** `powermetrics` shows per-process wake-ups and an energy impact figure, but needs `sudo`, so no script
 runs it. With the app running and idle:
 
