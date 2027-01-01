@@ -1058,13 +1058,70 @@ fn the_metainfo_names_the_developer_the_links_the_brand_colours_and_the_releases
     // Releases: every one has a date and notes; a beta is a development release; none is invented.
     let releases = xml.split("<releases>").nth(1).and_then(|r| r.split("</releases>").next()).expect("releases");
     assert_eq!(releases.matches("<release ").count(), 7, "the seven releases of the project: {releases}");
-    for version in ["0.0.2", "0.0.1", "0.0.1-beta4", "0.0.1-beta3", "0.0.1-beta2", "0.0.1-beta1", "0.0.1-alpha3"] {
+    for version in ["0.0.2", "0.0.1", "0.0.1~beta4", "0.0.1~beta3", "0.0.1~beta2", "0.0.1~beta1", "0.0.1~alpha3"] {
         let entry = releases.split(&format!("<release version=\"{version}\"")).nth(1).unwrap_or_else(|| panic!("release {version}"));
         let tag = entry.split('>').next().expect("a tag");
         assert!(tag.contains("date=\"2026-"), "{version} has a date: {tag}");
         assert!(tag.contains("type=\"development\""), "{version} is a pre-release: {tag}");
         assert!(entry.contains("<description>"), "{version} has release notes");
     }
+}
+
+/// A release version of the metainfo as something that compares like AppStream sorts these forms: `x.y.z`, or a pre-release
+/// `x.y.z~alphaN`, `~betaN` or `~rcN`, which is older than `x.y.z`. `None` for any other form, a hyphen among them.
+fn appstream_order(version: &str) -> Option<[u32; 5]> {
+    let number = |text: &str| (!text.is_empty() && text.bytes().all(|b| b.is_ascii_digit())).then(|| text.parse::<u32>().ok()).flatten();
+    let (core, pre) = match version.split_once('~') {
+        Some((core, pre)) => (core, Some(pre)),
+        None => (version, None),
+    };
+    let parts: Vec<u32> = core.split('.').map(number).collect::<Option<_>>()?;
+    let [major, minor, patch] = parts[..] else { return None };
+    let (stage, count) = match pre {
+        None => (4, 0),
+        Some(pre) => [("alpha", 1), ("beta", 2), ("rc", 3)].iter().find_map(|(word, stage)| Some((*stage, number(pre.strip_prefix(word)?)?)))?,
+    };
+    Some([major, minor, patch, stage, count])
+}
+
+/// What is wrong with the release versions of the metainfo, given from top to bottom: a form that AppStream would not sort
+/// as meant, or a release that is not older than the one above it.
+fn release_order_problems(versions: &[String]) -> Vec<String> {
+    let mut found: Vec<String> = versions
+        .iter()
+        .filter(|v| appstream_order(v).is_none())
+        .map(|v| format!("{v} is not x.y.z or x.y.z~betaN (a pre-release is written with a tilde, never with a hyphen)"))
+        .collect();
+    for pair in versions.windows(2) {
+        if let (Some(above), Some(below)) = (appstream_order(&pair[0]), appstream_order(&pair[1])) {
+            if above <= below {
+                found.push(format!("{} stands above {} but is not newer", pair[0], pair[1]));
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn the_releases_of_the_metainfo_are_newest_first_and_none_has_a_hyphen() {
+    let versions: Vec<String> = metainfo_elements()
+        .split("<release version=\"")
+        .skip(1)
+        .map(|rest| rest.split('"').next().unwrap_or("").to_owned())
+        .collect();
+    assert!(!versions.is_empty(), "no release in the metainfo");
+    assert_eq!(release_order_problems(&versions), Vec::<String>::new());
+}
+
+#[test]
+fn a_release_out_of_order_or_written_with_a_hyphen_is_reported() {
+    let problems = |versions: &[&str]| release_order_problems(&versions.iter().map(|v| (*v).to_owned()).collect::<Vec<_>>());
+    assert_eq!(problems(&["0.1.0", "0.0.10", "0.0.2", "0.0.2~rc1", "0.0.2~beta10", "0.0.2~beta9", "0.0.2~alpha1", "0.0.1"]), Vec::<String>::new());
+    assert!(!problems(&["0.0.1", "0.0.1-beta4"]).is_empty(), "a hyphen");
+    assert!(!problems(&["0.0.1~beta4", "0.0.1"]).is_empty(), "the release below its pre-release");
+    assert!(!problems(&["0.0.1", "0.0.2"]).is_empty(), "older above newer");
+    assert!(!problems(&["0.0.1", "0.0.1"]).is_empty(), "a release twice");
+    assert!(!problems(&["0.0.1~nightly1"]).is_empty(), "an unknown word");
 }
 
 #[test]

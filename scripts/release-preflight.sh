@@ -76,10 +76,12 @@ expect "app/src-tauri/tauri.conf.json version" \
 expect "app/src-tauri/tauri.android.conf.json versionCode" \
     "$(sed -n 's/^ *"versionCode": *\([0-9][0-9]*\).*/\1/p' app/src-tauri/tauri.android.conf.json | head -1)" "$code"
 
+# AppStream sorts a hyphen after the release, so the metainfo writes a pre-release with a tilde: 0.0.1-beta4 is 0.0.1~beta4.
 metainfo=packaging/flatpak/ch.holzcloud.holzwave.metainfo.xml
-if ! grep -Fq "<release version=\"$version\"" "$metainfo"; then
+listed=$(printf '%s\n' "$version" | sed 's/-/~/')
+if ! grep -Fq "<release version=\"$listed\"" "$metainfo"; then
     newest=$(sed -n 's/.*<release version="\([^"]*\)".*/\1/p' "$metainfo" | head -1)
-    expect "$metainfo newest release" "$newest" "$version"
+    expect "$metainfo newest release" "$newest" "$listed"
 fi
 
 # The short notes of the What's new window: the first entry that is not a draft must be this version, so a release

@@ -89,7 +89,9 @@ fn every_published_entry_has_a_release_text_and_the_date_of_the_metainfo() {
         let version = release.version.to_string();
         let text = root().join("packaging").join("release").join(format!("{version}.md"));
         assert!(text.is_file(), "the entry {version} of core/src/whats_new.json has no packaging/release/{version}.md");
-        let line = metainfo.iter().find(|(v, _)| *v == version);
+        // The metainfo writes a pre-release with a tilde, which AppStream sorts before the release.
+        let written = version.replace('-', "~");
+        let line = metainfo.iter().find(|(v, _)| *v == written);
         let Some((_, date)) = line else {
             panic!("the entry {version} of core/src/whats_new.json has no release line in the metainfo");
         };

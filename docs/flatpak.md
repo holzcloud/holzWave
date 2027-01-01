@@ -257,11 +257,11 @@ Nothing changes outside a Flatpak: on macOS, Windows and a normal Linux session 
 
 Checked (Docker Desktop, Ubuntu 26.04, arm64):
 
-- `sh scripts/build-flatpak.sh --check`: `flatpak-builder --show-manifest` reads the manifest without warning
-  (`manifest: ok`). **The check as a whole does not pass yet**: `appstreamcli validate --no-net` warns
-  `releases-not-in-order 0.0.1 << 0.0.1-beta4` for the metainfo (the stable `0.0.1` entry sits above the beta entries, and
-  AppStream sorts a pre-release after the release), and the script treats a warning as a failure. The metainfo and its
-  release versions were not changed for this. `desktop-file-validate` did not run after the failure.
+- `sh scripts/build-flatpak.sh --check` passes (2027-01-01): `flatpak-builder --show-manifest` reads the manifest without
+  warning (`manifest: ok`), `appstreamcli validate --no-net` accepts the metainfo and `desktop-file-validate` the desktop file
+  (`flatpak-check: ok`). This validates the three files and builds nothing. The metainfo writes a pre-release version with a
+  tilde (`0.0.1~beta4` for the tag `v0.0.1-beta4`), because AppStream sorts a hyphen after the release; a new pre-release
+  entry is written the same way, newest first, and `scripts/release-preflight.sh` expects that form.
 - `sh scripts/build-flatpak.sh --engine-offline` and `--app-cli-free` (arm64, Docker): the engine 1.1.0 built by
   `scripts/engine.sh` from the four declared files with the network cut, the binding linked it, and the app built both with
   the Tauri CLI and with plain cargo against it, neither a development build.

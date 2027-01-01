@@ -70,6 +70,33 @@ exits 2 "the preflight refuses no argument" sh "$preflight"
 exits 2 "the preflight refuses a version with a second line" sh "$preflight" "$version
 x"
 
+# A pre-release: the metainfo writes it with a tilde (AppStream sorts a hyphen after the release). A scratch copy of the
+# version sources states the next version as a beta.
+beta=$other-beta1
+tree="$tmp/tree"
+metainfo=packaging/flatpak/ch.holzcloud.holzwave.metainfo.xml
+pattern=$(printf '%s\n' "$version" | sed 's/\./\\./g')
+for file in Cargo.toml Cargo.lock app/package.json app/package-lock.json app/src-tauri/tauri.conf.json \
+    app/src-tauri/tauri.android.conf.json core/src/whats_new.json packaging/helm/holzwave/Chart.yaml \
+    packaging/docker/Dockerfile "$metainfo" scripts/release-preflight.sh scripts/android-version-code.sh; do
+    mkdir -p "$tree/$(dirname "$file")"
+    case $file in
+        "$metainfo") sed "s/$pattern/$other~beta1/g" "$root/$file" >"$tree/$file" ;;
+        scripts/*) cp "$root/$file" "$tree/$file" ;;
+        *) sed "s/$pattern/$beta/g" "$root/$file" >"$tree/$file" ;;
+    esac
+done
+code=$(sh "$here/android-version-code.sh" "$beta")
+sed "s/\(\"versionCode\": *\)[0-9][0-9]*/\1$code/" "$root/app/src-tauri/tauri.android.conf.json" >"$tree/app/src-tauri/tauri.android.conf.json"
+exits 0 "the preflight accepts $beta with $other~beta1 in the metainfo" sh "$tree/scripts/release-preflight.sh" "$beta"
+sed "s/$other~beta1/$beta/g" "$tree/$metainfo" >"$tmp/metainfo" && cp "$tmp/metainfo" "$tree/$metainfo"
+exits 1 "the preflight refuses $beta written with a hyphen in the metainfo" sh "$tree/scripts/release-preflight.sh" "$beta"
+if grep -q "$metainfo newest release says '$beta', not '$other~beta1'" "$tmp/err"; then
+    ok "the refusal names the form the metainfo needs"
+else
+    bad "the refusal does not name $other~beta1"
+fi
+
 notes="$here/release-notes.sh"
 sums="$tmp/sums"
 printf '%s\n' 'aaaa  first.deb' 'bbbb  second.rpm' >"$sums"
