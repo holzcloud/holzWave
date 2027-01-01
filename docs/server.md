@@ -267,6 +267,21 @@ Switch on at least one of `auth.passkey`, `auth.password_totp` and `auth.oidc`; 
   The first sign-in makes a member account, matched later by the issuer and the subject of the ID token and never by the e-mail
   address. The server uses the code flow with PKCE and checks the ID token strictly. It was tested against a test provider, not against a real one.
 
+  A person who is signed in and confirms a change through the provider needs a recent sign-in **at the provider**: no older than
+  `sessions.step_up`, five minutes unless you change it. The server asks for it (`max_age`, and `prompt=login`) and reads the time from the claim
+  `auth_time` of the ID token. Without the claim, or with an older time, nothing is changed, the session goes on as it was, and the page
+  says `Your provider did not confirm a recent sign-in, so nothing was changed.` What a provider needs for it:
+
+  - **Google** sends `auth_time` only after you switch on the session age claims in the settings of the project. It does not ask a person
+    who is signed in there to sign in again, and the server sends it no `prompt=login`, a value that its documentation does not name. So the person
+    signs out at Google, signs in there, and then confirms.
+  - **Microsoft Entra** sends `auth_time` only after you add it as an optional claim for the ID token to the app registration.
+
+  This follows the documentation of the two; neither was tried against the real service. Where a provider sends no time, a person who has
+  single sign-on only cannot confirm a change in place: they sign out of holzWave and in again, which counts as recent, because an
+  ordinary sign-in without the time counts from the moment it happened. With the time, an ordinary sign-in is as old as the provider says.
+  A passkey in the account is the better way: it confirms a change without the provider.
+
 ## The first administrator
 
 A server with no account prints one line at every start: `To create the first administrator open <url> and use the one-time
@@ -280,9 +295,12 @@ first account, so do it first.
 There are two roles. An administrator opens `People…` from the palette (the entry exists only for administrators), creates an
 invitation (1, 3, 7, 14 or 30 days, 7 preselected, role `member` preselected), and sends the link, which is shown once. The
 link is `<public_url>/#invite=<token>`; the part after `#` never goes to a server. The person chooses a user name and a
-sign-in method, saves a recovery code and is in. In the same dialog an administrator can change a role, disable and enable an
+sign-in method, saves a recovery code and is in. `Open invitations` in the same dialog lists every invitation that was not used and has not
+ended, with its role or the person it is for, who made it and how long it lasts, never its link; `Withdraw` ends one at once, and its link then says what the link of an
+ended invitation says. In the same dialog an administrator can change a role, disable and enable an
 account, lift a sign-in lock, reset a person's secrets and delete an account. The last administrator cannot be demoted,
-disabled or deleted; an administrator who was invited and has no way to sign in yet does not count. Disabling or deleting an account ends its sockets and its worker at once, kills every
+disabled or deleted; an administrator who was invited and has no way to sign in yet does not count. `Disable` asks first. The devices of the person
+are refused while the account is disabled and work again after `Enable`, unless `Also remove devices` is ticked in that question. Disabling or deleting an account ends its sockets and its worker at once, kills every
 program that still runs under its user id (also one detached with `nohup` or `setsid`) and keeps the home.
 
 ## Recovery and the secret store
@@ -308,7 +326,16 @@ What has ended (sessions, device requests, invitations, devices and failure coun
 hourly. A session ends after 30 minutes without input or a day in total, and changing a credential asks for a sign-in within the last
 5 minutes; the keys `sessions.idle`, `sessions.absolute` and `sessions.step_up` change these. When the sign-in is older, the page
 asks the person to confirm it: someone who signed in with a password gives the password and a new code of the authenticator app,
-or uses a passkey. Either of the two wrong gives the same answer and counts as one failed attempt below. A person has at most eight
+or uses a passkey. Either of the two wrong gives the same answer and counts as one failed attempt below. Someone who signed in through single
+sign-on signs in at the provider again; what the provider needs for that is under
+[Sign-in methods and single sign-on](#sign-in-methods-and-single-sign-on).
+
+A changed password, a replaced authenticator and a removed passkey end every other session of the person at once; the one that made the
+change goes on. The devices of the person (the apps that signed in) stay signed in, because they have tokens of their own. They go too
+when `Also remove devices` is ticked: at the forms for the password and the authenticator, at `Sign out everywhere` and in the question of `Disable`.
+Removing a passkey has no such box. An app that was removed has to sign in and be approved again.
+
+A person has at most eight
 sockets, 64 panes (the default), two uploads and eight downloads at a time; the socket of an app that shows remote sessions
 counts as one of the eight, and a remote session as one of the 64 panes. Every size, rate and time of the server has a name, a
 default and a bound in the `limits` section of [config.md](config.md#the-server-configuration); the server refuses a value

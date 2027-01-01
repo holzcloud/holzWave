@@ -62,6 +62,10 @@ These are fixed in the source and are not in a release yet. 0.0.2 and earlier do
 - Server: a sign-in that gave up while a worker was starting could lock that person out until the server restarted.
 - Server: a program detached from a pane kept running after its account was disabled or deleted, if no worker ran.
 - Server: a program could escape the kill that ends a person's processes, by ending its main thread or by forking on and on.
+- Server: a changed password, a replaced authenticator and a removed passkey left the person's other sessions signed in.
+- Server: a change could be confirmed through single sign-on without a new sign-in at the provider, however old the one there was.
+- Server: an invitation that was still open could not be withdrawn.
+- Server: nothing said that devices stay signed in after `Sign out everywhere` and come back when a disabled account is enabled.
 - A link of a previewed Markdown file opened in the browser build without a question, whatever its text said, and a link
   whose address named a user opened without one in a pane.
 - A history hit showed a command without marking the characters in it that hide or reorder text.
