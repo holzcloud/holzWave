@@ -891,6 +891,7 @@ fn an_argument_the_command_interpreter_would_read_arrives_unchanged() {
         check_batch_args, EnvExtra, EnvPolicy, RunCancel, RunError, RunLimits, Runner,
     };
     use holzwave_core::platform::{Os, ProgramCheck};
+    use holzwave_core::winacl::Verdict;
 
     let env = |name: &str| (name == "PATH").then(|| r"C:\CLI2\wbin".to_owned());
     let check = |path: &str| match path {
@@ -898,8 +899,15 @@ fn an_argument_the_command_interpreter_would_read_arrives_unchanged() {
         _ => ProgramCheck::Missing,
     };
     let login = Vec::<String>::new;
-    let mode_of = |_: &str| None;
-    let facts = Facts { os: Os::Windows, env: &env, check: &check, home: None, login_path: &login, mode_of: &mode_of };
+    let facts = Facts {
+        os: Os::Windows,
+        env: &env,
+        check: &check,
+        home: None,
+        login_path: &login,
+        mode_of: &|_| None,
+        rights: &|_, _| Verdict::Fine,
+    };
     let Detection::Found(found) = detect(&SPEC, &facts, None) else { panic!("the detector finds az.cmd") };
 
     let asked = ["%PATH%", "a&calc", "x^", "\"q\"", "a|b", "a<b>c", "two words", "caf\u{e9}", "line\nfeed", ""];

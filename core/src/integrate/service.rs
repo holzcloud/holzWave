@@ -34,6 +34,7 @@
 //! The environment of a child is the inherited one without the app's own and the hijackable names, the rebuilt `PATH`,
 //! the profile's variables, the tool's fixed ones, the isolation variable of the selection and the secrets.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::OsString;
 use std::fmt;
@@ -64,6 +65,7 @@ use super::{
 use crate::layout::PaneId;
 use crate::platform::{self, Os, ProgramCheck, ShellLaunch};
 use crate::secrets::SecretStore;
+use crate::winacl::{self, Role, Verdict};
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The machine.
@@ -101,6 +103,7 @@ type ChangeFn = dyn Fn(ChangeEvent) + Send + Sync;
 type ClockFn = dyn Fn() -> Instant + Send + Sync;
 type CheckFn = dyn Fn(&str) -> ProgramCheck + Send + Sync;
 type ModeFn = dyn Fn(&str) -> Option<u32> + Send + Sync;
+type RightsFn = dyn Fn(&str, Role) -> Verdict + Send + Sync;
 type LoginFn = dyn Fn() -> Vec<String> + Send + Sync;
 type NativeFn = dyn Fn(&str) -> PathBuf + Send + Sync;
 
@@ -233,6 +236,7 @@ pub struct HostFacts {
     pub data_dir: PathBuf,
     check: Arc<CheckFn>,
     mode_of: Arc<ModeFn>,
+    rights: Arc<RightsFn>,
     login_path: Arc<LoginFn>,
     /// The file that a path of the detector is on this computer: the path itself, except in a test of the rules of
     /// Windows on another system.
@@ -309,6 +313,7 @@ impl HostFacts {
             data_dir: data_dir.to_path_buf(),
             check: Arc::new(check_on_disk),
             mode_of: Arc::new(mode_on_disk),
+            rights: Arc::new(winacl::look),
             login_path,
             native: Arc::new(|path| PathBuf::from(path)),
         }
@@ -337,6 +342,7 @@ impl HostFacts {
             data_dir: data_dir.to_path_buf(),
             check: Arc::new(move |path| if below_check(path) { check_on_disk(path) } else { ProgramCheck::Missing }),
             mode_of: Arc::new(move |path| if below_mode(path) { mode_on_disk(path) } else { None }),
+            rights: Arc::new(|_, _| Verdict::Fine),
             login_path: Arc::new(Vec::new),
             native: Arc::new(|path| PathBuf::from(path)),
         }
@@ -360,6 +366,14 @@ impl HostFacts {
         });
         self.mode_of = Arc::new(|_| None);
         self.native = Arc::new(move |path| looked_up(path).unwrap_or_else(|| PathBuf::from(path)));
+        self
+    }
+
+    /// The same machine with another answer about the access rights of its files and folders, which the rules of Windows
+    /// ask for.
+    #[must_use]
+    pub fn with_rights(mut self, rights: impl Fn(&str, Role) -> Verdict + Send + Sync + 'static) -> Self {
+        self.rights = Arc::new(rights);
         self
     }
 
@@ -873,11 +887,17 @@ impl IntegrationService {
 
     // ---- the tools -------------------------------------------------------------------------------------------------
 
+    /// Runs `work` with the facts of the machine. The access rights of a place are read once per call: a search comes by
+    /// the same folders again and again, and the next call has to see what changed.
     fn detect_facts<R>(&self, work: impl FnOnce(&detect::Facts<'_>) -> R) -> R {
         let env = |name: &str| self.facts.env(name);
         let check = |path: &str| (self.facts.check)(path);
         let login = || (self.facts.login_path)();
         let mode = |path: &str| (self.facts.mode_of)(path);
+        let seen: RefCell<HashMap<(String, Role), Verdict>> = RefCell::default();
+        let rights = |path: &str, role: Role| {
+            *seen.borrow_mut().entry((path.to_owned(), role)).or_insert_with(|| (self.facts.rights)(path, role))
+        };
         let facts = detect::Facts {
             os: self.facts.os,
             env: &env,
@@ -885,6 +905,7 @@ impl IntegrationService {
             home: self.facts.home.as_deref(),
             login_path: &login,
             mode_of: &mode,
+            rights: &rights,
         };
         work(&facts)
     }

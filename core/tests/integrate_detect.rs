@@ -12,11 +12,12 @@ use std::cell::Cell;
 use std::collections::HashMap;
 
 use holzwave_core::integrate::detect::{
-    child_path, detect, login_probe, parse_login_path, read_version, recheck, version_probe, Detection, Facts, Found,
+    child_path, detect, login_probe, others_can_add, parse_login_path, read_version, recheck, version_probe, Detection, Facts, Found,
     Place, UnusableReason, LOGIN_PROBE_BEGIN, LOGIN_PROBE_END, LOGIN_PROBE_SCRIPT, LOGIN_PROBE_TIMEOUT,
 };
 use holzwave_core::integrate::{azure, IntegrationSpec, SelectKind, ToolId, VersionProbe};
 use holzwave_core::platform::{Os, ProgramCheck};
+use holzwave_core::winacl::{Role, Verdict};
 
 /// A version parser that never finds one.
 fn no_version(_: &str) -> Option<String> {
@@ -50,6 +51,7 @@ struct World {
     env: HashMap<String, String>,
     files: HashMap<String, ProgramCheck>,
     modes: HashMap<String, u32>,
+    rights: HashMap<(String, Role), Verdict>,
     home: Option<String>,
     login: Vec<String>,
     login_calls: Cell<usize>,
@@ -62,6 +64,7 @@ impl World {
             env: HashMap::new(),
             files: HashMap::new(),
             modes: HashMap::new(),
+            rights: HashMap::new(),
             home: None,
             login: Vec::new(),
             login_calls: Cell::new(0),
@@ -94,6 +97,13 @@ impl World {
         self
     }
 
+    /// What the access rights of a path say when it is looked at in this role; every other look is fine.
+    fn rights(mut self, path: &str, role: Role, verdict: Verdict) -> Self {
+        let key = self.key(path);
+        self.rights.insert((key, role), verdict);
+        self
+    }
+
     fn home(mut self, home: &str) -> Self {
         self.home = Some(home.to_string());
         self
@@ -112,6 +122,10 @@ impl World {
             self.login.clone()
         };
         let mode_of = |path: &str| self.modes.get(path).copied();
+        let rights = |path: &str, role: Role| {
+            assert_eq!(self.os, Os::Windows, "the access rights are asked for on Windows only");
+            self.rights.get(&(self.key(path), role)).copied().unwrap_or(Verdict::Fine)
+        };
         let facts = Facts {
             os: self.os,
             env: &env,
@@ -119,6 +133,7 @@ impl World {
             home: self.home.as_deref(),
             login_path: &login,
             mode_of: &mode_of,
+            rights: &rights,
         };
         run(&facts)
     }
@@ -735,4 +750,84 @@ fn a_world_writable_folder_further_up_makes_the_program_unusable() {
     assert!(matches!(world.detect(&toy(), None), Detection::Found(_)), "a sticky folder above");
     let world = base().mode("/srv", 0o40775).mode("/", 0o40755);
     assert!(matches!(world.detect(&toy(), None), Detection::Found(_)), "a group-writable folder above");
+}
+
+// ---- the access rights of Windows ----------------------------------------------------------------------------------------
+
+/// The two refusals of the access rights, with their sentences.
+const REFUSALS: [(Verdict, UnusableReason, &str); 2] = [
+    (Verdict::WritableByOthers, UnusableReason::WritableByOthers, "writable by other accounts of this computer"),
+    (Verdict::Unreadable, UnusableReason::RightsUnreadable, "its access rights cannot be read"),
+];
+
+#[test]
+fn on_windows_the_file_its_folder_and_every_folder_above_are_judged() {
+    let base = || World::new(Os::Windows).var("PATH", r"C:\a\b\bin").exe(r"C:\a\b\bin\kubectl.exe");
+    let places = [
+        (r"C:\a\b\bin\kubectl.exe", Role::File),
+        (r"C:\a\b\bin", Role::Folder),
+        (r"C:\a\b", Role::Above),
+        (r"C:\a", Role::Above),
+        (r"C:\", Role::Above),
+    ];
+    let answer = found(base().detect(&toy(), None));
+    for (place, role) in places {
+        for (verdict, want, sentence) in REFUSALS {
+            let world = base().rights(place, role, verdict);
+            let (path, reason) = unusable(world.detect(&toy(), None));
+            assert_eq!((path.as_str(), reason), (r"C:\a\b\bin\kubectl.exe", want), "{place}");
+            assert_eq!(reason.to_string(), sentence);
+            // The path the person set is held to the same rule, and so is a look right before a run.
+            assert_eq!(unusable(world.detect(&toy(), Some(r"C:\a\b\bin\kubectl.exe"))).1, want, "{place}");
+            assert!(!world.recheck(&answer), "{place}: the rights changed after the detection");
+        }
+    }
+    assert!(base().recheck(&answer));
+
+    // Each place is asked about in its own role only: what is refused for a folder of programs is fine above one.
+    let world = base().rights(r"C:\", Role::Folder, Verdict::WritableByOthers).rights(r"C:\a", Role::File, Verdict::Unreadable);
+    assert!(matches!(world.detect(&toy(), None), Detection::Found(_)));
+
+    // A safe place later on the PATH wins over a refused one.
+    let world = World::new(Os::Windows)
+        .var("PATH", r"C:\Tools;C:\Safe")
+        .exe(r"C:\Tools\kubectl.exe")
+        .exe(r"C:\Safe\kubectl.exe")
+        .rights(r"C:\Tools", Role::Folder, Verdict::WritableByOthers);
+    assert_eq!(found(world.detect(&toy(), None)).path, r"C:\Safe\kubectl.exe");
+}
+
+#[test]
+fn the_python_behind_the_azure_cli_is_judged_like_the_batch_file() {
+    let base = || {
+        World::new(Os::Windows)
+            .var("PATH", r"C:\sdk\CLI2\wbin")
+            .exe(r"C:\sdk\CLI2\wbin\az.cmd")
+            .exe(r"C:\sdk\CLI2\python.exe")
+    };
+    let answer = found(base().detect(&azure::SPEC, None));
+    for (place, role) in [
+        (r"C:\sdk\CLI2\wbin\az.cmd", Role::File),
+        (r"C:\sdk\CLI2\wbin", Role::Folder),
+        (r"C:\sdk\CLI2\python.exe", Role::File),
+        (r"C:\sdk\CLI2", Role::Folder),
+        (r"C:\sdk", Role::Above),
+    ] {
+        for (verdict, want, _) in REFUSALS {
+            let world = base().rights(place, role, verdict);
+            assert_eq!(unusable(world.detect(&azure::SPEC, None)).1, want, "{place}");
+            assert!(!world.recheck(&answer), "{place}");
+        }
+    }
+}
+
+#[test]
+fn a_folder_that_others_can_change_is_none_to_look_programs_up_in() {
+    let world = World::new(Os::Windows)
+        .rights(r"C:\open", Role::Folder, Verdict::WritableByOthers)
+        .rights(r"C:\dark", Role::Folder, Verdict::Unreadable)
+        .rights(r"C:\moved", Role::Above, Verdict::WritableByOthers);
+    let others = |dir: &str| world.with_facts(|facts| others_can_add(facts, dir));
+    assert!(others(r"C:\open") && others(r"C:\dark") && others(r"C:\moved\bin"));
+    assert!(!others(r"C:\safe\bin") && !others(r"C:\moved"));
 }

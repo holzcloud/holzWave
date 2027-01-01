@@ -42,6 +42,7 @@ use holzwave_core::integrate::run::{
 };
 use holzwave_core::integrate::{azure, gam, IntegrationSpec, ToolId, VersionProbe};
 use holzwave_core::platform::{Os, ProgramCheck};
+use holzwave_core::winacl;
 
 /// A scratch directory that is removed when the test ends, even when it fails.
 struct Scratch(PathBuf);
@@ -147,6 +148,7 @@ fn detect_in(
         home: Some(home.as_str()),
         login_path: &login,
         mode_of: &mode,
+        rights: &winacl::look,
     };
     let found = detect(spec, &facts, override_path);
     (found, looked.get())

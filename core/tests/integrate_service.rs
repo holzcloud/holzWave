@@ -23,6 +23,7 @@ use holzwave_core::integrate::service::{FaultCode, HostFacts, IntegrationService
 use holzwave_core::integrate::view::ViewModel;
 use holzwave_core::integrate::ToolId;
 use holzwave_core::secrets::MemoryStore;
+use holzwave_core::winacl::{Role, Verdict};
 
 use common::scratch_dir;
 use fake_cli::FakeCli;
@@ -1372,4 +1373,106 @@ fn a_switch_of_the_current_context_is_not_named_from_before() {
     service.run_view("kube", "contexts", Some(9), &args(&[])).expect("a read");
     let card = service.prepare("kube", "delete_pod", Some(3), &args(&[("pod", "api-0")])).expect("a card");
     assert!(card.argv.contains(&"--context=kind-test".to_owned()), "{:?}", card.argv);
+}
+
+// ---- the access rights of Windows ----------------------------------------------------------------------------------
+
+/// What the access rights of the played Windows say, by path, and every question that was asked about them.
+#[derive(Default)]
+struct Rights {
+    refused: std::sync::Mutex<BTreeMap<String, Verdict>>,
+    asked: std::sync::Mutex<Vec<(String, Role)>>,
+}
+
+impl Rights {
+    fn set(&self, path: &str, verdict: Verdict) {
+        self.refused.lock().unwrap().insert(path.to_owned(), verdict);
+    }
+
+    fn asked(&self) -> Vec<(String, Role)> {
+        std::mem::take(&mut *self.asked.lock().unwrap())
+    }
+}
+
+/// A Windows machine whose `kubectl.exe` is `fake`, with the folders `path` on its `PATH`.
+fn windows_service(rig: &Rig, fake: &FakeCli, path: &str, rights: &Arc<Rights>) -> IntegrationService {
+    let (file, rights) = (fake.path(), Arc::clone(rights));
+    let facts = rig
+        .facts()
+        .as_windows_for_tests(path, move |path| (path == r"C:\k\bin\kubectl.exe").then(|| file.clone()))
+        .with_rights(move |path, role| {
+            rights.asked.lock().unwrap().push((path.to_owned(), role));
+            rights.refused.lock().unwrap().get(path).copied().unwrap_or(Verdict::Fine)
+        });
+    IntegrationService::new(&rig.data, rig.store.clone(), facts, &[])
+}
+
+#[test]
+fn rights_that_changed_after_the_detection_stop_the_next_run() {
+    for (verdict, sentence) in [
+        (Verdict::WritableByOthers, "kubectl.exe cannot be used: writable by other accounts of this computer."),
+        (Verdict::Unreadable, "kubectl.exe cannot be used: its access rights cannot be read."),
+    ] {
+        for place in [r"C:\k\bin\kubectl.exe", r"C:\k\bin", r"C:\k", r"C:\"] {
+            let rig = Rig::new();
+            let fake = counted(FakeCli::new(&rig.bin, "kubectl"));
+            let rights = Arc::new(Rights::default());
+            let service = windows_service(&rig, &fake, r"C:\k\bin", &rights);
+            let kube = service.tools().into_iter().find(|tool| tool.id == ToolId::Kube).expect("a Kubernetes entry");
+            assert_eq!(kube.state, ToolState::Found);
+            let before = runs(&fake);
+            assert_eq!(before, 1, "the version was asked for");
+
+            rights.set(place, verdict);
+            let fault = service.run_view("kube", "contexts", None, &args(&[])).expect_err("the tool is refused");
+            assert_eq!((fault.code, fault.text.as_str()), (FaultCode::Missing, sentence), "{place}");
+            let fault = service.set_binary("kube", r"C:\k\bin\kubectl.exe").expect_err("nor as the path the person set");
+            assert_eq!((fault.code, fault.text.as_str()), (FaultCode::Refused, sentence), "{place}");
+            assert_eq!(runs(&fake), before, "{place}: nothing was started");
+        }
+    }
+}
+
+#[test]
+fn each_place_is_read_once_per_look_and_again_at_the_next_one() {
+    let rig = Rig::new();
+    let fake = FakeCli::new(&rig.bin, "kubectl");
+    let rights = Arc::new(Rights::default());
+    let service = windows_service(&rig, &fake, r"C:\k\bin;C:\k\two;C:\k\three", &rights);
+    service.select("kube", Some(1), &selecting("dev", "default")).expect("a selection");
+    service.tools();
+    rights.asked();
+    service.launch("kube", "logs", Some(1), 2, &args(&[("pod", "api-0")])).expect("a launch");
+    let place = |path: &str, role: Role| (path.to_owned(), role);
+    let want = [
+        // The look at the program before it starts.
+        place(r"C:\k\bin\kubectl.exe", Role::File),
+        place(r"C:\k\bin", Role::Folder),
+        place(r"C:\k", Role::Above),
+        place(r"C:\", Role::Above),
+        // The folders of the `PATH` it gets: the ones above them are the same and are read once.
+        place(r"C:\k\bin", Role::Folder),
+        place(r"C:\k", Role::Above),
+        place(r"C:\", Role::Above),
+        place(r"C:\k\two", Role::Folder),
+        place(r"C:\k\three", Role::Folder),
+    ];
+    assert_eq!(rights.asked(), want);
+}
+
+#[test]
+fn a_folder_that_other_accounts_can_change_is_not_in_the_path_of_a_tool_on_windows() {
+    let rig = Rig::new();
+    let fake = FakeCli::new(&rig.bin, "kubectl");
+    let rights = Arc::new(Rights::default());
+    rights.set(r"C:\open", Verdict::WritableByOthers);
+    rights.set(r"D:\dark", Verdict::Unreadable);
+    let path = r"C:\safe;C:\open;C:\open\bin;D:\dark;C:\k\bin;C:\safe\bin";
+    let service = windows_service(&rig, &fake, path, &rights);
+    service.select("kube", Some(1), &selecting("dev", "default")).expect("a selection");
+    let launch = service
+        .launch("kube", "logs", Some(1), 2, &args(&[("pod", "api-0")]))
+        .expect("a launch");
+    let path = launch.env.iter().find(|(name, _)| name == "PATH").map(|(_, value)| value.as_str());
+    assert_eq!(path, Some(r"C:\k\bin;C:\safe;C:\safe\bin"));
 }

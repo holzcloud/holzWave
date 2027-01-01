@@ -96,6 +96,7 @@ pub mod whats_new;
 pub mod widgets;
 pub mod window_frame;
 pub mod wire;
+pub mod winacl;
 pub mod winshell;
 pub mod wshinstall;
 

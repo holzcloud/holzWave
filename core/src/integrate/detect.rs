@@ -19,6 +19,7 @@ use std::time::Duration;
 use super::IntegrationSpec;
 use crate::platform::{self, Os, ProgramCheck};
 use crate::safetext;
+use crate::winacl::{Role, Verdict};
 
 /// The most characters of a version that are kept.
 const VERSION_MAX_CHARS: usize = 64;
@@ -67,6 +68,9 @@ pub struct Facts<'a> {
     /// The Unix mode bits of a path (as `stat` gives them, file type bits allowed), or `None` where they are not known;
     /// always `None` for Windows. Used for the file and for its directory, see [`UnusableReason::WritableByEveryone`].
     pub mode_of: &'a dyn Fn(&str) -> Option<u32>,
+    /// Whether the owner and the access list of a path leave it to the trusted accounts, for what it is to the program
+    /// (see [`crate::winacl`]). Asked on Windows only, where it takes the place of the mode bits.
+    pub rights: &'a dyn Fn(&str, Role) -> Verdict,
 }
 
 impl fmt::Debug for Facts<'_> {
@@ -141,6 +145,10 @@ pub enum UnusableReason {
     /// replace the program that will run with the person's credentials. Group-writable stays allowed, because the
     /// directories of Homebrew and of a shared workstation's tool account are.
     WritableByEveryone,
+    /// On Windows, another account can change the file, its directory or exchange a directory above it.
+    WritableByOthers,
+    /// On Windows, the owner or the access list of one of these could not be read or understood.
+    RightsUnreadable,
     /// A batch file whose program (see [`super::BatchWrapper`]) is not where the installers put it. It is never run
     /// through the command interpreter instead.
     NoBundledProgram,
@@ -156,6 +164,8 @@ impl UnusableReason {
             Self::NotAFile => "not a file",
             Self::NotExecutable => "not executable",
             Self::WritableByEveryone => "writable by everyone",
+            Self::WritableByOthers => "writable by other accounts of this computer",
+            Self::RightsUnreadable => "its access rights cannot be read",
             Self::NoBundledProgram => "its own Python was not found beside it",
         }
     }
@@ -370,8 +380,8 @@ fn pathext(env: &dyn Fn(&str) -> Option<String>) -> String {
     if kept.is_empty() { PATHEXT_PROGRAMS.join(";") } else { kept.join(";") }
 }
 
-/// Whether the file at `path` can be the tool: absolute (and on Windows not a network or device path) and `check` finds
-/// it usable.
+/// Whether the file at `path` can be the tool: absolute (and on Windows not a network or device path), `check` finds it
+/// usable, and no one else can put another file in its place.
 fn vet(facts: &Facts<'_>, path: &str) -> Result<(), UnusableReason> {
     if facts.os == Os::Windows && (path.starts_with(r"\\") || path.starts_with("//")) {
         return Err(UnusableReason::NetworkPath);
@@ -380,6 +390,7 @@ fn vet(facts: &Facts<'_>, path: &str) -> Result<(), UnusableReason> {
         return Err(UnusableReason::NotAbsolute);
     }
     match (facts.check)(path) {
+        ProgramCheck::Usable if facts.os == Os::Windows => only_trusted(facts, path),
         ProgramCheck::Usable if writable_by_everyone(facts, path) => Err(UnusableReason::WritableByEveryone),
         ProgramCheck::Usable => Ok(()),
         ProgramCheck::Missing => Err(UnusableReason::Missing),
@@ -400,9 +411,34 @@ fn writable_by_everyone(facts: &Facts<'_>, path: &str) -> bool {
     file || replaceable(facts, &dir) || replaceable_above(facts, &dir)
 }
 
-/// Whether anyone can add a file to `dir`, sticky or not, or move `dir` away from a directory above it. Such a
-/// directory is not one to look programs up in.
+/// The rule of Windows: the access rights of the file, of its directory and of every one above leave it to the trusted
+/// accounts to exchange the program. Rights that cannot be read are a refusal.
+fn only_trusted(facts: &Facts<'_>, path: &str) -> Result<(), UnusableReason> {
+    acceptable((facts.rights)(path, Role::File))?;
+    only_trusted_dir(facts, &parent_dir(facts.os, path))
+}
+
+/// [`only_trusted`] for a directory that holds programs and the ones above it.
+fn only_trusted_dir(facts: &Facts<'_>, dir: &str) -> Result<(), UnusableReason> {
+    acceptable((facts.rights)(dir, Role::Folder))?;
+    dirs_above(facts.os, dir).try_for_each(|above| acceptable((facts.rights)(&above, Role::Above)))
+}
+
+fn acceptable(verdict: Verdict) -> Result<(), UnusableReason> {
+    match verdict {
+        Verdict::Fine => Ok(()),
+        Verdict::WritableByOthers => Err(UnusableReason::WritableByOthers),
+        Verdict::Unreadable => Err(UnusableReason::RightsUnreadable),
+    }
+}
+
+/// Whether anyone can add a file to `dir`, sticky or not, or move `dir` away from a directory above it; on Windows,
+/// whether its access rights leave that to another account or cannot be read. Such a directory is not one to look
+/// programs up in.
 pub fn others_can_add(facts: &Facts<'_>, dir: &str) -> bool {
+    if facts.os == Os::Windows {
+        return only_trusted_dir(facts, dir).is_err();
+    }
     (facts.mode_of)(dir).is_some_and(|mode| mode & OTHERS_WRITE != 0) || replaceable_above(facts, dir)
 }
 
@@ -411,17 +447,13 @@ fn replaceable(facts: &Facts<'_>, dir: &str) -> bool {
 }
 
 fn replaceable_above(facts: &Facts<'_>, dir: &str) -> bool {
-    let mut at = dir.to_string();
-    loop {
-        let up = parent_dir(facts.os, &at);
-        if up.is_empty() || up == at {
-            return false;
-        }
-        if replaceable(facts, &up) {
-            return true;
-        }
-        at = up;
-    }
+    dirs_above(facts.os, dir).any(|above| replaceable(facts, &above))
+}
+
+/// The directories above `dir`, the nearest first and the root last.
+fn dirs_above(os: Os, dir: &str) -> impl Iterator<Item = String> {
+    let up = move |at: &String| Some(parent_dir(os, at)).filter(|up| !up.is_empty() && up != at);
+    std::iter::successors(up(&dir.to_string()), up)
 }
 
 /// The directory of an absolute `path` (the whole text up to its last separator; the root itself for a file at the root).
