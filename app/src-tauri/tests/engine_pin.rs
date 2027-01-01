@@ -1,14 +1,16 @@
 // SPDX-FileCopyrightText: 2026 holzcloud.ch
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! One engine, one Zig and one Rust, named the same in every place that names them. `packaging/engine/pin.txt` is the source:
+//! One engine, one Zig, one Rust and one Node, named the same in every place that names them. `packaging/engine/pin.txt` is the source:
 //! the version, tag, commit, optimize mode, files and SHA-256 values of the terminal engine release and the Zig version that
 //! builds it. The Dockerfile, the container and release scripts, the release workflow, the Flatpak manifest, `docs/building.md`
 //! and the third-party notices each repeat some of it, and a change in one place that misses another fails here with both
 //! places and both values in the message. The files are read as text; nothing is built and no network is used.
 //!
 //! The Rust version has no pin file: the two Linux container paths and the release workflow set it, and the Flatpak brings the
-//! same compiler as archives, so those places are compared with each other.
+//! same compiler as archives, so those places are compared with each other. Node has none either: the server image, the two
+//! Linux package and Flatpak scripts and the workflows that build or check the page are compared with each other. The Node of
+//! the Flatpak manifest is the SDK extension of Flathub, which names a major version only.
 
 const PIN: &str = include_str!("../../../packaging/engine/pin.txt");
 const ZIG_PIN: &str = include_str!("../../../packaging/engine/zig-pin.txt");
@@ -21,6 +23,8 @@ const CHECKS: &str = include_str!("../../../.github/workflows/checks.yml");
 const ENV_PS1: &str = include_str!("../../../scripts/env.ps1");
 const ANDROID_ENV: &str = include_str!("../../../scripts/android-env.sh");
 const INSTALL_ZIG: &str = include_str!("../../../scripts/install-zig.sh");
+const LINUX_BUNDLE: &str = include_str!("../../../scripts/linux-container-bundle.sh");
+const FLATPAK_BUILD: &str = include_str!("../../../scripts/build-flatpak.sh");
 const WINDOWS_CROSS: &str = include_str!("../../../scripts/release-windows-cross.sh");
 const WORKSPACE: &str = include_str!("../../../Cargo.toml");
 const CARGO_CONFIG: &str = include_str!("../../../.cargo/config.toml");
@@ -191,6 +195,32 @@ fn the_rust_of_the_container_the_release_workflow_and_the_flatpak_is_one_version
     assert!(BUILDING.contains(&rust) || include_str!("../../../docs/flatpak.md").contains(&format!("Rust {rust}")), "no document names Rust {rust}");
 }
 
+/// The places that name the Node version as a plain x.y.z. The Dockerfile names it inside the tag of its image.
+fn node_places() -> Vec<Place> {
+    vec![
+        Place { name: "scripts/build-flatpak.sh (NODE_VERSION)", text: FLATPAK_BUILD, marker: "\nNODE_VERSION=" },
+        Place { name: ".github/workflows/release.yml (NODE_VERSION)", text: RELEASE, marker: "\n  NODE_VERSION: " },
+        Place { name: ".github/workflows/windows-engine.yml (NODE_VERSION)", text: WINDOWS_ENGINE, marker: "\n  NODE_VERSION: " },
+        Place { name: ".github/workflows/checks.yml (the Node of the page job)", text: CHECKS, marker: "node-version: " },
+    ]
+}
+
+#[test]
+fn the_node_of_the_server_image_the_linux_scripts_and_the_workflows_is_one_version() {
+    let node = after(LINUX_BUNDLE, "\nNODE_VERSION=").expect("NODE_VERSION in scripts/linux-container-bundle.sh");
+    assert!(node.split('.').count() == 3 && node.split('.').all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit())), "{node}");
+    let mut found = disagreements("the Node version", "scripts/linux-container-bundle.sh (NODE_VERSION)", &node, &node_places());
+    // The page stage of the server image: `node:<version>-<variant>@sha256:<digest>`.
+    let image = after(DOCKERFILE, "\nFROM node:").expect("the Node image of the page stage in packaging/docker/Dockerfile");
+    let tag = image.split_once('-').map_or(image.as_str(), |(version, _)| version);
+    if tag != node {
+        found.push(format!("the Node version: scripts/linux-container-bundle.sh (NODE_VERSION) says {node}, the FROM line of packaging/docker/Dockerfile says {tag}"));
+    }
+    assert!(found.is_empty(), "{found:#?}");
+    assert!(image.contains("@sha256:"), "the Node image of the Dockerfile is not pinned by digest: {image}");
+    assert!(BUILDING.contains(&format!("Node {node}")), "docs/building.md does not name Node {node}");
+}
+
 /// The SHA-256 that `packaging/engine/zig-pin.txt` pins for the Zig archive of one machine (a key of ziglang.org's index).
 fn zig_sha(key: &str) -> String {
     ZIG_PIN
@@ -286,7 +316,7 @@ fn a_changed_version_in_one_place_is_reported_with_both_places_and_both_values()
     for place in zig_places() {
         assert!(after(place.text, place.marker).is_some(), "{} is not read by its marker", place.name);
     }
-    for place in rust_places() {
+    for place in rust_places().into_iter().chain(node_places()) {
         assert!(after(place.text, place.marker).is_some(), "{} is not read by its marker", place.name);
     }
 }

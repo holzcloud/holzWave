@@ -25,7 +25,7 @@
 #
 # The container is `ubuntu:26.04`, which is arm64 on an Apple Silicon Mac: a proxy for x86_64 (the same kernel API
 # and the same code paths, not the same CPU). The first run builds the image `holzwave-linux-test` (build tools,
-# GTK and WebKitGTK headers, Rust 1.100.1 and Zig 0.17.1); an image that holds another Rust or Zig is built again.
+# GTK and WebKitGTK headers, Rust 1.101.0 and Zig 0.17.1); an image that holds another Rust or Zig is built again.
 # `image` only makes sure the image exists and runs no test: scripts/linux-container-bundle.sh builds on it. Named volumes keep the cargo registry, the git checkouts and the target directory between runs, so
 # a second run does not start from nothing: `docker volume rm holzwave-linux-target` forgets the build cache.
 #
@@ -46,8 +46,8 @@
 ZIG_VERSION=0.17.1
 # The Rust of the releases (RUST_VERSION in .github/workflows/release.yml), and the rustup that installs it (RUSTUP_VERSION in
 # packaging/docker/Dockerfile; a test compares the two).
-RUST_VERSION=1.100.1
-RUSTUP_VERSION=1.29.3
+RUST_VERSION=1.101.0
+RUSTUP_VERSION=1.29.4
 BASE_IMAGE=ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
 
 # HOLZWAVE_LINUX_ARCH=amd64 runs everything as linux/amd64 (on an Apple Silicon Mac Docker Desktop emulates it, with

@@ -73,10 +73,10 @@ jobs:
         with:
           persist-credentials: false
       - name: Install the Rust toolchain
-        run: rustup toolchain install 1.100.1 --profile minimal
+        run: rustup toolchain install 1.101.0 --profile minimal
       # Without the default features nothing builds libghostty, so no Zig is needed.
       - name: Run the project policy tests
-        run: cargo +1.100.1 test --locked -p holzwave-core --no-default-features --test project_policy
+        run: cargo +1.101.0 test --locked -p holzwave-core --no-default-features --test project_policy
 
   page:
     name: Page build and unit tests
@@ -88,7 +88,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 26
+          node-version: 26.15.1
           package-manager-cache: false
       - name: Install the packages from the lock file, without install scripts
         run: npm --prefix app ci --ignore-scripts

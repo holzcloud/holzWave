@@ -102,14 +102,14 @@ modules:
         sha256: a1546d5646eb184437918d6635ca6b762a0e889eac09cef720ee7a1ed3fe7795
         only-arches: [aarch64]
 
-  # Rust exactly 1.100.1, which the binding of the terminal engine needs: the Rust SDK extension of Flathub (rust-stable on
+  # Rust exactly 1.101.0, the compiler of the release builds: the Rust SDK extension of Flathub (rust-stable on
   # org.freedesktop 26.08) ships 1.98.0, and its update to 1.100.1 was an open pull request when this was written (checked
   # 2026-12-17), so the manifest brings its own compiler and puts it first on PATH for the holzwave module, which refuses to
   # build with another version. A build tool only: nothing of it stays in the app. One archive per architecture, from
   # static.rust-lang.org. Each archive was checked against its upstream signature (the Rust release signing key, fingerprint
   # 108F 6620 5EAE B0AA A8DD 5E1C 85AB 96E6 FA1B E5FE, which the Rust infrastructure repository and keys.openpgp.org both name)
   # before its sha256 was written here, and the sha256 is the one that the release publishes next to it. There is no unsigned
-  # fallback. When the extension ships 1.100 or later, this module and the PATH line of the holzwave module can go.
+  # fallback. When the extension ships 1.101 or later, this module and the PATH line of the holzwave module can go.
   - name: rust
     buildsystem: simple
     build-commands:
@@ -118,12 +118,12 @@ modules:
       - /opt/rust
     sources:
       - type: archive
-        url: https://static.rust-lang.org/dist/rust-1.100.1-x86_64-unknown-linux-gnu.tar.xz
-        sha256: cf0d1dc00dbccc0bc63ec0bdb3da8bafe3e969cb3fbfa36dc5e6205467a50fea
+        url: https://static.rust-lang.org/dist/rust-1.101.0-x86_64-unknown-linux-gnu.tar.xz
+        sha256: 1ca5a637c974ee38f38baf6d2bc697d87dc9c221579982d00b44a179f67a8858
         only-arches: [x86_64]
       - type: archive
-        url: https://static.rust-lang.org/dist/rust-1.100.1-aarch64-unknown-linux-gnu.tar.xz
-        sha256: 480fe52727ce7372f0b2597c24e462bb3f25d1dc534a05c3e003cf7254e69153
+        url: https://static.rust-lang.org/dist/rust-1.101.0-aarch64-unknown-linux-gnu.tar.xz
+        sha256: e220bb96590b2916669dc431dda267366907fdedfc5a9e6877cf47cb70e93d17
         only-arches: [aarch64]
 
   # holzWave itself, inside the SDK: a binary built outside the runtime could be ABI-incompatible with it. The build step has
@@ -186,7 +186,7 @@ modules:
       - generated/cargo-sources.json
       - generated/node-sources.json
     build-commands:
-      - test "$(rustc --version | cut -d' ' -f2)" = 1.100.1
+      - test "$(rustc --version | cut -d' ' -f2)" = 1.101.0
       - sh scripts/engine.sh build
       - test "$(sh scripts/engine.sh path)" = "$GHOSTTY_DIR"
       - npm --prefix app ci --offline --ignore-scripts --no-audit --no-fund

@@ -193,8 +193,8 @@ sudo powermetrics --samplers tasks --show-process-energy -i 5000 -n 6
 The web build ([server.md](server.md)) is one image built from `packaging/docker/Dockerfile` in three stages: the page with
 Node, the binaries with Zig and Rust, and a slim Debian runtime. Its builder stage builds the engine with `scripts/engine.sh`
 from archives that are checked again on every image build. Everything it fetches is pinned: the base images by tag and
-digest (Node 26.15.0 for the page, Debian trixie for the build and the runtime), Zig by the build argument `ZIG_VERSION` (0.17.1,
-with the checksum of `packaging/engine/zig-pin.txt` verified before unpacking), rustup 1.29.3 with Rust 1.100.1, and the page's
+digest (Node 26.15.1 for the page, Debian trixie for the build and the runtime), Zig by the build argument `ZIG_VERSION` (0.17.1,
+with the checksum of `packaging/engine/zig-pin.txt` verified before unpacking), rustup 1.29.4 with Rust 1.101.0, and the page's
 packages with `npm ci --ignore-scripts`. From the repository root:
 
 ```sh
