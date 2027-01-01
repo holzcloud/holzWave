@@ -347,6 +347,35 @@ fn selection_fields_belong_to_the_tool() {
     refused(&one(&[("isolated", json!(0))]));
 }
 
+/// Names a shell expands or runs by itself (prompts, mail texts, the commands and code folders it looks up), and the
+/// folders PowerShell loads modules from.
+const SHELL_EXPANDED: &[&str] = &[
+    "PS0",
+    "PS1",
+    "PS2",
+    "PS3",
+    "PS4",
+    "PROMPT",
+    "PROMPT2",
+    "PROMPT3",
+    "PROMPT4",
+    "RPROMPT",
+    "RPS1",
+    "RPROMPT2",
+    "RPS2",
+    "SPROMPT",
+    "PROMPT_EOL_MARK",
+    "MAIL",
+    "MAILPATH",
+    "FCEDIT",
+    "NULLCMD",
+    "READNULLCMD",
+    "INPUTRC",
+    "BASH_LOADABLES_PATH",
+    "FPATH",
+    "PSMODULEPATH",
+];
+
 /// The names of the plan's rule, every one of them refused in a synced profile.
 const DENIED: &[&str] = &[
     "HOLZWAVE_X",
@@ -400,7 +429,57 @@ const DENIED: &[&str] = &[
     "JAVA_TOOL_OPTIONS",
     "JDK_JAVA_OPTIONS",
     "_JAVA_OPTIONS",
+    "PS0",
+    "PS1",
+    "PS2",
+    "PS3",
+    "PS4",
+    "PROMPT",
+    "PROMPT2",
+    "PROMPT3",
+    "PROMPT4",
+    "RPROMPT",
+    "RPS1",
+    "RPROMPT2",
+    "RPS2",
+    "SPROMPT",
+    "PROMPT_EOL_MARK",
+    "MAIL",
+    "MAILPATH",
+    "FCEDIT",
+    "NULLCMD",
+    "READNULLCMD",
+    "INPUTRC",
+    "BASH_LOADABLES_PATH",
+    "FPATH",
+    "PSMODULEPATH",
 ];
+
+#[test]
+fn the_variables_a_shell_expands_by_itself_are_refused_in_any_case() {
+    for name in SHELL_EXPANDED {
+        assert!(PROGRAM_NAMES.contains(name), "{name} is not in the list of refused names");
+        let note = refused(&one(&[("env", json!({ *name: "x" }))]));
+        assert_eq!(note, format!("profile p: env {name} is not allowed"), "{name}");
+        let note = refused(&one(&[("secret_env", json!([name]))]));
+        assert_eq!(note, format!("profile p: secret_env {name} is not allowed"), "{name}");
+        // A spelling in lower or mixed case is not a variable name of a profile, so it is refused and not echoed.
+        let lower = name.to_ascii_lowercase();
+        let mixed = format!("{}{}", &name[..1], &lower[1..]);
+        for other in [lower, mixed] {
+            let note = refused(&one(&[("env", json!({ other.clone(): "x" }))]));
+            assert_eq!(note, "profile p: an env name is not allowed", "{other}");
+            assert_eq!(refused(&one(&[("secret_env", json!([other]))])), "profile p: an env name is not allowed");
+        }
+    }
+    // An octal spelling of a substitution passes a look at the value, so the name is what refuses it.
+    let note = refused(&one(&[("env", json!({ "PS0": "\\044(touch x)" }))]));
+    assert_eq!(note, "profile p: env PS0 is not allowed");
+    // The person's own prompt still reaches the shell.
+    for os in [Os::Macos, Os::Linux, Os::Windows] {
+        assert!(!EnvPolicy::is_denied("PS1", os) && !EnvPolicy::is_denied("PROMPT", os));
+    }
+}
 
 #[test]
 fn environment_names_are_validated_for_every_platform() {

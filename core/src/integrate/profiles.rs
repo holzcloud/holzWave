@@ -67,10 +67,13 @@ pub const MAX_SECRET: usize = 1024;
 /// runs a command, the shell reads the file `ZDOTDIR` names, `AZURE_EXTENSION_DIR` is Python code the Azure tool
 /// imports, `SSLKEYLOGFILE` writes the keys of every connection to a file, `ComSpec`, `SystemRoot` and `PATHEXT` steer
 /// what a Windows batch file starts, `KUBERC` and the AWS files can name commands, the Perl, Ruby and Java options load
-/// code into every such program of a shell pane) or that switch the check of a TLS certificate off. They are refused in the values and the
+/// code into every such program of a shell pane) or that switch the check of a TLS certificate off. A shell also expands
+/// its prompts and mail texts and runs what they hold, and runs the commands and code folders that `NULLCMD`, `FPATH`
+/// and their like name; an octal spelling of a substitution passes a check of the value, so the names are refused.
+/// PowerShell loads modules from the folders of `PSMODULEPATH`. They are refused in the values and the
 /// secret names of a synced profile only: the runner's own deny rule ([`EnvPolicy::is_denied`]) leaves them alone, so
 /// the person's own `EDITOR` or `HOME` still reaches the child from the inherited environment.
-pub const PROGRAM_NAMES: [&str; 36] = [
+pub const PROGRAM_NAMES: [&str; 60] = [
     "BROWSER",
     "EDITOR",
     "VISUAL",
@@ -107,6 +110,30 @@ pub const PROGRAM_NAMES: [&str; 36] = [
     "JAVA_TOOL_OPTIONS",
     "JDK_JAVA_OPTIONS",
     "_JAVA_OPTIONS",
+    "PS0",
+    "PS1",
+    "PS2",
+    "PS3",
+    "PS4",
+    "PROMPT",
+    "PROMPT2",
+    "PROMPT3",
+    "PROMPT4",
+    "RPROMPT",
+    "RPS1",
+    "RPROMPT2",
+    "RPS2",
+    "SPROMPT",
+    "PROMPT_EOL_MARK",
+    "MAIL",
+    "MAILPATH",
+    "FCEDIT",
+    "NULLCMD",
+    "READNULLCMD",
+    "INPUTRC",
+    "BASH_LOADABLES_PATH",
+    "FPATH",
+    "PSMODULEPATH",
 ];
 
 /// The names the app sets itself from its own state (the isolation of a pane, the pinned selection). The runner refuses
