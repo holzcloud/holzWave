@@ -1304,7 +1304,7 @@ mod tests {
         type Removal = fn(&Connections, Profile);
         let removals: [(&str, Removal); 5] = [
             ("clear", |c, p| drop(c.save(p, SecretChange::Clear).unwrap())),
-            ("delete", |c, p| drop(c.delete(&p.id).unwrap())),
+            ("delete", |c, p| assert!(!c.delete(&p.id).unwrap().secret_left)),
             ("forget", |c, p| c.forget_secrets(&[p.id])),
             ("agent", |c, mut p| {
                 p.auth = Auth::Agent;
