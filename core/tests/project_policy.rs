@@ -295,9 +295,9 @@ const WORKSPACE_ALLOWLIST: &[(&str, &[Dependency])] = &[
             ),
             (
                 "openidconnect",
-                "the OIDC client: discovery, code flow with PKCE, ID token and key set checks (auth/oidc.rs); its `rsa` \
-                 dependency is the second generation of the RustCrypto stack beside the one the SSH client pulls, documented \
-                 here because the lock now holds both; default features off, the exchange runs through auth/oidc_http.rs",
+                "the OIDC client: discovery, code flow with PKCE, ID token and key set checks (auth/oidc.rs); it shares \
+                 `rsa` and the rest of the RustCrypto stack with the SSH client; default features off, the exchange runs \
+                 through auth/oidc_http.rs",
             ),
             (
                 "rcgen",

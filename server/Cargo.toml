@@ -57,7 +57,7 @@ rcgen = { version = "=0.14.12", default-features = false, features = ["ring", "p
 # goes through an adapter over the reqwest of the core's spelling (ring provider, platform verifier).
 # `conditional-ui` is the library's name for the discoverable (username-less) authentication calls.
 webauthn-rs = { version = "=0.6.3", features = ["conditional-ui"] }
-openidconnect = { version = "=4.1.0", default-features = false }
+openidconnect = { version = "=4.1.1", default-features = false }
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider", "stream", "system-proxy"] }
 totp-rs = { version = "=6.0.0", features = ["otpauth", "zeroize", "gen_secret"] }
 
@@ -72,7 +72,7 @@ subtle = "=2.6.1"
 base64 = "=0.23.1"
 rusqlite = { version = "0.44", features = ["bundled"] }
 time = { version = "=0.3.55", default-features = false, features = ["formatting", "std"] }
-rustix = { version = "=1.1.6", features = ["fs", "process", "thread", "net", "event", "system"] }
+rustix = { version = "=1.1.7", features = ["fs", "process", "thread", "net", "event", "system"] }
 
 [dev-dependencies]
 webauthn-authenticator-rs = { version = "=0.6.3", default-features = false, features = ["softpasskey"] }
