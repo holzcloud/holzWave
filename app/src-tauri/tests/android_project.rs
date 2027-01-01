@@ -17,6 +17,8 @@ use serde_json::Value;
 const TAURI_CONF: &str = include_str!("../tauri.conf.json");
 const ANDROID_CONF: &str = include_str!("../tauri.android.conf.json");
 const APP_GRADLE: &str = include_str!("../gen/android/app/build.gradle.kts");
+const ROOT_GRADLE: &str = include_str!("../gen/android/build.gradle.kts");
+const BUILD_SRC_GRADLE: &str = include_str!("../gen/android/buildSrc/build.gradle.kts");
 const MANIFEST: &str = include_str!("../gen/android/app/src/main/AndroidManifest.xml");
 const RUST_PLUGIN: &str = include_str!("../gen/android/buildSrc/src/main/java/ch/holzcloud/holzwave/kotlin/RustPlugin.kt");
 const MAIN_ACTIVITY: &str = include_str!("../gen/android/app/src/main/java/ch/holzcloud/holzwave/MainActivity.kt");
@@ -29,6 +31,10 @@ const PERMISSION_LIST: &str = include_str!("../android-permissions.txt");
 fn allowed_permissions() -> Vec<&'static str> {
     PERMISSION_LIST.lines().map(str::trim).filter(|line| !line.is_empty() && !line.starts_with('#')).collect()
 }
+
+/// The lowest Kotlin Gradle plugin the project accepts: older ones deserialize files of the build cache without checking them
+/// (GHSA-r937-wjx7-w2jp, CVE-2026-53914).
+const LOWEST_KOTLIN_PLUGIN: [u32; 3] = [2, 4, 20];
 
 /// The one ABI and the names it has in the other two places: the Gradle flavour and the Tauri target.
 const ABI: &str = "arm64-v8a";
@@ -360,6 +366,48 @@ fn build_type_problems(gradle: &str, manifest: &str) -> Vec<String> {
     problems
 }
 
+/// The version the first `org.jetbrains.kotlin:kotlin-gradle-plugin:<version>` of a Gradle file names, comments not read.
+fn kotlin_plugin_version(gradle: &str) -> Option<&str> {
+    const COORDINATE: &str = "org.jetbrains.kotlin:kotlin-gradle-plugin:";
+    gradle
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .find_map(|line| line.split_once(COORDINATE)?.1.split('"').next())
+}
+
+/// `major.minor.patch` as three numbers, or `None` for anything else (a range, a `+`, a suffix, a variable).
+fn plain_version(version: &str) -> Option<[u32; 3]> {
+    let mut parts = version.split('.').map(|part| part.parse().ok());
+    let numbers = [parts.next()??, parts.next()??, parts.next()??];
+    parts.next().is_none().then_some(numbers)
+}
+
+/// The root Gradle file names a Kotlin Gradle plugin that is a plain number of `LOWEST_KOTLIN_PLUGIN` or newer, and buildSrc
+/// names the same one: the class path of buildSrc is the parent of every build script, so what it resolves is what compiles.
+fn kotlin_plugin_problems(root: &str, build_src: &str) -> Vec<String> {
+    let mut problems = Vec::new();
+    let named = kotlin_plugin_version(root);
+    match named.map(|version| (version, plain_version(version))) {
+        None => problems.push("the root Gradle file does not name the Kotlin Gradle plugin".into()),
+        Some((version, None)) => {
+            problems.push(format!("the Kotlin Gradle plugin \"{version}\" is not a plain version number"));
+        }
+        Some((version, Some(numbers))) if numbers < LOWEST_KOTLIN_PLUGIN => {
+            let [major, minor, patch] = LOWEST_KOTLIN_PLUGIN;
+            problems.push(format!("the Kotlin Gradle plugin is {version}, below {major}.{minor}.{patch}"));
+        }
+        Some(_) => {}
+    }
+    match kotlin_plugin_version(build_src) {
+        None => problems.push("buildSrc does not name the Kotlin Gradle plugin: it would load an older one".into()),
+        Some(other) if named.is_some_and(|version| version != other) => {
+            problems.push(format!("buildSrc names the Kotlin Gradle plugin {other}, the root Gradle file another one"));
+        }
+        Some(_) => {}
+    }
+    problems
+}
+
 fn assert_none(what: &str, problems: Vec<String>) {
     assert!(problems.is_empty(), "{what}:\n  {}", problems.join("\n  "));
 }
@@ -514,6 +562,28 @@ fn build_type_check_fails_on_bad_input() {
     assert!(!build_type_problems(APP_GRADLE, &with_marker).is_empty(), "removing the verifier component's config must fail");
     let marker_and_own = with_marker.replace("<application", "<application android:networkSecurityConfig=\"@xml/network_security_config\"");
     assert!(!build_type_problems(APP_GRADLE, &marker_and_own).is_empty(), "the marker does not excuse an attribute that sets a config");
+}
+
+#[test]
+fn the_kotlin_gradle_plugin_is_a_fixed_one_and_the_same_in_both_gradle_files() {
+    assert_none("Kotlin Gradle plugin", kotlin_plugin_problems(ROOT_GRADLE, BUILD_SRC_GRADLE));
+}
+
+#[test]
+fn kotlin_plugin_check_fails_on_bad_input() {
+    let file = |version: &str| format!("    classpath(\"org.jetbrains.kotlin:kotlin-gradle-plugin:{version}\")");
+    let good = file("2.5.0");
+    assert!(kotlin_plugin_problems(&good, &good).is_empty());
+    assert!(kotlin_plugin_problems(&file("2.4.20"), &file("2.4.20")).is_empty());
+    for bad in ["2.4.19", "2.2.10", "1.9.24", "2.5", "2.5.0-RC1", "2.5.+", "$kotlinVersion"] {
+        let problems = kotlin_plugin_problems(&file(bad), &file(bad));
+        assert_eq!(problems.len(), 1, "{bad}: {problems:?}");
+    }
+    assert_eq!(kotlin_plugin_problems(&good, &file("2.4.20")).len(), 1, "two different versions");
+    assert_eq!(kotlin_plugin_problems(&good, "dependencies {}").len(), 1, "not named in buildSrc");
+    assert_eq!(kotlin_plugin_problems("dependencies {}", &good).len(), 1, "not named in the root file");
+    // A version in a comment is not the version of the build.
+    assert_eq!(kotlin_plugin_problems(&format!("// {good}\n{}", file("2.2.10")), &good).len(), 2);
 }
 
 #[test]
