@@ -356,7 +356,7 @@ Each view is a state of the same window. Overlays use the 24 px radius and the s
 | Device sign-in | ![](design/device-authorize.png) | the step in the app and the page `Authorize device` (6.35), with the states of the second screen (waiting, approved, denied, expired, too many, unreachable, a certificate that is not accepted, off on the server, a browser that could not be opened) and the three results of the page |
 | Device lists | ![](design/device-lists.png) | the group `Sessions and devices` of the Account dialog with the session and the device list under it, one revoke asked a second time (`Press again to revoke`), and the closing button `Close account`, the same group with no device and the sentence of the empty list, the list of devices of an administrator with the column `Owner`, and the group `Device access` with its two switches, one of them turned off by the configuration (6.35) |
 | Links | ![](design/links.png) | links in the output of a shell pane (6.31): two at rest with a dotted underline, one under the pointer with a solid underline and its target in the `LINK` segment of the status line, with the notice beside it that says why a click could not open it, one with the open gesture held in rose, one in text the program underlined itself, and an address with a scheme that is not allowed, which stays plain text |
-| Link dialog | ![](design/link-ask.png) | the question `Open this link?` (6.31) for a link whose text names one site and whose target is another: the text and the target in mono, `Cancel` focused, `Open` solid rose |
+| Link dialog | ![](design/link-ask.png) | the question `Open this link?` (6.31) for a link whose target looks like the site its text names and is another: the text, the target and the host in ASCII letters in mono, `Cancel` focused, `Open` solid rose |
 | What's new | ![](design/whats-new.png) | the window of 6.39 at the first start after an update: a dialog with a tab for each version this device has not seen, `0.0.2` chosen with the wash, a 2 px underline and the ring of the keyboard, the date, title and points of that version, `All versions` at the left and `Close`, solid rose, at the right |
 | Images | ![](design/images.png) | pictures in a shell pane (6.31): one in each of the three layers, a picture clipped at the edge of the pane body, a picture made of placeholder cells, and the cursor and a selection drawn over a picture |
 | Drag | ![](design/drag.png) | drop zones on the outer quarter of a pane, a tab drop zone, tear-off into a new window; a place that cannot take the dragged pane at the limits (a tab that holds 64 panes, a pane nested 32 splits deep) shows no zone, like any place that is no target, and a release there moves nothing |
@@ -415,7 +415,8 @@ and the path chip switches between local and an SSH host.
 **Links of a previewed document.** A link of a Markdown preview follows the rule of a link in a reply (6.12): an address with a
 query string or a user name is not a link, it is text followed by the address in brackets. A link opens by a click only, never
 by a middle click, and shows its address as its tooltip; in the desktop app the system browser opens it, in the browser build a
-new tab. When its visible text and its address say different things, the click asks first with the question of 6.31.
+new tab. When its visible text and its address say different things, or its host is not plain ASCII, the click asks first
+with the question of 6.31.
 
 ### 6.6 Mobile
 
@@ -838,7 +839,9 @@ status line and the composer.
 
 **Markdown.** The preview's allow-list. `code` and fenced blocks are mono. No image is ever loaded or shown. A link opens
 in the system browser by a click only and shows its address as its tooltip. A link whose address carries a query string or
-a user name is not a link: it is text followed by the address in brackets.
+a user name is not a link: it is text followed by the address in brackets. When the text of a link and its address say
+different things, or its host is not plain ASCII, the click asks first with the question of 6.31, as a link of a previewed
+document does (6.5).
 A one-line code block of a finished reply has the button `Insert at prompt` under it (6.19).
 
 **Hidden characters.** The text of a message, of a user and of a reply, is drawn without direction overrides and characters
@@ -2841,7 +2844,7 @@ same act as on the desktop: a click with `Ctrl` or `Cmd` held, either of the two
 underline and the pointer cursor (section 2, rule 4: the link underline); without it a click selects as always. Only `http`, `https` and `mailto`
 addresses are links in the browser, after the same checks as on the desktop. A web address opens in a new browser tab that cannot reach the page
 (`noopener`, `noreferrer`) and never in the page's own tab; a mail address is handed to the browser. When the visible text of a link and its
-target differ, the click asks first in the dialog of 6.31 (`Open this link?`), which looks the same here. A `file` link and a file path are not
+target differ, or the host is not plain ASCII, the click asks first in the dialog of 6.31 (`Open this link?`), which looks the same here. A `file` link and a file path are not
 offered at all (no underline, no click, and hint mode skips them), because a folder cannot be shown from a browser. The links in a reply of the AI
 chat and the items with an address in the sidebar open in a new tab by a plain click, as they open the system browser on the desktop.
 
@@ -2922,6 +2925,12 @@ first, the default) and `Open` (solid rose, section 2 rule 4). `Escape` and a cl
 so it may have a shadow. On the phone and tablet layouts its two buttons are at least 44 px high and wide (6.6), because there a finger presses them. The two texts are compared with the host in lower case and a trailing slash left out. A scheme the text states (`http`, `https` or
 `mailto:`) must be the target's own, so `https://` over an `http://` target asks, as does `mailto:` over a web address; a text that looks like a mail
 address is only equal to a mail target; a text without a scheme is compared after the target's scheme. When they are equal the click opens at once, as for a printed address. An address that names a user (`https://name@host/`) asks as well, whatever the text says. Every string in the dialog is set as text and never as markup.
+
+**A host that is not plain ASCII always asks.** Letters of another script can look like Latin ones, so a host written with them can look like
+a host it is not. When the written host holds a character outside ASCII, or a label of the host starts with `xn--`, the question is asked for
+every kind of link: a marked link, a printed address, a link of a document and of an AI reply, also when the text and the target are the same and also
+in hint mode. The dialog then has a third line, `The host in ASCII letters`, with the host in its ASCII form (punycode, `xn--…`) in mono. For a
+`mailto` address the domain counts. The line is absent for a plain ASCII host, and letters outside ASCII in the path alone do not ask.
 
 **Schemes.** Only the schemes of the allowed list are links. The list is `http`, `https`, `mailto` and `file` unless the settings file says
 otherwise. A range with another scheme is text and gets no underline. The list and the memory below are settings in the settings file, described in

@@ -44,7 +44,7 @@ import { chipParts, el, loadStyles } from "./dom.js";
 import { IntentSlot } from "./inlinestate.js";
 import type { ChatIntent } from "./inlinestate.js";
 import { focusInput } from "./keyboard.js";
-import { openUrl, refusalSentence } from "./links.js";
+import { openDocumentLink } from "./links.js";
 import { fixLinks } from "./renderedlinks.js";
 import { onOverlayRender, renderOverlay } from "./overlay.js";
 import { DEVICE_OFF, readDevice, withDevice } from "./ondevice.js";
@@ -718,7 +718,8 @@ class Mounted implements ChatView {
       else void this.submit();
     });
     // The page never follows a link by itself: a click on a safe link is opened by the shell in the system browser (in the
-    // browser build, in a new tab), any other click or middle click on a link does nothing.
+    // browser build, in a new tab), after the question when its text names another place or its host is not plain ASCII; any other
+    // click or middle click on a link does nothing.
     this.log.addEventListener("click", (e) => {
       const link = e.target instanceof Element ? e.target.closest("a") : null;
       if (link === null) return;
@@ -726,7 +727,7 @@ class Mounted implements ChatView {
       const url = link.classList.contains("chat-link") ? link.getAttribute("href") : null;
       if (url !== null && linkKind(url) === "open") {
         // A link the system cannot open is said under the transcript with the host's sentence, never swallowed.
-        openUrl(url, () => void call("open_url", { url }).catch((reason: unknown) => this.say(refusalSentence(reason), "error")));
+        openDocumentLink(link.textContent ?? "", new URL(url).href, (sentence) => this.say(sentence, "error"));
       }
     });
     this.log.addEventListener("auxclick", (e) => {

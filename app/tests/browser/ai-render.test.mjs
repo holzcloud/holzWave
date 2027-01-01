@@ -17,6 +17,7 @@ export default async function ({ engine, page, url, errors }) {
   // in the inert document the reply is parsed in; those reports are expected, anything else is an error.
   await dropInertReports(page, errors);
   await linkCase(page, url);
+  await linkAskCase(page, url);
   await narrowCase(page, url);
   await modesCase(page, url, engine);
   assert.deepEqual(errors, [], "the page reported errors");
@@ -189,7 +190,7 @@ async function linkCase(page, url) {
   await boot(page, url);
   await openAi(page);
   const html =
-    '<p><a href="https://example.org/docs">docs</a> <a href="https://example.org/?d=SECRET">secret</a> ' +
+    '<p><a href="https://example.org/docs">example.org/docs</a> <a href="https://example.org/?d=SECRET">secret</a> ' +
     '<a href="mailto:a@example.org?subject=x">mail</a> <a href="javascript:alert(1)">js</a> <a>bare</a></p>';
   await page.evaluate((h) => window.__MOCK__.on("markdown_render", () => h), html);
   await sendText(page, "links");
@@ -203,7 +204,7 @@ async function linkCase(page, url) {
   assert.equal(await text.locator("a").getAttribute("target"), null, "the page opens no window by itself");
   assert.equal(
     await text.locator("p").textContent(),
-    "docs secret [https://example.org/?d=SECRET] mail [mailto:a@example.org?subject=x] js bare",
+    "example.org/docs secret [https://example.org/?d=SECRET] mail [mailto:a@example.org?subject=x] js bare",
   );
 
   // A click opens it through the shell and the page does not move; a middle click does nothing.
@@ -245,6 +246,53 @@ async function linkCase(page, url) {
   await page.waitForFunction(() => window.__MOCK__.callsOf("open_url").length >= 5);
   await page.waitForTimeout(150);
   assert.equal(await status.textContent(), "", "a link that opens shows no line");
+}
+
+/** A link of a reply asks like one of a document: another text than its address, or a host that is not plain ASCII. */
+async function linkAskCase(page, url) {
+  await boot(page, url);
+  await openAi(page);
+  const LOOKALIKE = "https://ex\u0430mple.org/docs"; // the a is a Cyrillic letter
+  const html =
+    `<p><a href="https://example.invalid/x">https://bank.example</a> <a href="${LOOKALIKE}">${LOOKALIKE}</a> ` +
+    '<a href="https://example.org/docs">https://example.org/docs</a></p>';
+  await page.evaluate((h) => window.__MOCK__.on("markdown_render", () => h), html);
+  await sendText(page, "asking links");
+  await settled(page, 2);
+  await page.waitForSelector(".chat-md");
+  const links = page.locator('.chat-msg[data-role="assistant"] .chat-text a');
+  assert.equal(await links.count(), 3);
+  const opened = async () => (await calls(page, "open_url")).map((a) => a.url);
+  const gone = () => page.waitForSelector(".dlg-link", { state: "detached" });
+
+  await links.nth(0).click();
+  await page.waitForSelector(".dlg-link");
+  assert.equal(await page.locator(".dlg-shown").textContent(), "https://bank.example");
+  assert.equal(await page.locator(".dlg-target").textContent(), "https://example.invalid/x");
+  assert.equal(await page.locator(".dlg-host").count(), 0, "a plain host has no third line");
+  await page.keyboard.press("Enter");
+  await gone();
+  assert.deepEqual(await opened(), [], "nothing opens before Open");
+
+  // A refusal after the question is said under the transcript as well.
+  await page.evaluate(() => window.__MOCK__.on("open_url", () => { throw "The link could not be opened."; }));
+  await links.nth(0).click();
+  await page.click(".dlg-open");
+  await gone();
+  assert.deepEqual(await opened(), ["https://example.invalid/x"]);
+  await page.waitForFunction(() => document.querySelector(".chat-status")?.textContent === "The link could not be opened.");
+  await page.evaluate(() => window.__MOCK__.on("open_url", () => null));
+
+  await links.nth(1).click();
+  await page.waitForSelector(".dlg-link");
+  assert.equal(await page.locator(".dlg-host").textContent(), "xn--exmple-4nf.org");
+  await page.click(".dlg-cancel");
+  await gone();
+  assert.equal((await opened()).length, 1);
+
+  await links.nth(2).click();
+  await page.waitForFunction(() => window.__MOCK__.callsOf("open_url").length === 2);
+  assert.equal(await page.locator(".dlg-link").count(), 0, "a text that is the address asks nothing");
 }
 
 /** A chat that fills the screen, with two saved profiles so that the chip is a button; `size` is the window. */

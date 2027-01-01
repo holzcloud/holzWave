@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 holzcloud.ch
 // SPDX-License-Identifier: GPL-3.0-only
-// The question before a link the program marked opens (docs/design.md 6.31): when the text over the link names another place
-// than its address, the click does not open at once. A modal alert dialog of the shape of the close confirmation: the question as
-// its title, the text the person sees (cut at 120 characters) and the address the link goes to (wrapped, never cut),
+// The question before a link opens (docs/design.md 6.31): when the text over the link names another place than its address, or the
+// host is not plain ASCII, the click does not open at once. A modal alert dialog of the shape of the close confirmation: the question as
+// its title, the text the person sees (cut at 120 characters), the address the link goes to (wrapped, never cut) and, when the
+// host of the address is not plain ASCII, the host in ASCII letters (punycode), which shows a letter that only looks like a Latin one,
 // and two buttons, `Cancel` focused first and `Open`. Enter on Cancel, Escape and a click outside are Cancel and call nothing.
 // Every string is put in with `textContent`, never as markup. The opening is the caller's `onOpen`, called synchronously from
 // the click or the key that confirms, because a browser lets a new tab open only from the gesture itself: nothing is awaited
@@ -10,7 +11,7 @@
 import { el, loadStyles } from "./dom.js";
 import { focusInput } from "./keyboard.js";
 import { pushKeyHandler } from "./keystack.js";
-import { cutShown } from "./links.js";
+import { asciiHost, cutShown } from "./links.js";
 
 let open = false;
 
@@ -61,7 +62,8 @@ function show(backdrop: HTMLElement, shown: string, target: string, onOpen: () =
   box.setAttribute("role", "alertdialog");
   box.setAttribute("aria-modal", "true");
   box.setAttribute("aria-labelledby", "dlg-link-title");
-  box.setAttribute("aria-describedby", "dlg-link-text dlg-link-target");
+  const host = asciiHost(target);
+  box.setAttribute("aria-describedby", `dlg-link-text dlg-link-target${host === null ? "" : " dlg-link-host"}`);
 
   const title = el("h2", "dlg-title", box);
   title.id = "dlg-link-title";
@@ -78,6 +80,14 @@ function show(backdrop: HTMLElement, shown: string, target: string, onOpen: () =
   const where = el("div", "dlg-val dlg-target", box);
   where.id = "dlg-link-target";
   where.textContent = target;
+
+  if (host !== null) {
+    const hostLabel = el("div", "dlg-lbl", box);
+    hostLabel.textContent = "The host in ASCII letters";
+    const ascii = el("div", "dlg-val dlg-host", box);
+    ascii.id = "dlg-link-host";
+    ascii.textContent = host;
+  }
 
   const actions = el("div", "dlg-actions", box);
   const cancel = el("button", "dlg-cancel", actions);

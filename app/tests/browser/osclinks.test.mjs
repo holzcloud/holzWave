@@ -576,11 +576,13 @@ async function askTextCase(page, url) {
   const hostileUri = "https://x.example/<img/src=x/onerror=window.__owned=2>";
   const longUri = `https://example.org/${"a".repeat(600)}`;
   const wide = 140;
+  const LOOKALIKE = "https://ex\u0430mple.org/docs"; // the a is a Cyrillic letter
   const rows = [
     rowOf(0, [{ link: hostileText }, " tail"], [[0, hostileText.length - 1, hostileUri]], wide),
     rowOf(1, [{ link: "w".repeat(130) }], [[0, 129, longUri]], wide),
     rowOf(2, ["x", { link: "    " }, "y"], [[1, 4, DOCS]], wide),
     rowOf(3, [{ link: "example.org/docs" }], [[0, 15, DOCS.replace("https://example.org", "https://paypal.com.evil.example")]], wide),
+    rowOf(4, [{ link: LOOKALIKE }], [[0, LOOKALIKE.length - 1, LOOKALIKE]], wide),
   ];
   const g = await open(page, url, { rows, cols: wide });
 
@@ -617,6 +619,24 @@ async function askTextCase(page, url) {
   await gestureClick(page, g.pt(1, 2, 3));
   await waitDialog(page, true);
   assert.equal((await dialog(page)).target, "https://paypal.com.evil.example/docs");
+  assert.equal((await dialog(page)).labels.length, 2, "a plain ASCII host has no third line");
+  await page.keyboard.press("Escape");
+  await waitDialog(page, false);
+
+  // A host with a letter of another script asks although the text is the very address, and is named in ASCII letters.
+  await gestureClick(page, g.pt(1, 3, 4));
+  await waitDialog(page, true);
+  d = await dialog(page);
+  assert.deepEqual([d.shown, d.target, d.focused], [LOOKALIKE, LOOKALIKE, "Cancel"]);
+  assert.equal(d.labels[2], "The host in ASCII letters");
+  const host = await page.evaluate(() => {
+    const [target, ascii, box] = [".dlg-target", ".dlg-host", ".dlg-link"].map((sel) => document.querySelector(sel));
+    return {
+      text: ascii.textContent, described: box.getAttribute("aria-describedby").split(" ").includes(ascii.id),
+      font: getComputedStyle(ascii).fontFamily === getComputedStyle(target).fontFamily,
+    };
+  });
+  assert.deepEqual(host, { text: "xn--exmple-4nf.org", described: true, font: true });
   await page.keyboard.press("Escape");
   await waitDialog(page, false);
   assert.equal((await callsOf(page, "open_url")).length, 0);

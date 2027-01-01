@@ -452,6 +452,75 @@ export function openUrl(url: string, desktop: () => void): void {
 
 // ---- opening ---------------------------------------------------------------------------------------------------
 
+/** A character outside ASCII. */
+const NOT_ASCII = /[^\x00-\x7f]/;
+
+/** The host of a written authority (`user@host:port`) in ASCII letters, or null when it is plain ASCII or cannot be read. */
+function asciiAuthority(authority: string): string | null {
+  const written = authority.slice(authority.lastIndexOf("@") + 1);
+  let host: string;
+  try {
+    host = new URL(`http://${written}`).hostname;
+  } catch {
+    return null;
+  }
+  const punycode = host.split(".").some((label) => label.startsWith("xn--"));
+  return punycode || NOT_ASCII.test(written) ? host : null;
+}
+
+/** A percent-encoded text as it reads; one that cannot be decoded comes back as it is. */
+function decoded(text: string): string {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+}
+
+/**
+ * The ASCII form (punycode) of the host of `target` when the host is not plain ASCII, so that a letter of another script that
+ * looks like a Latin one shows: the written host holds a character outside ASCII, or a label of the parsed host is punycode
+ * already. Null for a plain ASCII host, a `file` address and one that does not parse. For a mail address the domain counts (of
+ * every recipient, when it names more than one). The URL parser of the platform does the work.
+ */
+export function asciiHost(target: string): string | null {
+  const address = target.trim().replace(/[\t\n\r]/g, ""); // what the URL parser drops as well
+  const mail = /^mailto:([^?#]*)/i.exec(address);
+  if (mail) {
+    const hosts = (mail[1] as string)
+      .split(",")
+      .map(decoded)
+      .filter((to) => to.includes("@"))
+      .map(asciiAuthority)
+      .filter((host) => host !== null);
+    return hosts.length > 0 ? [...new Set(hosts)].join(", ") : null;
+  }
+  const scheme = SCHEME_OF.exec(address)?.[1]?.toLowerCase();
+  if (scheme === undefined || scheme === "file") return null;
+  const web = scheme === "http" || scheme === "https";
+  // The parser takes any run of slashes, either kind, before the host of a web address; another scheme has exactly two.
+  const authority = (web ? /^[^:]+:[/\\]*([^/\\?#]*)/ : /^[^:]+:\/\/([^/?#]*)/).exec(address)?.[1];
+  return authority === undefined ? null : asciiAuthority(authority);
+}
+
+/** Whether an address names a user (or a password). One that cannot be read counts as if it did. */
+function namesUser(uri: string): boolean {
+  try {
+    const url = new URL(uri);
+    return url.username !== "" || url.password !== "";
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Whether a click on a link asks before it opens, the one rule for every kind of link (docs/design.md 6.31): its visible text and
+ * its target say different things, the target names a user, or its host is not plain ASCII.
+ */
+export function linkAsks(shown: string, target: string): boolean {
+  return linkTextDiffers(shown, target) || namesUser(target) || asciiHost(target) !== null;
+}
+
 /** What opening a link needs from the page: the core's command and the question. Set once by `linkDeps` (the DOM is not touched before). */
 interface LinkDeps {
   call: (cmd: string, args: Record<string, unknown>) => Promise<unknown>;
@@ -515,36 +584,33 @@ export function pagePolicy(pane: number): LinkPolicy {
   };
 }
 
-/**
- * Open `target`, a link of a rendered document whose visible text is `shown`, from the click itself: at once when the two
- * say the same thing, else after the question. `open_url` gets no pane; the browser build opens a new tab.
- */
-export function openDocumentLink(shown: string, target: string): void {
-  const d = deps;
-  if (!d) return;
-  const open = (): void => openUrl(target, () => void d.call("open_url", { url: target }).catch((r: unknown) => d.say(refusalSentence(r), "warn")));
-  if (!linkTextDiffers(shown, target)) {
-    open();
-    return;
-  }
-  d.ask?.(cleanLine(shown), target, open);
+/** Run `open` at once, or after the question when `linkAsks` says so. With no way to ask, a link that has to ask does not open. */
+function openOrAsk(d: LinkDeps, shown: string, target: string, open: () => void): void {
+  if (linkAsks(shown, target)) d.ask?.(cleanLine(shown), target, open);
+  else open();
 }
 
-/** Whether an address names a user (or a password). One that cannot be read counts as if it did. */
-function namesUser(uri: string): boolean {
-  try {
-    const url = new URL(uri);
-    return url.username !== "" || url.password !== "";
-  } catch {
-    return true;
-  }
+/**
+ * Open `target`, a link of a rendered document or of an AI reply whose visible text is `shown`, from the click itself: at once,
+ * or after the question (`linkAsks`). `open_url` gets no pane; the browser build opens a new tab. `say` is given the sentence of a
+ * refusal; without it the notice of the status line says it.
+ */
+export function openDocumentLink(shown: string, target: string, say?: (sentence: string) => void): void {
+  const d = deps;
+  if (!d) return;
+  const refused = (reason: unknown): void => {
+    const sentence = refusalSentence(reason);
+    if (say) say(sentence);
+    else d.say(sentence, "warn");
+  };
+  openOrAsk(d, shown, target, () => openUrl(target, () => void d.call("open_url", { url: target }).catch(refused)));
 }
 
 /**
  * Do what a click (or a chosen hint) on `target` of `pane` means. A text target keeps its commands: a URL is opened, a path
- * is revealed. A link the program marked is checked again against the list, and when its text and its address say different
- * things, or the address names a user, the person is asked first; the opening runs from the click that confirms (a browser lets a tab open only from the
- * gesture itself). It opens with `open_url` and the pane on the desktop, and in a new tab without access to the page in the browser.
+ * is revealed. A link the program marked is checked again against the list. An address of either kind that has to ask (`linkAsks`)
+ * is asked about first; the opening runs from the click that confirms (a browser lets a tab open only from the gesture itself).
+ * A marked link opens with `open_url` and the pane on the desktop, and in a new tab without access to the page in the browser.
  */
 export function activateLink(pane: number, target: Target): void {
   const d = deps;
@@ -555,19 +621,13 @@ export function activateLink(pane: number, target: Target): void {
     const action = linkAction(target, state.cwdPaths.get(pane) ?? null, revealsFrom(pane));
     if (action?.command === "open_url") {
       const { url } = action.args;
-      openUrl(url, () => void d.call("open_url", { url }).catch(refused));
+      openOrAsk(d, url, url, () => openUrl(url, () => void d.call("open_url", { url }).catch(refused)));
     } else if (action) void d.call(action.command, { ...action.args, pane }).catch(refused);
     return;
   }
   const url = target.text;
   if (!linkAllowed(url, pagePolicy(pane))) return;
-  const open = (): void => openUrl(url, () => void d.call("open_url", { url, pane }).catch(refused));
-  if (!linkTextDiffers(target.shown ?? "", url) && !namesUser(url)) {
-    open();
-    return;
-  }
-  // The text may be anything; with no way to ask, nothing opens.
-  d.ask?.(target.shown ?? "", url, open);
+  openOrAsk(d, target.shown ?? "", url, () => openUrl(url, () => void d.call("open_url", { url, pane }).catch(refused)));
 }
 
 // ---- the page side ------------------------------------------------------------------------------------

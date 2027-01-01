@@ -278,7 +278,7 @@ async function chatCase(page, url) {
     (await import(new URL("state.js", location.href).href)).state.os = "web";
   });
   await openAi(page);
-  await page.evaluate(() => window.__MOCK__.on("markdown_render", () => '<p><a href="https://example.org/docs">docs</a></p>'));
+  await page.evaluate(() => window.__MOCK__.on("markdown_render", () => '<p><a href="https://example.org/docs">example.org/docs</a></p>'));
   await sendText(page, "links");
   await page.waitForSelector(".chat-md");
   const here = page.url();

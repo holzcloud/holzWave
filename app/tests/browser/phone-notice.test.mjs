@@ -306,7 +306,7 @@ async function noDoubleCase(page, url) {
   assert.equal(await page.evaluate(() => document.documentElement.classList.contains("layout-phone")), true, "the phone layout");
   await page.evaluate(() => window.__registry.runAction("ai.open"));
   await page.waitForSelector(".block-chat:not(.side-chat) textarea.chat-input");
-  await page.evaluate(() => window.__MOCK__.on("markdown_render", () => '<p><a href="https://example.org/docs">docs</a></p>'));
+  await page.evaluate(() => window.__MOCK__.on("markdown_render", () => '<p><a href="https://example.org/docs">example.org/docs</a></p>'));
   await sendText(page, "links");
   await page.waitForSelector(".chat-md a");
   await page.evaluate((r) => window.__MOCK__.on("open_url", () => { throw r; }), REFUSAL);

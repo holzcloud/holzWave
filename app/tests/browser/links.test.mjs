@@ -119,6 +119,7 @@ export default async function ({ page, url, errors, engine }) {
   await androidPathCase(page, url);
   await androidFileRefusalCase(page, url);
   await userNameCase(page, url);
+  await lookalikeCase(page, url);
   await otherComputerCase(page, url); // last: its connection stays for every later load of this page
   assert.deepEqual(errors, [], "the page reported errors");
 }
@@ -440,4 +441,40 @@ async function userNameCase(page, url) {
   await page.click(".dlg-open");
   await waitDialog(page, false);
   assert.deepEqual(await callsOf(page, "open_url"), [{ url: address, pane: 1 }]);
+}
+
+/**
+ * A printed address whose host is not plain ASCII asks, by a click and in hint mode, and the question names the host in ASCII letters.
+ * A plain address opens at once, also with other letters in its path, and its question has no third line.
+ */
+async function lookalikeCase(page, url) {
+  const lookalike = "https://ex\u0430mple.org/docs";
+  const plain = "https://example.org/\u0430";
+  const g = await open(page, url, { rows: [`see ${lookalike} now`, `see ${plain} now`] });
+  await modClick(page, "Meta", g.pt(2, 10, 0));
+  await waitDialog(page, true);
+  let d = await dialog(page);
+  assert.deepEqual([d.shown, d.target, d.focused], [lookalike, lookalike, "Cancel"]);
+  assert.deepEqual(d.labels, ["The text says", "The link goes to", "The host in ASCII letters"]);
+  assert.equal(await page.locator(".dlg-link .dlg-host").textContent(), "xn--exmple-4nf.org");
+  assert.deepEqual(await callsOf(page, "open_url"), [], "nothing opens before the answer");
+  await page.keyboard.press("Enter");
+  await waitDialog(page, false);
+  assert.deepEqual(await callsOf(page, "open_url"), [], "Enter is Cancel");
+
+  await page.keyboard.press("Meta+Shift+Space");
+  await page.waitForFunction(() => document.querySelectorAll("#overlay [data-hint]").length > 0);
+  await page.keyboard.press("Shift+a");
+  await waitDialog(page, true);
+  d = await dialog(page);
+  assert.equal(d.labels.length, 3, "hint mode asks the same question");
+  await page.click(".dlg-open");
+  await waitDialog(page, false);
+  assert.deepEqual(await callsOf(page, "open_url"), [{ url: lookalike }], "Open opens the address as it was printed");
+
+  await reset(page);
+  await page.waitForTimeout(450);
+  await modClick(page, "Meta", g.pt(2, 10, 1));
+  assert.deepEqual(await callsOf(page, "open_url"), [{ url: plain }], "a plain host opens at once");
+  assert.equal(await dialog(page), null);
 }

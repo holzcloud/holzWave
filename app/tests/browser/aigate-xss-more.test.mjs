@@ -135,6 +135,12 @@ async function linkCase(page, url, guards, corpus) {
     const before = (await calls(page, "open_url")).length;
     await link.click();
     pressed += 1;
+    // A link whose text is not its address asks first: the answer here is Open, so that the address it opens is checked as well.
+    const ask = page.locator(".dlg-link .dlg-open");
+    const text = await link.textContent();
+    if (await page.evaluate(async ([t, h]) => (await import(new URL("links.js", location.href).href)).linkAsks(t, new URL(h).href), [text, href])) await ask.click();
+    else assert.equal(await ask.count(), 0, `no question for ${href}`);
+    await page.waitForSelector(".dlg-link", { state: "detached" });
     assert.equal(page.url(), here, `the page's address changed after pressing ${href}`);
     assert.deepEqual(guards.popups(), [], `a window opened after pressing ${href}`);
     const made = (await calls(page, "open_url")).slice(before);

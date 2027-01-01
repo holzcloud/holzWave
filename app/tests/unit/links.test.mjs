@@ -7,7 +7,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { applyFrame } from "../../dist/frames.js";
 import {
-  cellInk, cutMiddle, cutShown, findTargets, isLinkModifier, linkAction, linkAllowed, linkTextDiffers, mergeTargets, osc8Targets,
+  asciiHost, cellInk, cutMiddle, cutShown, findTargets, isLinkModifier, linkAction, linkAllowed, linkAsks, linkTextDiffers, mergeTargets, osc8Targets,
   targetAt, touchLinkAt,
 } from "../../dist/links.js";
 import { LINK_REFUSED, refusalSentence } from "../../dist/links.js";
@@ -455,4 +455,53 @@ test("touchLinkAt: a column or row that is not an integer, and a row nobody sent
   assert.equal(touchLinkAt(mirror, 1, Number.NaN, POLICY), null);
   assert.equal(touchLinkAt(mirror, 2, 2, POLICY), null, "a row without text");
   assert.equal(touchLinkAt(mirror, 9, 2, POLICY), null, "a row outside the grid");
+});
+
+test("asciiHost: a host with a character outside ASCII, or one in punycode already, comes back in ASCII letters", () => {
+  for (const [target, host] of [
+    ["https://ex\u0430mple.org/docs", "xn--exmple-4nf.org"],
+    ["http://docs.ex\u0430mple.org:8080/", "docs.xn--exmple-4nf.org"],
+    ["https://\u043f\u0440\u0438\u043c\u0435\u0440.example/", "xn--e1afmkfd.example"],
+    ["https://xn--e1afmkfd.example/a?b#c", "xn--e1afmkfd.example"],
+    ["HTTPS://XN--E1AFMKFD.example", "xn--e1afmkfd.example"],
+    ["https://m\u00fcller.example", "xn--mller-kva.example"],
+    ["https://ex%D0%B0mple.org/", "xn--exmple-4nf.org"],
+    ["https://me@ex\u0430mple.org/", "xn--exmple-4nf.org"],
+    ["https:\\\\ex\u0430mple.org\\x", "xn--exmple-4nf.org"],
+    ["https:ex\u0430mple.org", "xn--exmple-4nf.org"],
+    ["https://\uff45xample.org/", "example.org"], // a full-width letter the parser turns into a plain one
+    ["mailto:me@ex\u0430mple.org", "xn--exmple-4nf.org"],
+    ["mailto:me%40ex%D0%B0mple.org?subject=x", "xn--exmple-4nf.org"],
+    ["mailto:a@example.org,b@ex\u0430mple.org", "xn--exmple-4nf.org"],
+    ["ssh://me@ex\u0430mple.org/x", "xn--exmple-4nf.org"],
+  ]) {
+    assert.equal(asciiHost(target), host, target);
+  }
+});
+
+test("asciiHost: null for a plain ASCII host, an address of a computer, a file and what does not parse", () => {
+  for (const target of [
+    "https://example.org/", "http://localhost:8080/x", "https://192.0.2.1/", "https://[2001:db8::1]/", "https://example.org/\u0430\u0431?q=\u0432#\u0433",
+    "https://\u0430@example.org/", "mailto:me@example.org", "mailto:\u0430@example.org", "file:///home/u/\u0430", "file://\u0430/x",
+    "https://", "https://a b/", "mailto:", "nothing", "", "ssh://host/\u0430", "tel:123",
+  ]) {
+    assert.equal(asciiHost(target), null, JSON.stringify(target));
+  }
+});
+
+test("linkAsks: another text, a user name and a host that is not plain ASCII ask, and nothing else", () => {
+  const LOOKALIKE = "https://ex\u0430mple.org/docs";
+  for (const [shown, target] of [
+    ["docs", "https://example.org/docs"],
+    ["https://bank.example", "https://example.org/"],
+    ["https://me@example.org/", "https://me@example.org/"],
+    [LOOKALIKE, LOOKALIKE],
+    ["https://xn--exmple-4nf.org", "https://xn--exmple-4nf.org"],
+    ["mailto:me@ex\u0430mple.org", "mailto:me@ex\u0430mple.org"],
+  ]) {
+    assert.equal(linkAsks(shown, target), true, `${shown} over ${target}`);
+  }
+  for (const url of ["https://example.org/docs", "http://192.0.2.1/", "https://example.org/\u0430", "mailto:me@example.org"]) {
+    assert.equal(linkAsks(url, url), false, url);
+  }
 });
