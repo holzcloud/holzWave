@@ -327,7 +327,10 @@ pub struct Audit {
     dir: PathBuf,
     clock: Arc<dyn Clock>,
     current: Mutex<Option<Current>>,
+    /// Failures of passkey and single sign-on requests.
     strangers: Mutex<Strangers>,
+    /// Failures of password sign-ins that name no account: a room of its own, so that neither kind uses up the other's.
+    password_strangers: Mutex<Strangers>,
 }
 
 /// The window over which failures of strangers are counted, in seconds.
@@ -392,7 +395,7 @@ impl Audit {
         let dir = server.join(AUDIT_DIR);
         ensure_private_dir(&server).map_err(|_| AuditError("the server directory cannot be prepared"))?;
         ensure_private_dir(&dir).map_err(|_| AuditError("the audit directory cannot be prepared"))?;
-        Ok(Audit { dir, clock, current: Mutex::new(None), strangers: Mutex::default() })
+        Ok(Audit { dir, clock, current: Mutex::new(None), strangers: Mutex::default(), password_strangers: Mutex::default() })
     }
 
     /// The directory of the audit files.
@@ -426,13 +429,24 @@ impl Audit {
         Ok(file)
     }
 
-    /// Writes the line of a failed sign-in that anybody can cause without an account and without a limit of its own. Only a
-    /// bounded number is written in a window, for one address and for all of them; then one `signin.locked` line, then
-    /// nothing until the window ends. Nothing is refused by this: it only stops the files from growing.
-    pub fn record_stranger(&self, addr: IpAddr, mut event: Event) -> Result<(), AuditError> {
+    /// Writes the line of a failed passkey or single sign-on request, which anybody can cause without an account and without
+    /// a limit of its own. Only a bounded number is written in a window, for one address and for all of them; then one
+    /// `signin.locked` line, then nothing until the window ends. Nothing is refused by this: it only stops the files from
+    /// growing.
+    pub fn record_stranger(&self, addr: IpAddr, event: Event) -> Result<(), AuditError> {
+        self.record_bounded(&self.strangers, addr, event)
+    }
+
+    /// Writes the line of a failed password sign-in that is about no account (a name that does not exist, malformed input, a
+    /// half-finished sign-in that is not known), bounded like [`Audit::record_stranger`] and counted apart from it.
+    pub fn record_password_stranger(&self, addr: IpAddr, event: Event) -> Result<(), AuditError> {
+        self.record_bounded(&self.password_strangers, addr, event)
+    }
+
+    fn record_bounded(&self, room: &Mutex<Strangers>, addr: IpAddr, mut event: Event) -> Result<(), AuditError> {
         let now = self.clock.unix();
         let address = key_of(addr).to_string();
-        let line = self.strangers.lock().unwrap_or_else(PoisonError::into_inner).admit(address, now);
+        let line = room.lock().unwrap_or_else(PoisonError::into_inner).admit(address, now);
         match line {
             Verdict::Write => self.record(&event),
             Verdict::Stopped => {

@@ -11,7 +11,7 @@ use std::net::{IpAddr, Ipv4Addr};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use holzwave_server::audit::Audit;
+use holzwave_server::audit::{Action, Actor, Audit, DetailKey, DetailValue, Event, Outcome, STRANGER_LINES, STRANGER_LINES_PER_ADDRESS, STRANGER_WINDOW_SECS};
 use holzwave_server::auth::password::{ArgonGate, derive_split, enrol_password, parse_params};
 use holzwave_server::auth::session::{Method, SessionManager, generate_token};
 use holzwave_server::auth::signin::{MAX_PENDING, SignIn, SignInError};
@@ -39,6 +39,7 @@ const DEVICE: &str = "Firefox on Linux";
 struct Fixture {
     scratch: Scratch,
     store: Arc<Store>,
+    audit: Arc<Audit>,
     clock: Arc<ManualClock>,
     sessions: Arc<SessionManager>,
     gate: ArgonGate,
@@ -64,11 +65,11 @@ fn fixture_full(tag: &str, limits: Limits, max_pending: usize) -> Fixture {
     let gate = ArgonGate::new(2, Kdf::lower_bound());
     let sealer = Arc::new(Sealer::new(&ServerKey::from_bytes([7u8; 32]).expect("a key that is not all zero")));
     let signin = Arc::new(
-        SignIn::new(store.clone(), clock.clone(), audit, sessions.clone(), gate.clone(), sealer.clone())
+        SignIn::new(store.clone(), clock.clone(), audit.clone(), sessions.clone(), gate.clone(), sealer.clone())
             .with_limits(limits)
             .with_max_pending(max_pending),
     );
-    Fixture { scratch, store, clock, sessions, gate, signin, secrets: Mutex::new(HashMap::new()), sealer }
+    Fixture { scratch, store, audit, clock, sessions, gate, signin, secrets: Mutex::new(HashMap::new()), sealer }
 }
 
 impl Fixture {
@@ -825,6 +826,102 @@ async fn throttle_a_name_locked_by_an_older_server_is_held_for_one_spacing_at_mo
         f.store.write(|tx| tx.throttle_fail(&account_key("alice"), NOW, &rule)).expect("count");
     }
     f.signin.begin_password("alice", PASSWORD, ADDR).await.expect("not locked any more");
+}
+
+// ---- the lines of names that do not exist ----
+
+/// The address of a caller number, each in a network of its own.
+fn caller(n: u32) -> IpAddr {
+    IpAddr::V4(Ipv4Addr::from(0x0a00_0000 + n))
+}
+
+/// A failed sign-in of a name nobody has, without a password, so that none is derived.
+async fn noise(f: &Fixture, n: u32, addr: IpAddr) {
+    let refused = f.signin.begin_password(&format!("ghost{n}"), "", addr).await;
+    assert_eq!(refused.expect_err("no password"), SignInError::Invalid);
+}
+
+/// Fills the room of the failed password sign-ins of one window: the last line is the one that says it stopped.
+async fn fill(f: &Fixture) {
+    for n in 0..=STRANGER_LINES {
+        noise(f, n, caller(n)).await;
+    }
+    assert_eq!(f.lines().len(), STRANGER_LINES as usize + 1);
+}
+
+/// The failure a passkey or single sign-on request of nobody leaves.
+fn other_failure(f: &Fixture, addr: IpAddr) {
+    let event = Event::new(Action::SigninFail, Outcome::Fail, Actor::Anonymous, Some(addr))
+        .detail(DetailKey::Method, DetailValue::Text("passkey"));
+    f.audit.record_stranger(addr, event).expect("record");
+}
+
+#[tokio::test]
+async fn throttle_noise_from_six_hundred_addresses_stops_after_five_hundred_lines_and_one() {
+    let f = fixture("th-noise-all");
+    for n in 0..600 {
+        noise(&f, n, caller(n)).await;
+    }
+    println!("Noise: 600 failures of unknown names from 600 addresses: {} lines", f.lines().len());
+    assert_eq!((f.count("signin.fail"), f.count("signin.locked")), (500, 1));
+    assert_eq!(f.lines().len(), 501);
+    assert_eq!(f.lines().last().expect("a line")["action"], "signin.locked", "the last line says that it stopped");
+    // A password that is well formed is no way around it.
+    f.signin.begin_password("nobody", WRONG, caller(700)).await.expect_err("unknown");
+    assert_eq!(f.lines().len(), 501);
+    // Every failure is counted, whether its line was written or not.
+    assert_eq!(f.failures(&address_key(caller(599))), 1);
+    assert_eq!(f.failures(&account_key("ghost599")), 1);
+    f.clock.advance(STRANGER_WINDOW_SECS - 1);
+    noise(&f, 701, caller(701)).await;
+    assert_eq!(f.lines().len(), 501, "the window is not over");
+    f.clock.advance(1);
+    noise(&f, 702, caller(702)).await;
+    assert_eq!(f.lines().len(), 502, "the next window writes again");
+}
+
+#[tokio::test]
+async fn throttle_noise_from_one_address_stops_after_fifty_lines_and_one() {
+    let f = fixture_with("th-noise-one", limits(5, 1_000));
+    for n in 0..60 {
+        noise(&f, n, STRANGER).await;
+    }
+    assert_eq!((f.count("signin.fail"), f.count("signin.locked")), (STRANGER_LINES_PER_ADDRESS as usize, 1));
+    assert_eq!(f.failures(&address_key(STRANGER)), 60, "every failure is counted");
+    noise(&f, 60, ADDR).await;
+    assert_eq!(f.count("signin.fail"), STRANGER_LINES_PER_ADDRESS as usize + 1, "another address still writes");
+}
+
+#[tokio::test]
+async fn throttle_noise_of_passwords_and_of_the_other_methods_do_not_use_up_each_others_room() {
+    let f = fixture("th-noise-apart");
+    fill(&f).await;
+    let full = f.lines().len();
+    other_failure(&f, ADDR);
+    assert_eq!(f.lines().len(), full + 1, "a failed passkey still has its line");
+
+    let f = fixture("th-noise-apart-2");
+    for n in 0..=STRANGER_LINES + 20 {
+        other_failure(&f, caller(n));
+    }
+    let full = f.lines().len();
+    assert_eq!(full, STRANGER_LINES as usize + 1);
+    noise(&f, 0, ADDR).await;
+    assert_eq!(f.lines().len(), full + 1, "a failed password still has its line");
+}
+
+#[tokio::test]
+async fn throttle_noise_does_not_hide_a_failure_of_an_account_that_exists() {
+    let f = fixture("th-noise-known");
+    let alice = f.person("alice").await;
+    fill(&f).await;
+    let full = f.lines().len();
+    f.signin.begin_password("alice", WRONG, ADDR).await.expect_err("wrong");
+    let lines = f.lines();
+    assert_eq!(lines.len(), full + 1);
+    let last = lines.last().expect("a line");
+    assert_eq!((last["action"].as_str(), last["detail"]["step"].as_str()), (Some("signin.fail"), Some("password")));
+    assert_eq!(last["target"], alice.get().to_string());
 }
 
 // ---- step-up ----

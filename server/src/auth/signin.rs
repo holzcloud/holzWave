@@ -23,7 +23,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use zeroize::Zeroizing;
 
-use crate::audit::{Action, Actor, Audit, DetailKey, DetailValue, Event, Outcome};
+use crate::audit::{Action, Actor, Audit, AuditError, DetailKey, DetailValue, Event, Outcome};
 use crate::auth::password::{ArgonGate, MAX_PASSWORD_BYTES, PasswordError, lookup_password, verify_password};
 use crate::auth::session::{Created, Method, SessionManager, parse_token};
 use crate::auth::totp::{self, TotpError};
@@ -285,12 +285,19 @@ impl SignIn {
     // ---- the audit ----
 
     fn record(&self, event: &Event) {
-        if self.audit.record(event).is_err() {
+        Self::logged(self.audit.record(event));
+    }
+
+    /// Logs that a line could not be written; the sign-in goes on.
+    fn logged(written: Result<(), AuditError>) {
+        if written.is_err() {
             log::event(Level::Error, "signin.audit_failed", &[]);
         }
     }
 
-    /// Counts a failed step and writes its one line, then answers `error`. `account` is the key of the typed name, or `None`
+    /// Counts a failed step and writes its one line, then answers `error`. The line of a failure of a known account is always
+    /// written; of those that are about no account (`target` is `None`) only a bounded number is, because anybody can cause
+    /// them from any number of addresses. Every failure is counted, whether its line is written or not. `account` is the key of the typed name, or `None`
     /// for a failure that is not about a name (a token that was never issued, a server too busy): that one counts under the
     /// address alone, so that nobody can lock an account by keeping the server busy. The step that reaches a limit writes
     /// `signin.locked` instead of `signin.fail`.
@@ -316,10 +323,10 @@ impl SignIn {
         if !locked {
             event = event.detail(DetailKey::Reason, DetailValue::Text(reason));
         }
-        if let Some(target) = target {
-            event = event.target(target);
+        match target {
+            Some(target) => self.record(&event.target(target)),
+            None => Self::logged(self.audit.record_password_stranger(who.addr, event)),
         }
-        self.record(&event);
         error
     }
 
