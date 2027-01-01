@@ -238,6 +238,8 @@ These are fixed in the source and are not in a release yet. 0.0.2 and earlier do
 - AI: the file tools did not refuse the credentials of Talos, GAM and Vault (`~/.talos`, `~/.gam`, `~/.config/gam`,
   `~/.vault-token`).
 - AI: switching kept terminal context off left the `.bad` copies of damaged chats, which can hold that text.
+  The copies are deleted at the moment the setting is switched off. Whoever switched it off with an earlier version
+  switches it on and off once to delete the old ones.
 - A Kubernetes, Talos, Azure or GAM7 block in a pane that chose no context did not say which one it read, so a production
   one had no mark.
 - Windows: the Azure CLI was started through `az.cmd`, so the command interpreter read its arguments. Not yet run on Windows.
