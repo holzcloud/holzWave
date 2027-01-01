@@ -9,7 +9,7 @@ Preview installers exist for macOS, Windows and Linux (see Releases below); the 
 ```sh
 brew install rustup zig@0.17 node
 export PATH="/opt/homebrew/opt/zig@0.17/bin:$PATH"   # Zig 0.17.1 exactly (what zig@0.17 installs); see below
-rustup default stable                                # Rust 1.100 or newer; the project is built and tested with 1.100.1
+rustup default stable                                # Rust 1.101 or newer; the builds are pinned to 1.101.0
 
 git clone https://github.com/holzcloud/holzwave
 cd holzwave
@@ -52,8 +52,8 @@ first.
 engine builds and the core tests pass with it on a Mac), and `scripts/engine.sh` refuses any other version. A later Zig is not tried:
 every Zig release has so far changed the build API, and the Zig version moves only together with the engine pin.
 
-**Rust 1.100 or newer** is needed because the binding's allocator support (`allocator_api`, which holzWave uses to bound the memory of
-pictures) needs it; the container images and the server image install 1.100.1.
+**Rust 1.101 or newer** is needed: the workspace states it (`rust-version`), and the binding's allocator support (`allocator_api`,
+which holzWave uses to bound the memory of pictures) needs at least 1.100. The container images and the server image install 1.101.0.
 
 Before a release, `sh scripts/engine-advisories.sh` lists every published security advisory of upstream Ghostty against the pinned
 commit ([release checklist](release-checklist.md)); the advisories that concern the library and that the pin does not contain stop
@@ -278,9 +278,9 @@ other licence fails the gate and the generator. A new licence is a decision that
 
 What is not checked: this section was written before any package was built, so the placements above are what the checks of the release workflow looked for, not what a person saw in an installed package. The release workflow checks the two files in every deb, rpm, AppImage and installer (`scripts/check-package-notices.sh`) and in the app inside the DMG, and the two images. That job (`Notices of every package`) succeeded in the run of 2026-12-09 that made the `0.0.1-beta4` packages, so the check passed on those eight packages and the app inside the DMG; the job conclusion is the evidence, and no record exists that a person opened a package and read the two files.
 The Android placement comes from Tauri's documentation (resources are stored as assets in the APK) and has not been
-checked on a built APK. The Flatpak and the Linux bundles were not built. The Rust standard library crates addr2line,
-adler2, compiler_builtins, miniz_oxide and object are named in the notices without a text, because the toolchain's own
-copyright file does not list them. 29 of the crates still get the standard text of their licence and the authors of the
+checked on a built APK. The Flatpak and the Linux bundles were not built. The Rust standard library crates addr2line and
+compiler_builtins are named in the notices without a text, because the toolchain's own copyright file does not list them
+as crates. 29 of the crates still get the standard text of their licence and the authors of the
 crate's metadata, not a copyright line; `SOURCES.tsv` lists each with its reason: 21 crates of the objc2 family (their
 repository has only a `LICENSE.md` that states the licensing and has no licence text or copyright line), `selectors` (two
 versions), `kbkdf` and `crypto-glue` (no licence file in the repository at the published commit), `cesu8`,

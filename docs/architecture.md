@@ -1134,7 +1134,7 @@ All of it runs locally; GitHub builds only on request.
 
 ## 13. Build and release
 
-- Toolchain: Rust 1.100 or newer (the project builds and tests with 1.100.1), Zig 0.17.1 for `libghostty-vt` (see the next paragraph), Node and `tsc` for
+- Toolchain: Rust 1.101 or newer (the builds are pinned to 1.101.0), Zig 0.17.1 for `libghostty-vt` (see the next paragraph), Node and `tsc` for
   the frontend. `libghostty-rs` is pinned by git revision. On a Mac the Swift toolchain (Xcode or the Command Line Tools)
   builds the Apple bridge crate with the workspace; the Foundation Models code is compiled only when the installed SDK has
   the framework (Xcode 26 or newer), and an older SDK builds the app without the model ([building.md](building.md)).

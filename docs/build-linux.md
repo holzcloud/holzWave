@@ -225,7 +225,7 @@ otherwise; a missing Docker is a failed gate, not a skip.
 The terminal engine is libghostty-vt 1.1.0, built from the official source release and its dependency archive by
 `scripts/engine.sh`. It checks both archives against the pin (size, SHA-256, the upstream signature) before it unpacks
 them, builds with the empty Zig cache of a clean folder, and nothing fetches a Zig package from the network: the Zig
-packages are inside the checked dependency archive, and the container scripts have no override for them. Zig 0.17.1 and Rust 1.100.1 are in the container
+packages are inside the checked dependency archive, and the container scripts have no override for them. Zig 0.17.1 and Rust 1.101.0 are in the container
 image (the image is built again when its labels differ). The engine of the Mac is never streamed into a container
 (`.engine` is left out of the tree and of every Docker build context).
 

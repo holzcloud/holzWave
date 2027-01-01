@@ -1,7 +1,8 @@
 # holzWave as a Flatpak
 
 > **Status: not submitted to Flathub, never started on a machine.** The Flatpak was built once in a container on arm64 (the
-> architecture of the Docker VM of a Mac), with the current manifest (the 1.1.0 engine and Rust 1.100.1). Nobody has started it: every desktop is untried (GNOME, KDE Plasma, Xfce,
+> architecture of the Docker VM of a Mac), with the 1.1.0 engine and Rust 1.100.1; the manifest names Rust 1.101.0 now and has not
+> been built with it. Nobody has started it: every desktop is untried (GNOME, KDE Plasma, Xfce,
 > Cinnamon, MATE, Sway, Hyprland and i3), the x86_64 build was not run, and Flathub has not seen any of it. Everything below
 > about how it behaves is what the code and the files say, not what a run showed. It is a beta. If the Flatpak cannot be
 > accepted, it is moved out of 0.0.1 (see [If it does not ship](#if-it-does-not-ship)); the deb, rpm and AppImage of
@@ -25,7 +26,7 @@ update here. The Linux signatures described in [signing.md](signing.md) cover th
 
 | File | What |
 |---|---|
-| `packaging/flatpak/ch.holzcloud.holzwave.yml` | The manifest: GNOME 51 runtime and SDK (org.freedesktop 26.08), the Rust and Node 26 SDK extensions, Zig 0.17.1 and Rust 1.100.1 (from a signature-checked archive; the Rust extension of Flathub still ships 1.98.0) as build tools, the terminal engine built from four declared release files, the nine permissions with their reasons in comments, and the build of this repository inside the SDK with no network in any build step |
+| `packaging/flatpak/ch.holzcloud.holzwave.yml` | The manifest: GNOME 51 runtime and SDK (org.freedesktop 26.08), the Rust and Node 26 SDK extensions, Zig 0.17.1 and Rust 1.101.0 (from a signature-checked archive; the Rust extension of Flathub still ships 1.98.0) as build tools, the terminal engine built from four declared release files, the nine permissions with their reasons in comments, and the build of this repository inside the SDK with no network in any build step |
 | `packaging/flatpak/ch.holzcloud.holzwave.metainfo.xml` | AppStream: name, developer `holzcloud.ch`, links, licence `GPL-3.0-only`, branding colours, release notes, and a description that says it is a beta, which permissions it asks for and what is untested. It has no screenshots, because none exist |
 | `packaging/flatpak/ch.holzcloud.holzwave.desktop` | The desktop file (`Categories=System;TerminalEmulator;`) |
 | `packaging/flatpak/generated/` | Tool output, never edited by hand: the Cargo crates and the npm packages as hashed sources, the one cargo command of the build, and the pin of the tool that made them |
@@ -84,14 +85,15 @@ was written with AI help is a question for the maintainers, not settled ([flathu
 release files that the manifest declares; the script checks each against `packaging/engine/pin.txt` and the upstream
 signature again before it unpacks anything, so the Flatpak holds the same checked 1.1.0 build as the other packages. The
 Rust SDK extension of Flathub (`rust-stable`, org.freedesktop 26.08) ships Rust 1.98.0, and the engine binding needs 1.100,
-so the manifest installs the official Rust 1.100.1 archives (x86_64 and aarch64) as a build tool and refuses to build with
+so the manifest installs the official Rust 1.101.0 archives (x86_64 and aarch64) as a build tool and refuses to build with
 another version. Each archive was checked against its upstream signature (the Rust release signing key, fingerprint
 `108F 6620 5EAE B0AA A8DD 5E1C 85AB 96E6 FA1B E5FE`) before its sha256 was written into the manifest. When the extension
-ships 1.100 or later, the archives can go. `sh scripts/build-flatpak.sh --engine-offline` builds the engine from the four
+ships 1.101 or later, the archives can go. `sh scripts/build-flatpak.sh --engine-offline` builds the engine from the four
 files with the network cut and `--app-cli-free` builds the app against it, both in Docker on arm64; `--container-build` runs
 flatpak-builder over the whole manifest (see below). The `rust-stable` extension stays declared although the archive's `rustc`
 is first on PATH: the build passed with it, and a build without it was not tried. The x86_64 Zig and Rust archives, and so the
-x86_64 engine build, were not run.
+x86_64 engine build, were not run. The container runs named here and below were made with Rust 1.100.1; none was repeated
+with 1.101.0.
 
 **The source of the module.** In the manifest the `holzwave` module reads the working tree (`type: dir`), so that the recipe
 builds what is on disk. That is a local recipe. For a submission the owner replaces it with a `git` source of this
@@ -264,7 +266,7 @@ Checked (Docker Desktop, Ubuntu 26.04, arm64):
   `scripts/engine.sh` from the four declared files with the network cut, the binding linked it, and the app built both with
   the Tauri CLI and with plain cargo against it, neither a development build.
 - `sh scripts/build-flatpak.sh --container-build` (arm64, Docker Desktop with a VM of about 8 GiB, so the container saw four
-  CPUs): **flatpak-builder built the current manifest to the end** in a privileged container, about ten and a half minutes
+  CPUs): **flatpak-builder built the manifest of that time to the end** in a privileged container, about ten and a half minutes
   with the GNOME 51 runtime and the SDK extensions already in the Docker volume. It downloaded the declared sources first (the
   Zig and Rust archives, the four engine files, the Cargo crates and the npm packages), then built the `zig`, `rust` and
   `holzwave` modules with no network: the Rust 1.100.1 archive was installed and its version check passed, `scripts/engine.sh`
