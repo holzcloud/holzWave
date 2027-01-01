@@ -495,7 +495,8 @@ esac
 # The way the Compose file and the Helm chart start the server: no root, nothing writable but the volumes and the tmpfs, no
 # capability but the four the spawn helper needs. The option that stops a process from gaining privileges is left out on
 # purpose: it would stop the file capabilities of the helper.
-IMG_TMPFS="--tmpfs /run/holzwave:rw,nosuid,nodev,noexec,uid=10001,gid=10001,mode=0700 --tmpfs /tmp:rw,nosuid,nodev,noexec,mode=1777"
+# Each tmpfs has the size of the Compose file: writing past it fails for the writer, and it counts for the container's memory.
+IMG_TMPFS="--tmpfs /run/holzwave:rw,nosuid,nodev,noexec,uid=10001,gid=10001,mode=0700,size=16m --tmpfs /tmp:rw,nosuid,nodev,noexec,mode=1777,size=256m"
 IMG_HARDEN="--read-only --user 10001:10001 --cap-drop ALL --cap-add CHOWN --cap-add KILL --cap-add SETGID --cap-add SETUID $IMG_TMPFS"
 IMG_CONFINED="--read-only --user 10001:10001 --cap-drop ALL $IMG_TMPFS"
 

@@ -118,6 +118,16 @@ function tmpfsTargets(service) {
   return targets;
 }
 
+// Whether every tmpfs of the service has a size above zero: in the short form the option `size=`, in the long form of a volume
+// the member `tmpfs.size`. A tmpfs without one may take half the memory of the host.
+function tmpfsSized(service) {
+  const short = list(service.tmpfs).map((entry) => /(?:^|,)size=0*[1-9]\d*[kmg]?b?(?:,|$)/i.test(String(entry).split(":").slice(1).join(":")));
+  const long = list(service.volumes)
+    .filter((entry) => entry && typeof entry === "object" && entry.type === "tmpfs")
+    .map((entry) => Number.parseInt(entry.tmpfs?.size, 10) > 0);
+  return [...short, ...long].every(Boolean);
+}
+
 function userOk(user) {
   return user === `${USER}:${USER}` || user === String(USER) || user === `${USER}`;
 }
@@ -148,6 +158,7 @@ function checkComposeService(name, service, { server }) {
       if (target !== TLS_PORT) found.push(["port", at]);
     }
     if (!tmpfsTargets(service).includes(RUN_DIR)) found.push(["run-tmpfs", at]);
+    if (!tmpfsSized(service)) found.push(["tmpfs-size", at]);
   } else if (ports.length > 0) {
     found.push(["port", at]);
   }
@@ -188,6 +199,9 @@ function secretKeyNames(value, path = "") {
   return bad;
 }
 
+// Whether a Kubernetes quantity names a size above zero.
+const sizeAboveZero = (quantity) => /^[0-9.]+([a-zA-Z]+)?$/.test(String(quantity ?? "")) && Number.parseFloat(quantity) > 0;
+
 function checkPod(deployment, found) {
   const at = `Deployment ${deployment.metadata?.name ?? "?"}`;
   const pod = deployment.spec?.template?.spec ?? {};
@@ -196,6 +210,10 @@ function checkPod(deployment, found) {
   for (const key of ["hostNetwork", "hostPID", "hostIPC"]) if (pod[key] === true) found.push(["host-namespace", at]);
   for (const volume of list(pod.volumes)) {
     if (volume.hostPath) found.push(["host-path", at]);
+    // A scratch volume on the disk of the node evicts the pod when it goes over its limit, and one without a limit has none.
+    if (volume.emptyDir && (volume.emptyDir.medium !== "Memory" || !sizeAboveZero(volume.emptyDir.sizeLimit))) {
+      found.push(["scratch-volume", at]);
+    }
   }
   const containers = list(pod.containers);
   if (containers.length !== 1) found.push(["container-count", at]);
@@ -322,7 +340,7 @@ function cleanCompose() {
         ...hardened(),
         cap_add: [...CAPABILITIES],
         ports: [{ mode: "ingress", target: TLS_PORT, published: "8443", protocol: "tcp" }],
-        tmpfs: ["/run/holzwave:rw,nosuid,nodev,noexec,uid=10001,gid=10001,mode=0700", "/tmp:rw,nosuid,nodev,noexec,mode=1777"],
+        tmpfs: ["/run/holzwave:rw,nosuid,nodev,noexec,uid=10001,gid=10001,mode=0700,size=16m", "/tmp:rw,nosuid,nodev,noexec,mode=1777,size=256m"],
       },
       keygen: hardened(),
     },
@@ -386,7 +404,11 @@ function cleanChart() {
             securityContext: { fsGroup: USER, seccompProfile: { type: "RuntimeDefault" } },
             initContainers: [initContainer],
             containers: [container],
-            volumes: [{ name: "data", persistentVolumeClaim: { claimName: "holzwave" } }],
+            volumes: [
+              { name: "data", persistentVolumeClaim: { claimName: "holzwave" } },
+              { name: "run", emptyDir: { medium: "Memory", sizeLimit: "16Mi" } },
+              { name: "tmp", emptyDir: { medium: "Memory", sizeLimit: "256Mi" } },
+            ],
           },
         },
       },
@@ -398,6 +420,7 @@ const clone = (value) => structuredClone(value);
 const serviceOf = (spec) => ({ apiVersion: "v1", kind: "Service", metadata: { name: "holzwave" }, spec });
 const deploymentOf = (objects) => objects.find((object) => object.kind === "Deployment");
 const containerOf = (objects) => deploymentOf(objects).spec.template.spec.containers[0];
+const volumeOf = (objects, name) => deploymentOf(objects).spec.template.spec.volumes.find((volume) => volume.name === name);
 const initOf = (objects) => deploymentOf(objects).spec.template.spec.initContainers[0];
 const configOf = (objects) => {
   const map = objects.find((object) => object.kind === "ConfigMap");
@@ -405,7 +428,7 @@ const configOf = (objects) => {
   return { map, config, save: () => { map.data["server.json"] = JSON.stringify(config); } };
 };
 
-// One entry per rule: [name, sample, how to break it, the rule that must be the only one reported].
+// One entry per broken case: [name, how to break it, the rule when it is not the name]. The rule must be the only one reported.
 const COMPOSE_CASES = [
   ["privileged", (c) => { c.services.holzwave.privileged = true; }],
   ["user", (c) => { c.services.holzwave.user = "0:0"; }],
@@ -417,7 +440,11 @@ const COMPOSE_CASES = [
   ["device", (c) => { c.services.holzwave.devices = ["/dev/kvm:/dev/kvm"]; }],
   ["socket-mount", (c) => { c.services.holzwave.volumes.push({ type: "bind", source: "/var/run/docker.sock", target: "/var/run/docker.sock" }); }],
   ["port", (c) => { c.services.holzwave.ports.push({ mode: "ingress", target: 8080, published: "8080", protocol: "tcp" }); }],
-  ["run-tmpfs", (c) => { c.services.holzwave.tmpfs = ["/tmp"]; }],
+  ["run-tmpfs", (c) => { c.services.holzwave.tmpfs = ["/tmp:size=256m"]; }],
+  ["tmpfs-size", (c) => { c.services.holzwave.tmpfs[1] = "/tmp:rw,nosuid,nodev,noexec,mode=1777"; }],
+  ["tmpfs-size (no options)", (c) => { c.services.holzwave.tmpfs[1] = "/tmp"; }, ["tmpfs-size"]],
+  ["tmpfs-size (zero)", (c) => { c.services.holzwave.tmpfs[1] = "/tmp:size=0"; }, ["tmpfs-size"]],
+  ["tmpfs-size (long form)", (c) => { c.services.holzwave.volumes.push({ type: "tmpfs", target: "/scratch", tmpfs: { mode: 0o1777 } }); }, ["tmpfs-size"]],
   ["service-missing", (c) => { delete c.services.keygen; }],
 ];
 
@@ -428,6 +455,9 @@ const CHART_CASES = [
   ["service-account-token", (o) => { delete deploymentOf(o).spec.template.spec.automountServiceAccountToken; }],
   ["host-namespace", (o) => { deploymentOf(o).spec.template.spec.hostNetwork = true; }],
   ["host-path", (o) => { deploymentOf(o).spec.template.spec.volumes.push({ name: "h", hostPath: { path: "/srv" } }); }],
+  ["scratch-volume", (o) => { delete volumeOf(o, "tmp").emptyDir.medium; }],
+  ["scratch-volume (no size)", (o) => { delete volumeOf(o, "tmp").emptyDir.sizeLimit; }, ["scratch-volume"]],
+  ["scratch-volume (size zero)", (o) => { volumeOf(o, "run").emptyDir.sizeLimit = "0"; }, ["scratch-volume"]],
   ["socket-mount", (o) => { containerOf(o).volumeMounts.push({ name: "s", mountPath: "/var/run/docker.sock" }); }],
   ["run-as-non-root", (o) => { containerOf(o).securityContext.runAsNonRoot = false; }],
   ["user", (o) => { containerOf(o).securityContext.runAsUser = 0; }],
@@ -470,10 +500,10 @@ export function selfTest(log = console.log) {
     }
   };
   expect("compose: the clean sample has no violation", names(checkCompose(cleanCompose())), []);
-  for (const [rule, mutate] of COMPOSE_CASES) {
+  for (const [rule, mutate, expected] of COMPOSE_CASES) {
     const sample = cleanCompose();
     mutate(sample);
-    expect(`compose: ${rule}`, names(checkCompose(sample)), [rule]);
+    expect(`compose: ${rule}`, names(checkCompose(sample)), expected ?? [rule]);
   }
   expect("chart: the clean sample has no violation", names(checkChart(cleanChart())), []);
   for (const [rule, mutate, expected] of CHART_CASES) {

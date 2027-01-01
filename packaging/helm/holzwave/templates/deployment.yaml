@@ -148,12 +148,15 @@ spec:
         - name: data
           persistentVolumeClaim:
             claimName: {{ default (include "holzwave.fullname" .) .Values.persistence.existingClaim }}
+        # The two scratch volumes are in memory with a size: writing past it fails for the writer, while a volume on the
+        # disk of the node that goes over its limit evicts the pod. What they hold counts for the memory of the container.
         - name: run
           emptyDir:
             medium: Memory
             sizeLimit: 16Mi
         - name: tmp
           emptyDir:
+            medium: Memory
             sizeLimit: 256Mi
         - name: config
           configMap:

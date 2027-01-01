@@ -105,6 +105,8 @@ ingress:
 
 terminationGracePeriodSeconds: 30
 
+# A memory limit has to leave room for the two scratch volumes, which are in memory and count for the container: up to 256 MiB
+# in `/tmp` and up to 16 MiB in the run directory, beside the server and the programs of the people.
 resources: {}
 nodeSelector: {}
 tolerations: []

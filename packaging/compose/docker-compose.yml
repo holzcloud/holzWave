@@ -40,8 +40,9 @@ services:
       - SETGID
       - SETUID
     tmpfs:
-      - /run/holzwave:rw,nosuid,nodev,noexec,uid=10001,gid=10001,mode=0700
-      - /tmp:rw,nosuid,nodev,noexec,mode=1777
+      # Each has a size: writing past it fails for the writer, and what they hold counts for the memory of the container.
+      - /run/holzwave:rw,nosuid,nodev,noexec,uid=10001,gid=10001,mode=0700,size=16m
+      - /tmp:rw,nosuid,nodev,noexec,mode=1777,size=256m
     volumes:
       # The data volume holds the database, the audit log and the homes of the people.
       - data:/data
