@@ -211,7 +211,7 @@ async function confirmCase(page, url) {
     if (route === "event") await paste(page, seven);
     await page.locator('[role="dialog"]').waitFor({ state: "visible" });
     assert.deepEqual(await pastes(page), [{ pane: 2, text: seven, allow_unsafe: false }], "asked before anything unsafe was sent");
-    await page.keyboard.press("Enter");
+    await page.locator('[role="dialog"]').getByRole("button", { name: "Paste" }).click();
     await page.locator('[role="dialog"]').waitFor({ state: "detached" });
     assert.deepEqual((await pastes(page)).map((p) => p.allow_unsafe), [false, true], `${route}: confirmed once`);
     assert.equal((await callsOf(page, "clipboard_text")).length, 0);
