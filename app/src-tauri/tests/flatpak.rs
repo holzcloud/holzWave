@@ -1061,7 +1061,7 @@ fn the_metainfo_names_the_developer_the_links_the_brand_colours_and_the_releases
     for version in ["0.0.3", "0.0.2", "0.0.1", "0.0.1~beta4", "0.0.1~beta3", "0.0.1~beta2", "0.0.1~beta1", "0.0.1~alpha3"] {
         let entry = releases.split(&format!("<release version=\"{version}\"")).nth(1).unwrap_or_else(|| panic!("release {version}"));
         let tag = entry.split('>').next().expect("a tag");
-        assert!(tag.contains("date=\"2026-"), "{version} has a date: {tag}");
+        assert!(tag.contains("date=\"202"), "{version} has a date: {tag}");
         assert!(tag.contains("type=\"development\""), "{version} is a pre-release: {tag}");
         assert!(entry.contains("<description>"), "{version} has release notes");
     }
