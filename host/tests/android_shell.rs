@@ -225,9 +225,13 @@ fn the_environment_of_an_android_shell_carries_no_secret_and_no_wsh_folder() {
 
     let env = scratch.env_of_child();
     // The one rule that puts the app's socket there: the variables `wsh` would find the app by.
-    let mut named: Vec<&str> = env.keys().filter(|k| k.starts_with("HOLZWAVE_")).map(String::as_str).collect();
+    // What else this test run has in its own environment is inherited and not the app's doing: the Linux test container
+    // names its engine build in HOLZWAVE_ENGINE_* variables.
+    let expected = ["HOLZWAVE_IPC", "HOLZWAVE_PANE", "HOLZWAVE_TOKEN"];
+    let added = |name: &str| name.starts_with("HOLZWAVE_") && (expected.contains(&name) || std::env::var_os(name).is_none());
+    let mut named: Vec<&str> = env.keys().map(String::as_str).filter(|name| added(name)).collect();
     named.sort_unstable();
-    assert_eq!(named, ["HOLZWAVE_IPC", "HOLZWAVE_PANE", "HOLZWAVE_TOKEN"]);
+    assert_eq!(named, expected);
     let token = &env["HOLZWAVE_TOKEN"];
     assert_eq!(tokens.pane_of(token), Some(focus(&core)), "the shell has the token of its own pane");
     for (name, value) in &env {

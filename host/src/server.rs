@@ -1105,6 +1105,20 @@ mod tests {
         dir
     }
 
+    /// Runs `run` while nothing can be written in `dir` and nothing is found there: the folder is moved aside and a link that
+    /// leads nowhere is in its place. Taking the write permission away would not stop root, which the container test run is.
+    #[cfg(unix)]
+    fn while_unwritable<T>(dir: &std::path::Path, run: impl FnOnce() -> T) -> T {
+        let aside = dir.with_extension("aside");
+        let _ = std::fs::remove_dir_all(&aside);
+        std::fs::rename(dir, &aside).unwrap();
+        std::os::unix::fs::symlink(dir.with_extension("nowhere"), dir).unwrap();
+        let out = run();
+        std::fs::remove_file(dir).unwrap();
+        std::fs::rename(&aside, dir).unwrap();
+        out
+    }
+
     fn runtime(tag: &str) -> (ServerRuntime, Arc<Lockable>, PathBuf) {
         let dir = scratch(tag);
         let store = Lockable::new();
@@ -1424,13 +1438,9 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_seed_file_that_cannot_be_written_does_not_stop_the_sign_in_it_goes_out_without_a_value() {
-        use std::os::unix::fs::PermissionsExt;
-        let (rt, _store, dir) = runtime("install-readonly");
+        let (rt, _store, dir) = runtime("install-unwritable");
         let fake = Fake::start();
-        let set = |mode: u32| std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(mode)).unwrap();
-        set(0o500);
-        let started = rt.sign_in_start(&fake.origin);
-        set(0o700);
+        let started = while_unwritable(&dir, || rt.sign_in_start(&fake.origin));
         started.expect("the sign-in starts without a value");
         assert_eq!(installs(&fake), vec![None]);
         assert!(!dir.join("server_install.json").exists());
@@ -1680,7 +1690,6 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_link_file_that_cannot_be_written_ends_the_new_device_and_keeps_the_sign_in_before_it() {
-        use std::os::unix::fs::PermissionsExt;
         let (rt, store, dir) = runtime("file-fails");
         let fake = Fake::start();
         sign_in(&rt, &fake);
@@ -1689,10 +1698,7 @@ mod tests {
         rt.sign_in_start(&fake.origin).unwrap();
         *fake.grant.lock().unwrap() = Mode::Approved;
         std::thread::sleep(Duration::from_millis(1100));
-        let set = |mode: u32| std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(mode)).unwrap();
-        set(0o500);
-        let polled = rt.sign_in_poll();
-        set(0o700);
+        let polled = while_unwritable(&dir, || rt.sign_in_poll());
         assert!(polled.is_err(), "a file that cannot be written fails the sign-in");
         assert_eq!(store.get(TOKEN_ACCOUNT).unwrap().as_deref(), Some(TOKEN), "the token before it is back");
         assert!(dir.join("server_link.json").exists());

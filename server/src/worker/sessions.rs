@@ -1531,7 +1531,7 @@ fn housekeeping(shared: &Shared, inbox: &Receiver<Event>) {
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::fs::{PermissionsExt, symlink};
+    use std::os::unix::fs::symlink;
     use std::sync::atomic::AtomicUsize;
 
     use super::*;
@@ -1566,7 +1566,6 @@ mod tests {
 
     impl Drop for Folder {
         fn drop(&mut self) {
-            let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o700));
             let _ = fs::remove_dir_all(&self.0);
         }
     }
@@ -1713,8 +1712,14 @@ mod tests {
         assert_eq!(host.create(1, quiet(), 80, 24), Ok(1));
         assert_eq!((host.len(), shells.places(), shells.started()), (1, 1, 1));
 
-        fs::set_permissions(&folder.0, fs::Permissions::from_mode(0o500)).expect("read-only");
+        // A link that leads nowhere in place of the folder: nobody can write there, not even root (the container test run),
+        // whom a read-only folder does not stop.
+        let aside = folder.0.with_extension("aside");
+        fs::rename(&folder.0, &aside).expect("the folder aside");
+        symlink(folder.0.with_extension("nowhere"), &folder.0).expect("a link to nothing");
         let refused = host.create(1, quiet(), 80, 24);
+        fs::remove_file(&folder.0).expect("the link away");
+        fs::rename(&aside, &folder.0).expect("the folder back");
         assert_eq!(refused, Err(SesError::Refused));
         assert_eq!(refused.map_err(SesError::word), Err("refused"), "the fixed word");
         assert_eq!(host.len(), 1, "no session was added");
@@ -1722,7 +1727,6 @@ mod tests {
         assert_eq!(shells.started(), 1, "no program was started");
         assert_eq!(folder.recorded(), r#"{"version":1,"next":2}"#, "the record is as it was");
 
-        fs::set_permissions(&folder.0, fs::Permissions::from_mode(0o700)).expect("writable again");
         assert_eq!(host.create(1, quiet(), 80, 24), Ok(2), "the number that was never handed out");
         assert_eq!(folder.recorded(), r#"{"version":1,"next":3}"#);
     }

@@ -1141,10 +1141,11 @@ async fn the_server_closes_a_challenge_connection_without_serving_http() {
 
 #[tokio::test]
 async fn manager_the_back_off_grows_although_the_cache_cannot_be_written() {
-    use std::os::unix::fs::PermissionsExt;
     let rig = rig();
+    // The folder is away, which stops every write; a read-only one would not stop root, which the container test run is.
     let dir = rig.manager.cache().dir().to_path_buf();
-    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o500)).expect("read only");
+    let aside = dir.with_extension("aside");
+    std::fs::rename(&dir, &aside).expect("the folder aside");
     let calls = AtomicUsize::new(0);
 
     let first = step_counting(&rig.manager, &calls, || Ok(fresh(&[NAME]))).await;
@@ -1155,7 +1156,8 @@ async fn manager_the_back_off_grows_although_the_cache_cannot_be_written() {
     let second = step_counting(&rig.manager, &calls, || Ok(fresh(&[NAME]))).await;
     assert_eq!(second.wait.as_secs(), 120, "and it grows");
 
-    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).expect("writable again");
+    assert!(!dir.exists(), "nothing made the folder again");
+    std::fs::rename(&aside, &dir).expect("the folder back");
     rig.clock.advance(120);
     let third = step_counting(&rig.manager, &calls, || Ok(fresh(&[NAME]))).await;
     assert!(third.error.is_none() && rig.manager.ready(), "{third:?}");
