@@ -1022,8 +1022,12 @@ impl Sub {
         stats.queue_high_water.fetch_max(now as u64, Ordering::Relaxed);
         let (charge, all) = Charge::new(&self.all, cost);
         stats.all_queued_high_water.fetch_max(all as u64, Ordering::Relaxed);
+        // Counted before the event is handed over: a reader that has the bytes finds them in the count.
+        let bytes = (cost - EVENT_COST) as u64;
+        stats.bytes_delivered.fetch_add(bytes, Ordering::Relaxed);
         if self.tx.send(Queued { event, _charge: Some(charge) }).is_err() {
             self.queued.fetch_sub(cost, Ordering::SeqCst);
+            stats.bytes_delivered.fetch_sub(bytes, Ordering::Relaxed);
             return Pushed::Gone;
         }
         Pushed::Queued
@@ -1996,7 +2000,6 @@ impl Core {
         match sub.push(event, true, bound, &self.stats) {
             Pushed::Queued => {
                 sub.phase = next;
-                self.stats.bytes_delivered.fetch_add(len as u64, Ordering::Relaxed);
                 // A reader that gets live bytes through has caught up: the streak of fresh starts is over.
                 if matches!(next, Phase::Live { .. }) && chunk.stream == Stream::Live {
                     sub.streak = 0;
@@ -2051,6 +2054,37 @@ mod tests {
         assert!(printed.contains("ResumeToken(..)"), "{printed}");
         let none = Sub { resume: None, ..sub };
         assert!(format!("{none:?}").contains("resume: None"));
+    }
+
+    #[test]
+    fn bytes_are_counted_as_delivered_by_the_push_itself_and_not_when_they_were_refused_or_nobody_reads() {
+        let (tx, rx) = mpsc::channel();
+        let sub = Sub {
+            id: 1,
+            session: 3,
+            tx,
+            queued: Arc::new(AtomicUsize::new(0)),
+            all: Arc::new(AllQueued { bytes: AtomicUsize::new(0), bound: HUB_QUEUE_BYTES }),
+            tail: None,
+            phase: Phase::Live { seq: 0 },
+            writer: WriterView::Writing,
+            attached_before: true,
+            streak: 0,
+            resume: None,
+            epoch: None,
+            next_seq: 1,
+            keep: Keep::default(),
+        };
+        let stats = Cells::default();
+        let bound = 1024;
+        assert!(matches!(sub.push(SubEvent::Snapshot(vec![b'q'; 300]), true, bound, &stats), Pushed::Queued));
+        assert!(matches!(sub.push(SubEvent::Live(vec![b'q'; 7]), true, bound, &stats), Pushed::Queued));
+        assert!(matches!(sub.push(SubEvent::NotSent { bytes: 5 }, false, bound, &stats), Pushed::Queued));
+        assert_eq!(stats.get().bytes_delivered, 307, "only bytes of the terminal count");
+        assert!(matches!(sub.push(SubEvent::Live(vec![b'q'; 1024]), true, bound, &stats), Pushed::Full));
+        drop(rx);
+        assert!(matches!(sub.push(SubEvent::Live(vec![b'q'; 9]), true, bound, &stats), Pushed::Gone));
+        assert_eq!(stats.get().bytes_delivered, 307, "refused bytes do not");
     }
 
     #[test]
