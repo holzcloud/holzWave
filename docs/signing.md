@@ -8,7 +8,7 @@
 > **Status.** The signing scripts exist and were tested with stand-ins, and with a real minisign and a throwaway
 > key in a container. **No release has been signed yet**: the real key does not exist, so
 > `packaging/minisign/holzwave.pub` is not in the repository, and none of the releases made so far carries a signature file.
-> That holds for `0.0.2`, the version of this tree and a pre-release: nothing in it is signed with a key of the author, the
+> That holds for `0.0.3`, the version of this tree and a pre-release: nothing in it is signed with a key of the author, the
 > Windows installer has no Authenticode signature, the macOS app is signed ad hoc and not notarised, and the Linux packages
 > carry no minisign signature. The only statement behind a file is its build provenance attestation, which names the workflow
 > run and the commit and is not a signature of the author ([below](#build-provenance-which-is-not-a-signature)). The page says
@@ -46,8 +46,8 @@ Without the two, a file that any workflow of the repository attested, from any b
 
 It says that the file is the one that run produced. It does not say that the code is safe, and it does not say that everything the
 build downloaded was clean: the Ubuntu packages that the Linux build image installs, for example, have no hash pin (the
-base images are pinned by digest). Up to `0.0.2` the tools that build the AppImage were downloaded without a checksum; from the
-release after `0.0.2` on they are checked against SHA-256 pins in the repository. No key of the author stands behind the
+base images are pinned by digest). Up to `0.0.2` the tools that build the AppImage were downloaded without a checksum; from
+`0.0.3` on they are checked against SHA-256 pins in the repository. No key of the author stands behind the
 attestation, so it replaces no signature: Windows and macOS do not trust a file because it has one, and a Linux package is not minisign-signed by it.
 The workflow checks the attestations of the files itself, offline, before it makes the draft; it does not check the one of the
 image, which the owner checks by hand after the run (see [the release checklist](release-checklist.md#5-read-the-draft)). On 2026-12-11 the author read
@@ -80,7 +80,7 @@ macOS did not ask; signed again under the fixed identifier, the same copy had ac
 An ad hoc identifier is not proof of origin: anyone can sign a program ad hoc under the same identifier, and the designated
 requirement of the signature is the hash of the code (`cdhash`), not the identifier.
 
-From the release after `0.0.2` on, the app and `wsh` are signed with Apple's **hardened runtime**, still ad hoc. With it, macOS
+From `0.0.3` on, the app and `wsh` are signed with Apple's **hardened runtime**, still ad hoc. With it, macOS
 loads no library into them that is not part of the system, ignores the `DYLD_` variables that ask for one, and does not let
 another program of the same user attach to them like a debugger. It does not make the signature name anybody: an ad hoc signature
 has no developer, the app is not notarised, and Gatekeeper warns as before. It also protects no copy that somebody changed and
@@ -181,8 +181,8 @@ can no longer be trusted by its signature alone; say so in the notes of that rel
 - **The Flatpak bundle and its signature** are not done; no bundle is built.
 - **macOS Developer ID and notarisation** are not done: see the reason above.
 - **A signed apt or rpm repository** is not done; there is no repository.
-- **Signing in the release workflow** is not done: it builds on GitHub and holds no key. The files of `0.0.1-beta4` and of
-  `0.0.2` carry no signature of the author's key, only the attestation above; a signature would be made by the owner on the owner's machine.
+- **Signing in the release workflow** is not done: it builds on GitHub and holds no key. The files from `0.0.1-beta4` to
+  `0.0.3` carry no signature of the author's key, only the attestation above; a signature would be made by the owner on the owner's machine.
 
 ## Untested
 

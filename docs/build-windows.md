@@ -167,7 +167,7 @@ npm --prefix app run tauri -- build --bundles nsis
 `tauri.windows.conf.json` already sets the targets to NSIS and the install mode to per user, so the `--bundles nsis`
 only repeats it. The command runs the page build itself and compiles the app in release mode (another long build).
 
-The installer lands under `target\release\bundle\nsis\`, a name like `holzWave_0.0.2_x64-setup.exe` (the bundler
+The installer lands under `target\release\bundle\nsis\`, a name like `holzWave_0.0.3_x64-setup.exe` (the bundler
 chooses the name; look in the folder). The `target` folder is at the root of the checkout, not inside `app`.
 
 - **Per user, no administrator.** The installer installs for the current user without an administrator prompt, by
@@ -198,7 +198,7 @@ An unsigned file cannot be told apart from a tampered one by Windows, so a check
 user has. When an installer is ever shared:
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\target\release\bundle\nsis\holzWave_0.0.2_x64-setup.exe
+Get-FileHash -Algorithm SHA256 .\target\release\bundle\nsis\holzWave_0.0.3_x64-setup.exe
 ```
 
 Publish the hash beside the file (on the release page when there is one). It says the download is whole, not who made it.
@@ -207,7 +207,7 @@ No release is made by this guide.
 ## The ARM64 build (never run)
 
 ```powershell
-.\scripts\release-windows.ps1 -Version 0.0.2 -Arch arm64
+.\scripts\release-windows.ps1 -Version 0.0.3 -Arch arm64
 ```
 
 `-Arch` takes `x64` (the default; the script does what it always did) or `arm64`. With `arm64` the script sets

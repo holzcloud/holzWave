@@ -417,12 +417,17 @@ fn view_now_is_an_error_where_the_notes_cannot_be_read_so_the_page_stores_nothin
 // ---- the shipped entries ------------------------------------------------------------------------------------------
 
 #[test]
-fn the_shipped_notes_hold_the_three_released_versions_newest_first_and_all_published() {
+fn the_shipped_notes_hold_the_released_versions_newest_first_and_all_published() {
     let notes = embedded().expect("the embedded notes parse");
     let shipped: Vec<(String, &str)> = notes.releases.iter().map(|r| (r.version.to_string(), r.date.as_str())).collect();
     assert_eq!(
         shipped,
-        [("0.0.2".to_owned(), "2026-12-20"), ("0.0.1".to_owned(), "2026-12-12"), ("0.0.1-beta4".to_owned(), "2026-12-09")]
+        [
+            ("0.0.3".to_owned(), "2027-01-02"),
+            ("0.0.2".to_owned(), "2026-12-20"),
+            ("0.0.1".to_owned(), "2026-12-12"),
+            ("0.0.1-beta4".to_owned(), "2026-12-09"),
+        ]
     );
     assert!(notes.releases.iter().all(|r| !r.draft));
 }

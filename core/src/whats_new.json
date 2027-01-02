@@ -2,6 +2,19 @@
   "format": 1,
   "releases": [
     {
+      "version": "0.0.3",
+      "date": "2027-01-02",
+      "title": "Security hardening and a quieter idle window",
+      "points": [
+        "This window and a Settings button at the end of the status line are new.",
+        "Pasting, links, login prompts, sync, AI tools and integrations are stricter. Every computer that syncs needs this version.",
+        "The server bounds what one client can fill. A password confirmation now also needs the code, so a script that sends the password alone is refused.",
+        "A window that is not in front stops blinking and polling. Idle and battery figures were not measured.",
+        "A sync with a WebDAV server over https no longer ends in a panic.",
+        "Nothing of this version was run on Windows or real Linux hardware, no real Google or Microsoft sign-in was tried, and the macOS app was not tried by hand."
+      ]
+    },
+    {
       "version": "0.0.2",
       "date": "2026-12-20",
       "title": "New terminal engine and steadier pane moves",

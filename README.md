@@ -8,7 +8,7 @@
 
 <br>
 
-[![Status](https://img.shields.io/badge/status-0.0.2%20pre--release-FF8FB8?style=for-the-badge)](#status)
+[![Status](https://img.shields.io/badge/status-0.0.3%20pre--release-FF8FB8?style=for-the-badge)](#status)
 [![License](https://img.shields.io/github/license/holzcloud/holzwave?style=for-the-badge&color=4B5563)](LICENSE)
 [![Rust](https://img.shields.io/badge/core-Rust-8D3F63?style=for-the-badge&logo=rust&logoColor=white)](docs/architecture.md)
 
@@ -21,20 +21,21 @@ Nextcloud or your own holzWave server, and an AI chat that sees your terminal on
 **completely offline**, on the device, with no account and no key. Website: [holzcloud.ch/holzwave](https://holzcloud.ch/holzwave).
 
 > [!WARNING]
-> **Pre-release.** holzWave is at `0.0.2`, and like every `0.0.x` release it is a pre-release. It is unsigned: nothing in
+> **Pre-release.** holzWave is at `0.0.3`, and like every `0.0.x` release it is a pre-release. It is unsigned: nothing in
 > it is signed with a key of the author, the Windows installer has no Authenticode signature, the macOS app is signed ad hoc
 > and not notarised, and the Linux packages carry no minisign signature. The only statement behind a file is its build
 > provenance attestation, which names the workflow run and the commit and is not a signature of the author.
 > No release has been signed yet ([what is signed and what is not](docs/signing.md)).
 >
-> The author has run earlier versions on macOS (Apple Silicon) and Windows. The four gates (the Rust tests with the server
-> tests, the page's unit tests, the browser tests in WebKit and Chromium, and the performance guard) passed
+> The author has run earlier versions on macOS (Apple Silicon) and Windows. For `0.0.2` the four gates (the Rust tests with
+> the server tests, the page's unit tests, the browser tests in WebKit and Chromium, and the performance guard) passed
 > three times in a row on one commit before the version bump, and once more on the release commit. That was done on one
 > Apple silicon Mac that was not idle, with no test quarantined. It says nothing about another machine, another operating
-> system or the Linux container. The packages are built by the release workflow on GitHub-hosted runners, and what the author
-> opened of them is in the release notes of that release. The Windows installer is built there with MSVC, and nobody has run
-> it. No Linux package of `0.0.2` was started on a Linux desktop or on ARM hardware by the author unless those release notes
-> say so (earlier alphas and betas were run on Linux). The window in the images below is the
+> system or the Linux container. What was run and not run for `0.0.3` is in the release notes of that release. The packages
+> are built by the release workflow on GitHub-hosted runners, and what the author opened of them is in the release notes of
+> that release. The Windows installer is built there with MSVC, and nobody has run it. No Linux package of `0.0.3` was
+> started on a Linux desktop or on ARM hardware by the author unless those release notes say so (earlier alphas and betas
+> were run on Linux). The window in the images below is the
 > design for the release; the table [What works today](#what-works-today) says what is built and what is tested.
 > The own window bar of Windows and Linux has never been seen on a real Windows or Linux window.
 >
@@ -67,7 +68,7 @@ brew trust --cask holzcloud/holzwave/holzwave@preview
 brew install --cask holzcloud/holzwave/holzwave@preview
 ```
 
-`brew trust` is needed once per cask. Or take `holzWave_0.0.2_aarch64.dmg` from the
+`brew trust` is needed once per cask. Or take `holzWave_0.0.3_aarch64.dmg` from the
 [releases](https://github.com/holzcloud/holzWave/releases) (right-click, Open, once). The cask removes the quarantine
 attribute so the unsigned app opens. Update with `brew upgrade --cask holzcloud/holzwave/holzwave` (stable) or
 `brew upgrade --cask holzcloud/holzwave/holzwave@preview` (preview). Both casks name `0.0.2`; the casks of a later version
@@ -76,14 +77,14 @@ are added by a pull request after its release is published. All steps, and what 
 
 ## Install (Windows and Linux)
 
-The [release](https://github.com/holzcloud/holzWave/releases) `0.0.2`, a pre-release, carries the packages, each with a
+The [release](https://github.com/holzcloud/holzWave/releases) `0.0.3`, a pre-release, carries the packages, each with a
 `.sha256` file:
 
-- **Windows (x64):** `holzWave_0.0.2_x64-setup.exe`, per user, unsigned (SmartScreen: More info, Run anyway).
-- **Linux (x86_64 and aarch64):** `holzWave_0.0.2_amd64.deb`, `holzWave_0.0.2_x86_64.rpm` and `holzWave_0.0.2_x86_64.AppImage`;
-  on aarch64 `holzWave_0.0.2_arm64.deb`, `holzWave_0.0.2_aarch64.rpm` and `holzWave_0.0.2_aarch64.AppImage`. They need glibc
+- **Windows (x64):** `holzWave_0.0.3_x64-setup.exe`, per user, unsigned (SmartScreen: More info, Run anyway).
+- **Linux (x86_64 and aarch64):** `holzWave_0.0.3_amd64.deb`, `holzWave_0.0.3_x86_64.rpm` and `holzWave_0.0.3_x86_64.AppImage`;
+  on aarch64 `holzWave_0.0.3_arm64.deb`, `holzWave_0.0.3_aarch64.rpm` and `holzWave_0.0.3_aarch64.AppImage`. They need glibc
   2.39 or newer and WebKitGTK 4.1 (Ubuntu 24.04+, Debian 13+, Fedora 40+).
-- **Check a Linux package:** `0.0.2` carries no `.minisig` file. A release that carries them can be checked with
+- **Check a Linux package:** `0.0.3` carries no `.minisig` file. A release that carries them can be checked with
   `minisign -Vm <file> -p holzwave.pub` and `sha256sum -c SHA256SUMS --ignore-missing`, or with `sh scripts/verify-release.sh <directory>`;
   the steps are in [docs/signing.md](docs/signing.md). No release has been signed with the real key yet, and nobody has
   checked a signature on a real distribution; the scripts were tested with stand-ins and with a throwaway key in a container.
@@ -93,16 +94,16 @@ Windows runner with MSVC, the Linux packages on Ubuntu 24.04 runners (amd64 and 
 the macOS DMG on a macOS runner and the server image, and attaches a build provenance attestation to each file.
 `.github/workflows/linux-packages.yml` stays a manual fallback for the x86_64 Linux packages and is not part of the release
 run. Earlier Windows installers were GNU-ABI cross builds made on a Mac, which the author ran; the MSVC installer was never run
-by the author. No Linux package of `0.0.2` was started on a Linux desktop by the author unless the release notes say so, and
+by the author. No Linux package of `0.0.3` was started on a Linux desktop by the author unless the release notes say so, and
 the arm64 ones were never run on ARM hardware. Reports of what breaks are the point of a pre-release. How to install each file
 and check it is in the [installation guide](docs/install.md).
 
 ## Install (server, Docker or Kubernetes)
 
 The web build runs holzWave in a browser from one container: people sign in, and each person's terminals run as a user of their
-own on the server. The release `0.0.2`, a pre-release, names the image `ghcr.io/holzcloud/holzwave-server:0.0.2` (linux/amd64
+own on the server. The release `0.0.3`, a pre-release, names the image `ghcr.io/holzcloud/holzwave-server:0.0.3` (linux/amd64
 and linux/arm64, with an attestation). The image package is public (an anonymous read of the manifest of `0.0.1-beta4` answered
-200 on 2026-12-11). The server image of `0.0.2` was not pulled or started by the author unless the release notes of that release
+200 on 2026-12-11). The server image of `0.0.3` was not pulled or started by the author unless the release notes of that release
 say so; the author pulled the linux/arm64 variant of `0.0.1-beta4` once on a Mac and started it (2026-12-11, an empty Docker
 configuration, a throwaway certificate), and the linux/amd64 variant was not started. You can also build it from this
 repository. Run it with Docker Compose or with the
@@ -208,7 +209,7 @@ the design rules are in [docs/design.md](docs/design.md).
 ## What works today
 
 Built. Earlier versions were run by the author on macOS and Windows, and on Linux up to `0.0.1-beta1`; what was and was not run of
-`0.0.2` is in [Status](#status):
+`0.0.3` is in [Status](#status):
 
 | Feature | Status |
 |---|---|
@@ -272,8 +273,8 @@ More in [docs/building.md](docs/building.md).
 
 ## Status
 
-Versions go `0.0.1-alpha3`, `0.0.1-beta1`, `0.0.1-beta2`, `0.0.1-beta3`, `0.0.1-beta4`, `0.0.1`, `0.0.2` (now, a pre-release like every
-`0.0.x`). `0.0.1-beta2` added the native
+Versions go `0.0.1-alpha3`, `0.0.1-beta1`, `0.0.1-beta2`, `0.0.1-beta3`, `0.0.1-beta4`, `0.0.1`, `0.0.2`, `0.0.3` (now, a pre-release like
+every `0.0.x`). `0.0.1-beta2` added the native
 integrations, the web build and libghostty on a newer Ghostty commit (its `build.zig.zon` says `1.3.2-dev`; Zig 0.17) with a fix for the scrollback limit. `0.0.1-beta3`
 added the Android app (run on emulators only), the server as a sync target with remote sessions, pictures and hyperlinks
 in the terminal, and the app's own window frame. `0.0.1-beta4` fixed defects (SSH host
@@ -281,22 +282,8 @@ keys, frame pacing, paste, sync after an account change, the `wsh` pipe on Windo
 notices in every package, and was the first release built by a workflow on GitHub with the server image on ghcr.io.
 `0.0.1` added a calmer window, kept what you type while a server pane attaches, and let a new sign-in to a server replace the
 earlier device of that installation. `0.0.2` moves the terminal engine to `libghostty-vt` 1.1.0, built from a checked source release,
-fixes defects in moving panes between tabs and windows, and updates the dependencies.
-
-On main after 0.0.2, in no release yet, and not run for real:
-
-- The status line ends with a `Settings…` button that opens the Settings dialog, the same on every platform and in the browser
-  (the dialog had no visible way in on Windows and Linux before). A phone draws no status line, so it still has none. The
-  pictures in `docs/design` show the button; they are drawings of the design, not screenshots of the app.
-- `Cmd+Left` and `Cmd+Right` (and any chord you bind to the line start and line end actions) send Home and End to a program
-  that reads its keys, that is on the alternate screen or with the Kitty keyboard flags set. Elsewhere they still move in the
-  line the shell is editing.
-- The Linux packages carry the publisher `holzcloud.ch`, a description and the project page in their headers. KDE Discover
-  names a package opened from a file after its file name (`holzWave_0`) and shows an unknown author; that was read in
-  Discover's source and not seen on a Fedora KDE screen after the change, so that look is still to be checked.
-
-All of it was tested in WebKit and Chromium against a mock core and with drawn pictures. It was not run in the built app on
-Windows or Linux, not on a real Fedora KDE Discover screen, and not with a real vim or Claude Code.
+fixes defects in moving panes between tabs and windows, and updates the dependencies. `0.0.3` is mostly security hardening, and
+a window that is not in front stops its timers.
 
 Built: the desktop app (the Windows and Linux versions were run by the author up to `0.0.1-beta1`), SSH, WSL, Docker and
 the connection manager, the file browser, previews and the editor, the encrypted sync and the `wsh` CLI, the system
@@ -307,19 +294,19 @@ and the Android app. Most of it is tested against test servers, fake tools, reco
 
 What has not been run:
 
-- The author has not tried `0.0.2` in the built app on any system, except where the record at the top of the release notes of
+- The author has not tried `0.0.3` in the built app on any system, except where the record at the top of the release notes of
   that release says so. Everything that record does not name was not done.
-- The Windows installer was never run: nobody has installed, started, upgraded or removed it, and nothing of `0.0.2` was run on
+- The Windows installer was never run: nobody has installed, started, upgraded or removed it, and nothing of `0.0.3` was run on
   Windows (not the shell, not the keychain, not SSH, not the pipe of `wsh`). The steps of
   [the Windows build guide](docs/build-windows.md) that need a Windows machine were not done with this version.
 - The own window bar of Windows and Linux has never been seen on a real Windows or Linux window (drag, resize edges, double
   click, buttons, Wayland, `gsettings` inside a Flatpak), and the Windows 11 snap layouts are not built.
 - The Linux desktops (GNOME, KDE Plasma on Wayland and on X11, Xfce, Cinnamon, MATE, Sway, Hyprland, i3) were never tried, and
   the steps of [the Linux build guide](docs/build-linux.md) that need a Linux desktop were not done with this version. No Linux
-  package of `0.0.2` was started by the author unless the release notes say so.
+  package of `0.0.3` was started by the author unless the release notes say so.
 - Linux aarch64 on real hardware was never run, and no AppImage of that set was started anywhere. Windows ARM64 was never run,
   and no package for it is built.
-- Android was run on arm64 emulators only, never on a phone or a tablet. It is not part of `0.0.2`: it shares the code of the
+- Android was run on arm64 emulators only, never on a phone or a tablet. It is not part of `0.0.3`: it shares the code of the
   desktop app and was not built with this version.
 - The macOS acceptance record has no row ticked, the app was run on no Mac but the author's and on no other version of macOS,
   and the first macOS window, which the start-up code now builds, has not been looked at by a person.
@@ -338,7 +325,7 @@ What has not been run:
   single sign-on approving a device, or across a server restart under a real workload. The re-sign-in that replaces the earlier
   device was not run with the real macOS keychain, on Windows or on Android, and what is typed during a first attach was not
   tried on a really slow link.
-- The server image of `0.0.2` was not pulled or started by the author unless the release notes say so. The linux/amd64 variant
+- The server image of `0.0.3` was not pulled or started by the author unless the release notes say so. The linux/amd64 variant
   was never started, the Helm chart was never installed on a cluster, no run used a public certificate, and the person names in
   the image were checked by the container test and the stand-in only.
 - Pictures and hyperlinks in the terminal were not tried with a real program that sends pictures or links, with a flood of
@@ -351,6 +338,8 @@ What has not been run:
   fresh render of the design page.
 - No signature was checked on a real distribution, because no release has been signed yet (see Limits below). The Flatpak and
   the Microsoft Store package were never run.
+- The macOS app of `0.0.3`, signed with the hardened runtime, was not tried by hand. No real Google or Microsoft Entra sign-in
+  was tried, and no idle or battery figure was measured.
 - The paste guard of a modal layer, a delayed paste with a real busy program, `Ctrl+Tab` and `Ctrl+Shift+Tab`, and the pipe of
   `wsh` on Windows were never run in the built app on any system. A real control socket that fails to open was not run either.
 - The pacing of the frames on the desktop was not watched with many busy panes in a real window, and the slow-down of a busy
@@ -358,7 +347,7 @@ What has not been run:
 - The performance guard was measured on one Apple silicon Mac with other work running, and a perf run is trusted only on an
   idle machine.
 
-Limits that stay in `0.0.2`:
+Limits that stay in `0.0.3`:
 
 - It is a pre-release and it is unsigned: nothing in it is signed with a key of the author, the Windows installer has no
   Authenticode signature, the macOS app is signed ad hoc and not notarised, and the Linux packages carry no minisign signature.
@@ -370,8 +359,6 @@ Limits that stay in `0.0.2`:
   guessing one name (about 18 or more) can take nearly every password attempt, and someone who knows the password has about
   2.6 % per day to guess a one-time code from many addresses. The figures are calculated, not measured, and the sign-in limits
   were not run behind a real proxy ([docs/server.md](docs/server.md#sessions-and-limits)).
-- Up to `0.0.2`, holzWave's own TLS connections have no post-quantum key exchange. From the release after it they offer the hybrid
-  X25519MLKEM768 first, and the other side decides whether it is used.
 - An image, video or audio file that cannot be decoded shows its type and size and no picture and no sentence that says so; a
   link that wraps over two lines counts as two and asks again, and the memory of a WebGL texture is not counted against the
   memory setting.
@@ -384,7 +371,35 @@ Limits that stay in `0.0.2`:
   container does not judge the p99 rows, and one key-to-frame test failed there once without being explained.
 - The title bar's threshold of 60 rem (the plan said 40 rem) has not been accepted by the owner.
 - The phone changes of the calmer window (Android Back, the Connections list first on a phone, the key row) are not built and
-  belong to the Android block after `0.0.2`. There is no Android package, no Intel Mac build and no Windows ARM64 package.
+  belong to the Android block, which comes later. There is no Android package, no Intel Mac build and no Windows ARM64 package.
+
+Changed in `0.0.3` (since `0.0.2`), and not run for real: nothing below was run on Windows hardware or on real Linux hardware.
+
+- Security hardening of the terminal, pasting and links, SSH, sync, the AI tools, the integrations, the web server, accounts
+  and the release chain. The fixes are listed one by one in the [security notes](docs/security.md#fixed-in-003).
+- A confirmation with the password on a server now also needs the code of the authenticator app, so a script that sends the
+  password alone is refused. Every computer that syncs needs `0.0.3`.
+- A window that is not in focus or is hidden stops blinking, polling, drawing and updating its clock. No idle or battery
+  figure was measured.
+- A sync with a WebDAV server over `https` no longer ends in a panic.
+- TLS and SSH use `aws-lc-rs`. holzWave's own TLS connections offer the hybrid post-quantum key exchange X25519MLKEM768
+  first, and the other side decides whether it is used.
+- The macOS app and `wsh` are signed with Apple's hardened runtime, still ad hoc ([signing.md](docs/signing.md)).
+- A `What's new` window opens from the palette and, after later updates, by itself. An update from `0.0.2` shows no window by
+  itself.
+- The status line ends with a `Settings…` button that opens the Settings dialog, the same on every platform and in the browser
+  (the dialog had no visible way in on Windows and Linux before). A phone draws no status line, so it still has none. The
+  pictures in `docs/design` show the button; they are drawings of the design, not screenshots of the app.
+- `Cmd+Left` and `Cmd+Right` (and any chord you bind to the line start and line end actions) send Home and End to a program
+  that reads its keys, that is on the alternate screen or with the Kitty keyboard flags set. Elsewhere they still move in the
+  line the shell is editing.
+- The Linux packages carry the publisher `holzcloud.ch`, a description and the project page in their headers. KDE Discover
+  names a package opened from a file after its file name (`holzWave_0`) and shows an unknown author; that was read in
+  Discover's source and not seen on a Fedora KDE screen after the change, so that look is still to be checked.
+
+The three changes above about the status line, the line keys and the package headers were tested in WebKit and Chromium
+against a mock core and with drawn pictures, not in the built app on Windows or Linux, not on a real Fedora KDE Discover
+screen, and not with a real vim or Claude Code.
 
 Changed in `0.0.2` (since `0.0.1`), and not run for real: nothing below was tried in the built app on Windows or Linux.
 
@@ -438,7 +453,7 @@ not under the GPL: see [the brand licence](LICENSES/LicenseRef-holzcloud-Brand.t
 ships: the Rust crates, the Ghostty engine (libghostty-vt 1.1.0), its bundled libraries and the Zig code compiled into it, SQLite, the page's libraries and fonts and
 the Android libraries. Every package carries it next to LICENSE (how and where: [docs/building.md](docs/building.md),
 Third-party licences). The release workflow checks this in every deb, rpm, AppImage and installer, and the app inside the
-DMG, before it makes a draft. What a person saw in a built package of `0.0.2` is in the release notes of that release. The
+DMG, before it makes a draft. What a person saw in a built package of `0.0.3` is in the release notes of that release. The
 section says what is still untested.
 
 - [Wave Terminal](https://github.com/wavetermdev/waveterm) for the idea and the interaction model. Please consider

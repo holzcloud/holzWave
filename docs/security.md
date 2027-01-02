@@ -38,9 +38,9 @@ An app shows what a server sends like the output of any other program, and takes
   16 MiB, and a message that never ends does not stop the app from leaving.
 - The device token goes only to the address it was issued for, over a certificate the operating system trusts.
 
-## Fixed on main after 0.0.2
+## Fixed in 0.0.3
 
-These are fixed in the source and are not in a release yet. 0.0.2 and earlier do not have the fixes.
+These are fixed in 0.0.3. 0.0.2 and earlier do not have the fixes.
 
 - A refused clipboard request wrote text of the program's own choosing back into the input.
 - Server: a signed-in device could make the server hold synced files in memory without bound.

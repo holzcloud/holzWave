@@ -152,9 +152,9 @@ root of the checkout, not in `app`:
 
 | Format | Folder | Name on x86_64 (the container made the arm64 ones) |
 |---|---|---|
-| deb | `target/release/bundle/deb/` | `holzWave_0.0.2_amd64.deb` (arm64: `..._arm64.deb`) |
-| rpm | `target/release/bundle/rpm/` | `holzWave-0.0.2-1.x86_64.rpm` (arm64: `...aarch64.rpm`) |
-| AppImage | `target/release/bundle/appimage/` | `holzWave_0.0.2_amd64.AppImage` (the arm64 one was `..._aarch64.AppImage`) |
+| deb | `target/release/bundle/deb/` | `holzWave_0.0.3_amd64.deb` (arm64: `..._arm64.deb`) |
+| rpm | `target/release/bundle/rpm/` | `holzWave-0.0.3-1.x86_64.rpm` (arm64: `...aarch64.rpm`) |
+| AppImage | `target/release/bundle/appimage/` | `holzWave_0.0.3_amd64.AppImage` (the arm64 one was `..._aarch64.AppImage`) |
 
 Look in the folder: the bundler chooses the names. The package's `Depends` (deb) and `Requires` (rpm) are
 WebKitGTK 4.1 and GTK 3; nothing else, and no package runs an install script (the container build checked both, and
@@ -164,7 +164,7 @@ The headers say who publishes the package and what it is. In `app/src-tauri/taur
 `holzcloud.ch` becomes the deb `Maintainer`, and the short description, the long description and the project page become
 the summary, the description and the URL of both packages (`dpkg-deb -I` and `rpm -qip` show them). A software centre that
 opens a package from a file shows what these headers say and no more. KDE Discover, for one, names a package it opens from a
-file after the file's name up to the first dot (so `holzWave_0.0.2_aarch64.rpm` reads `holzWave_0`) and shows no author for a
+file after the file's name up to the first dot (so `holzWave_0.0.3_aarch64.rpm` reads `holzWave_0`) and shows no author for a
 package of this kind; the summary, the description, the homepage and the licence it reads from the headers. None of that
 was looked at on a Fedora KDE screen after the change.
 
@@ -191,9 +191,9 @@ command is the reported workaround (unverified here).
 ### Install and remove
 
 ```sh
-sudo apt install ./target/release/bundle/deb/holzWave_0.0.2_amd64.deb      # Debian family; resolves WebKitGTK
-sudo dnf install ./target/release/bundle/rpm/holzWave-0.0.2-1.x86_64.rpm   # Fedora family
-chmod +x ./target/release/bundle/appimage/holzWave_0.0.2_amd64.AppImage    # AppImage: nothing is installed
+sudo apt install ./target/release/bundle/deb/holzWave_0.0.3_amd64.deb      # Debian family; resolves WebKitGTK
+sudo dnf install ./target/release/bundle/rpm/holzWave-0.0.3-1.x86_64.rpm   # Fedora family
+chmod +x ./target/release/bundle/appimage/holzWave_0.0.3_amd64.AppImage    # AppImage: nothing is installed
 ```
 
 The installed program is `holzwave-app`, the menu entry is "holzWave" under System or Terminal, and the desktop file is
@@ -367,7 +367,7 @@ Set one for a single run:
 ```sh
 WEBKIT_DISABLE_DMABUF_RENDERER=1 cargo run -p holzwave-app          # from the checkout
 WEBKIT_DISABLE_DMABUF_RENDERER=1 holzwave-app                        # an installed deb or rpm
-WEBKIT_DISABLE_DMABUF_RENDERER=1 ./holzWave_0.0.2_amd64.AppImage
+WEBKIT_DISABLE_DMABUF_RENDERER=1 ./holzWave_0.0.3_amd64.AppImage
 ```
 
 Set one for the menu entry of an installed package: copy `/usr/share/applications/holzWave.desktop` to
@@ -389,7 +389,7 @@ it in an issue (the speed, the GPU and the driver) rather than trusting the labe
 ## Flatpak
 
 **Status: unverified.** A Flatpak ships with a release only if it builds on the owner's Linux machine and runs there, which
-has not happened yet; `0.0.2` carries none. `sh scripts/build-flatpak.sh` builds and installs it (it needs `flatpak`,
+has not happened yet; `0.0.3` carries none. `sh scripts/build-flatpak.sh` builds and installs it (it needs `flatpak`,
 `flatpak-builder`, the GNOME 51 runtime and SDK and two SDK extensions, and the network), and
 [flatpak.md](flatpak.md) says what it costs in sandboxing (the app can run commands on the host and use the network),
 what is known to differ, and what to do if it does not build. This guide's own build does not make one.
